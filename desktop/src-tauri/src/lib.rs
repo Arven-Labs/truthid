@@ -94,7 +94,7 @@ pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
 /// mensagem de erro traz só o tamanho, nunca bytes da chave. Só o tamanho é
 /// checado: não valida a curva.
 fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], String> {
-    if priv_bytes.len() != 32 {
+    if priv_bytes.len() < 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
     }
     let hk = Hkdf::<Sha256>::new(Some(b"TruthID"), priv_bytes);
