@@ -287,39 +287,55 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     Ok(address)
 }
 
-/// Retorna o endereço Ethereum do device deste desktop, ou `None` se o device
-/// ainda não tem chave.
+/// Retorna o endereço Ethereum do device deste desktop, ou `None` se nenhuma
+/// chave foi encontrada.
+///
+/// `None` NÃO prova que o device não tem chave: `config::get_keyring_or_file`
+/// engole erro do keyring (`if let Ok(...)`, `config.rs:149-155`), então
+/// keyring bloqueado ou D-Bus fora, sem arquivo de fallback, também dá `None`.
+/// Quem consome NÃO deve tratar `None` como gatilho para chamar
+/// `get_or_create_device_key`: se a chave existir num keyring que não deu
+/// pra ler, `get_device_key_hex` também não a acharia e geraria outra.
 ///
 /// "Só leitura" aqui significa "não gera chave": diferente de
 /// `get_or_create_device_key`, este comando nunca cria nem persiste uma chave
 /// nova. Não é "sem efeito colateral algum": a leitura passa por
-/// `config::get_keyring_or_file`, que, se achar a chave no arquivo de fallback
-/// e o keyring do SO voltou a funcionar, MIGRA o arquivo pro keyring e apaga o
-/// arquivo (`config.rs:157-163`, `migrate_file_to_keyring`). Essa migração é
-/// herdada de `get_device_key_hex` e é a mesma que qualquer outra leitura da
-/// chave já faz.
+/// `config::get_keyring_or_file`, que, se achar a chave no arquivo de fallback,
+/// tenta MIGRAR o arquivo pro keyring e o apaga (`config.rs:157-163`); a
+/// `migrate_file_secret` só apaga o arquivo depois de reler o valor do keyring
+/// e conferir que é idêntico. Essa migração é herdada de `get_device_key_hex`
+/// e é a mesma que qualquer outra leitura da chave já faz.
 #[tauri::command]
 fn device_key_address() -> Result<Option<String>, String> {
-    device_key_hex_if_exists()?
-        .map(|priv_hex| device_address_from_priv_hex(&priv_hex))
-        .transpose()
+    address_of_optional(read_existing_device_key_hex()?)
+}
+
+/// Costura de `device_key_address`: converte a chave lida (se houver) no
+/// endereço. Função pura, testável sem tocar o keyring.
+fn address_of_optional(priv_hex: Option<String>) -> Result<Option<String>, String> {
+    match priv_hex {
+        None => Ok(None),
+        Some(hex) => device_address_from_priv_hex(&hex).map(Some),
+    }
 }
 
 /// Lê a chave privada do device sem gerá-la (ver `device_key_address`).
-fn device_key_hex_if_exists() -> Result<Option<String>, String> {
+/// Devolve `Err` se o arquivo de fallback existe mas está vazio.
+fn read_existing_device_key_hex() -> Result<Option<String>, String> {
     let path = fallback_key_path()?;
     read_device_key_hex(SERVICE, ACCOUNT, &path)
 }
 
-/// Núcleo de `device_key_hex_if_exists` com serviço, conta e caminho
+/// Núcleo de `read_existing_device_key_hex` com serviço, conta e caminho
 /// injetados, pra os testes não tocarem a entrada real do keyring de quem os
 /// roda.
 ///
 /// Devolve `Ok(None)` se não há chave em lugar nenhum, e nunca gera nem grava
 /// uma. Um arquivo de fallback que existe mas está vazio (ou só espaços) é
 /// `Err`, não `None`: `get_keyring_or_file` devolve `Some("")` nesse caso
-/// (`config.rs:157-164`) e `get_device_key_hex` o trata como chave presente (não
-/// gera), então dizer "sem chave, será criada" seria falso.
+/// (`config.rs:157-164`; o `trim` do arquivo é dele, linha 158, e o do keyring
+/// já descarta valor em branco, linha 151) e `get_device_key_hex` o trata como
+/// chave presente (não gera), então dizer "sem chave, será criada" seria falso.
 fn read_device_key_hex(
     service: &str,
     account: &str,
@@ -327,7 +343,7 @@ fn read_device_key_hex(
 ) -> Result<Option<String>, String> {
     match crate::config::get_keyring_or_file(service, account, path)? {
         None => Ok(None),
-        Some(hex) if hex.trim().is_empty() => {
+        Some(hex) if hex.is_empty() => {
             Err("device key file exists but is empty".to_string())
         }
         Some(hex) => Ok(Some(hex)),
@@ -1833,10 +1849,11 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()), Ok(None));
     }
 
-    // Limitação: no CI (ubuntu, sem serviço de segredos) o keyring de teste
-    // nunca guarda nada, então `keyring_has_entry` é falso por construção e só
-    // a metade do arquivo prova algo; num desktop com keyring funcionando as
-    // duas metades valem.
+    // Limitação (hipótese, não confirmada): se o keyring do ambiente de teste
+    // não guardar nada (por exemplo, sem backend funcional no runner do CI),
+    // `keyring_has_entry` é falso por construção e só a metade do arquivo
+    // prova algo; com um keyring funcionando as duas metades valem. Não se
+    // sabe qual backend do `keyring` o CI usa.
     #[test]
     fn read_device_key_hex_does_not_create_the_key() {
         let fx = DeviceKeyFixture::new("nocreate");
@@ -1864,15 +1881,46 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn read_device_key_hex_errors_on_empty_fallback_file() {
         let fx = DeviceKeyFixture::new("empty");
         std::fs::write(fx.path(), "").unwrap();
-        assert!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()).is_err());
+        assert_eq!(
+            read_device_key_hex(&fx.service, ACCOUNT, &fx.path()),
+            Err("device key file exists but is empty".to_string())
+        );
+    }
+
+    // O `trim` que torna "só espaços" igual a "vazio" é de
+    // `config::get_keyring_or_file` (config.rs:158); aqui se fixa o resultado
+    // visível: mesmo erro do arquivo vazio, e o arquivo não é tocado.
+    #[test]
+    fn read_device_key_hex_treats_whitespace_only_fallback_file_as_empty_and_leaves_it_alone() {
+        let fx = DeviceKeyFixture::new("blank");
+        std::fs::write(fx.path(), "  \n\t ").unwrap();
+        assert_eq!(
+            read_device_key_hex(&fx.service, ACCOUNT, &fx.path()),
+            Err("device key file exists but is empty".to_string())
+        );
+        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), "  \n\t ");
+    }
+
+    // Costura de `device_key_address`: a perna de leitura
+    // (`read_existing_device_key_hex`) usa o keyring e o HOME reais e não é
+    // testada; a conversão leitura -> endereço, sim.
+    #[test]
+    fn address_of_optional_maps_none_to_none() {
+        assert_eq!(address_of_optional(None), Ok(None));
     }
 
     #[test]
-    fn read_device_key_hex_errors_on_whitespace_only_fallback_file_and_leaves_it_alone() {
-        let fx = DeviceKeyFixture::new("blank");
-        std::fs::write(fx.path(), "  \n\t ").unwrap();
-        assert!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()).is_err());
-        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), "  \n\t ");
+    fn address_of_optional_maps_known_key_to_known_address() {
+        assert_eq!(
+            address_of_optional(Some(KNOWN_PRIV_HEX.to_string())),
+            Ok(Some(KNOWN_ADDRESS.to_string()))
+        );
+    }
+
+    #[test]
+    fn address_of_optional_propagates_invalid_key_errors() {
+        assert!(address_of_optional(Some("zz".to_string())).is_err());
+        assert!(address_of_optional(Some("11".repeat(31))).is_err());
     }
 
     // Encadeia os dois passos de `device_key_address` com caminho injetado
