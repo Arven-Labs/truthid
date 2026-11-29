@@ -105,7 +105,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     let raw = match std::fs::read_to_string(path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(e) => return Err(format!("não foi possível ler {name} ({})", e.kind())),
+        Err(_) => return Ok(T::default()),
     };
     if raw.trim().is_empty() {
         return Ok(T::default());
