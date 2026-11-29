@@ -110,14 +110,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     if raw.trim().is_empty() {
         return Ok(T::default());
     }
-    serde_json::from_str(&raw).map_err(|e| {
-        format!(
-            "{name} não é um JSON válido ({:?}, linha {}, coluna {})",
-            e.classify(),
-            e.line(),
-            e.column()
-        )
-    })
+    serde_json::from_str(&raw).map_err(|e| format!("{name} não é um JSON válido: {e}"))
 }
 
 /// Serializa um valor como JSON pretty-printed e salva no arquivo.
