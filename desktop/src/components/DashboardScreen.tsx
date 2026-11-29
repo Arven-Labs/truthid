@@ -4,6 +4,7 @@ import { useIdentity } from "../contexts/IdentityContext";
 import { SmartAccountDashboard } from "./SmartAccountDashboard";
 import { ArweaveDashboard } from "./ArweaveDashboard";
 import { SecretStorageWarning } from "./SecretStorageWarning";
+import { SetupChecklist } from "./SetupChecklist";
 
 type DashboardView = "eth" | "arweave";
 
@@ -18,6 +19,7 @@ export function DashboardScreen() {
     <div>
       <h2>@{username}</h2>
       <SecretStorageWarning />
+      <SetupChecklist />
       <nav className="segmented" style={{ marginBottom: "1.25rem" }}>
         <button onClick={() => setView("eth")} disabled={view === "eth"}>
           {t("dashboardScreen.toggle.eth")}
