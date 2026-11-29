@@ -69,11 +69,17 @@ fn lock_device_key() -> std::sync::MutexGuard<'static, ()> {
 /// Núcleo de `get_device_key_hex` com serviço, conta e caminho injetados, pra
 /// os testes não tocarem a entrada real do keyring de quem os roda. Lê a
 /// chave e, se não houver, gera e grava uma nova.
+///
+/// Segura `lock_device_key()` do "ler" ao "gravar": sem isso, duas chamadas
+/// podiam ambas ver "sem chave" e gerar chaves diferentes, a última gravação
+/// vencendo. Não chama nenhuma outra função que tome o mesmo lock (o `Mutex`
+/// não é reentrante).
 fn get_or_create_device_key_hex_at(
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
+    let _guard = lock_device_key();
     if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
         return Ok(hex);
     }
@@ -390,11 +396,16 @@ fn read_existing_device_key_hex() -> Result<Option<String>, String> {
 /// (o ramo do arquivo faz o `trim` e não filtra vazio; o do keyring já
 /// descarta valor em branco) e `get_device_key_hex` o trata como chave
 /// presente (não gera), então dizer "sem chave, será criada" seria falso.
+///
+/// Também segura `lock_device_key()`: apesar de "só ler", `get_keyring_or_file`
+/// migra o arquivo para o keyring e o apaga, o que não pode acontecer no meio
+/// de `get_or_create_device_key_hex_at`. Não chama outra função que tome o lock.
 fn read_device_key_hex(
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
+    let _guard = lock_device_key();
     match crate::config::get_keyring_or_file(service, account, path)? {
         None => Ok(None),
         Some(hex) if hex.is_empty() => {
