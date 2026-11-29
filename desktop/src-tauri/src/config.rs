@@ -148,7 +148,10 @@ fn write_via_tmp(
     }
     #[cfg(not(unix))]
     let _ = secret;
-    let mut file = options.open(tmp).map_err(|e| e.to_string())?;
+    let mut file = options.open(tmp).map_err(|e| {
+        let _ = std::fs::remove_file(tmp);
+        e.to_string()
+    })?;
     // A partir daqui o temporário é nosso: qualquer falha o apaga.
     let result = (move || -> Result<(), String> {
         file.write_all(data).map_err(|e| e.to_string())?;
