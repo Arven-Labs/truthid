@@ -87,7 +87,6 @@ export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
       });
     } finally {
       inFlight.current -= 1;
-      lastReadAt.current = Date.now();
     }
   }, []);
 
