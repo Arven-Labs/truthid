@@ -395,7 +395,7 @@ fn sign_eip191_hash_raw(
     if hash_bytes.len() != 32 {
         return Err(format!("hash must be 32 bytes, got {}", hash_bytes.len()));
     }
-    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
+    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
 
     let prefix = b"\x19Ethereum Signed Message:\n32";
     let mut msg = Vec::with_capacity(prefix.len() + 32);
