@@ -69,13 +69,49 @@ pub(crate) fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
 /// no-op — ACL de arquivo é outro mecanismo, fora de escopo; por isso o
 /// fallback é sinalizado ao usuário (`plaintext_fallback_in_use`).
 pub(crate) fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), String> {
+    write_file_atomic(path, data, true)
+}
+
+/// Nome do temporário de `write_file_atomic`: no mesmo diretório do destino
+/// (o `rename` só é atômico dentro do mesmo sistema de arquivos), oculto, com
+/// o pid e um contador, para duas gravações do mesmo caminho não colidirem.
+fn atomic_tmp_path(path: &Path) -> PathBuf {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
+}
+
+/// Grava `data` em `path` sem deixar o arquivo truncado se o processo morrer
+/// no meio (P113). `secret` grava com permissão 0o600 no Unix.
+pub(crate) fn write_file_atomic(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
+    write_file_atomic_with(path, data, secret, |_| {})
+}
+
+/// Núcleo de `write_file_atomic`. `before_rename` recebe o caminho do
+/// temporário e roda depois de gravá-lo e antes do `rename`: é a costura que
+/// deixa um teste observar o estado do meio (destino antigo, temporário novo).
+/// Em produção é `|_| {}`.
+fn write_file_atomic_with(
+    path: &Path,
+    data: &[u8],
+    secret: bool,
+    before_rename: impl FnOnce(&Path),
+) -> Result<(), String> {
+    // ESQUELETO (comportamento antigo): grava direto no destino.
     write_file(path, data)?;
     #[cfg(unix)]
-    {
+    if secret {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(not(unix))]
+    let _ = secret;
+    before_rename(&atomic_tmp_path(path));
     Ok(())
 }
 
@@ -126,7 +162,7 @@ pub(crate) fn save_json<T: serde::Serialize + ?Sized>(
     value: &T,
 ) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    write_file(path, json.as_bytes())
+    write_file_atomic(path, json.as_bytes(), false)
 }
 
 /// Arquivos em texto plano que só existem quando o keyring do SO falhou
@@ -339,5 +375,151 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"top-secret");
 
         std::fs::remove_file(&path).ok();
+    }
+
+    // --- write_file_atomic (P113) ---
+
+    // Diretório próprio por teste (label + pid + nanos): testes em paralelo e
+    // execuções repetidas não se pisam. Os testes limpam no fim.
+    fn atomic_test_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "truthid_atomic_{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn stray_tmp_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect()
+    }
+
+    // O destino é um diretório não vazio: o `rename` do temporário por cima
+    // dele falha. Devolve o diretório do teste, o destino e o erro.
+    fn failing_atomic_write(label: &str, data: &[u8]) -> (PathBuf, PathBuf, String) {
+        let dir = atomic_test_dir(label);
+        let target = dir.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("marker"), b"intacto").unwrap();
+        let err = write_file_atomic(&target, data, true).unwrap_err();
+        (dir, target, err)
+    }
+
+    #[test]
+    fn write_file_atomic_creates_then_overwrites_without_a_stray_tmp() {
+        let dir = atomic_test_dir("overwrite");
+        let path = dir.join("f.bin");
+
+        write_file_atomic(&path, b"first", false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        write_file_atomic(&path, b"second", false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+
+        assert_eq!(stray_tmp_files(&dir), Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_atomic_keeps_the_old_content_until_the_rename() {
+        let dir = atomic_test_dir("keeps-old");
+        let path = dir.join("f.bin");
+        std::fs::write(&path, b"old").unwrap();
+
+        let mut seen = None;
+        write_file_atomic_with(&path, b"new", false, |tmp| {
+            seen = Some((std::fs::read(&path).ok(), std::fs::read(tmp).ok()));
+        })
+        .unwrap();
+
+        assert_eq!(
+            seen,
+            Some((Some(b"old".to_vec()), Some(b"new".to_vec()))),
+            "no meio da gravação o destino deve ter o conteúdo antigo e o temporário o novo"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_file_atomic_creates_the_secret_tmp_with_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = atomic_test_dir("tmp-mode");
+        let path = dir.join("secret.key");
+
+        let mut tmp_mode = None;
+        write_file_atomic_with(&path, b"top-secret", true, |tmp| {
+            tmp_mode = std::fs::metadata(tmp)
+                .ok()
+                .map(|m| m.permissions().mode() & 0o777);
+        })
+        .unwrap();
+
+        assert_eq!(
+            tmp_mode,
+            Some(0o600),
+            "o temporário do segredo deve existir com 0600 antes do rename"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_atomic_failure_returns_err_removes_the_tmp_and_keeps_the_target() {
+        let (dir, target, _err) = failing_atomic_write("fail-cleanup", b"qualquer");
+
+        assert_eq!(stray_tmp_files(&dir), Vec::<String>::new());
+        assert_eq!(std::fs::read(target.join("marker")).unwrap(), b"intacto");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_atomic_error_message_does_not_leak_the_data() {
+        let (dir, _target, err) = failing_atomic_write("fail-message", b"SEGREDO-123");
+
+        assert!(!err.is_empty());
+        assert!(
+            !err.contains("SEGREDO-123"),
+            "a mensagem vazou o conteúdo: {err}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_json_roundtrips_and_leaves_no_tmp() {
+        let dir = atomic_test_dir("save-json");
+        let path = dir.join("cfg.json");
+
+        let first = serde_json::json!({"api_key": "pk_x", "network": "base"});
+        let second = serde_json::json!({"api_key": "pk_y", "network": "base"});
+        save_json(&path, &first).unwrap();
+        save_json(&path, &second).unwrap();
+
+        let read: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(read, second);
+        assert_eq!(stray_tmp_files(&dir), Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn atomic_tmp_path_is_different_on_every_call() {
+        let path = Path::new("/x/device.key");
+        let a = atomic_tmp_path(path);
+        let b = atomic_tmp_path(path);
+
+        assert_ne!(a, b);
+        assert_eq!(
+            a.parent(),
+            path.parent(),
+            "o temporário fica no mesmo diretório"
+        );
     }
 }
