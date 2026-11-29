@@ -79,8 +79,13 @@ fn secret_storage_fallback_active() -> bool {
 pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
     let priv_hex = get_device_key_hex()?;
     let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+    legacy_vault_key_from_device_priv(&priv_bytes)
+}
 
-    let hk = Hkdf::<Sha256>::new(Some(b"TruthID"), &priv_bytes);
+/// Parte pura de `derive_vault_key_legacy`: HKDF-SHA256 sobre os bytes da
+/// chave privada do device (salt `TruthID`, info `vault-key-v1`).
+fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], String> {
+    let hk = Hkdf::<Sha256>::new(Some(b"TruthID"), priv_bytes);
     let mut okm = [0u8; 32];
     hk.expand(b"vault-key-v1", &mut okm)
         .map_err(|_| "HKDF expand failed".to_string())?;
@@ -1995,5 +2000,67 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn device_address_from_priv_hex_rejects_the_zero_key() {
         assert!(device_address_from_priv_hex(&"00".repeat(32)).is_err());
+    }
+
+    // P108: `legacy_vault_key_from_device_priv` é a parte pura de
+    // `derive_vault_key_legacy` (que lê o keyring e o HOME reais e por isso
+    // não é testada aqui; a chamada dela à função pura é uma linha sem prova).
+
+    // Valor esperado calculado de forma independente das crates Rust:
+    // HKDF-SHA256 (RFC 5869) com `hmac`/`hashlib` do Python, salt `TruthID`,
+    // info `vault-key-v1`, L=32, IKM = `KNOWN_PRIV_HEX` decodificada.
+    #[test]
+    fn legacy_vault_key_from_device_priv_matches_independent_vector() {
+        let ikm = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let key = legacy_vault_key_from_device_priv(&ikm).unwrap();
+        assert_eq!(
+            hex::encode(key),
+            "5202d0ce0288347c647a0ed355e6163c1f7e4197b02587361db414bf2b6099ce"
+        );
+    }
+
+    // Chave constante que o código antigo derivava com IKM vazio (mesmo
+    // cálculo independente do teste acima, com IKM = bytes vazios): qualquer
+    // um que leia o código a calcula, então um `device.key` vazio não pode
+    // gerar a chave do vault. Valor lido do cálculo em Python, não do Rust.
+    const LEGACY_KEY_FROM_EMPTY_IKM: &str =
+        "bb2ef89591c4230675278ca1a5a514b4c5baf0ebf6c9e8b97b048a88759d94f0";
+
+    #[test]
+    fn legacy_vault_key_from_device_priv_rejects_empty_key() {
+        assert!(
+            legacy_vault_key_from_device_priv(&[]).is_err(),
+            "IKM vazio não pode derivar a chave constante {LEGACY_KEY_FROM_EMPTY_IKM}"
+        );
+    }
+
+    #[test]
+    fn legacy_vault_key_from_device_priv_rejects_wrong_length_keys() {
+        let known = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        for len in [16usize, 31, 33] {
+            let mut ikm = known.clone();
+            ikm.resize(len, 0x11);
+            assert!(
+                legacy_vault_key_from_device_priv(&ikm).is_err(),
+                "chave de {len} bytes tem que ser recusada"
+            );
+        }
+    }
+
+    // 32 bytes de zeros: o HKDF não rejeita e esta função não valida a curva
+    // (zero não é escalar secp256k1 válido). É o comportamento atual e não é
+    // objetivo mudar: só o tamanho é checado.
+    #[test]
+    fn legacy_vault_key_from_device_priv_accepts_32_zero_bytes() {
+        assert!(legacy_vault_key_from_device_priv(&[0u8; 32]).is_ok());
+    }
+
+    // A mensagem de erro não pode carregar byte da chave, só o tamanho.
+    #[test]
+    fn legacy_vault_key_from_device_priv_error_does_not_leak_key_bytes() {
+        let ikm = hex::decode(KNOWN_PRIV_HEX).unwrap()[..31].to_vec();
+        let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
+        assert!(!err.contains(&hex::encode(&ikm)));
+        assert!(err.contains("31"), "mensagem deve dizer o tamanho: {err}");
     }
 }
