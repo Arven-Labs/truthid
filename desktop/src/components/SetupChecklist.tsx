@@ -117,7 +117,7 @@ export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
   useEffect(() => {
     const onFocus = () => {
       if (inFlight.current > 0) return;
-      if (Date.now() - lastReadAt.current < FOCUS_REFRESH_MIN_MS) return;
+      if (Date.now() - lastReadAt.current <= FOCUS_REFRESH_MIN_MS) return;
       void load();
       if (deviceAddress) void refetch();
     };
