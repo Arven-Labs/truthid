@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   base32Decode,
   generateTotpCode,
@@ -21,6 +21,19 @@ const RFC_6238_VECTORS: Array<[number, string]> = [
 ];
 
 describe("generateTotpCode", () => {
+  // No ambiente jsdom do vitest o `ArrayBuffer` global é o do jsdom (outro
+  // realm), mas `crypto.subtle` é o do Node, e o conversor BufferSource dele
+  // só aceita ArrayBuffer do realm do Node (checagem de protótipo). Sem isto,
+  // `crypto.subtle.sign("HMAC", key, new ArrayBuffer(8))` lança TypeError.
+  // Só troca o construtor: o HMAC continua sendo o real do Node e os valores
+  // esperados continuam sendo os vetores do RFC 6238.
+  beforeAll(() => {
+    vi.stubGlobal("ArrayBuffer", Buffer.alloc(0).buffer.constructor);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
   it.each(RFC_6238_VECTORS)(
     "matches RFC 6238 vector at t=%i",
     async (t, expected) => {
