@@ -492,6 +492,48 @@ describe("SetupChecklist", () => {
     });
   });
 
+  // Com o Secret Service bloqueado, o diálogo de desbloqueio pode levar bem
+  // mais que 30 s, e ao fechar devolve o foco: o intervalo conta do FIM da
+  // leitura e nenhum foco passa enquanto uma leitura está em andamento.
+  describe("focus while a read is in flight", () => {
+    it("ignores focus while the device read hangs, and counts the interval from its end", async () => {
+      const slow = deferred<string | null>();
+      let deviceCalls = 0;
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "device_key_address") {
+          deviceCalls += 1;
+          if (deviceCalls === 1) return slow.promise;
+        }
+        return Promise.resolve(responses[cmd]);
+      });
+
+      render(<SetupChecklist />);
+      await waitFor(() => expect(deviceCalls).toBe(1));
+
+      // Pendurada: nem +10 s, nem +60 s do início deixam o foco passar.
+      await focusWindow(10_000);
+      expect(deviceCalls).toBe(1);
+      await focusWindow(50_000);
+      expect(deviceCalls).toBe(1);
+      expect(callsOf("get_bundler_config")).toBe(1);
+
+      // A leitura termina agora (t0 + 60 s).
+      await act(async () => {
+        slow.resolve(DEVICE_KEY);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(deviceCalls).toBe(1);
+
+      // +10 s do FIM (70 s do início): ignorado.
+      await focusWindow(10_000);
+      expect(deviceCalls).toBe(1);
+
+      // +30 s do fim: relê.
+      await focusWindow(20_000);
+      expect(deviceCalls).toBe(2);
+    });
+  });
+
   describe("refreshToken (explicit user action, e.g. Settings closed)", () => {
     it("does not reread on the first render", async () => {
       mockBackend({}, false);
@@ -538,15 +580,40 @@ describe("SetupChecklist", () => {
     });
 
     it("restarts the focus interval", async () => {
-      const { rerender } = await renderSettled(0);
-      rerender(<SetupChecklist refreshToken={1} />);
+      const { rerender } = await renderSettled(0); // leitura em t0
+      now += 20_000;
+      rerender(<SetupChecklist refreshToken={1} />); // leitura em t0 + 20 s
       await flush();
       const before = invokeMock.mock.calls.length;
       mockBackend({ arweave_wallet_exists: false });
 
-      await focusWindow(1_000);
-
+      // 40 s do mount, mas só 20 s da leitura do token: ignorado.
+      await focusWindow(20_000);
       expect(invokeMock.mock.calls.length).toBe(before);
+      expect(pendingSteps()).toEqual([]);
+
+      // 30 s da leitura do token: relê.
+      await focusWindow(10_000);
+      expect(pendingSteps()).toEqual(["arweave"]);
+    });
+
+    it("is not held back by a read still in flight", async () => {
+      const slow = deferred<string | null>();
+      let deviceCalls = 0;
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "device_key_address") {
+          deviceCalls += 1;
+          if (deviceCalls === 1) return slow.promise;
+        }
+        return Promise.resolve(responses[cmd]);
+      });
+      const { rerender } = render(<SetupChecklist refreshToken={0} />);
+      await waitFor(() => expect(deviceCalls).toBe(1));
+
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
+
+      expect(deviceCalls).toBe(2);
     });
 
     it("does not refetch the on-chain read when there is no device key", async () => {
@@ -606,12 +673,22 @@ describe("SetupChecklist", () => {
   });
 
   describe("texts", () => {
-    it("warns, in the device step, to unlock the keyring before registering again", async () => {
+    // A chave nova nasce ao ABRIR a aba Devices (DesktopDevice chama
+    // get_or_create_device_key ao montar), não ao clicar em Registrar: o aviso
+    // do chaveiro tem de vir ANTES da instrução de ir à aba.
+    it("warns to unlock the keyring BEFORE telling the user to open the Devices tab", async () => {
       mockBackend({ device_key_address: null });
       await renderSettled();
-      expect(screen.getByTestId("setup-step-device")).toHaveTextContent(
-        "unlock the system keyring and reopen the app before registering again",
-      );
+      const text = screen.getByTestId("setup-step-device").textContent ?? "";
+      const warning = text.indexOf("unlock the system keyring and reopen the app before opening the Devices tab");
+      const instruction = text.indexOf("go to the Devices tab");
+      // O título do passo também diz "Register this desktop": vale a última.
+      const register = text.lastIndexOf("Register this desktop");
+      expect(warning).toBeGreaterThan(-1);
+      expect(instruction).toBeGreaterThan(-1);
+      expect(register).toBeGreaterThan(-1);
+      expect(warning).toBeLessThan(instruction);
+      expect(instruction).toBeLessThan(register);
     });
 
     it("has the same keys, all filled, in the four languages", () => {
