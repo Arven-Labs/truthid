@@ -92,11 +92,12 @@ fn get_or_create_device_key_hex_with(
     path: &std::path::Path,
     after_read: impl FnOnce(),
 ) -> Result<String, String> {
-    let _guard = lock_device_key();
+    let guard = lock_device_key();
     if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
         return Ok(hex);
     }
     after_read();
+    drop(guard);
 
     // Gera nova chave secp256k1
     let signing_key = SigningKey::random(&mut OsRng);
