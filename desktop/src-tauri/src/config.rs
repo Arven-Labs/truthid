@@ -61,8 +61,9 @@ pub(crate) fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| e.to_string())
 }
 
-/// Como `write_file`, mas grava com permissão 0o600 (leitura/escrita só pro
-/// dono) no Unix — usado pros fallbacks de segredo em texto plano que só
+/// Como `write_file`, mas atômico (`write_file_atomic`) e com permissão 0o600
+/// (leitura/escrita só pro dono) no Unix, já na criação do arquivo — usado
+/// pros fallbacks de segredo em texto plano que só
 /// existem quando o keyring do SO não está disponível (`device.key`,
 /// `vault.key`, `arweave_wallet.json`). Sem isso, o arquivo sai com o umask
 /// padrão do sistema (tipicamente 0o644, mundo-legível). No Windows é
@@ -101,18 +102,39 @@ fn write_file_atomic_with(
     secret: bool,
     before_rename: impl FnOnce(&Path),
 ) -> Result<(), String> {
-    // ESQUELETO (comportamento antigo): grava direto no destino.
-    write_file(path, data)?;
-    #[cfg(unix)]
-    if secret {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())?;
+    use std::io::Write;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    #[cfg(not(unix))]
-    let _ = secret;
-    before_rename(&atomic_tmp_path(path));
-    Ok(())
+    let tmp = atomic_tmp_path(path);
+    // Qualquer falha depois de criar o temporário apaga o temporário. As
+    // mensagens vêm do SO e não trazem o conteúdo gravado.
+    let result = (|| -> Result<(), String> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // 0o600 já na criação: não há instante em que o segredo exista com a
+        // permissão padrão (um `chmod` depois da escrita deixaria essa janela).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            if secret {
+                options.mode(0o600);
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = secret;
+        let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(data).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        before_rename(&tmp);
+        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Lê o conteúdo de um arquivo de texto.
