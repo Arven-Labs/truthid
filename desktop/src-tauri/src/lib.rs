@@ -286,7 +286,7 @@ fn get_or_create_device_key() -> Result<String, String> {
 /// só o tamanho, nunca bytes da chave. Para 32 bytes o resultado é o mesmo de
 /// antes.
 fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> {
-    if priv_bytes.len() != 32 {
+    if priv_bytes.len() > 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
     }
     SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())
