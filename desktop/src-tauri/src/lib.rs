@@ -421,7 +421,6 @@ fn read_device_key_hex(
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
-    let _guard = lock_device_key();
     match crate::config::get_keyring_or_file(service, account, path)? {
         None => Ok(None),
         Some(hex) if hex.is_empty() => {
