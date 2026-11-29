@@ -291,7 +291,7 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
 /// chave foi encontrada.
 ///
 /// `None` NÃO prova que o device não tem chave: `config::get_keyring_or_file`
-/// engole erro do keyring (`if let Ok(...)`, `config.rs:149-155`), então
+/// engole erro do keyring (`if let Ok(...)` na própria função), então
 /// keyring bloqueado ou D-Bus fora, sem arquivo de fallback, também dá `None`.
 /// Quem consome NÃO deve tratar `None` como gatilho para chamar
 /// `get_or_create_device_key`: se a chave existir num keyring que não deu
@@ -299,12 +299,18 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
 ///
 /// "Só leitura" aqui significa "não gera chave": diferente de
 /// `get_or_create_device_key`, este comando nunca cria nem persiste uma chave
-/// nova. Não é "sem efeito colateral algum": a leitura passa por
-/// `config::get_keyring_or_file`, que, se achar a chave no arquivo de fallback,
-/// tenta MIGRAR o arquivo pro keyring e o apaga (`config.rs:157-163`); a
-/// `migrate_file_secret` só apaga o arquivo depois de reler o valor do keyring
-/// e conferir que é idêntico. Essa migração é herdada de `get_device_key_hex`
-/// e é a mesma que qualquer outra leitura da chave já faz.
+/// nova. Não é "sem efeito colateral algum":
+/// - `fallback_key_path` chega a `config::truthid_dir`, que faz
+///   `create_dir_all` de `~/.truthid` (e, no Windows, `migrate_legacy_tmp_dir`
+///   move o diretório legado de `/tmp/.truthid` pra lá, uma vez): o diretório
+///   é criado e o legado migrado mesmo quando não há chave.
+/// - `config::get_keyring_or_file`, se achar a chave no arquivo de fallback,
+///   tenta MIGRAR o arquivo pro keyring e o apaga: `migrate_file_to_keyring` só
+///   apaga o arquivo (via `migrate_file_secret`) depois de reler o valor do
+///   keyring e conferir que é idêntico.
+///
+/// Essas duas escritas são herdadas de `get_device_key_hex` e as mesmas que
+/// qualquer outra leitura da chave já faz.
 #[tauri::command]
 fn device_key_address() -> Result<Option<String>, String> {
     address_of_optional(read_existing_device_key_hex()?)
@@ -333,9 +339,9 @@ fn read_existing_device_key_hex() -> Result<Option<String>, String> {
 /// Devolve `Ok(None)` se não há chave em lugar nenhum, e nunca gera nem grava
 /// uma. Um arquivo de fallback que existe mas está vazio (ou só espaços) é
 /// `Err`, não `None`: `get_keyring_or_file` devolve `Some("")` nesse caso
-/// (`config.rs:157-164`; o `trim` do arquivo é dele, linha 158, e o do keyring
-/// já descarta valor em branco, linha 151) e `get_device_key_hex` o trata como
-/// chave presente (não gera), então dizer "sem chave, será criada" seria falso.
+/// (o ramo do arquivo faz o `trim` e não filtra vazio; o do keyring já
+/// descarta valor em branco) e `get_device_key_hex` o trata como chave
+/// presente (não gera), então dizer "sem chave, será criada" seria falso.
 fn read_device_key_hex(
     service: &str,
     account: &str,
@@ -1793,7 +1799,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     // Chave #0 padrão do Anvil/Hardhat (pública, sem fundos reais) e o
-    // endereço dela, lidos de `local_wallet.rs:188-189` (mesmo vetor de
+    // endereço dela, lidos de `KNOWN_PRIV_HEX`/`KNOWN_ADDRESS` no `mod tests`
+    // de `local_wallet.rs` (mesmo vetor de
     // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`, acima).
     // O endereço é de fonte externa ao código derivador (documentação do
     // Hardhat/Anvil), não calculado por `device_address_from_priv_hex`.
@@ -1875,7 +1882,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // Decisão: arquivo existente mas vazio é erro, não "ausente". Um `None`
     // diria "o device não tem chave, será criada", e isso é falso:
     // `get_device_key_hex` não gera chave nesse caso (`get_keyring_or_file`
-    // devolve `Some("")`, `config.rs:157-164`), então o próximo
+    // devolve `Some("")`), então o próximo
     // `get_or_create_device_key` também não criaria nada.
     #[test]
     fn read_device_key_hex_errors_on_empty_fallback_file() {
@@ -1888,7 +1895,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     // O `trim` que torna "só espaços" igual a "vazio" é de
-    // `config::get_keyring_or_file` (config.rs:158); aqui se fixa o resultado
+    // `config::get_keyring_or_file`; aqui se fixa o resultado
     // visível: mesmo erro do arquivo vazio, e o arquivo não é tocado.
     #[test]
     fn read_device_key_hex_treats_whitespace_only_fallback_file_as_empty_and_leaves_it_alone() {
@@ -1923,16 +1930,19 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(address_of_optional(Some("11".repeat(31))).is_err());
     }
 
-    // Encadeia os dois passos de `device_key_address` com caminho injetado
-    // (o comando em si lê o keyring real e não é chamado nos testes).
+    // Encadeia `read_device_key_hex` (caminho e serviço injetados) com
+    // `address_of_optional`, as duas pernas de `device_key_address`. O próprio
+    // `device_key_address` (a ordem do `?`, `fallback_key_path`, as constantes
+    // `SERVICE`/`ACCOUNT`) lê o keyring e o HOME reais e continua sem teste.
     #[test]
     fn address_of_the_fallback_file_key_matches_known_vector() {
         let fx = DeviceKeyFixture::new("chain");
         std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
-        let hex = read_device_key_hex(&fx.service, ACCOUNT, &fx.path())
-            .unwrap()
-            .unwrap();
-        assert_eq!(device_address_from_priv_hex(&hex).unwrap(), KNOWN_ADDRESS);
+        let hex = read_device_key_hex(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        assert_eq!(
+            address_of_optional(hex),
+            Ok(Some(KNOWN_ADDRESS.to_string()))
+        );
     }
 
     #[test]
@@ -1970,7 +1980,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // panica (em vez de devolver `Err`) se a chave não tem 32 bytes; um
     // `device.key` truncado ou corrompido derrubaria o comando. 31 bytes
     // também tem que falhar: `SigningKey::from_slice` aceitaria com
-    // zero-padding (ver `local_wallet.rs:201-207`) e daria o endereço de uma
+    // zero-padding (ver `local_wallet::derive_address` e o teste dela,
+    // `derive_address_rejects_wrong_length_key`) e daria o endereço de uma
     // chave com a qual `sign_eip191_hash_raw` (que usa `from_bytes`, exige 32
     // bytes) não assina.
     #[test]
