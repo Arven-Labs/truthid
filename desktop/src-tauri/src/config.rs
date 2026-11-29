@@ -172,9 +172,6 @@ fn write_via_tmp(
         }
         Ok(())
     })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(tmp);
-    }
     result
 }
 
