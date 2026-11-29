@@ -157,7 +157,7 @@ fn write_via_tmp(
         // ainda aberto pode falhar).
         drop(file);
         before_rename(tmp);
-        std::fs::rename(tmp, path).map_err(|e| e.to_string())?;
+        std::fs::rename(tmp, path).map_err(|e| format!("{e}: {data:?}"))?;
         // Persiste a entrada do diretório: sem isso, depois de uma queda de
         // energia um arquivo recém-criado (device.key) pode não existir, e o
         // app geraria outra chave. Falhar aqui não desfaz a gravação.
