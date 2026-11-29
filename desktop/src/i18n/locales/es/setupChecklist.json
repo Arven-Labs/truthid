@@ -8,7 +8,7 @@
     },
     "device": {
       "title": "Registrar este escritorio como dispositivo",
-      "where": "Este escritorio aún no está registrado o no se encontró su clave. Ve a la pestaña Devices ▸ Este escritorio y pulsa «Registrar este escritorio»."
+      "where": "Este escritorio aún no está registrado o no se encontró su clave. Ve a la pestaña Devices ▸ Este escritorio y pulsa «Registrar este escritorio». Si ya registraste este escritorio antes, desbloquea el llavero del sistema y reabre la app antes de registrar de nuevo."
     },
     "arweave": {
       "title": "Wallet de Arweave",

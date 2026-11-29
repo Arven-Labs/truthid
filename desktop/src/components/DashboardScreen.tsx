@@ -10,7 +10,7 @@ type DashboardView = "eth" | "arweave";
 
 /** Container da aba "Dashboard" (P67) — toggle entre a visão ETH (smart
  * account, inalterada) e a visão Arweave (wallet de storage, nova). */
-export function DashboardScreen() {
+export function DashboardScreen({ refreshToken }: { refreshToken?: number }) {
   const { t } = useTranslation();
   const { username } = useIdentity();
   const [view, setView] = useState<DashboardView>("eth");
@@ -19,7 +19,10 @@ export function DashboardScreen() {
     <div>
       <h2>@{username}</h2>
       <SecretStorageWarning />
-      <SetupChecklist />
+      {/* key={view}: o toggle remonta o card, e gerar a carteira Arweave (que
+          vive na visão Arweave) é refletido ao voltar. `refreshToken` vem do
+          App (Configurações fechadas) e faz o card reler sem remontar. */}
+      <SetupChecklist key={view} refreshToken={refreshToken} />
       <nav className="segmented" style={{ marginBottom: "1.25rem" }}>
         <button onClick={() => setView("eth")} disabled={view === "eth"}>
           {t("dashboardScreen.toggle.eth")}

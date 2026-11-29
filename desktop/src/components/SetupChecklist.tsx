@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { useReadContract } from "wagmi";
 import { DEVICE_REGISTRY_ADDRESS, DEVICE_REGISTRY_ABI } from "../config/contracts";
 
 type Step = "pimlico" | "device" | "arweave";
+
+// Foco que volta em menos que isso depois do início da última leitura é
+// ignorado. A leitura do device mexe no keyring do SO: com o Secret Service
+// bloqueado, o diálogo de desbloqueio rouba o foco da janela e o devolve ao
+// fechar, o que, sem este intervalo, viraria um laço de diálogos.
+const FOCUS_REFRESH_MIN_MS = 30_000;
 
 // `undefined` = leitura que falhou (ou resposta fora do formato): o passo fica
 // "desconhecido" (nem pendente, nem feito). Dizer "falta Pimlico" quando só a
@@ -34,43 +40,52 @@ function deviceAddressFrom(address: unknown): string | null | undefined {
 // arquivo→keyring (e cria `~/.truthid` se faltar), a mesma de qualquer outra
 // leitura da chave. Não navega: o card só diz onde ir.
 //
-// Relê tudo quando a janela volta ao foco: a pessoa sai para configurar o
-// que o card pediu e, ao voltar, o card já reflete.
-export function SetupChecklist() {
+// Quando relê:
+// - ao montar (o DashboardScreen remonta o card ao trocar ETH/Arweave);
+// - quando `refreshToken` muda (ação explícita da pessoa, ex.: fechou as
+//   Configurações), sem limite de intervalo;
+// - quando a janela volta ao foco, no máximo a cada FOCUS_REFRESH_MIN_MS.
+// Cada rodada são 3 `invoke` e, havendo endereço de device, 1 `refetch` do
+// `isDeviceActive`.
+//
+// Decisão consciente: uma leitura que falha numa rodada apaga o valor da
+// rodada anterior (o passo volta a "desconhecido") até a próxima rodada, em
+// vez de manter o último valor conhecido. Evita afirmar "feito" ou "pendente"
+// com base num dado que já não conseguimos confirmar.
+export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
   const { t } = useTranslation();
   const [reads, setReads] = useState<Reads | null>(null);
+  const mounted = useRef(true);
+  // Cada rodada recebe um número; só a mais recente vale (uma leitura antiga
+  // e lenta não pode sobrescrever a nova).
+  const latest = useRef(0);
+  const lastReadStartedAt = useRef(0);
+
+  const load = useCallback(async () => {
+    lastReadStartedAt.current = Date.now();
+    const current = ++latest.current;
+    const [bundler, deviceKey, arweave] = await Promise.allSettled([
+      invoke<{ api_key: string; network: string } | null>("get_bundler_config"),
+      invoke<string | null>("device_key_address"),
+      invoke<boolean>("arweave_wallet_exists"),
+    ]);
+    if (!mounted.current || current !== latest.current) return;
+    setReads({
+      bundlerConfigured:
+        bundler.status === "fulfilled" ? bundlerConfiguredFrom(bundler.value) : undefined,
+      deviceAddress:
+        deviceKey.status === "fulfilled" ? deviceAddressFrom(deviceKey.value) : undefined,
+      arweaveExists: arweave.status === "fulfilled" ? arweave.value : undefined,
+    });
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    // Cada leitura recebe um número; só a mais recente vale (uma leitura
-    // antiga e lenta não pode sobrescrever a nova).
-    let latest = 0;
-
-    async function load() {
-      const current = ++latest;
-      const [bundler, deviceKey, arweave] = await Promise.allSettled([
-        invoke<{ api_key: string; network: string } | null>("get_bundler_config"),
-        invoke<string | null>("device_key_address"),
-        invoke<boolean>("arweave_wallet_exists"),
-      ]);
-      if (cancelled || current !== latest) return;
-      setReads({
-        bundlerConfigured:
-          bundler.status === "fulfilled" ? bundlerConfiguredFrom(bundler.value) : undefined,
-        deviceAddress:
-          deviceKey.status === "fulfilled" ? deviceAddressFrom(deviceKey.value) : undefined,
-        arweaveExists: arweave.status === "fulfilled" ? arweave.value : undefined,
-      });
-    }
-
+    mounted.current = true;
     void load();
-    const onFocus = () => void load();
-    window.addEventListener("focus", onFocus);
     return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onFocus);
+      mounted.current = false;
     };
-  }, []);
+  }, [load]);
 
   const deviceAddress = reads?.deviceAddress;
 
@@ -84,14 +99,29 @@ export function SetupChecklist() {
     query: { enabled: !!deviceAddress },
   });
 
-  // Ao voltar o foco, refaz também a leitura on-chain (só com endereço: sem
-  // ele a query está desabilitada e não há o que refazer).
+  // Foco da janela: relê, no máximo uma vez por intervalo. O `refetch` só
+  // existe com endereço: sem ele a query está desabilitada e refazê-la leria
+  // `isDeviceActive(undefined)`.
   useEffect(() => {
-    if (!deviceAddress) return;
-    const onFocus = () => void refetch();
+    const onFocus = () => {
+      if (Date.now() - lastReadStartedAt.current < FOCUS_REFRESH_MIN_MS) return;
+      void load();
+      if (deviceAddress) void refetch();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [deviceAddress, refetch]);
+  }, [load, deviceAddress, refetch]);
+
+  // `refreshToken` mudou: ação explícita, não passa pelo intervalo. No
+  // primeiro render o valor guardado é o próprio, então não relê (o mount já
+  // leu).
+  const lastToken = useRef(refreshToken);
+  useEffect(() => {
+    if (lastToken.current === refreshToken) return;
+    lastToken.current = refreshToken;
+    void load();
+    if (deviceAddress) void refetch();
+  }, [refreshToken, load, deviceAddress, refetch]);
 
   // Enquanto as leituras locais não terminam, não mostra nada (evita o card
   // piscar com passos que ainda serão confirmados como feitos).
