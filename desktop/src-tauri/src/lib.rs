@@ -1083,7 +1083,7 @@ pub(crate) fn sign_personal_message_raw(
     priv_bytes: &[u8],
     message: &str,
 ) -> Result<String, String> {
-    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
+    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
 
     // Ethereum personal_sign format: keccak256("\x19Ethereum Signed Message:\n{len}{message}")
     // Matches what viem's recoverMessageAddress() expects on the server side.
