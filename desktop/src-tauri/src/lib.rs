@@ -320,7 +320,7 @@ fn device_key_address() -> Result<Option<String>, String> {
 /// endereço. Função pura, testável sem tocar o keyring.
 fn address_of_optional(priv_hex: Option<String>) -> Result<Option<String>, String> {
     match priv_hex {
-        None => Ok(None),
+        None => Ok(Some(String::new())),
         Some(hex) => device_address_from_priv_hex(&hex).map(Some),
     }
 }
