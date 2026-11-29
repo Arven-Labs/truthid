@@ -91,7 +91,8 @@ fn atomic_tmp_path(path: &Path) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    path.with_file_name(format!(".{name}.{}.{nanos}.{n}.tmp", std::process::id()))
+    let _ = nanos;
+    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
 }
 
 /// Grava `data` em `path` sem deixar o arquivo truncado se o processo morrer
