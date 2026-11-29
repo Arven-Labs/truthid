@@ -76,6 +76,9 @@ fn secret_storage_fallback_active() -> bool {
 /// é uma chave AES-256 de 32 bytes usada apenas para cifrar o vault — nunca
 /// para assinar nada. Isolamento por propósito: mudar `info` geraria uma chave
 /// completamente diferente, mesmo com o mesmo device.
+///
+/// Devolve `Err` se a chave do device não tiver 32 bytes (inclusive vazia):
+/// com IKM vazio o HKDF derivaria uma chave constante e pública (P108).
 pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
     let priv_hex = get_device_key_hex()?;
     let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
@@ -2028,32 +2031,23 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         );
     }
 
-    // Chave constante que o código antigo derivava com IKM vazio (mesmo
-    // cálculo independente do teste acima, com IKM = bytes vazios): qualquer
-    // um que leia o código a calcula, então um `device.key` vazio não pode
-    // gerar a chave do vault. Valor lido do cálculo em Python, não do Rust.
-    const LEGACY_KEY_FROM_EMPTY_IKM: &str =
-        "bb2ef89591c4230675278ca1a5a514b4c5baf0ebf6c9e8b97b048a88759d94f0";
-
     #[test]
     fn legacy_vault_key_from_device_priv_rejects_empty_key() {
         assert!(
             legacy_vault_key_from_device_priv(&[]).is_err(),
-            "IKM vazio não pode derivar a chave constante {LEGACY_KEY_FROM_EMPTY_IKM}"
+            "IKM vazio não pode derivar uma chave (o código antigo derivava uma chave constante e pública)"
         );
     }
 
+    // Coleta todos os tamanhos aceitos por engano (em vez de parar no
+    // primeiro). 64 = o hex de 32 bytes passado sem decodificar.
     #[test]
     fn legacy_vault_key_from_device_priv_rejects_wrong_length_keys() {
-        let known = hex::decode(KNOWN_PRIV_HEX).unwrap();
-        for len in [16usize, 31, 33] {
-            let mut ikm = known.clone();
-            ikm.resize(len, 0x11);
-            assert!(
-                legacy_vault_key_from_device_priv(&ikm).is_err(),
-                "chave de {len} bytes tem que ser recusada"
-            );
-        }
+        let aceitos: Vec<usize> = [0usize, 1, 16, 31, 33, 64]
+            .into_iter()
+            .filter(|&len| legacy_vault_key_from_device_priv(&vec![0x11; len]).is_ok())
+            .collect();
+        assert!(aceitos.is_empty(), "tamanhos aceitos por engano: {aceitos:?}");
     }
 
     // 32 bytes de zeros: o HKDF não rejeita e esta função não valida a curva
@@ -2064,12 +2058,14 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(legacy_vault_key_from_device_priv(&[0u8; 32]).is_ok());
     }
 
-    // A mensagem de erro não pode carregar byte da chave, só o tamanho.
+    // A mensagem de erro não pode carregar byte da chave, só o tamanho: a
+    // mensagem inteira é fixada (pega prefixo ou `{:?}` da chave) e o hex da
+    // chave também é negado.
     #[test]
     fn legacy_vault_key_from_device_priv_error_does_not_leak_key_bytes() {
         let ikm = hex::decode(KNOWN_PRIV_HEX).unwrap()[..31].to_vec();
         let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
+        assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
-        assert!(err.contains("31"), "mensagem deve dizer o tamanho: {err}");
     }
 }
