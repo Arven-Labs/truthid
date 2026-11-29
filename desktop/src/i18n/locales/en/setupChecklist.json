@@ -2,17 +2,13 @@
   "title": "First steps",
   "intro": "Some things are not set up yet. Each step below says where to fix it.",
   "steps": {
-    "keyring": {
-      "title": "Secure key storage (OS keyring)",
-      "where": "Fix the operating system keyring (Credential Manager on Windows, Secret Service on Linux) and restart TruthID."
-    },
     "pimlico": {
       "title": "Transaction bundler (Pimlico)",
       "where": "Open Settings (the ⚙ button in the top bar) ▸ Transactions (Pimlico) and enter your API key."
     },
     "device": {
       "title": "Register this desktop as a device",
-      "where": "Go to the Devices tab ▸ This desktop and click “Register this desktop”."
+      "where": "This desktop is not registered yet, or its key was not found. Go to the Devices tab ▸ This desktop and click “Register this desktop”."
     },
     "arweave": {
       "title": "Arweave wallet",
