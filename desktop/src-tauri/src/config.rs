@@ -84,12 +84,40 @@ pub(crate) fn read_text(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-/// Lê e desserializa um arquivo JSON. Retorna `T::default()` se o arquivo
-/// não existir ou estiver vazio/inválido — mesmo comportamento dos
-/// `unwrap_or_default` existentes em cada call site original.
-pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    let raw = std::fs::read_to_string(path).unwrap_or_default();
-    serde_json::from_str(&raw).unwrap_or_default()
+/// Lê e desserializa um arquivo JSON. Arquivo ausente ou vazio (só espaços
+/// também) vira `Ok(T::default())`; erro de I/O que não seja "não existe"
+/// (permissão, caminho que é diretório, texto que não é UTF-8) e JSON
+/// inválido viram `Err`, pra o chamador não confundir "ilegível" com
+/// "nunca configurado" e sobrescrever ou ignorar dados do usuário.
+///
+/// A mensagem de erro nunca traz o conteúdo do arquivo (pode ter segredo,
+/// ex.: a `api_key` do bundler): só o nome do arquivo e a categoria do erro.
+/// Do `serde_json::Error` usa só categoria, linha e coluna, e não o
+/// `Display`, que nos erros de tipo ecoa o valor lido (`invalid type:
+/// string "..."`).
+pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
+    path: &Path,
+) -> Result<T, String> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "arquivo".to_string());
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => return Err(format!("não foi possível ler {name} ({})", e.kind())),
+    };
+    if raw.trim().is_empty() {
+        return Ok(T::default());
+    }
+    serde_json::from_str(&raw).map_err(|e| {
+        format!(
+            "{name} não é um JSON válido ({:?}, linha {}, coluna {})",
+            e.classify(),
+            e.line(),
+            e.column()
+        )
+    })
 }
 
 /// Serializa um valor como JSON pretty-printed e salva no arquivo.

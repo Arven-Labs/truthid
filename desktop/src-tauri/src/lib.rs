@@ -867,7 +867,7 @@ fn vault_pending_changes() -> Result<u64, String> {
 /// assinar/enviar UserOperations via device key.
 #[tauri::command]
 fn get_bundler_config() -> Result<bundler::BundlerConfig, String> {
-    Ok(bundler::load_config())
+    bundler::load_config()
 }
 
 /// Salva a config do bundler Pimlico.
