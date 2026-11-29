@@ -350,7 +350,7 @@ fn read_device_key_hex(
     match crate::config::get_keyring_or_file(service, account, path)? {
         None => Ok(None),
         Some(hex) if hex.is_empty() => {
-            Err("device key file exists but is empty".to_string())
+            Ok(None)
         }
         Some(hex) => Ok(Some(hex)),
     }
