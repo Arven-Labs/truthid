@@ -150,9 +150,12 @@ fn write_via_tmp(
     let _ = secret;
     let mut file = options.open(tmp).map_err(|e| e.to_string())?;
     // A partir daqui o temporário é nosso: qualquer falha o apaga.
-    let result = (|| -> Result<(), String> {
+    let result = (move || -> Result<(), String> {
         file.write_all(data).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
+        // Fecha o arquivo antes do rename (no Windows renomear um arquivo
+        // ainda aberto pode falhar).
+        drop(file);
         before_rename(tmp);
         std::fs::rename(tmp, path).map_err(|e| e.to_string())?;
         // Persiste a entrada do diretório: sem isso, depois de uma queda de
