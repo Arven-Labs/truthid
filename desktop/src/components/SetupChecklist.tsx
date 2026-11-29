@@ -122,7 +122,7 @@ export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
       if (deviceAddress) void refetch();
     };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {};
   }, [load, deviceAddress, refetch]);
 
   // `refreshToken` mudou: ação explícita, não passa pelo intervalo. No
