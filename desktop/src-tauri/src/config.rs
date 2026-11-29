@@ -75,7 +75,11 @@ pub(crate) fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), String> 
 
 /// Nome do temporário de `write_file_atomic`: no mesmo diretório do destino
 /// (o `rename` só é atômico dentro do mesmo sistema de arquivos), oculto, com
-/// o pid e um contador, para duas gravações do mesmo caminho não colidirem.
+/// o pid, a hora e um contador, para duas gravações do mesmo caminho não
+/// colidirem, nem entre threads, nem entre processos, nem depois de um
+/// reinício com o mesmo pid (em contêiner o pid costuma ser 1 e o contador
+/// recomeça em 0: sem a hora, a primeira gravação bateria no temporário que um
+/// crash anterior deixou).
 fn atomic_tmp_path(path: &Path) -> PathBuf {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path
@@ -83,11 +87,20 @@ fn atomic_tmp_path(path: &Path) -> PathBuf {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".to_string());
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    path.with_file_name(format!(".{name}.{}.{nanos}.{n}.tmp", std::process::id()))
 }
 
 /// Grava `data` em `path` sem deixar o arquivo truncado se o processo morrer
-/// no meio (P113). `secret` grava com permissão 0o600 no Unix.
+/// no meio (P113). `secret` grava com permissão 0o600 no Unix, já na criação;
+/// com `secret = false` o arquivo novo sai com a permissão padrão (a de um
+/// destino que já existia não é preservada: o `rename` troca o arquivo).
+/// Um link simbólico no destino é substituído por um arquivo comum, em vez de
+/// ter o alvo regravado. Se o processo morrer entre criar e renomear, sobra um
+/// `.<nome>.….tmp` (que não aparece em `plaintext_fallback_in_use`).
 pub(crate) fn write_file_atomic(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
     write_file_atomic_with(path, data, secret, |_| {})
 }
@@ -102,37 +115,62 @@ fn write_file_atomic_with(
     secret: bool,
     before_rename: impl FnOnce(&Path),
 ) -> Result<(), String> {
-    use std::io::Write;
-
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let tmp = atomic_tmp_path(path);
-    // Qualquer falha depois de criar o temporário apaga o temporário. As
-    // mensagens vêm do SO e não trazem o conteúdo gravado.
-    let result = (|| -> Result<(), String> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        // 0o600 já na criação: não há instante em que o segredo exista com a
-        // permissão padrão (um `chmod` depois da escrita deixaria essa janela).
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            if secret {
-                options.mode(0o600);
-            }
+    write_via_tmp(path, &atomic_tmp_path(path), data, secret, before_rename)
+}
+
+/// Grava em `tmp` (criado com `create_new`, nunca sobre um arquivo que já
+/// exista) e faz o `rename` para `path`. Só apaga `tmp` se foi ele que o
+/// criou: se o `create_new` falha porque o nome já existe, o arquivo é de
+/// outro e fica como está. As mensagens de erro vêm do SO e não trazem o
+/// conteúdo gravado.
+fn write_via_tmp(
+    path: &Path,
+    tmp: &Path,
+    data: &[u8],
+    secret: bool,
+    before_rename: impl FnOnce(&Path),
+) -> Result<(), String> {
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // 0o600 já na criação: não há instante em que o segredo exista com a
+    // permissão padrão (um `chmod` depois da escrita deixaria essa janela).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if secret {
+            options.mode(0o600);
         }
-        #[cfg(not(unix))]
-        let _ = secret;
-        let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(unix))]
+    let _ = secret;
+    let mut file = options.open(tmp).map_err(|e| e.to_string())?;
+    // A partir daqui o temporário é nosso: qualquer falha o apaga.
+    let result = (|| -> Result<(), String> {
         file.write_all(data).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
-        drop(file);
-        before_rename(&tmp);
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+        before_rename(tmp);
+        std::fs::rename(tmp, path).map_err(|e| e.to_string())?;
+        // Persiste a entrada do diretório: sem isso, depois de uma queda de
+        // energia um arquivo recém-criado (device.key) pode não existir, e o
+        // app geraria outra chave. Falhar aqui não desfaz a gravação.
+        #[cfg(unix)]
+        {
+            if let Some(dir) = path
+                .parent()
+                .and_then(|parent| std::fs::File::open(parent).ok())
+            {
+                let _ = dir.sync_all();
+            }
+        }
+        Ok(())
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp);
     }
     result
 }
@@ -424,8 +462,9 @@ mod tests {
             .collect()
     }
 
-    // O destino é um diretório não vazio: o `rename` do temporário por cima
-    // dele falha. Devolve o diretório do teste, o destino e o erro.
+    // O destino é um diretório (com um arquivo dentro, para conferir que
+    // nada dele é tocado): o `rename` de um arquivo por cima de um diretório
+    // falha. Devolve o diretório do teste, o destino e o erro.
     fn failing_atomic_write(label: &str, data: &[u8]) -> (PathBuf, PathBuf, String) {
         let dir = atomic_test_dir(label);
         let target = dir.join("target");
@@ -499,6 +538,43 @@ mod tests {
 
         assert_eq!(stray_tmp_files(&dir), Vec::<String>::new());
         assert_eq!(std::fs::read(target.join("marker")).unwrap(), b"intacto");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Revisão do #86 (I-1): se o nome do temporário já existe (sobra de um
+    // crash com o mesmo pid, outro processo no mesmo volume), o `create_new`
+    // falha e o arquivo que está lá não é nosso: não pode ser apagado.
+    #[test]
+    fn write_via_tmp_does_not_delete_a_tmp_it_did_not_create() {
+        let dir = atomic_test_dir("foreign-tmp");
+        let path = dir.join("f.bin");
+        let foreign = dir.join(".f.bin.tmp-de-outro");
+        std::fs::write(&foreign, b"de outro").unwrap();
+
+        let result = write_via_tmp(&path, &foreign, b"novo", false, |_| {});
+
+        assert!(result.is_err(), "o temporário já existia: deve recusar");
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"de outro");
+        assert!(!path.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Revisão do #86: um destino que já existia com permissão larga sai 0600
+    // (o rename troca o arquivo; antes o chmod fazia o mesmo no lugar).
+    #[test]
+    #[cfg(unix)]
+    fn write_secret_file_narrows_an_existing_world_readable_target() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = atomic_test_dir("narrow");
+        let path = dir.join("device.key");
+        std::fs::write(&path, b"antigo").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        write_secret_file(&path, b"novo").unwrap();
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&path).unwrap(), b"novo");
         std::fs::remove_dir_all(&dir).ok();
     }
 
