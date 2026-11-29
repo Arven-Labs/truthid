@@ -1,0 +1,45 @@
+name: Desktop tests
+
+# Roda em PR que toca o frontend do Desktop (ou este workflow) e sob demanda.
+# Não roda em push na main nem em tag: o build de release é do build.yml.
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: desktop
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # --legacy-peer-deps igual ao build.yml: o wagmi pede TypeScript >=5.9.3
+      # e o projeto usa 5.8.3 (ver project/SESSIONS.md).
+      - name: npm install
+        run: npm ci --legacy-peer-deps
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Vitest
+        run: npx vitest run
