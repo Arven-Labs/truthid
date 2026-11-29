@@ -267,6 +267,12 @@ fn get_or_create_device_key() -> Result<String, String> {
 /// e testável com uma chave conhecida.
 fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
+    // `.as_slice().into()` panica se o tamanho não for 32; um `device.key`
+    // truncado ou corrompido virava panic em vez de `Err`. Única mudança de
+    // comportamento da extração: o que antes panicava agora devolve `Err`.
+    if priv_bytes.len() != 32 {
+        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
+    }
     let signing_key =
         SigningKey::from_bytes(priv_bytes.as_slice().into()).map_err(|e| e.to_string())?;
 
@@ -308,22 +314,24 @@ fn device_key_hex_if_exists() -> Result<Option<String>, String> {
 /// Núcleo de `device_key_hex_if_exists` com serviço, conta e caminho
 /// injetados, pra os testes não tocarem a entrada real do keyring de quem os
 /// roda.
-// ESQUELETO (prova de controle): comportamento ANTIGO, igual a
-// `get_device_key_hex`: gera e grava a chave quando ela não existe. A
-// implementação correta vem no commit seguinte.
+///
+/// Devolve `Ok(None)` se não há chave em lugar nenhum, e nunca gera nem grava
+/// uma. Um arquivo de fallback que existe mas está vazio (ou só espaços) é
+/// `Err`, não `None`: `get_keyring_or_file` devolve `Some("")` nesse caso
+/// (`config.rs:157-164`) e `get_device_key_hex` o trata como chave presente (não
+/// gera), então dizer "sem chave, será criada" seria falso.
 fn read_device_key_hex(
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
-    if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
-        return Ok(Some(hex));
+    match crate::config::get_keyring_or_file(service, account, path)? {
+        None => Ok(None),
+        Some(hex) if hex.trim().is_empty() => {
+            Err("device key file exists but is empty".to_string())
+        }
+        Some(hex) => Ok(Some(hex)),
     }
-
-    let signing_key = SigningKey::random(&mut OsRng);
-    let hex = hex::encode(signing_key.to_bytes());
-    crate::config::set_keyring_or_file(service, account, path, &hex)?;
-    Ok(Some(hex))
 }
 
 /// Assina um hash de 32 bytes já pronto com o prefixo EIP-191 personal_sign
@@ -1914,8 +1922,9 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // panica (em vez de devolver `Err`) se a chave não tem 32 bytes; um
     // `device.key` truncado ou corrompido derrubaria o comando. 31 bytes
     // também tem que falhar: `SigningKey::from_slice` aceitaria com
-    // zero-padding (ver `local_wallet.rs:201-207`) e daria um endereço de uma
-    // chave que o resto do código (`sign_eip191_hash_raw`) rejeita.
+    // zero-padding (ver `local_wallet.rs:201-207`) e daria o endereço de uma
+    // chave com a qual `sign_eip191_hash_raw` (que usa `from_bytes`, exige 32
+    // bytes) não assina.
     #[test]
     fn device_address_from_priv_hex_rejects_wrong_length_without_panicking() {
         assert!(device_address_from_priv_hex(&"11".repeat(16)).is_err());
