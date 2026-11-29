@@ -79,10 +79,28 @@ fn get_or_create_device_key_hex_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
-    let _guard = lock_device_key();
-    if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
+    get_or_create_device_key_hex_with(service, account, path, || {})
+}
+
+/// Miolo de `get_or_create_device_key_hex_at`. `after_read` roda depois que a
+/// leitura devolveu "sem chave" e antes de gerar a nova: é a costura que
+/// deixa um teste observar se o lock ainda está preso nesse ponto. Em produção
+/// é `|| {}`.
+fn get_or_create_device_key_hex_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<String, String> {
+    let guard = lock_device_key();
+    let existing = crate::config::get_keyring_or_file(service, account, path)?;
+    // Esqueleto do commit só-de-teste: solta o lock logo após a leitura (o
+    // comportamento "ruim" que o teste novo tem de derrubar).
+    drop(guard);
+    if let Some(hex) = existing {
         return Ok(hex);
     }
+    after_read();
 
     // Gera nova chave secp256k1
     let signing_key = SigningKey::random(&mut OsRng);
@@ -2014,6 +2032,42 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             read_device_key_hex(&service, ACCOUNT, &path)
         });
         assert_eq!(out, Ok(Some(KNOWN_PRIV_HEX.to_string())));
+    }
+
+    // O guard tem de cobrir "ler -> gerar -> gravar", não só a entrada: o
+    // `after_read` roda depois da leitura devolver `None` e antes de gerar, e
+    // observa o lock da mesma thread. O `Mutex` do std não é reentrante, então
+    // `try_lock` com o guard preso dá `WouldBlock` sem travar. Conferido por
+    // `WouldBlock` (e não `is_err`): um mutex envenenado também dá `Err`.
+    // Outros testes deste módulo seguram o mesmo lock por instantes (os de
+    // espera, por 300 ms) e dariam `WouldBlock` mesmo com o nosso guard solto;
+    // por isso o hook tenta por até 500 ms e só conclui "preso por nós" se o
+    // lock nunca ficar livre (se o nosso guard foi solto, ele fica livre assim
+    // que os outros soltam). `observed` começa `None`: se o hook não rodar, o
+    // teste falha.
+    #[test]
+    fn get_or_create_device_key_hex_keeps_the_lock_between_read_and_write() {
+        let fx = DeviceKeyFixture::new("lockspan");
+        let mut observed = None;
+        let out = get_or_create_device_key_hex_with(&fx.service, ACCOUNT, &fx.path(), || {
+            let lock_was_free = (0..50).any(|_| {
+                let held = matches!(
+                    DEVICE_KEY_MUTEX.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                );
+                if held {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                !held
+            });
+            observed = Some(!lock_was_free);
+        });
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_read` não rodou, ou o lock já estava solto depois da leitura"
+        );
+        assert_eq!(out.unwrap().len(), 64);
     }
 
     // Teste de resultado, não de prova: pode passar mesmo sem o lock (a corrida
