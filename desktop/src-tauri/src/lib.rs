@@ -97,7 +97,7 @@ fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], Stri
     if priv_bytes.len() != 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
     }
-    let hk = Hkdf::<Sha256>::new(Some(b"TruthID"), priv_bytes);
+    let hk = Hkdf::<Sha256>::new(Some(b"Truthid"), priv_bytes);
     let mut okm = [0u8; 32];
     hk.expand(b"vault-key-v1", &mut okm)
         .map_err(|_| "HKDF expand failed".to_string())?;
