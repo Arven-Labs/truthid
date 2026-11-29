@@ -278,20 +278,27 @@ fn get_or_create_device_key() -> Result<String, String> {
     device_address_from_priv_hex(&priv_hex)
 }
 
+/// Monta a `SigningKey` a partir dos bytes da chave privada do device.
+///
+/// `SigningKey::from_bytes(x.into())` panica (generic-array) quando `x` não
+/// tem 32 bytes; um `device.key` truncado ou corrompido virava panic em vez de
+/// `Err`. Esta função recusa o tamanho errado antes. A mensagem de erro traz
+/// só o tamanho, nunca bytes da chave. Para 32 bytes o resultado é o mesmo de
+/// antes.
+fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> {
+    if priv_bytes.len() != 32 {
+        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
+    }
+    SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())
+}
+
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
 /// secp256k1 em hex. Função pura (sem I/O de keyring), extraída de
 /// `get_or_create_device_key` pra ser compartilhada com `device_key_address`
 /// e testável com uma chave conhecida.
 fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
-    // `.as_slice().into()` panica se o tamanho não for 32; um `device.key`
-    // truncado ou corrompido virava panic em vez de `Err`. Única mudança de
-    // comportamento da extração: o que antes panicava agora devolve `Err`.
-    if priv_bytes.len() != 32 {
-        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
-    }
-    let signing_key =
-        SigningKey::from_bytes(priv_bytes.as_slice().into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(&priv_bytes)?;
 
     // Chave pública não-comprimida: 0x04 + X (32 bytes) + Y (32 bytes) = 65 bytes
     let pub_point = signing_key.verifying_key().to_encoded_point(false);
@@ -388,7 +395,7 @@ fn sign_eip191_hash_raw(
     if hash_bytes.len() != 32 {
         return Err(format!("hash must be 32 bytes, got {}", hash_bytes.len()));
     }
-    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
 
     let prefix = b"\x19Ethereum Signed Message:\n32";
     let mut msg = Vec::with_capacity(prefix.len() + 32);
@@ -648,8 +655,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
     let ciphertext = &blob[45..];
 
     let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-    let device_priv = SigningKey::from_bytes(priv_bytes.as_slice().into())
-        .map_err(|e| e.to_string())?;
+    let device_priv = signing_key_from_priv_bytes(&priv_bytes)?;
 
     let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).map_err(|e| e.to_string())?;
     let ephemeral_pub = PublicKey::from_encoded_point(&point)
@@ -1077,7 +1083,7 @@ pub(crate) fn sign_personal_message_raw(
     priv_bytes: &[u8],
     message: &str,
 ) -> Result<String, String> {
-    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
 
     // Ethereum personal_sign format: keccak256("\x19Ethereum Signed Message:\n{len}{message}")
     // Matches what viem's recoverMessageAddress() expects on the server side.
