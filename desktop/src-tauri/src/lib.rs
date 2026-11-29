@@ -655,7 +655,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
     let ciphertext = &blob[45..];
 
     let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-    let device_priv = signing_key_from_priv_bytes(&priv_bytes)?;
+    let device_priv = SigningKey::from_bytes(priv_bytes.as_slice().into()).map_err(|e| e.to_string())?;
 
     let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).map_err(|e| e.to_string())?;
     let ephemeral_pub = PublicKey::from_encoded_point(&point)
