@@ -258,8 +258,15 @@ fn derive_vault_key_from_wallet(r: String, s: String, v: u8) -> Result<(), Strin
 #[tauri::command]
 fn get_or_create_device_key() -> Result<String, String> {
     let priv_hex = get_device_key_hex()?;
+    device_address_from_priv_hex(&priv_hex)
+}
 
-    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+/// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
+/// secp256k1 em hex. Função pura (sem I/O de keyring), extraída de
+/// `get_or_create_device_key` pra ser compartilhada com `device_key_address`
+/// e testável com uma chave conhecida.
+fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
+    let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
     let signing_key =
         SigningKey::from_bytes(priv_bytes.as_slice().into()).map_err(|e| e.to_string())?;
 
@@ -272,6 +279,51 @@ fn get_or_create_device_key() -> Result<String, String> {
     let address = format!("0x{}", hex::encode(&hash[12..]));
 
     Ok(address)
+}
+
+/// Retorna o endereço Ethereum do device deste desktop, ou `None` se o device
+/// ainda não tem chave.
+///
+/// "Só leitura" aqui significa "não gera chave": diferente de
+/// `get_or_create_device_key`, este comando nunca cria nem persiste uma chave
+/// nova. Não é "sem efeito colateral algum": a leitura passa por
+/// `config::get_keyring_or_file`, que, se achar a chave no arquivo de fallback
+/// e o keyring do SO voltou a funcionar, MIGRA o arquivo pro keyring e apaga o
+/// arquivo (`config.rs:157-163`, `migrate_file_to_keyring`). Essa migração é
+/// herdada de `get_device_key_hex` e é a mesma que qualquer outra leitura da
+/// chave já faz.
+#[tauri::command]
+fn device_key_address() -> Result<Option<String>, String> {
+    device_key_hex_if_exists()?
+        .map(|priv_hex| device_address_from_priv_hex(&priv_hex))
+        .transpose()
+}
+
+/// Lê a chave privada do device sem gerá-la (ver `device_key_address`).
+fn device_key_hex_if_exists() -> Result<Option<String>, String> {
+    let path = fallback_key_path()?;
+    read_device_key_hex(SERVICE, ACCOUNT, &path)
+}
+
+/// Núcleo de `device_key_hex_if_exists` com serviço, conta e caminho
+/// injetados, pra os testes não tocarem a entrada real do keyring de quem os
+/// roda.
+// ESQUELETO (prova de controle): comportamento ANTIGO, igual a
+// `get_device_key_hex`: gera e grava a chave quando ela não existe. A
+// implementação correta vem no commit seguinte.
+fn read_device_key_hex(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<Option<String>, String> {
+    if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
+        return Ok(Some(hex));
+    }
+
+    let signing_key = SigningKey::random(&mut OsRng);
+    let hex = hex::encode(signing_key.to_bytes());
+    crate::config::set_keyring_or_file(service, account, path, &hex)?;
+    Ok(Some(hex))
 }
 
 /// Assina um hash de 32 bytes já pronto com o prefixo EIP-191 personal_sign
@@ -1339,6 +1391,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             secret_storage_fallback_active,
             get_or_create_device_key,
+            device_key_address,
             sign_challenge,
             sign_session_hash,
             sign_user_op_hash,
@@ -1713,5 +1766,166 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn local_wallet_keys_conflict_propagates_malformed_hex_error() {
         let key_a = "11".repeat(32);
         assert!(local_wallet_keys_conflict("not_hex", &key_a).is_err());
+    }
+
+    // Chave #0 padrão do Anvil/Hardhat (pública, sem fundos reais) e o
+    // endereço dela, lidos de `local_wallet.rs:188-189` (mesmo vetor de
+    // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`, acima).
+    // O endereço é de fonte externa ao código derivador (documentação do
+    // Hardhat/Anvil), não calculado por `device_address_from_priv_hex`.
+    const KNOWN_PRIV_HEX: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+    const KNOWN_ADDRESS: &str = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+    // Ambiente isolado pros testes de `read_device_key_hex`: serviço de
+    // keyring único e diretório temporário único, pra nunca tocar a entrada
+    // real ("truthid"/"device-private-key") nem `~/.truthid/device.key` de quem
+    // roda os testes. O `Drop` limpa mesmo se uma asserção falhar. Só usa
+    // std: o nome único vem de pid + relógio.
+    struct DeviceKeyFixture {
+        service: String,
+        dir: std::path::PathBuf,
+    }
+
+    impl DeviceKeyFixture {
+        fn new(label: &str) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let unique = format!("{label}-{}-{nanos}", std::process::id());
+            let dir = std::env::temp_dir().join(format!("truthid_device_key_{unique}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self {
+                service: format!("truthid-test-{unique}"),
+                dir,
+            }
+        }
+
+        fn path(&self) -> std::path::PathBuf {
+            self.dir.join("device.key")
+        }
+
+        fn keyring_has_entry(&self) -> bool {
+            Entry::new(&self.service, ACCOUNT).is_ok_and(|e| e.get_password().is_ok())
+        }
+    }
+
+    impl Drop for DeviceKeyFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+            if let Ok(entry) = Entry::new(&self.service, ACCOUNT) {
+                let _ = entry.delete_password();
+            }
+        }
+    }
+
+    #[test]
+    fn read_device_key_hex_returns_none_when_no_key_exists() {
+        let fx = DeviceKeyFixture::new("none");
+        assert_eq!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()), Ok(None));
+    }
+
+    // Limitação: no CI (ubuntu, sem serviço de segredos) o keyring de teste
+    // nunca guarda nada, então `keyring_has_entry` é falso por construção e só
+    // a metade do arquivo prova algo; num desktop com keyring funcionando as
+    // duas metades valem.
+    #[test]
+    fn read_device_key_hex_does_not_create_the_key() {
+        let fx = DeviceKeyFixture::new("nocreate");
+        let _ = read_device_key_hex(&fx.service, ACCOUNT, &fx.path());
+        assert!(!fx.path().exists(), "leitura não pode gravar o arquivo");
+        assert!(!fx.keyring_has_entry(), "leitura não pode gravar no keyring");
+    }
+
+    #[test]
+    fn read_device_key_hex_returns_trimmed_content_of_the_fallback_file() {
+        let fx = DeviceKeyFixture::new("file");
+        std::fs::write(fx.path(), format!("  {KNOWN_PRIV_HEX}\n")).unwrap();
+        assert_eq!(
+            read_device_key_hex(&fx.service, ACCOUNT, &fx.path()),
+            Ok(Some(KNOWN_PRIV_HEX.to_string()))
+        );
+    }
+
+    // Decisão: arquivo existente mas vazio é erro, não "ausente". Um `None`
+    // diria "o device não tem chave, será criada", e isso é falso:
+    // `get_device_key_hex` não gera chave nesse caso (`get_keyring_or_file`
+    // devolve `Some("")`, `config.rs:157-164`), então o próximo
+    // `get_or_create_device_key` também não criaria nada.
+    #[test]
+    fn read_device_key_hex_errors_on_empty_fallback_file() {
+        let fx = DeviceKeyFixture::new("empty");
+        std::fs::write(fx.path(), "").unwrap();
+        assert!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()).is_err());
+    }
+
+    #[test]
+    fn read_device_key_hex_errors_on_whitespace_only_fallback_file_and_leaves_it_alone() {
+        let fx = DeviceKeyFixture::new("blank");
+        std::fs::write(fx.path(), "  \n\t ").unwrap();
+        assert!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()).is_err());
+        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), "  \n\t ");
+    }
+
+    // Encadeia os dois passos de `device_key_address` com caminho injetado
+    // (o comando em si lê o keyring real e não é chamado nos testes).
+    #[test]
+    fn address_of_the_fallback_file_key_matches_known_vector() {
+        let fx = DeviceKeyFixture::new("chain");
+        std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
+        let hex = read_device_key_hex(&fx.service, ACCOUNT, &fx.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(device_address_from_priv_hex(&hex).unwrap(), KNOWN_ADDRESS);
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_matches_known_vector() {
+        assert_eq!(device_address_from_priv_hex(KNOWN_PRIV_HEX).unwrap(), KNOWN_ADDRESS);
+    }
+
+    // `get_or_create_device_key` agora só chama `device_address_from_priv_hex`
+    // (chamada de uma linha, que lê o keyring real e por isso não é testada
+    // aqui). O que o refator podia mudar é a derivação: este teste guarda uma
+    // cópia da derivação inline original (main, `lib.rs`
+    // `get_or_create_device_key`) e exige a mesma saída em chaves aleatórias.
+    #[test]
+    fn device_address_from_priv_hex_matches_the_original_inline_derivation() {
+        for _ in 0..8 {
+            let priv_hex = hex::encode(SigningKey::random(&mut OsRng).to_bytes());
+
+            let priv_bytes = hex::decode(&priv_hex).unwrap();
+            let signing_key = SigningKey::from_bytes(priv_bytes.as_slice().into()).unwrap();
+            let pub_point = signing_key.verifying_key().to_encoded_point(false);
+            let hash = Keccak256::digest(&pub_point.as_bytes()[1..]);
+            let original = format!("0x{}", hex::encode(&hash[12..]));
+
+            assert_eq!(device_address_from_priv_hex(&priv_hex).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_rejects_non_hex() {
+        assert!(device_address_from_priv_hex("not_hex").is_err());
+        assert!(device_address_from_priv_hex(&format!("0x{KNOWN_PRIV_HEX}")).is_err());
+    }
+
+    // Antes desta função a derivação usava `.as_slice().into()` direto, que
+    // panica (em vez de devolver `Err`) se a chave não tem 32 bytes; um
+    // `device.key` truncado ou corrompido derrubaria o comando. 31 bytes
+    // também tem que falhar: `SigningKey::from_slice` aceitaria com
+    // zero-padding (ver `local_wallet.rs:201-207`) e daria um endereço de uma
+    // chave que o resto do código (`sign_eip191_hash_raw`) rejeita.
+    #[test]
+    fn device_address_from_priv_hex_rejects_wrong_length_without_panicking() {
+        assert!(device_address_from_priv_hex(&"11".repeat(16)).is_err());
+        assert!(device_address_from_priv_hex(&"11".repeat(31)).is_err());
+        assert!(device_address_from_priv_hex(&"11".repeat(33)).is_err());
+        assert!(device_address_from_priv_hex("").is_err());
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_rejects_the_zero_key() {
+        assert!(device_address_from_priv_hex(&"00".repeat(32)).is_err());
     }
 }
