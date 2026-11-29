@@ -270,7 +270,7 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     // `.as_slice().into()` panica se o tamanho não for 32; um `device.key`
     // truncado ou corrompido virava panic em vez de `Err`. Única mudança de
     // comportamento da extração: o que antes panicava agora devolve `Err`.
-    if priv_bytes.len() != 32 {
+    if priv_bytes.len() > 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
     }
     let signing_key =
