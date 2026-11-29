@@ -377,8 +377,9 @@ describe("SetupChecklist", () => {
     });
 
     it("ignores a slow older read that finishes after a newer one", async () => {
-      // 1ª leitura do Pimlico fica pendurada e só termina no fim; a 2ª (focus)
-      // responde na hora com a chave já configurada.
+      // 1ª leitura do Pimlico fica pendurada e só termina no fim; a 2ª
+      // (`refreshToken`, ação explícita: o foco não passa com leitura em
+      // andamento) responde na hora com a chave já configurada.
       let finishFirst: (value: unknown) => void = () => {};
       let bundlerCalls = 0;
       invokeMock.mockImplementation((cmd: string) => {
@@ -393,9 +394,10 @@ describe("SetupChecklist", () => {
         return Promise.resolve(responses[cmd]);
       });
 
-      const { container } = render(<SetupChecklist />);
+      const { container, rerender } = render(<SetupChecklist refreshToken={0} />);
       await waitFor(() => expect(bundlerCalls).toBe(1));
-      await focusWindow();
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
       expect(bundlerCalls).toBe(2);
       expect(container.innerHTML).toBe("");
 
