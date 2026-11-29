@@ -2068,4 +2068,97 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
     }
+
+    // P107: `SigningKey::from_bytes(x.into())` panica (generic-array) quando a
+    // chave não tem 32 bytes; um `device.key` truncado ou corrompido virava
+    // panic em vez de `Err`. Os três testes abaixo chamam as funções que já
+    // existiam (`sign_eip191_hash_raw`, `sign_personal_message_raw`,
+    // `decrypt_bytes_for_device`), com tamanhos menores (0, 16, 31) e maior
+    // (33) que 32. Cada tamanho é conferido e as falhas são coletadas para o
+    // fim (não para na primeira). Os vetores de 32 bytes que provam "mesma
+    // saída para chave válida" são os que já existem neste módulo:
+    // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`,
+    // `decrypt_bytes_for_device_round_trips_with_encrypt_bytes_for_device` e
+    // `decrypt_bytes_for_device_decrypts_dart_produced_blob`.
+    const WRONG_LEN_KEY_SIZES: [usize; 4] = [0, 16, 31, 33];
+
+    // Bytes não nulos e diferentes entre si, para o hex da chave não aparecer
+    // por acaso dentro da mensagem de erro.
+    fn wrong_len_key(len: usize) -> Vec<u8> {
+        (0..len).map(|i| 0xA1u8.wrapping_add(i as u8)).collect()
+    }
+
+    // `None` se o resultado é o `Err` esperado (traz `got <len>` e `32`, sem o
+    // hex da chave); `Some(motivo)` caso contrário. O hex vazio (chave de 0
+    // bytes) está contido em qualquer texto, então não entra na checagem de
+    // vazamento.
+    fn wrong_len_key_problem(
+        len: usize,
+        key_hex: &str,
+        result: Result<(), String>,
+    ) -> Option<String> {
+        let err = match result {
+            Ok(()) => return Some(format!("{len} bytes: aceitou a chave")),
+            Err(err) => err,
+        };
+        let mut problems = Vec::new();
+        if !err.contains(&format!("got {len}")) {
+            problems.push("falta `got <len>`");
+        }
+        if !err.contains("32") {
+            problems.push("falta `32`");
+        }
+        if !key_hex.is_empty() && err.contains(key_hex) {
+            problems.push("a mensagem traz o hex da chave");
+        }
+        if problems.is_empty() {
+            None
+        } else {
+            Some(format!("{len} bytes: {} (erro: {err:?})", problems.join("; ")))
+        }
+    }
+
+    #[test]
+    fn sign_eip191_hash_raw_rejects_wrong_length_key_without_panicking() {
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key = wrong_len_key(len);
+                let result = sign_eip191_hash_raw(&key, &[0u8; 32]).map(|_| ());
+                wrong_len_key_problem(len, &hex::encode(&key), result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
+    }
+
+    #[test]
+    fn sign_personal_message_raw_rejects_wrong_length_key_without_panicking() {
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key = wrong_len_key(len);
+                let result = sign_personal_message_raw(&key, "msg").map(|_| ());
+                wrong_len_key_problem(len, &hex::encode(&key), result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
+    }
+
+    // O blob tem 70 bytes (>= 33 + 12 + 16), então passa o `blob too short`; o
+    // conteúdo é qualquer, porque a checagem da chave vem antes da curva.
+    #[test]
+    fn decrypt_bytes_for_device_rejects_wrong_length_key_without_panicking() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let blob_b64 = STANDARD.encode([0x02u8; 70]);
+
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key_hex = hex::encode(wrong_len_key(len));
+                let result = decrypt_bytes_for_device(&blob_b64, &key_hex).map(|_| ());
+                wrong_len_key_problem(len, &key_hex, result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
+    }
 }
