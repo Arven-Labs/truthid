@@ -1,0 +1,22 @@
+{
+  "title": "Primeros pasos",
+  "intro": "Algunas cosas aún no están configuradas. Cada paso de abajo indica dónde resolverlo.",
+  "steps": {
+    "keyring": {
+      "title": "Almacenamiento seguro de claves (llavero del SO)",
+      "where": "Arregla el llavero del sistema operativo (Administrador de credenciales en Windows, Secret Service en Linux) y reinicia TruthID."
+    },
+    "pimlico": {
+      "title": "Bundler de transacciones (Pimlico)",
+      "where": "Abre Configuración (botón ⚙ de la barra superior) ▸ Transacciones (Pimlico) e introduce tu clave de API."
+    },
+    "device": {
+      "title": "Registrar este escritorio como dispositivo",
+      "where": "Ve a la pestaña Devices ▸ Este escritorio y pulsa «Registrar este escritorio»."
+    },
+    "arweave": {
+      "title": "Cartera de Arweave",
+      "where": "Solo hace falta para publicar el Vault; ignórala si no usas el Vault. Ve a Dashboard ▸ Arweave y genera la cartera."
+    }
+  }
+}

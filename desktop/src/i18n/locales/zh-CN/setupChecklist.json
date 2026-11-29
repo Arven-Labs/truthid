@@ -1,0 +1,22 @@
+{
+  "title": "入门步骤",
+  "intro": "有些内容尚未设置。下面每一步都说明了在哪里解决。",
+  "steps": {
+    "keyring": {
+      "title": "安全的密钥存储(系统密钥环)",
+      "where": "请修复系统密钥环(Windows 的凭据管理器、Linux 的 Secret Service),然后重启 TruthID。"
+    },
+    "pimlico": {
+      "title": "交易 bundler (Pimlico)",
+      "where": "打开设置(顶部栏的 ⚙ 按钮)▸ 交易 (Pimlico),填写你的 API 密钥。"
+    },
+    "device": {
+      "title": "将此桌面端注册为设备",
+      "where": "前往 Devices 标签页 ▸ 此桌面端,点击“注册此桌面端”。"
+    },
+    "arweave": {
+      "title": "Arweave 钱包",
+      "where": "仅在发布 Vault 时需要;如果你不使用 Vault,可以忽略。前往 Dashboard ▸ Arweave 并生成钱包。"
+    }
+  }
+}

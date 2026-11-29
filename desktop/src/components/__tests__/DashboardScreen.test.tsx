@@ -15,6 +15,12 @@ vi.mock("../ArweaveDashboard", () => ({
   ArweaveDashboard: () => <div>arweave-view</div>,
 }));
 
+// O card real usa wagmi (`useReadContract`), que exige WagmiProvider: aqui só
+// importa que o DashboardScreen o monte, então entra um marcador no lugar.
+vi.mock("../SetupChecklist", () => ({
+  SetupChecklist: () => <div>setup-checklist</div>,
+}));
+
 import { useIdentity } from "../../contexts/IdentityContext";
 
 describe("DashboardScreen", () => {
@@ -24,6 +30,15 @@ describe("DashboardScreen", () => {
       identityId: 1n,
       smartAccountAddress: "0x3333333333333333333333333333333333333333",
     });
+  });
+
+  it("mounts the first-steps checklist above the view toggle", () => {
+    render(<DashboardScreen />);
+    const checklist = screen.getByText("setup-checklist");
+    const toggle = screen.getByRole("button", { name: "Arweave" });
+    expect(
+      checklist.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("shows the ETH view by default", () => {

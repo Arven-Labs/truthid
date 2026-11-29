@@ -1,0 +1,22 @@
+{
+  "title": "Primeiros passos",
+  "intro": "Algumas coisas ainda não estão configuradas. Cada passo abaixo diz onde resolver.",
+  "steps": {
+    "keyring": {
+      "title": "Guarda segura das chaves (keyring do SO)",
+      "where": "Conserte o keyring do sistema operacional (Gerenciador de Credenciais no Windows, Secret Service no Linux) e reinicie o TruthID."
+    },
+    "pimlico": {
+      "title": "Bundler de transações (Pimlico)",
+      "where": "Abra Configurações (botão ⚙ na barra superior) ▸ Transações (Pimlico) e informe sua chave de API."
+    },
+    "device": {
+      "title": "Registrar este desktop como device",
+      "where": "Vá na aba Devices ▸ Este desktop e clique em “Registrar este desktop”."
+    },
+    "arweave": {
+      "title": "Carteira Arweave",
+      "where": "Necessária só para publicar o Vault; ignore se você não usa o Vault. Vá em Dashboard ▸ Arweave e gere a carteira."
+    }
+  }
+}
