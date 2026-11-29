@@ -1,6 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import "../../i18n";
+import en from "../../i18n/locales/en/setupChecklist.json";
+import ptBR from "../../i18n/locales/pt-BR/setupChecklist.json";
+import es from "../../i18n/locales/es/setupChecklist.json";
+import zhCN from "../../i18n/locales/zh-CN/setupChecklist.json";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -15,7 +19,14 @@ vi.mock("wagmi", () => ({
 import { SetupChecklist } from "../SetupChecklist";
 
 const DEVICE_KEY = "0x1111111111111111111111111111111111111111";
+const OTHER_DEVICE_KEY = "0x2222222222222222222222222222222222222222";
 const REJECT = Symbol("reject");
+// Foco que volta em menos que isso depois do início da última leitura é
+// ignorado (a leitura do device mexe no keyring do SO). Valor do contrato.
+const FOCUS_REFRESH_MIN_MS = 30_000;
+
+// Relógio controlável: `Date.now` é o que o card usa para medir o intervalo.
+let now = 1_000_000;
 
 // Estado "tudo feito": é o caso feliz; cada teste muda só o que quer provar.
 const HAPPY: Record<string, unknown> = {
@@ -32,6 +43,8 @@ let responses: Record<string, unknown> = HAPPY;
 // se a query foi habilitada (como o wagmi real, que só consulta com
 // `enabled`): sem endereço de device, `data` fica indefinido.
 let deviceActive: boolean | undefined = true;
+// Resposta por endereço, quando o teste troca o endereço do device no meio.
+let activeByAddress: Record<string, boolean> = {};
 const refetchMock = vi.fn();
 
 function mockBackend(
@@ -56,17 +69,48 @@ async function settle() {
   });
 }
 
-async function renderSettled() {
-  const view = render(<SetupChecklist />);
+async function renderSettled(refreshToken?: number) {
+  const view = render(<SetupChecklist refreshToken={refreshToken} />);
   await settle();
   return view;
 }
 
-async function focusWindow() {
+// Deixa as promessas e o React assentarem (as respostas dos mocks são imediatas).
+async function flush() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+}
+
+// Avança o relógio e dispara o foco da janela. O padrão (30 s) deixa o foco
+// passar do limite de intervalo; os testes do limite passam outro valor.
+async function focusWindow(afterMs: number = FOCUS_REFRESH_MIN_MS) {
+  now += afterMs;
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 20));
   });
+}
+
+function callsOf(cmd: string): number {
+  return invokeMock.mock.calls.filter((call) => call[0] === cmd).length;
+}
+
+// Promessa que o teste resolve quando quiser (leitura lenta).
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function flatKeys(obj: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(obj).flatMap(([key, value]) =>
+    typeof value === "object" && value !== null
+      ? flatKeys(value as Record<string, unknown>, `${prefix}${key}.`)
+      : [`${prefix}${key}`],
+  );
 }
 
 function pendingSteps(): string[] {
@@ -84,14 +128,23 @@ describe("SetupChecklist", () => {
     invokeMock.mockReset();
     useReadContractMock.mockReset();
     refetchMock.mockReset();
+    now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    activeByAddress = {};
     mockBackend();
     invokeMock.mockImplementation((cmd: string) =>
       responses[cmd] === REJECT ? Promise.reject("boom") : Promise.resolve(responses[cmd]),
     );
-    useReadContractMock.mockImplementation((opts: { query?: { enabled?: boolean } }) => ({
-      data: opts.query?.enabled ? deviceActive : undefined,
-      refetch: refetchMock,
-    }));
+    useReadContractMock.mockImplementation(
+      (opts: { args: [string]; query?: { enabled?: boolean } }) => ({
+        data: opts.query?.enabled ? (activeByAddress[opts.args[0]] ?? deviceActive) : undefined,
+        refetch: refetchMock,
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(Date.now).mockRestore();
   });
 
   it("renders nothing when every step is done", async () => {
@@ -308,14 +361,19 @@ describe("SetupChecklist", () => {
       expect(refetchMock).not.toHaveBeenCalled();
     });
 
-    it("stops listening after unmount", async () => {
+    it("stops listening after unmount (no new reads, no refetch of isDeviceActive)", async () => {
+      // Com endereço de device e a leitura on-chain habilitada, para o
+      // listener do `refetch` existir antes do unmount.
+      mockBackend({}, false);
       const { unmount } = await renderSettled();
+      expect(pendingSteps()).toEqual(["device"]);
       unmount();
       const before = invokeMock.mock.calls.length;
 
       await focusWindow();
 
       expect(invokeMock.mock.calls.length).toBe(before);
+      expect(refetchMock).not.toHaveBeenCalled();
     });
 
     it("ignores a slow older read that finishes after a newer one", async () => {
@@ -348,6 +406,222 @@ describe("SetupChecklist", () => {
 
       expect(pendingSteps()).toEqual([]);
       expect(container.innerHTML).toBe("");
+    });
+
+    it("follows the device address when it changes (active A, then inactive B)", async () => {
+      activeByAddress = { [DEVICE_KEY]: true, [OTHER_DEVICE_KEY]: false };
+      const { container } = await renderSettled();
+      expect(container.innerHTML).toBe("");
+
+      mockBackend({ device_key_address: OTHER_DEVICE_KEY });
+      await focusWindow();
+
+      expect(pendingSteps()).toEqual(["device"]);
+      expect(useReadContractMock).toHaveBeenCalledWith(
+        expect.objectContaining({ args: [OTHER_DEVICE_KEY] }),
+      );
+    });
+
+    it("follows the device address when it changes (inactive B, then active A)", async () => {
+      activeByAddress = { [DEVICE_KEY]: true, [OTHER_DEVICE_KEY]: false };
+      mockBackend({ device_key_address: OTHER_DEVICE_KEY });
+      const { container } = await renderSettled();
+      expect(pendingSteps()).toEqual(["device"]);
+
+      mockBackend({ device_key_address: DEVICE_KEY });
+      await focusWindow();
+
+      expect(pendingSteps()).toEqual([]);
+      expect(container.innerHTML).toBe("");
+    });
+  });
+
+  describe("focus interval (the device read touches the OS keyring)", () => {
+    it("ignores a focus that comes less than 30 s after the last read", async () => {
+      await renderSettled();
+      const before = invokeMock.mock.calls.length;
+      mockBackend({ arweave_wallet_exists: false });
+
+      await focusWindow(FOCUS_REFRESH_MIN_MS - 1);
+
+      expect(invokeMock.mock.calls.length).toBe(before);
+      expect(pendingSteps()).toEqual([]);
+    });
+
+    it("rereads on a focus exactly 30 s after the last read", async () => {
+      await renderSettled();
+      mockBackend({ arweave_wallet_exists: false });
+
+      await focusWindow(FOCUS_REFRESH_MIN_MS);
+
+      expect(pendingSteps()).toEqual(["arweave"]);
+    });
+
+    it("does not refetch isDeviceActive on a focus inside the interval, but does after it", async () => {
+      mockBackend({}, false);
+      await renderSettled();
+
+      await focusWindow(FOCUS_REFRESH_MIN_MS - 1);
+      expect(refetchMock).not.toHaveBeenCalled();
+
+      await focusWindow(1);
+      expect(refetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts from the last read, so an ignored focus does not postpone the next one", async () => {
+      await renderSettled();
+      mockBackend({ arweave_wallet_exists: false });
+
+      await focusWindow(20_000);
+      expect(pendingSteps()).toEqual([]);
+
+      await focusWindow(10_000);
+      expect(pendingSteps()).toEqual(["arweave"]);
+    });
+
+    it("restarts the interval after a read triggered by focus", async () => {
+      await renderSettled();
+      await focusWindow(FOCUS_REFRESH_MIN_MS);
+      const before = invokeMock.mock.calls.length;
+      mockBackend({ arweave_wallet_exists: false });
+
+      await focusWindow(FOCUS_REFRESH_MIN_MS - 1);
+
+      expect(invokeMock.mock.calls.length).toBe(before);
+      expect(pendingSteps()).toEqual([]);
+    });
+  });
+
+  describe("refreshToken (explicit user action, e.g. Settings closed)", () => {
+    it("does not reread on the first render", async () => {
+      mockBackend({}, false);
+      await renderSettled(0);
+      expect(callsOf("get_bundler_config")).toBe(1);
+      expect(callsOf("device_key_address")).toBe(1);
+      expect(callsOf("arweave_wallet_exists")).toBe(1);
+      expect(refetchMock).not.toHaveBeenCalled();
+    });
+
+    it("rereads the local reads and refetches isDeviceActive when it changes", async () => {
+      mockBackend({ get_bundler_config: { api_key: "", network: "base" } }, false);
+      const { container, rerender } = await renderSettled(0);
+      expect(pendingSteps()).toEqual(["pimlico", "device"]);
+
+      mockBackend({ get_bundler_config: { api_key: "pk_x", network: "base" } }, false);
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
+
+      expect(callsOf("get_bundler_config")).toBe(2);
+      expect(callsOf("device_key_address")).toBe(2);
+      expect(callsOf("arweave_wallet_exists")).toBe(2);
+      expect(refetchMock).toHaveBeenCalledTimes(1);
+      expect(pendingSteps()).toEqual(["device"]);
+      expect(container.innerHTML).not.toBe("");
+    });
+
+    it("does not reread when it is rerendered with the same value", async () => {
+      const { rerender } = await renderSettled(2);
+      rerender(<SetupChecklist refreshToken={2} />);
+      await flush();
+      expect(callsOf("get_bundler_config")).toBe(1);
+    });
+
+    it("is not held back by the focus interval", async () => {
+      const { rerender } = await renderSettled(0);
+      mockBackend({ arweave_wallet_exists: false });
+
+      // Mesmo instante da leitura anterior: um foco seria ignorado.
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
+
+      expect(pendingSteps()).toEqual(["arweave"]);
+    });
+
+    it("restarts the focus interval", async () => {
+      const { rerender } = await renderSettled(0);
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
+      const before = invokeMock.mock.calls.length;
+      mockBackend({ arweave_wallet_exists: false });
+
+      await focusWindow(1_000);
+
+      expect(invokeMock.mock.calls.length).toBe(before);
+    });
+
+    it("does not refetch the on-chain read when there is no device key", async () => {
+      mockBackend({ device_key_address: null }, undefined);
+      const { rerender } = await renderSettled(0);
+      rerender(<SetupChecklist refreshToken={1} />);
+      await flush();
+      expect(callsOf("device_key_address")).toBe(2);
+      expect(refetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("values outside the contract are unknown, not pending", () => {
+    it.each([
+      ["api_key null", { api_key: null, network: "base" }],
+      ["api_key a number", { api_key: 123, network: "base" }],
+    ])("get_bundler_config with %s", async (_label, value) => {
+      mockBackend({ get_bundler_config: value, arweave_wallet_exists: false });
+      await renderSettled();
+      expect(pendingSteps()).toEqual(["arweave"]);
+    });
+
+    it.each([
+      ["undefined", undefined],
+      ["an empty string", ""],
+    ])("device_key_address resolving %s", async (_label, value) => {
+      mockBackend({ device_key_address: value, arweave_wallet_exists: false }, false);
+      await renderSettled();
+      expect(pendingSteps()).toEqual(["arweave"]);
+      expect(useReadContractMock).not.toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ enabled: true }) }),
+      );
+    });
+  });
+
+  it("shows nothing, not even the finished steps, until all three local reads finished", async () => {
+    const arweave = deferred<boolean>();
+    mockBackend({
+      get_bundler_config: { api_key: "", network: "base" },
+      device_key_address: null,
+    });
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "arweave_wallet_exists" ? arweave.promise : Promise.resolve(responses[cmd]),
+    );
+
+    const { container } = render(<SetupChecklist />);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("arweave_wallet_exists"));
+    await flush();
+    expect(pendingSteps()).toEqual([]);
+    expect(container.innerHTML).toBe("");
+
+    await act(async () => {
+      arweave.resolve(false);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(pendingSteps()).toEqual(["pimlico", "device", "arweave"]);
+  });
+
+  describe("texts", () => {
+    it("warns, in the device step, to unlock the keyring before registering again", async () => {
+      mockBackend({ device_key_address: null });
+      await renderSettled();
+      expect(screen.getByTestId("setup-step-device")).toHaveTextContent(
+        "unlock the system keyring and reopen the app before registering again",
+      );
+    });
+
+    it("has the same keys, all filled, in the four languages", () => {
+      const reference = flatKeys(en).sort();
+      for (const dict of [ptBR, es, zhCN]) {
+        expect(flatKeys(dict).sort()).toEqual(reference);
+      }
+      for (const dict of [en, ptBR, es, zhCN]) {
+        expect(dict.steps.device.where.length).toBeGreaterThan(0);
+      }
     });
   });
 });
