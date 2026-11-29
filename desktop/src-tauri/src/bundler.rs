@@ -105,8 +105,9 @@ mod tests {
     }
 
     // O erro de EOF do serde_json não traz conteúdo no `Display`; só os erros
-    // de TIPO ecoam o valor lido (`invalid type: string "SEGREDO-123", ...`).
-    // Estes dois casos são os que provam o não-vazamento.
+    // de TIPO ecoam o valor lido (`invalid type: string "SEGREDO-123", ...`),
+    // como no caso da string no topo. No caso do array, o `Display` diz só
+    // `sequence`; ele entra como variante, não como o discriminante.
     #[test]
     fn load_config_from_wrong_top_level_type_does_not_leak_the_key() {
         assert_err_without_secret("top_level_string", r#""SEGREDO-123""#);
