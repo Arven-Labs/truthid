@@ -1,0 +1,18 @@
+{
+  "title": "入门步骤",
+  "intro": "有些内容尚未设置。下面每一步都说明了在哪里解决。",
+  "steps": {
+    "pimlico": {
+      "title": "交易 bundler (Pimlico)",
+      "where": "打开设置(顶部栏的 ⚙ 按钮)▸ 交易 (Pimlico),填写你的 API 密钥。"
+    },
+    "device": {
+      "title": "将此桌面端注册为设备",
+      "where": "此桌面端尚未注册,或未找到它的密钥。如果你之前已注册过此桌面端,请先解锁系统密钥环并重新打开应用,然后再打开 Devices 标签页(打开它可能会创建新密钥)。之后前往 Devices 标签页 ▸ 此桌面端,点击“注册此桌面端”。"
+    },
+    "arweave": {
+      "title": "Arweave 钱包",
+      "where": "仅在发布 Vault 时需要;如果你不使用 Vault,可以忽略。前往 Dashboard ▸ Arweave 并生成钱包。"
+    }
+  }
+}

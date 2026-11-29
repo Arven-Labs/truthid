@@ -1,0 +1,18 @@
+{
+  "title": "Primeiros passos",
+  "intro": "Algumas coisas ainda não estão configuradas. Cada passo abaixo diz onde resolver.",
+  "steps": {
+    "pimlico": {
+      "title": "Bundler de transações (Pimlico)",
+      "where": "Abra Configurações (botão ⚙ na barra superior) ▸ Transações (Pimlico) e informe sua chave de API."
+    },
+    "device": {
+      "title": "Registrar este desktop como device",
+      "where": "Este desktop ainda não está registrado ou sua chave não foi encontrada. Se você já registrou este desktop antes, desbloqueie o chaveiro do sistema e reabra o app antes de abrir a aba Devices (abri-la pode criar uma chave nova). Depois vá na aba Devices ▸ Este desktop e clique em “Registrar este desktop”."
+    },
+    "arweave": {
+      "title": "Carteira Arweave",
+      "where": "Necessária só para publicar o Vault; ignore se você não usa o Vault. Vá em Dashboard ▸ Arweave e gere a carteira."
+    }
+  }
+}

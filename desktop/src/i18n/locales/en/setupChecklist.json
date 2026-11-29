@@ -1,0 +1,18 @@
+{
+  "title": "First steps",
+  "intro": "Some things are not set up yet. Each step below says where to fix it.",
+  "steps": {
+    "pimlico": {
+      "title": "Transaction bundler (Pimlico)",
+      "where": "Open Settings (the ⚙ button in the top bar) ▸ Transactions (Pimlico) and enter your API key."
+    },
+    "device": {
+      "title": "Register this desktop as a device",
+      "where": "This desktop is not registered yet, or its key was not found. If you already registered this desktop before, unlock the system keyring and reopen the app before opening the Devices tab (opening it can create a new key). Then go to the Devices tab ▸ This desktop and click “Register this desktop”."
+    },
+    "arweave": {
+      "title": "Arweave wallet",
+      "where": "Only needed to publish the Vault; skip it if you don't use the Vault. Go to Dashboard ▸ Arweave and generate the wallet."
+    }
+  }
+}

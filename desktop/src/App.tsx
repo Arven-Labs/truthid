@@ -72,6 +72,13 @@ function App() {
   // dono do projeto) mas continuam mexendo nas entradas do vault por baixo
   // dos panos, então o Vault, se estiver montado, precisa saber que mudou.
   const [vaultReloadKey, setVaultReloadKey] = useState(0);
+  // Incrementa quando o modal de Configurações fecha: o card "Primeiros
+  // passos" do Dashboard relê (a pessoa pode ter salvado a chave do Pimlico).
+  const [settingsClosedCount, setSettingsClosedCount] = useState(0);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    setSettingsClosedCount((n) => n + 1);
+  };
   const queryClient = useQueryClient();
 
   const { username: storedUsername, save: saveUsername, clear: clearUsername } = useStoredUsername();
@@ -383,7 +390,7 @@ function App() {
                 </button>
               </nav>
 
-              {activeTab === "dashboard" && <DashboardScreen />}
+              {activeTab === "dashboard" && <DashboardScreen refreshToken={settingsClosedCount} />}
               {activeTab === "devices" && <ManageDevices />}
               {activeTab === "sessions" && <ActiveSessions />}
               {activeTab === "vault" && <VaultManagement key={vaultReloadKey} />}
@@ -391,21 +398,21 @@ function App() {
               {settingsOpen && (
                 <div
                   className="modal-overlay"
-                  onClick={() => !settingsBusy && setSettingsOpen(false)}
+                  onClick={() => !settingsBusy && closeSettings()}
                 >
                   <div className="modal-box modal-box--wide" onClick={(e) => e.stopPropagation()}>
                     <div className="modal-header">
                       <h2 className="modal-title">{t("app.topbar.settings")}</h2>
                       <button
                         className="modal-close"
-                        onClick={() => !settingsBusy && setSettingsOpen(false)}
+                        onClick={() => !settingsBusy && closeSettings()}
                         disabled={settingsBusy}
                       >
                         ✕
                       </button>
                     </div>
                     <Settings
-                      onClose={() => setSettingsOpen(false)}
+                      onClose={closeSettings}
                       onMigrationBusyChange={setSettingsBusy}
                       onVaultChanged={() => setVaultReloadKey((k) => k + 1)}
                       updater={{ checkState, checkError, updateVersion, checkNow }}
