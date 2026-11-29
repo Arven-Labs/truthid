@@ -83,21 +83,17 @@ fn get_or_create_device_key_hex_at(
 }
 
 /// Miolo de `get_or_create_device_key_hex_at`. `after_read` roda depois que a
-/// leitura devolveu "sem chave" e antes de gerar a nova: é a costura que
-/// deixa um teste observar se o lock ainda está preso nesse ponto. Em produção
-/// é `|| {}`.
+/// leitura devolveu "sem chave" e antes de gerar a nova, ainda com o lock
+/// preso: é a costura que deixa um teste observar isso. Em produção é
+/// `|| {}`.
 fn get_or_create_device_key_hex_with(
     service: &str,
     account: &str,
     path: &std::path::Path,
     after_read: impl FnOnce(),
 ) -> Result<String, String> {
-    let guard = lock_device_key();
-    let existing = crate::config::get_keyring_or_file(service, account, path)?;
-    // Esqueleto do commit só-de-teste: solta o lock logo após a leitura (o
-    // comportamento "ruim" que o teste novo tem de derrubar).
-    drop(guard);
-    if let Some(hex) = existing {
+    let _guard = lock_device_key();
+    if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
         return Ok(hex);
     }
     after_read();
@@ -379,7 +375,9 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
 /// - `config::get_keyring_or_file`, se achar a chave no arquivo de fallback,
 ///   tenta MIGRAR o arquivo pro keyring e o apaga: `migrate_file_to_keyring` só
 ///   apaga o arquivo (via `migrate_file_secret`) depois de reler o valor do
-///   keyring e conferir que é idêntico.
+///   keyring e conferir que é idêntico. Essa migração agora espera o lock da
+///   chave do device (`DEVICE_KEY_MUTEX`, neste arquivo), o mesmo de
+///   `get_device_key_hex`.
 ///
 /// Essas duas escritas são herdadas de `get_device_key_hex` e as mesmas que
 /// qualquer outra leitura da chave já faz.
