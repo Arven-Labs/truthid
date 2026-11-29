@@ -70,7 +70,7 @@ pub(crate) fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
 /// no-op — ACL de arquivo é outro mecanismo, fora de escopo; por isso o
 /// fallback é sinalizado ao usuário (`plaintext_fallback_in_use`).
 pub(crate) fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), String> {
-    write_file_atomic(path, data, true)
+    write_file_atomic(path, data, false)
 }
 
 /// Nome do temporário de `write_file_atomic`: no mesmo diretório do destino
