@@ -50,14 +50,58 @@ fn fallback_key_path() -> Result<std::path::PathBuf, String> {
 /// Gera e salva uma nova chave se nenhuma existir.
 pub(crate) fn get_device_key_hex() -> Result<String, String> {
     let path = fallback_key_path()?;
-    if let Some(hex) = crate::config::get_keyring_or_file(SERVICE, ACCOUNT, &path)? {
+    get_or_create_device_key_hex_at(SERVICE, ACCOUNT, &path)
+}
+
+// Mesmo padrão de LOCAL_WALLET_MUTEX/lock_local_wallet (`local_wallet.rs`) e
+// VAULT_MUTEX/lock_vault (`vault.rs`). Serializa toda leitura da chave do
+// device (P109): `config::get_keyring_or_file` MIGRA o `device.key` para o
+// keyring e apaga o arquivo; uma leitura que migra enquanto outra já viu "sem
+// chave" faria a segunda gerar e gravar uma chave nova por cima da migrada.
+static DEVICE_KEY_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_device_key() -> std::sync::MutexGuard<'static, ()> {
+    DEVICE_KEY_MUTEX
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Núcleo de `get_device_key_hex` com serviço, conta e caminho injetados, pra
+/// os testes não tocarem a entrada real do keyring de quem os roda. Lê a
+/// chave e, se não houver, gera e grava uma nova.
+///
+/// Segura `lock_device_key()` do "ler" ao "gravar": sem isso, duas chamadas
+/// podiam ambas ver "sem chave" e gerar chaves diferentes, a última gravação
+/// vencendo. Não chama nenhuma outra função que tome o mesmo lock (o `Mutex`
+/// não é reentrante).
+fn get_or_create_device_key_hex_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    get_or_create_device_key_hex_with(service, account, path, || {})
+}
+
+/// Miolo de `get_or_create_device_key_hex_at`. `after_read` roda depois que a
+/// leitura devolveu "sem chave" e antes de gerar a nova, ainda com o lock
+/// preso: é a costura que deixa um teste observar isso. Em produção é
+/// `|| {}`.
+fn get_or_create_device_key_hex_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<String, String> {
+    let _guard = lock_device_key();
+    if let Some(hex) = crate::config::get_keyring_or_file(service, account, path)? {
         return Ok(hex);
     }
+    after_read();
 
     // Gera nova chave secp256k1
     let signing_key = SigningKey::random(&mut OsRng);
     let hex = hex::encode(signing_key.to_bytes());
-    crate::config::set_keyring_or_file(SERVICE, ACCOUNT, &path, &hex)?;
+    crate::config::set_keyring_or_file(service, account, path, &hex)?;
     Ok(hex)
 }
 
@@ -331,7 +375,9 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
 /// - `config::get_keyring_or_file`, se achar a chave no arquivo de fallback,
 ///   tenta MIGRAR o arquivo pro keyring e o apaga: `migrate_file_to_keyring` só
 ///   apaga o arquivo (via `migrate_file_secret`) depois de reler o valor do
-///   keyring e conferir que é idêntico.
+///   keyring e conferir que é idêntico. Essa migração agora espera o lock da
+///   chave do device (`DEVICE_KEY_MUTEX`, neste arquivo), o mesmo de
+///   `get_device_key_hex`.
 ///
 /// Essas duas escritas são herdadas de `get_device_key_hex` e as mesmas que
 /// qualquer outra leitura da chave já faz.
@@ -366,11 +412,16 @@ fn read_existing_device_key_hex() -> Result<Option<String>, String> {
 /// (o ramo do arquivo faz o `trim` e não filtra vazio; o do keyring já
 /// descarta valor em branco) e `get_device_key_hex` o trata como chave
 /// presente (não gera), então dizer "sem chave, será criada" seria falso.
+///
+/// Também segura `lock_device_key()`: apesar de "só ler", `get_keyring_or_file`
+/// migra o arquivo para o keyring e o apaga, o que não pode acontecer no meio
+/// de `get_or_create_device_key_hex_at`. Não chama outra função que tome o lock.
 fn read_device_key_hex(
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
+    let _guard = lock_device_key();
     match crate::config::get_keyring_or_file(service, account, path)? {
         None => Ok(None),
         Some(hex) if hex.is_empty() => {
@@ -1929,6 +1980,123 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             Err("device key file exists but is empty".to_string())
         );
         assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), "  \n\t ");
+    }
+
+    // P109: prova que `call` toma `lock_device_key()`. A thread principal
+    // segura o guard; `call` roda noutra thread e avisa por canal quando
+    // termina. Enquanto o guard está preso o canal tem de continuar vazio (o
+    // `Timeout` é conferido pelo valor, não só `is_err`: uma thread que
+    // panicasse derrubaria o canal e daria `Disconnected`, que não prova
+    // espera). Solto o guard, `call` tem de terminar; devolve o resultado dela.
+    fn assert_waits_for_device_key_lock<T: Send + std::fmt::Debug + 'static>(
+        what: &str,
+        call: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let guard = lock_device_key();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let _ = tx.send(call());
+        });
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_millis(300))
+                .map(|_| ()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "{what} terminou com `lock_device_key()` preso: não está tomando o lock"
+        );
+        drop(guard);
+        let out = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap_or_else(|e| panic!("{what} não terminou depois de soltar o lock: {e:?}"));
+        handle.join().unwrap();
+        out
+    }
+
+    #[test]
+    fn get_or_create_device_key_hex_waits_for_the_device_key_lock() {
+        let fx = DeviceKeyFixture::new("lockget");
+        let (service, path) = (fx.service.clone(), fx.path());
+        let out = assert_waits_for_device_key_lock("get_or_create_device_key_hex_at", move || {
+            get_or_create_device_key_hex_at(&service, ACCOUNT, &path)
+        });
+        assert_eq!(out.unwrap().len(), 64);
+    }
+
+    #[test]
+    fn read_device_key_hex_waits_for_the_device_key_lock() {
+        let fx = DeviceKeyFixture::new("lockread");
+        std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
+        let (service, path) = (fx.service.clone(), fx.path());
+        let out = assert_waits_for_device_key_lock("read_device_key_hex", move || {
+            read_device_key_hex(&service, ACCOUNT, &path)
+        });
+        assert_eq!(out, Ok(Some(KNOWN_PRIV_HEX.to_string())));
+    }
+
+    // O guard tem de cobrir "ler -> gerar -> gravar", não só a entrada: o
+    // `after_read` roda depois da leitura devolver `None` e antes de gerar, e
+    // observa o lock da mesma thread. O `Mutex` do std não é reentrante, então
+    // `try_lock` com o guard preso dá `WouldBlock` sem travar. Conferido por
+    // `WouldBlock` (e não `is_err`): um mutex envenenado também dá `Err`.
+    // Outros testes deste módulo seguram o mesmo lock por instantes (os de
+    // espera, por 300 ms) e dariam `WouldBlock` mesmo com o nosso guard solto;
+    // por isso o hook tenta por até 500 ms e só conclui "preso por nós" se o
+    // lock nunca ficar livre (se o nosso guard foi solto, ele fica livre assim
+    // que os outros soltam). `observed` começa `None`: se o hook não rodar, o
+    // teste falha.
+    #[test]
+    fn get_or_create_device_key_hex_keeps_the_lock_between_read_and_write() {
+        let fx = DeviceKeyFixture::new("lockspan");
+        let mut observed = None;
+        let out = get_or_create_device_key_hex_with(&fx.service, ACCOUNT, &fx.path(), || {
+            let lock_was_free = (0..50).any(|_| {
+                let held = matches!(
+                    DEVICE_KEY_MUTEX.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                );
+                if held {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                !held
+            });
+            observed = Some(!lock_was_free);
+        });
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_read` não rodou, ou o lock já estava solto depois da leitura"
+        );
+        assert_eq!(out.unwrap().len(), 64);
+    }
+
+    // Teste de resultado, não de prova: pode passar mesmo sem o lock (a corrida
+    // depende do agendamento e de o keyring do ambiente funcionar). Fixa o que
+    // o lock garante: chamadas simultâneas sem chave prévia devolvem todas a
+    // mesma chave.
+    #[test]
+    fn concurrent_get_or_create_device_key_hex_returns_the_same_key() {
+        const THREADS: usize = 8;
+        let fx = DeviceKeyFixture::new("concurrent");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(THREADS));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|_| {
+                let (service, path) = (fx.service.clone(), fx.path());
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    get_or_create_device_key_hex_at(&service, ACCOUNT, &path)
+                })
+            })
+            .collect();
+        let keys: Vec<String> = handles
+            .into_iter()
+            .map(|h| h.join().unwrap().unwrap())
+            .collect();
+        assert_eq!(keys[0].len(), 64);
+        let distinct = keys.iter().filter(|k| *k != &keys[0]).count();
+        assert_eq!(
+            distinct, 0,
+            "{distinct} de {THREADS} chamadas devolveram chave diferente da primeira"
+        );
     }
 
     // Costura de `device_key_address`: a perna de leitura
