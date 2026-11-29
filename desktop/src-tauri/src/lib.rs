@@ -278,20 +278,27 @@ fn get_or_create_device_key() -> Result<String, String> {
     device_address_from_priv_hex(&priv_hex)
 }
 
+/// Monta a `SigningKey` a partir dos bytes da chave privada do device.
+///
+/// `SigningKey::from_bytes(x.into())` panica (generic-array) quando `x` não
+/// tem 32 bytes; um `device.key` truncado ou corrompido virava panic em vez de
+/// `Err`. Esta função recusa o tamanho errado antes. A mensagem de erro traz
+/// só o tamanho, nunca bytes da chave. Para 32 bytes o resultado é o mesmo de
+/// antes.
+fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> {
+    if priv_bytes.len() != 32 {
+        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
+    }
+    SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())
+}
+
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
 /// secp256k1 em hex. Função pura (sem I/O de keyring), extraída de
 /// `get_or_create_device_key` pra ser compartilhada com `device_key_address`
 /// e testável com uma chave conhecida.
 fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
-    // `.as_slice().into()` panica se o tamanho não for 32; um `device.key`
-    // truncado ou corrompido virava panic em vez de `Err`. Única mudança de
-    // comportamento da extração: o que antes panicava agora devolve `Err`.
-    if priv_bytes.len() != 32 {
-        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
-    }
-    let signing_key =
-        SigningKey::from_bytes(priv_bytes.as_slice().into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(&priv_bytes)?;
 
     // Chave pública não-comprimida: 0x04 + X (32 bytes) + Y (32 bytes) = 65 bytes
     let pub_point = signing_key.verifying_key().to_encoded_point(false);
@@ -388,7 +395,7 @@ fn sign_eip191_hash_raw(
     if hash_bytes.len() != 32 {
         return Err(format!("hash must be 32 bytes, got {}", hash_bytes.len()));
     }
-    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
 
     let prefix = b"\x19Ethereum Signed Message:\n32";
     let mut msg = Vec::with_capacity(prefix.len() + 32);
@@ -648,8 +655,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
     let ciphertext = &blob[45..];
 
     let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-    let device_priv = SigningKey::from_bytes(priv_bytes.as_slice().into())
-        .map_err(|e| e.to_string())?;
+    let device_priv = signing_key_from_priv_bytes(&priv_bytes)?;
 
     let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).map_err(|e| e.to_string())?;
     let ephemeral_pub = PublicKey::from_encoded_point(&point)
@@ -1077,7 +1083,7 @@ pub(crate) fn sign_personal_message_raw(
     priv_bytes: &[u8],
     message: &str,
 ) -> Result<String, String> {
-    let signing_key = SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())?;
+    let signing_key = signing_key_from_priv_bytes(priv_bytes)?;
 
     // Ethereum personal_sign format: keccak256("\x19Ethereum Signed Message:\n{len}{message}")
     // Matches what viem's recoverMessageAddress() expects on the server side.
@@ -2067,5 +2073,98 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
         assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
+    }
+
+    // P107: `SigningKey::from_bytes(x.into())` panica (generic-array) quando a
+    // chave não tem 32 bytes; um `device.key` truncado ou corrompido virava
+    // panic em vez de `Err`. Os três testes abaixo chamam as funções que já
+    // existiam (`sign_eip191_hash_raw`, `sign_personal_message_raw`,
+    // `decrypt_bytes_for_device`), com tamanhos menores (0, 16, 31) e maior
+    // (33) que 32. Cada tamanho é conferido e as falhas são coletadas para o
+    // fim (não para na primeira). Os vetores de 32 bytes que provam "mesma
+    // saída para chave válida" são os que já existem neste módulo:
+    // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`,
+    // `decrypt_bytes_for_device_round_trips_with_encrypt_bytes_for_device` e
+    // `decrypt_bytes_for_device_decrypts_dart_produced_blob`.
+    const WRONG_LEN_KEY_SIZES: [usize; 4] = [0, 16, 31, 33];
+
+    // Bytes não nulos e diferentes entre si, para o hex da chave não aparecer
+    // por acaso dentro da mensagem de erro.
+    fn wrong_len_key(len: usize) -> Vec<u8> {
+        (0..len).map(|i| 0xA1u8.wrapping_add(i as u8)).collect()
+    }
+
+    // `None` se o resultado é o `Err` esperado (traz `got <len>` e `32`, sem o
+    // hex da chave); `Some(motivo)` caso contrário. O hex vazio (chave de 0
+    // bytes) está contido em qualquer texto, então não entra na checagem de
+    // vazamento.
+    fn wrong_len_key_problem(
+        len: usize,
+        key_hex: &str,
+        result: Result<(), String>,
+    ) -> Option<String> {
+        let err = match result {
+            Ok(()) => return Some(format!("{len} bytes: aceitou a chave")),
+            Err(err) => err,
+        };
+        let mut problems = Vec::new();
+        if !err.contains(&format!("got {len}")) {
+            problems.push("falta `got <len>`");
+        }
+        if !err.contains("32") {
+            problems.push("falta `32`");
+        }
+        if !key_hex.is_empty() && err.contains(key_hex) {
+            problems.push("a mensagem traz o hex da chave");
+        }
+        if problems.is_empty() {
+            None
+        } else {
+            Some(format!("{len} bytes: {} (erro: {err:?})", problems.join("; ")))
+        }
+    }
+
+    #[test]
+    fn sign_eip191_hash_raw_rejects_wrong_length_key_without_panicking() {
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key = wrong_len_key(len);
+                let result = sign_eip191_hash_raw(&key, &[0u8; 32]).map(|_| ());
+                wrong_len_key_problem(len, &hex::encode(&key), result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
+    }
+
+    #[test]
+    fn sign_personal_message_raw_rejects_wrong_length_key_without_panicking() {
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key = wrong_len_key(len);
+                let result = sign_personal_message_raw(&key, "msg").map(|_| ());
+                wrong_len_key_problem(len, &hex::encode(&key), result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
+    }
+
+    // O blob tem 70 bytes (>= 33 + 12 + 16), então passa o `blob too short`; o
+    // conteúdo é qualquer, porque a checagem da chave vem antes da curva.
+    #[test]
+    fn decrypt_bytes_for_device_rejects_wrong_length_key_without_panicking() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let blob_b64 = STANDARD.encode([0x02u8; 70]);
+
+        let falhas: Vec<String> = WRONG_LEN_KEY_SIZES
+            .into_iter()
+            .filter_map(|len| {
+                let key_hex = hex::encode(wrong_len_key(len));
+                let result = decrypt_bytes_for_device(&blob_b64, &key_hex).map(|_| ());
+                wrong_len_key_problem(len, &key_hex, result)
+            })
+            .collect();
+        assert!(falhas.is_empty(), "falhas: {falhas:#?}");
     }
 }
