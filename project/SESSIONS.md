@@ -7794,4 +7794,18 @@ Previsões erradas por mim: M1 (previ 3, caíram 4) e M2 (previ 4, caíram 5), p
 
 **Não verificado**: ver P113 e P115 no `PENDING.md` (Windows, `.tmp` órfão, M6 e M8 sobreviveram por desenho, durabilidade). Nada rodou na VM (ADR 0017). Estado: #86 aguardando merge, CI verde no commit de código `07395c4`; este commit só mexe em `project/*.md`.
 
-**Fica em aberto**: P112 (decisão do dono, §4); P114; P115; P108; P110.
+**Fica em aberto**: P112 (decisão do dono, §4); P114; P115; P108; P110. (Atualização da Sessão 190: o #86 foi mesclado em 2026-11-29 22:04Z, `c640b59`.)
+
+### Sessão 190 — 2026-11-29: triagem de dependências (203 alertas) e PR B (Next.js 16.4.5), sessão individual
+
+**Pedido**: `/dependencias truthid`, depois "pode começar pelo PR B (Next), autorizo" (§4: atualização de dependência crítica com mudança de manifesto). O dono confirmou que o `site/` está em produção.
+
+**Feito**: (1) triagem só de leitura, com a classificação por pacote registrada no P116 do `PENDING.md`. (2) **PR #96**: `next` e `eslint-config-next` 16.3.1 → 16.4.5 em `site/frontend`, com `npm install --save-exact --package-lock-only --ignore-scripts --allow-remote=all` (npm 12.2.3; o npm 12 recusava buscar um pacote opcional que já estava no lockfile, e conferi antes que os 751 `resolved` apontam todos para `registry.npmjs.org`). Lockfile: 47 pacotes (o `next` e `@next/*`, `sharp` 0.35.6 e `@img/*`, `fastq`, o `semver` do `sharp` e 6 entradas `inBundle` de `@tailwindcss/oxide-wasm32-wasi`). Gerado também com o npm 10 numa cópia: o npm 10 apagaria os campos `libc` que o lockfile já tinha, então fiquei com o resultado do npm 12.
+
+**Prova**: não há teste (atualização de dependência sem código do projeto). `npm ls next` mostra 16.4.5 em todos os dependentes; 47 pacotes alterados sem `resolved` fora do registro, sem `integrity` faltando (as `inBundle` não têm) e sem `hasInstallScript`; `npm audit --package-lock-only` 13 → 11, sem `next` nem `sharp`.
+
+**Revisões**: `security-auditor` (cadeia de suprimentos: `integrity` conferida contra o registro, versões com proveniência SLSA, sem scripts nem dependência nova) e `adversarial-reviewer`; nenhum crítico. O revisor corrigiu a minha premissa: o `docker build` do site não verifica nada (o `Dockerfile` tem 3 linhas e só serve o `docker-compose` de dev) e mostrou que o `deploy-docs.yml` também remonta o repositório APT, então um build quebrado na `main` atrasa o `.deb` da próxima release. Corrigi o corpo do PR. Ressalva do auditor: `sharp` 0.35.6 e libvips 1.3.5 têm ~1 dia de idade; sinais bons, sem bloqueio.
+
+**Não verificado**: que o site builda com o 16.4.5 nos dois modos (normal e export com `NEXT_BASE_PATH=/truthid`); pontos do changelog 16.4.0 a 16.4.4 (export estático, loaders do Turbopack usados pelo `fumadocs-mdx`, defaults de produção do Turbopack) lidos só pelo revisor; `npm ci` com o npm 10 do CI aceitar um lockfile gerado por npm 12 (inferência). Nada rodou na VM (ADR 0017). Não rodei `workflow_dispatch` na branch porque o `deploy-docs.yml` publicaria o Pages a partir dela. Estado: #96 aguardando o build do dono no PC e o merge, CI (`CI Private Files`) verde no commit de código `5ab09b3`; este commit só mexe em `project/*.md`.
+
+**Fica em aberto**: P116 (PR A Rails, PR C desktop/SDKs, PR D `tauri-plugin-updater`/`zip`/`glib`); P112 (decisão do dono, §4); P114; P115; P108; P110.
