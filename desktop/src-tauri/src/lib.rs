@@ -84,7 +84,16 @@ pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
 
 /// Parte pura de `derive_vault_key_legacy`: HKDF-SHA256 sobre os bytes da
 /// chave privada do device (salt `TruthID`, info `vault-key-v1`).
+///
+/// Recusa chave que não tenha 32 bytes. Um `device.key` vazio (que
+/// `get_device_key_hex` devolve como `Ok("")` sem gerar chave) daria IKM vazio
+/// e, com salt e info fixos no código, uma chave AES constante e pública. A
+/// mensagem de erro traz só o tamanho, nunca bytes da chave. Só o tamanho é
+/// checado: não valida a curva.
 fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], String> {
+    if priv_bytes.len() != 32 {
+        return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
+    }
     let hk = Hkdf::<Sha256>::new(Some(b"TruthID"), priv_bytes);
     let mut okm = [0u8; 32];
     hk.expand(b"vault-key-v1", &mut okm)
