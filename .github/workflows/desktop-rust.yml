@@ -1,0 +1,57 @@
+name: Desktop Rust
+
+# Roda em PR que toca o Rust do Desktop (ou este workflow) e sob demanda.
+# Não roda em push na main nem em tag: o build de release é do build.yml.
+on:
+  pull_request:
+    paths:
+      - 'desktop/src-tauri/**'
+      - '.github/workflows/desktop-rust.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # ubuntu-22.04 igual ao job Linux do build.yml, que é o que compila o
+    # Rust hoje (as libs nativas abaixo são as de lá).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      # Mesma lista do job Linux do build.yml: o Tauri e o keyring precisam delas.
+      - name: Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libdbus-1-dev \
+            libsecret-1-dev \
+            patchelf \
+            libudev-dev \
+            pkg-config
+
+      # O timeout do job cobre um eventual travamento (ver P25 no PENDING.md).
+      - name: Testes unitários
+        run: cargo test --lib
