@@ -7780,4 +7780,18 @@ Previsões erradas por mim: M1 (previ 3, caíram 4) e M2 (previ 4, caíram 5), p
 
 **Não verificado**: ver "NÃO verificado" do P109 e do P111 no `PENDING.md` (escopo de gerar → gravar, falsos verdes por lentidão do keyring, ligações `get_device_key_hex` → núcleo sem teste, ramo de erro de `truthid_file_path`, `Err` de I/O sem teste da mensagem). O CI do repo roda só `cargo test --lib` (sem clippy) e só em PR com `desktop/src-tauri/**`. Nada rodou na VM (ADR 0017). A taxa de falha do teste das 8 threads sem o lock não foi medida.
 
-**Fica em aberto**: P112 (decisão do dono, §4); **P113** (gravação atômica de `device.key` e `bundler_config.json`, novo); **P114** (bordas do `bundler_config.json`, novo); P108 (recuperação de vault antigo); P110. Decisão do dono: manter "vazio = ausente" no P111 ou tratar vazio como erro. Estado dos PRs: #75 e #77 aguardando merge, CI verde nos commits de código (`ccfe5f6` e `b7b841f`); este registro está no #77, depois do CI do commit de código. Mesclar na ordem #75 e depois #77.
+**Fica em aberto**: P112 (decisão do dono, §4); **P113** (gravação atômica de `device.key` e `bundler_config.json`, novo); **P114** (bordas do `bundler_config.json`, novo); P108 (recuperação de vault antigo); P110. Decisão do dono: manter "vazio = ausente" no P111 ou tratar vazio como erro. Estado dos PRs: #75 e #77 aguardando merge, CI verde nos commits de código (`ccfe5f6` e `b7b841f`); este registro está no #77, depois do CI do commit de código. Mesclar na ordem #75 e depois #77. (Atualização da Sessão 189: o #75 e o #77 foram mesclados em 2026-11-29 20:32Z.)
+
+### Sessão 189 — 2026-11-29: P113 (gravação atômica de segredos e config), sessão individual
+
+**Pedido**: "vamos de sessão individual e autorizo" o P113. O dono autorizou mexer onde a chave do device é gravada (§4) só na forma de gravar (atômica, `0o600` na criação), sem mudar formato nem derivação.
+
+**Feito (PR #86, aguardando merge)**: `config::write_file_atomic`/`write_via_tmp` em `desktop/src-tauri/src/config.rs`, usado por `write_secret_file` e `save_json`. Detalhes, prova e mutações no P113 do `PENDING.md`. Opção escolhida: helper novo em `config.rs`, sem tornar atômico o `write_file` (que serve o vault) e sem mexer no `vault.rs`.
+
+**Prova**: controle #85 (2 vermelhos pela asserção, lidos por mim no log completo e no `headSha`); 9 mutações (#87 a #95, fechados, branches remotas apagadas). Previsões erradas por mim: M1 (previ poucos testes, caíram 22 porque o CI sem keyring depende do arquivo gravado), M2 (previ 2, caíram 3) e M4 (a mutação era infiel: `{:?}` de `&[u8]` imprime números; a M4b com o texto derrubou o teste).
+
+**Revisões**: adversarial e auditor no #86; I-1 (nome do tmp repetido em contêiner + limpeza que apagava arquivo alheio), `fsync` do diretório e `drop(file)` corrigidos; o delta voltou ao revisor. Pendências de borda no P115.
+
+**Não verificado**: ver P113 e P115 no `PENDING.md` (Windows, `.tmp` órfão, M6 e M8 sobreviveram por desenho, durabilidade). Nada rodou na VM (ADR 0017). Estado: #86 aguardando merge, CI verde no commit de código `07395c4`; este commit só mexe em `project/*.md`.
+
+**Fica em aberto**: P112 (decisão do dono, §4); P114; P115; P108; P110.
