@@ -21,7 +21,10 @@ export function DashboardScreen({ refreshToken }: { refreshToken?: number }) {
       <SecretStorageWarning />
       {/* key={view}: o toggle remonta o card, e gerar a carteira Arweave (que
           vive na visão Arweave) é refletido ao voltar. `refreshToken` vem do
-          App (Configurações fechadas) e faz o card reler sem remontar. */}
+          App (Configurações fechadas) e faz o card reler sem remontar.
+          Limitação conhecida: remontar zera as leituras (o card some e
+          reaparece quando elas terminam) e o intervalo do foco; custo de 3
+          `invoke` por toggle, aceito por ser ação explícita. */}
       <SetupChecklist key={view} refreshToken={refreshToken} />
       <nav className="segmented" style={{ marginBottom: "1.25rem" }}>
         <button onClick={() => setView("eth")} disabled={view === "eth"}>

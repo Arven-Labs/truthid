@@ -6,10 +6,11 @@ import { DEVICE_REGISTRY_ADDRESS, DEVICE_REGISTRY_ABI } from "../config/contract
 
 type Step = "pimlico" | "device" | "arweave";
 
-// Foco que volta em menos que isso depois do início da última leitura é
-// ignorado. A leitura do device mexe no keyring do SO: com o Secret Service
-// bloqueado, o diálogo de desbloqueio rouba o foco da janela e o devolve ao
-// fechar, o que, sem este intervalo, viraria um laço de diálogos.
+// Foco que volta em menos que isso depois do FIM da última leitura é
+// ignorado (e qualquer foco é ignorado enquanto uma leitura está em andamento).
+// A leitura do device mexe no keyring do SO: com o Secret Service bloqueado, o
+// diálogo de desbloqueio rouba o foco da janela e o devolve ao fechar (pode
+// levar bem mais que 30 s), o que, sem isso, viraria um laço de diálogos.
 const FOCUS_REFRESH_MIN_MS = 30_000;
 
 // `undefined` = leitura que falhou (ou resposta fora do formato): o passo fica
@@ -44,7 +45,8 @@ function deviceAddressFrom(address: unknown): string | null | undefined {
 // - ao montar (o DashboardScreen remonta o card ao trocar ETH/Arweave);
 // - quando `refreshToken` muda (ação explícita da pessoa, ex.: fechou as
 //   Configurações), sem limite de intervalo;
-// - quando a janela volta ao foco, no máximo a cada FOCUS_REFRESH_MIN_MS.
+// - quando a janela volta ao foco, no máximo a cada FOCUS_REFRESH_MIN_MS
+//   contados do fim da última leitura, e nunca com uma leitura em andamento.
 // Cada rodada são 3 `invoke` e, havendo endereço de device, 1 `refetch` do
 // `isDeviceActive`.
 //
@@ -59,24 +61,34 @@ export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
   // Cada rodada recebe um número; só a mais recente vale (uma leitura antiga
   // e lenta não pode sobrescrever a nova).
   const latest = useRef(0);
-  const lastReadStartedAt = useRef(0);
+  // Carimbo do início E do fim da última leitura (o intervalo do foco conta
+  // do fim) e quantas leituras estão em andamento (`refreshToken` pode
+  // sobrepor uma; por isso um contador, não um booleano).
+  const lastReadAt = useRef(0);
+  const inFlight = useRef(0);
 
   const load = useCallback(async () => {
-    lastReadStartedAt.current = Date.now();
+    lastReadAt.current = Date.now();
+    inFlight.current += 1;
     const current = ++latest.current;
-    const [bundler, deviceKey, arweave] = await Promise.allSettled([
-      invoke<{ api_key: string; network: string } | null>("get_bundler_config"),
-      invoke<string | null>("device_key_address"),
-      invoke<boolean>("arweave_wallet_exists"),
-    ]);
-    if (!mounted.current || current !== latest.current) return;
-    setReads({
-      bundlerConfigured:
-        bundler.status === "fulfilled" ? bundlerConfiguredFrom(bundler.value) : undefined,
-      deviceAddress:
-        deviceKey.status === "fulfilled" ? deviceAddressFrom(deviceKey.value) : undefined,
-      arweaveExists: arweave.status === "fulfilled" ? arweave.value : undefined,
-    });
+    try {
+      const [bundler, deviceKey, arweave] = await Promise.allSettled([
+        invoke<{ api_key: string; network: string } | null>("get_bundler_config"),
+        invoke<string | null>("device_key_address"),
+        invoke<boolean>("arweave_wallet_exists"),
+      ]);
+      if (!mounted.current || current !== latest.current) return;
+      setReads({
+        bundlerConfigured:
+          bundler.status === "fulfilled" ? bundlerConfiguredFrom(bundler.value) : undefined,
+        deviceAddress:
+          deviceKey.status === "fulfilled" ? deviceAddressFrom(deviceKey.value) : undefined,
+        arweaveExists: arweave.status === "fulfilled" ? arweave.value : undefined,
+      });
+    } finally {
+      inFlight.current -= 1;
+      lastReadAt.current = Date.now();
+    }
   }, []);
 
   useEffect(() => {
@@ -99,12 +111,13 @@ export function SetupChecklist({ refreshToken }: { refreshToken?: number }) {
     query: { enabled: !!deviceAddress },
   });
 
-  // Foco da janela: relê, no máximo uma vez por intervalo. O `refetch` só
-  // existe com endereço: sem ele a query está desabilitada e refazê-la leria
-  // `isDeviceActive(undefined)`.
+  // Foco da janela: relê, no máximo uma vez por intervalo e nunca com uma
+  // leitura em andamento. O `refetch` só existe com endereço: sem ele a query
+  // está desabilitada e refazê-la leria `isDeviceActive(undefined)`.
   useEffect(() => {
     const onFocus = () => {
-      if (Date.now() - lastReadStartedAt.current < FOCUS_REFRESH_MIN_MS) return;
+      if (inFlight.current > 0) return;
+      if (Date.now() - lastReadAt.current < FOCUS_REFRESH_MIN_MS) return;
       void load();
       if (deviceAddress) void refetch();
     };
