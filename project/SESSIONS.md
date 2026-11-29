@@ -7758,4 +7758,26 @@ Previsões erradas por mim: M1 (previ 3, caíram 4) e M2 (previ 4, caíram 5), p
 
 **Não verificado**: (1) o laço dos testes para no primeiro tamanho que panica (só o 0 foi visto falhando em `sign_*`/decifra; 16, 31 e 33 por inferência); (2) a única fronteira superior testada é 33: `len() > 33` ou `!= 32 && != 33` não seriam pegas (por análise, não rodei); (3) a ordem das checagens (chave antes do `blob too short`/da curva) não tem teste; (4) chave de 32 bytes inválida (zero ou >= n) nos caminhos de assinatura: `Err` por leitura do `elliptic-curve`, sem teste; só o `device_address_from_priv_hex` tem; (5) não medi se o panic antigo derrubava o app ou só a thread; (6) `sign_personal_message_raw` não tem vetor fixo de `personal_sign`, só o cross-check do `local_wallet`; (7) sugestões do revisor não aplicadas: igualdade exata da mensagem nos testes e teste de ordem. Delta depois da revisão: nenhum (o código revisado é o `f27758d`); este commit só mexe em `project/*.md`.
 
-**Fica em aberto**: P112 (recuperação de `device.key` truncado, decisão do dono, §4); P108 (recuperação de vault antigo); P109, P110 e P111. Estado dos PRs: #68 aguardando merge, CI verde em `f27758d`; #69 a #74 fechados e branches apagadas.
+**Fica em aberto**: P112 (recuperação de `device.key` truncado, decisão do dono, §4); P108 (recuperação de vault antigo); P109, P110 e P111. Estado dos PRs: #68 aguardando merge, CI verde em `f27758d`; #69 a #74 fechados e branches apagadas. (Atualização da Sessão 188: o #68 foi mesclado em 2026-11-29 18:15Z.)
+
+### Sessão 188 — 2026-11-29: P109 (Mutex da chave do device) e P111 (config do bundler ilegível), equipe de 2 workers
+
+**Pedido**: "p109 e p111, autorizo, equipe". O dono autorizou mexer em código de chave (§4) só na sincronização do P109. Plano aprovado: 2 workers (T1 P109, T2 P111), revisor adversarial nos 2, `security-auditor` no T1, 6 mutações em workers próprios.
+
+**Feito (2 PRs, aguardando merge)**:
+- **#77 (P109)**: `DEVICE_KEY_MUTEX` em `desktop/src-tauri/src/lib.rs`, cobrindo `get_or_create_device_key_hex_with` (ler → gerar → gravar) e `read_device_key_hex` (usado por `device_key_address`, que também migra e apaga o arquivo). Gancho `after_read` só para teste. Ver P109 no `PENDING.md`.
+- **#75 (P111)**: `load_json` devolve `Result` (ausente e vazio = default; I/O real e JSON inválido = `Err` sem conteúdo na mensagem); `load_config` e `get_bundler_config` repassam. Ver P111 no `PENDING.md`.
+
+**Prova**: controles #76 e #78 (vermelho pela asserção, lido por mim no log completo e no `headSha`); 6 mutações em PRs rascunho (#79 a #84, fechados, branches apagadas), nomes `FAILED` relidos por mim:
+- M1 (#81) get sem lock: 3 falhas (espera do get, `keeps_the_lock_between_read_and_write`, 8 threads); o de espera do read ficou ok, como previsto.
+- M2 (#82) read sem lock: só `read_device_key_hex_waits_for_the_device_key_lock`, como previsto.
+- M3 (#84) guard solto entre o gancho e gerar/gravar: **previ que sobrevivia**; caiu só o teste das 8 threads (2 de 8 chaves diferentes), por agendamento, uma rodada. O escopo "gerar → gravar" fica sem prova determinística.
+- M4 (#80) parse inválido vira default: 3 falhas (truncado, string no topo, array no campo), como previsto.
+- M5 (#79) I/O que não é NotFound vira default: só `load_config_from_directory_is_err`, como previsto.
+- M6 (#83) `Display` do serde na mensagem: só `load_config_from_wrong_top_level_type_does_not_leak_the_key`, como previsto (o de EOF e o do array não discriminam).
+
+**Revisões**: adversarial no #75 e no #77, `security-auditor` no #77; nenhum achado crítico. Aceitos e corrigidos: #75, teste de vazamento reforçado com a string no topo (só ela pega o `Display`) e diretório temporário `label-pid-nanos`; #77, I1 (o guard cobrir ler → gerar → gravar não tinha prova: gancho `after_read` + teste novo) e textos do PR (poison, caminho via `vault::load`, escopo intra-processo, lock preso na E/S do keyring). Delta do #75 e do #77 voltou ao revisor: sem item novo, exceto D1 (o teste do gancho pode perder poder de detecção sob contenção dos testes de 300 ms; **não corrigido**, registrado). **Não aplicado:** vazio = ausente no P111 (o revisor notou que, com gravação não atômica, reabre o bug em parte; decisão do dono, ver P113).
+
+**Não verificado**: ver "NÃO verificado" do P109 e do P111 no `PENDING.md` (escopo de gerar → gravar, falsos verdes por lentidão do keyring, ligações `get_device_key_hex` → núcleo sem teste, ramo de erro de `truthid_file_path`, `Err` de I/O sem teste da mensagem). O CI do repo roda só `cargo test --lib` (sem clippy) e só em PR com `desktop/src-tauri/**`. Nada rodou na VM (ADR 0017). A taxa de falha do teste das 8 threads sem o lock não foi medida.
+
+**Fica em aberto**: P112 (decisão do dono, §4); **P113** (gravação atômica de `device.key` e `bundler_config.json`, novo); **P114** (bordas do `bundler_config.json`, novo); P108 (recuperação de vault antigo); P110. Decisão do dono: manter "vazio = ausente" no P111 ou tratar vazio como erro. Estado dos PRs: #75 e #77 aguardando merge, CI verde nos commits de código (`ccfe5f6` e `b7b841f`); este registro está no #77, depois do CI do commit de código. Mesclar na ordem #75 e depois #77.
