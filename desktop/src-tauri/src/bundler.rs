@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// Config do bundler Pimlico usado pra montar/enviar UserOperations ERC-4337
 /// pela device key (sem Ledger) — mirror de `BundlerConfigService` no Mobile
@@ -18,13 +19,88 @@ pub(crate) fn load_config() -> BundlerConfig {
         Ok(p) => p,
         Err(_) => return BundlerConfig::default(),
     };
-    if !path.exists() {
-        return BundlerConfig::default();
-    }
-    crate::config::load_json(&path)
+    load_config_from(&path).unwrap_or_default()
+}
+
+pub(crate) fn load_config_from(path: &Path) -> Result<BundlerConfig, String> {
+    Ok(crate::config::load_json(path))
 }
 
 pub(crate) fn save_config(config: &BundlerConfig) -> Result<(), String> {
     let path = crate::config::truthid_file_path("bundler_config.json")?;
     crate::config::save_json(&path, config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Diretório novo e vazio, com nome próprio por teste (os testes rodam em
+    /// paralelo e não podem dividir o mesmo caminho).
+    fn fresh_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("truthid_bundler_{name}_test"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn load_config_from_missing_file_is_default() {
+        let dir = fresh_dir("missing");
+        let config = load_config_from(&dir.join("bundler_config.json")).unwrap();
+        assert_eq!(config.api_key, "");
+        assert_eq!(config.network, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_from_valid_json_reads_both_fields() {
+        let dir = fresh_dir("valid");
+        let path = dir.join("bundler_config.json");
+        std::fs::write(&path, r#"{"api_key":"pk_x","network":"base"}"#).unwrap();
+        let config = load_config_from(&path).unwrap();
+        assert_eq!(config.api_key, "pk_x");
+        assert_eq!(config.network, "base");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_from_empty_file_is_default() {
+        let dir = fresh_dir("empty");
+        let path = dir.join("bundler_config.json");
+        std::fs::write(&path, "").unwrap();
+        let config = load_config_from(&path).unwrap();
+        assert_eq!(config.api_key, "");
+        assert_eq!(config.network, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_from_corrupt_json_is_err_and_does_not_leak_the_key() {
+        let dir = fresh_dir("corrupt");
+        let path = dir.join("bundler_config.json");
+        std::fs::write(&path, r#"{"api_key":"SEGREDO-123","network":"#).unwrap();
+        let result = load_config_from(&path);
+        assert!(
+            result.is_err(),
+            "JSON truncado deve ser Err, veio {result:?}"
+        );
+        let message = result.unwrap_err();
+        assert!(
+            !message.contains("SEGREDO-123"),
+            "a mensagem de erro vazou a api_key: {message}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_from_directory_is_err() {
+        let dir = fresh_dir("directory");
+        let result = load_config_from(&dir);
+        assert!(
+            result.is_err(),
+            "caminho que é diretório deve ser Err, veio {result:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
