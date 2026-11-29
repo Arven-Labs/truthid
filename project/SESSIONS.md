@@ -7739,3 +7739,23 @@ rodada de review.**
 **Revisões**: o auditor não achou crítico; apontou o risco de perda de acesso a um vault cifrado sob a chave constante (nada é apagado; sem recuperação na UI) e 2 pontos novos do padrão do P107 (`decrypt_and_set_vault_key`, `decrypt_bytes_for_device`), já acrescentados ao P107. O adversarial achou o teste de vazamento fraco e o laço de tamanhos que parava na primeira falha: os dois foram reforçados.
 
 **Fica em aberto**: (1) recuperação de um vault antigo sob a chave constante (decisão do dono; ver P108); (2) a ligação `derive_vault_key_legacy` → função pura sem prova; (3) P107 a P111 seguem abertos; (4) o `#64` (controle) mostra a versão inicial dos testes, não a endurecida: a prova dos testes endurecidos é a das mutações.
+
+### Sessão 187 — 2026-11-29: P107 (chave do device com tamanho errado derruba assinatura com panic), equipe de 1 worker
+
+**Pedido**: atacar o P107. Equipe de 1 worker (o dono escolheu equipe, apesar de eu ter recomendado sessão individual por ser tarefa única) mais revisor adversarial e `security-auditor`. O dono autorizou mexer em código de chave (§4) só para recusar tamanho != 32.
+
+**Feito (PR #68, aguardando merge)**: helper `signing_key_from_priv_bytes` em `desktop/src-tauri/src/lib.rs` (exige 32 bytes; mensagem `device key must be 32 bytes, got N`, só o tamanho) usado em `sign_eip191_hash_raw`, `sign_personal_message_raw`, `decrypt_bytes_for_device` e `device_address_from_priv_hex`. Para 32 bytes a saída é a mesma (conferido por leitura do diff pelo revisor e pelo auditor; os vetores Dart/viem e o round-trip ECIES já existentes passaram no CI). 3 testes novos (um por função, tamanhos 0, 16, 31 e 33, bytes não nulos, sem o hex da chave na mensagem), chamando só funções que já existiam.
+
+**Prova**: CI do #68 verde no commit de código `f27758d` (Desktop Rust 274 ok, Desktop tests, CI Private Files). Controle #69 (só os testes, `51b3314`): Desktop Rust vermelho, 271 ok e 3 falhas, os 3 testes novos, por panic em `generic-array` (lido por mim no log completo). **5 mutações** em PRs rascunho contra `p107` (fechados), com os nomes `FAILED` relidos por mim pelo `headSha`:
+- M1 `!= 32` vira `< 32` (#72): 4 falhas (3 novos + `device_address_from_priv_hex_rejects_wrong_length_without_panicking`, que usa 33).
+- M2 `!= 32` vira `> 32` (#70): 5 falhas (3 novos + `device_address_from_priv_hex_rejects_wrong_length_without_panicking` + `address_of_optional_propagates_invalid_key_errors`).
+- M3 `decrypt_bytes_for_device` sem o helper (#71): só o teste de decifra.
+- M4 `sign_personal_message_raw` sem o helper (#73): só o teste dela.
+- M5 `sign_eip191_hash_raw` sem o helper (#74): só o teste dela.
+Previsões erradas por mim: M1 (previ 3, caíram 4) e M2 (previ 4, caíram 5), porque os testes do #54 também passam pelo helper. Todas as quedas são panic de `generic-array`, não a asserção do teste.
+
+**Revisões**: sem achado crítico nem importante de código (adversarial e auditor). Baixa: o `Err` com o tamanho chega ao HTTP 502 do `/sign-message` (mantido); um `device.key` truncado persiste sem recuperação (virou P112).
+
+**Não verificado**: (1) o laço dos testes para no primeiro tamanho que panica (só o 0 foi visto falhando em `sign_*`/decifra; 16, 31 e 33 por inferência); (2) a única fronteira superior testada é 33: `len() > 33` ou `!= 32 && != 33` não seriam pegas (por análise, não rodei); (3) a ordem das checagens (chave antes do `blob too short`/da curva) não tem teste; (4) chave de 32 bytes inválida (zero ou >= n) nos caminhos de assinatura: `Err` por leitura do `elliptic-curve`, sem teste; só o `device_address_from_priv_hex` tem; (5) não medi se o panic antigo derrubava o app ou só a thread; (6) `sign_personal_message_raw` não tem vetor fixo de `personal_sign`, só o cross-check do `local_wallet`; (7) sugestões do revisor não aplicadas: igualdade exata da mensagem nos testes e teste de ordem. Delta depois da revisão: nenhum (o código revisado é o `f27758d`); este commit só mexe em `project/*.md`.
+
+**Fica em aberto**: P112 (recuperação de `device.key` truncado, decisão do dono, §4); P108 (recuperação de vault antigo); P109, P110 e P111. Estado dos PRs: #68 aguardando merge, CI verde em `f27758d`; #69 a #74 fechados e branches apagadas.
