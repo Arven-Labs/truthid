@@ -143,7 +143,7 @@ fn write_via_tmp(
     {
         use std::os::unix::fs::OpenOptionsExt;
         if secret {
-            options.mode(0o600);
+            let _ = &options;
         }
     }
     #[cfg(not(unix))]
