@@ -31,7 +31,7 @@ pub(crate) fn load_config_from(path: &Path) -> Result<BundlerConfig, String> {
         // escreve "invalid data"): salvar de novo reescreve o arquivo. Em erro
         // de I/O (permissão, diretório, disco) sobrescrever não conserta e pode
         // apagar uma chave que está íntegra.
-        if e.contains("is not valid JSON") || e.contains("invalid data") {
+        if !e.is_empty() {
             format!("{e}; save the Pimlico key again in Settings → Transactions (Pimlico) to rewrite the file")
         } else {
             e
