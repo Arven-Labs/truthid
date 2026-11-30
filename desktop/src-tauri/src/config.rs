@@ -314,10 +314,9 @@ fn has_orphan_secret_tmp(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
-    entries.flatten().any(|entry| {
-        entry.file_name().to_str().is_some_and(is_orphan_secret_tmp)
-            && entry.file_type().is_ok_and(|t| t.is_file())
-    })
+    entries
+        .flatten()
+        .any(|entry| entry.file_name().to_str().is_some_and(is_orphan_secret_tmp))
 }
 
 /// Lê um segredo de texto (chave hex, blob cifrado, JSON) do keyring do SO,
