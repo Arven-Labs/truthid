@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { formatDateTime } from "../i18n/formatDate";
+import { describeSystemError } from "../utils/systemErrors";
 
 type ArweaveTxSummary = {
   id: string;
@@ -64,7 +65,7 @@ export function ArweaveDashboard() {
         }
         loadHistory(addr);
       })
-      .catch((e) => setError(String(e)))
+      .catch((e) => setError(describeSystemError(String(e))))
       .finally(() => setLoading(false));
   }
 
@@ -84,7 +85,7 @@ export function ArweaveDashboard() {
       }
       loadHistory(addr);
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setGenerating(false);
     }

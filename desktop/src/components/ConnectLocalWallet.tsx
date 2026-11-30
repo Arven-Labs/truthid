@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useConnect } from "wagmi";
 import { localWallet } from "../connectors/localWallet";
 import { LocalWalletBackupGate } from "./LocalWalletBackupGate";
+import { describeSystemError } from "../utils/systemErrors";
 
 type Phase = "checking" | "intro" | "existing" | "created" | "connecting";
 
@@ -50,7 +51,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
       setAddress(addr);
       setPhase("created");
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setCreating(false);
     }
@@ -61,7 +62,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
     try {
       await connectAsync({ connector: localWallet });
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
       setPhase("created");
     }
   }
@@ -72,7 +73,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
     try {
       await connectAsync({ connector: localWallet });
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setConnectingExisting(false);
     }
