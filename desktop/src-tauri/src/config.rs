@@ -273,7 +273,7 @@ fn plaintext_secrets_in_dir(dir: &Path) -> PlaintextSecrets {
         .any(|name| dir.join(name).is_file())
     {
         PlaintextSecrets::Files
-    } else if has_orphan_secret_tmp(dir) {
+    } else if false {
         PlaintextSecrets::OrphanTmpOnly
     } else {
         PlaintextSecrets::None
