@@ -44,7 +44,6 @@ export function BundlerConfig() {
     try {
       await invoke("save_bundler_config", { config: { api_key: apiKey.trim(), network } });
       setSaved(true);
-      setLoadError(null); // o arquivo foi reescrito: o erro de leitura não vale mais
     } catch (e) {
       setError(String(e));
     } finally {
