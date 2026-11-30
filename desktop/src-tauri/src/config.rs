@@ -428,6 +428,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // P115.1: o `.tmp` que sobra de uma queda entre criar e renomear tem o
+    // segredo em claro e precisa acender o mesmo aviso do arquivo final.
+    #[test]
+    fn plaintext_fallback_sees_an_orphan_tmp_of_each_secret_file() {
+        let mut missed = Vec::new();
+        for name in PLAINTEXT_FALLBACK_FILES {
+            let dir = atomic_test_dir(&format!("orphan-{name}"));
+            std::fs::write(
+                dir.join(format!(".{name}.4242.1700000000000000000.0.tmp")),
+                b"x",
+            )
+            .unwrap();
+            if !plaintext_fallback_in_dir(&dir) {
+                missed.push(name);
+            }
+            std::fs::remove_dir_all(&dir).ok();
+        }
+        assert!(missed.is_empty(), "órfão não detectado para: {missed:?}");
+    }
+
+    // Só o que é de fato um temporário de segredo acende o aviso.
+    #[test]
+    fn plaintext_fallback_ignores_tmp_files_that_are_not_secret_orphans() {
+        let dir = atomic_test_dir("orphan-negatives");
+        for not_a_secret_tmp in [
+            // temporário do checkpoint do Arweave (não é segredo)
+            ".arweave_checkpoint_abc.json.4242.1.0.tmp",
+            // temporário do `bundler_config.json` (fora da lista do aviso)
+            ".bundler_config.json.4242.1.0.tmp",
+            // nome do segredo seguido de outro texto, não de `.`
+            ".device.keyx.4242.1.0.tmp",
+            // sem o ponto inicial
+            "device.key.4242.1.0.tmp",
+            // não termina em `.tmp`
+            ".device.key.4242.1.0.bak",
+        ] {
+            std::fs::write(dir.join(not_a_secret_tmp), b"x").unwrap();
+        }
+        // diretório com cara de órfão
+        std::fs::create_dir(dir.join(".vault.key.4242.1.0.tmp")).unwrap();
+
+        assert!(!plaintext_fallback_in_dir(&dir));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Liga o detector ao nome que `write_file_atomic` realmente usa: no meio
+    // da gravação o temporário existe e o arquivo final ainda não.
+    #[test]
+    fn plaintext_fallback_sees_the_real_tmp_in_the_middle_of_a_secret_write() {
+        let dir = atomic_test_dir("orphan-real-tmp");
+        let path = dir.join("device.key");
+        assert!(!plaintext_fallback_in_dir(&dir));
+
+        let mut seen_in_the_middle = None;
+        write_file_atomic_with(&path, b"top-secret", true, |_tmp| {
+            seen_in_the_middle = Some(plaintext_fallback_in_dir(&dir));
+        })
+        .unwrap();
+
+        assert_eq!(seen_in_the_middle, Some(true));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     #[cfg(unix)]
     fn write_secret_file_sets_0600_permissions() {
