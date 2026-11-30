@@ -100,7 +100,7 @@ export function BundlerConfig() {
           {error && <p className="error-text">{error}</p>}
           {saved && <p className="muted">{t("bundlerConfig.saved")}</p>}
           <div className="actions-row">
-            <button onClick={handleSave} disabled={!apiKey.trim() || busy}>
+            <button onClick={handleSave} disabled={!apiKey.trim() || busy || !!loadError}>
               {busy ? t("bundlerConfig.saving") : t("bundlerConfig.saveButton")}
             </button>
           </div>
