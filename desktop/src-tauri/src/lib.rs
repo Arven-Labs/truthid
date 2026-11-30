@@ -2318,6 +2318,20 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!fx.dir.join("device.key.invalid").exists());
     }
 
+    // Arquivo real termina em quebra de linha e espaços; o `trim` na leitura é
+    // o que impede o reset de tratar uma chave VÁLIDA como lixo e destruí-la.
+    #[test]
+    fn reset_refuses_a_valid_key_that_has_surrounding_whitespace() {
+        let fx = DeviceKeyFixture::new("resetspace");
+        let content = format!("  {KNOWN_PRIV_HEX}\n");
+        std::fs::write(fx.path(), &content).unwrap();
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_VALID_KEY.to_string())
+        );
+        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), content);
+    }
+
     #[test]
     fn reset_refuses_when_there_is_no_key_and_creates_nothing() {
         let fx = DeviceKeyFixture::new("resetnone");
