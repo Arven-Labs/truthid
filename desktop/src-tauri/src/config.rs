@@ -316,7 +316,7 @@ fn has_orphan_secret_tmp(dir: &Path) -> bool {
     };
     entries.flatten().any(|entry| {
         entry.file_name().to_str().is_some_and(is_orphan_secret_tmp)
-            && entry.file_type().is_ok_and(|t| t.is_file())
+            && entry.path().is_file()
     })
 }
 
