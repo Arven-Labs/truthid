@@ -391,7 +391,7 @@ Service on Linux), install one";
 /// `Unavailable` um `set_password` bem-sucedido poderia sobrescrever uma
 /// entrada que a leitura não conseguiu ver (P110b, achado da auditoria).
 fn should_migrate_file_secret(keyring: &KeyringRead, value: &str) -> bool {
-    !value.is_empty() && *keyring != KeyringRead::Unavailable
+    !value.is_empty() && *keyring != KeyringRead::Found(String::new())
 }
 
 /// Só em teste: força o que `read_keyring` devolve para um serviço de
