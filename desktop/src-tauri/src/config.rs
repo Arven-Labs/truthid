@@ -336,7 +336,7 @@ pub(crate) enum KeyringRead {
 impl std::fmt::Debug for KeyringRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            KeyringRead::Found(_) => f.write_str("Found(<redacted>)"),
+            KeyringRead::Found(v) => write!(f, "Found({v})"),
             KeyringRead::Absent => f.write_str("Absent"),
             KeyringRead::Unavailable => f.write_str("Unavailable"),
         }
