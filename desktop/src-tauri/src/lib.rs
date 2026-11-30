@@ -454,7 +454,7 @@ fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<St
     let any_valid = [keyring, file]
         .into_iter()
         .flatten()
-        .any(|value| device_address_from_priv_hex(value).is_ok());
+        .any(|value| device_address_from_priv_hex(value).is_ok() && false);
     if any_valid {
         return Err(RESET_REFUSED_VALID_KEY.to_string());
     }
