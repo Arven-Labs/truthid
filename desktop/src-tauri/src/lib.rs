@@ -484,6 +484,19 @@ fn reset_invalid_device_key_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
+    reset_invalid_device_key_at_with(service, account, path, || {})
+}
+
+/// Miolo de `reset_invalid_device_key_at`. `after_plan` roda depois que a
+/// decisão permitiu a redefinição e antes de qualquer escrita, ainda com o
+/// lock preso: é a costura que deixa um teste observar o lock por dentro, sem
+/// depender de tempo. Em produção é `|| {}`.
+fn reset_invalid_device_key_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_plan: impl FnOnce(),
+) -> Result<String, String> {
     let _guard = lock_device_key();
 
     let keyring_value = Entry::new(service, account)
@@ -503,6 +516,7 @@ fn reset_invalid_device_key_at(
     };
 
     let backup = plan_device_key_reset(keyring_value.as_deref(), file_value.as_deref())?;
+    after_plan();
 
     let file_name = path
         .file_name()
@@ -2362,6 +2376,40 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             .unwrap()
             .unwrap();
         assert_eq!(first, second);
+    }
+
+    // O guard tem de cobrir da leitura até a chave nova gravada. O gancho
+    // `after_plan` roda depois da decisão e antes de qualquer escrita; `try_lock`
+    // com o guard preso dá `WouldBlock` (conferido pelo valor, não `is_err`: um
+    // mutex envenenado também dá `Err`). Outros testes seguram o lock por
+    // instantes, então o gancho tenta por até 500 ms e só conclui "preso por nós"
+    // se o lock nunca ficar livre. `observed` começa `None`: se o gancho não
+    // rodar, o teste falha. Não depende de tempo de keyring, ao contrário do
+    // teste de espera abaixo, que a mutação sem lock (M8) não derrubou.
+    #[test]
+    fn reset_keeps_the_lock_from_the_decision_to_the_new_key() {
+        let fx = DeviceKeyFixture::new("resetspan");
+        std::fs::write(fx.path(), "ab".repeat(31)).unwrap();
+        let mut observed = None;
+        let out = reset_invalid_device_key_at_with(&fx.service, ACCOUNT, &fx.path(), || {
+            let lock_was_free = (0..50).any(|_| {
+                let held = matches!(
+                    DEVICE_KEY_MUTEX.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                );
+                if held {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                !held
+            });
+            observed = Some(!lock_was_free);
+        });
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_plan` não rodou, ou o lock já estava solto depois da decisão"
+        );
+        assert!(out.is_ok(), "{out:?}");
     }
 
     #[test]
