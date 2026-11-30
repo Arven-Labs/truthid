@@ -675,22 +675,23 @@ describe("SetupChecklist", () => {
   });
 
   describe("texts", () => {
-    // A chave nova nasce ao ABRIR a aba Devices (DesktopDevice chama
-    // get_or_create_device_key ao montar), não ao clicar em Registrar: o aviso
-    // do chaveiro tem de vir ANTES da instrução de ir à aba.
-    it("warns to unlock the keyring BEFORE telling the user to open the Devices tab", async () => {
+    // P110b: o backend só devolve `null` (sem chave) quando o keyring respondeu
+    // "sem entrada"; keyring bloqueado vira erro e o passo nem aparece. Por
+    // isso o texto não manda mais desbloquear o chaveiro "antes de abrir a aba
+    // Devices (abri-la pode criar uma chave nova)": abrir a aba não cria chave
+    // por cima de keyring bloqueado.
+    it("tells where to register and no longer warns that opening the Devices tab can create a key", async () => {
       mockBackend({ device_key_address: null });
       await renderSettled();
       const text = screen.getByTestId("setup-step-device").textContent ?? "";
-      const warning = text.indexOf("unlock the system keyring and reopen the app before opening the Devices tab");
-      const instruction = text.indexOf("go to the Devices tab");
+      const instruction = text.indexOf("Go to the Devices tab");
       // O título do passo também diz "Register this desktop": vale a última.
       const register = text.lastIndexOf("Register this desktop");
-      expect(warning).toBeGreaterThan(-1);
       expect(instruction).toBeGreaterThan(-1);
       expect(register).toBeGreaterThan(-1);
-      expect(warning).toBeLessThan(instruction);
       expect(instruction).toBeLessThan(register);
+      expect(text).not.toContain("unlock the system keyring");
+      expect(text).not.toContain("can create a new key");
     });
 
     it("has the same keys, all filled, in the four languages", () => {
