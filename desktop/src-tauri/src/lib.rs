@@ -451,7 +451,7 @@ fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<St
     if keyring.is_none() && file.is_none() {
         return Err(RESET_REFUSED_NO_KEY.to_string());
     }
-    let any_valid = [keyring, file]
+    let any_valid = [keyring]
         .into_iter()
         .flatten()
         .any(|value| device_address_from_priv_hex(value).is_ok());
