@@ -39,7 +39,6 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   // Pede ao Rust para gerar/recuperar a chave do keyring. Roda na primeira
   // renderização e de novo depois de redefinir uma chave inválida (P112).
   function loadAddress() {
-    setError(null);
     invoke<string>("get_or_create_device_key")
       .then(setAddress)
       .catch((e) => setError(String(e)));
