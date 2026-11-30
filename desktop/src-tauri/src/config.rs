@@ -230,7 +230,7 @@ pub(crate) fn save_json<T: serde::Serialize + ?Sized>(
     secret: bool,
 ) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    write_file_atomic(path, json.as_bytes(), secret)
+    write_file_atomic(path, json.as_bytes(), !secret)
 }
 
 /// Arquivos em texto plano que só existem quando o keyring do SO falhou
