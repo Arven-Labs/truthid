@@ -208,7 +208,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     };
     // Editores do Windows gravam UTF-8 com BOM (U+FEFF); `trim` e o serde não
     // o aceitam (P114.1).
-    let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let raw = raw.as_str();
     if raw.trim().is_empty() {
         return Ok(T::default());
     }
