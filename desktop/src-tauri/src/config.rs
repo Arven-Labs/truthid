@@ -390,7 +390,9 @@ pub(crate) mod test_keyring {
 /// segredo em nenhum dos dois lugares — cabe a cada chamador decidir a
 /// mensagem de "não encontrado" (elas variam: "gere uma primeiro", "bloqueio
 /// não está habilitado", etc). Um erro de I/O real lendo o arquivo de
-/// fallback ainda propaga como `Err`, não vira `None` silenciosamente.
+/// fallback ainda propaga como `Err`, não vira `None` silenciosamente. O mesmo
+/// vale para o keyring que não responde (bloqueado, sem Secret Service) sem
+/// arquivo de fallback (P110b): `Err`, porque `None` diria "sem segredo".
 ///
 /// Trata uma entrada de keyring vazia como "não existe" (achado real, P71):
 /// `entry.get_password()` só falha (`Err`) se a entrada não existir — uma
@@ -416,6 +418,16 @@ pub(crate) fn get_keyring_or_file(
             migrate_file_to_keyring(service, account, path, &value);
         }
         return Ok(Some(value));
+    }
+
+    // P110b: keyring que não respondeu e sem arquivo não prova "sem segredo":
+    // a chave pode estar dentro dele. Quem gera (device key) não pode gerar
+    // outra por cima. Sem eco do serviço nem do valor.
+    if keyring == KeyringRead::Unavailable {
+        return Err(
+            "keyring unavailable and no fallback file found; unlock the OS keyring and try again"
+                .to_string(),
+        );
     }
 
     Ok(None)

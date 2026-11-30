@@ -360,12 +360,10 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
 /// Retorna o endereço Ethereum do device deste desktop, ou `None` se nenhuma
 /// chave foi encontrada.
 ///
-/// `None` NÃO prova que o device não tem chave: `config::get_keyring_or_file`
-/// engole erro do keyring (`if let Ok(...)` na própria função), então
-/// keyring bloqueado ou D-Bus fora, sem arquivo de fallback, também dá `None`.
-/// Quem consome NÃO deve tratar `None` como gatilho para chamar
-/// `get_or_create_device_key`: se a chave existir num keyring que não deu
-/// pra ler, `get_device_key_hex` também não a acharia e geraria outra.
+/// Keyring bloqueado ou D-Bus fora, sem arquivo de fallback, dá `Err`
+/// ("keyring unavailable", P110b), não `None`: `None` só sai quando o keyring
+/// respondeu que não há entrada. `get_or_create_device_key` também recusa
+/// nesse caso, em vez de gerar outra chave por cima da que pode estar lá.
 ///
 /// "Só leitura" aqui significa "não gera chave": diferente de
 /// `get_or_create_device_key`, este comando nunca cria nem persiste uma chave
