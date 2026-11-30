@@ -161,7 +161,7 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
         <p className="error-text">
           {t("desktopDevice.keyringError", { error })}
         </p>
-        {isInvalidDeviceKeyError(error) && <DeviceKeyReset onReset={loadAddress} />}
+        {isInvalidDeviceKeyError(error) && <DeviceKeyReset onReset={() => undefined} />}
       </>
     );
   }
