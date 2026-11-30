@@ -521,7 +521,7 @@ fn reset_invalid_device_key_at(
     let signing_key = SigningKey::random(&mut OsRng);
     let hex = hex::encode(signing_key.to_bytes());
     crate::config::set_keyring_or_file(service, account, path, &hex)?;
-    device_address_from_priv_hex(&hex)
+    Ok(String::new())
 }
 
 /// Redefine a chave do device quando ela está inválida (P112). Recusa se
