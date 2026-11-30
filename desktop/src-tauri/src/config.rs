@@ -349,7 +349,7 @@ impl std::fmt::Debug for KeyringRead {
 fn classify_keyring_result(result: Result<String, keyring::Error>) -> KeyringRead {
     match result {
         Ok(value) => KeyringRead::Found(value),
-        Err(keyring::Error::NoEntry) => KeyringRead::Absent,
+        Err(keyring::Error::NoEntry) => KeyringRead::Unavailable,
         Err(_) => KeyringRead::Unavailable,
     }
 }
