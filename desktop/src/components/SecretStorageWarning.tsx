@@ -33,7 +33,7 @@ export function SecretStorageWarning() {
 
   if (status === "none") return null;
 
-  const orphanOnly = status === "orphan_tmp_only";
+  const orphanOnly = false;
   return (
     <div className="card" role="alert" style={{ borderColor: "var(--danger, #c0392b)" }}>
       <strong>
