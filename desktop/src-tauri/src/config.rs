@@ -320,6 +320,68 @@ fn has_orphan_secret_tmp(dir: &Path) -> bool {
     })
 }
 
+/// Resultado de consultar uma entrada do keyring do SO (P110b).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum KeyringRead {
+    /// A entrada existe (pode ser vazia).
+    Found(String),
+    /// O keyring respondeu que a entrada não existe (`NoEntry`).
+    Absent,
+    /// O keyring não respondeu: bloqueado, sem Secret Service, erro de
+    /// plataforma. Não prova que a chave não existe.
+    Unavailable,
+}
+
+fn read_keyring(service: &str, account: &str) -> KeyringRead {
+    #[cfg(test)]
+    if let Some(forced) = test_keyring::forced(service) {
+        return forced;
+    }
+    match Entry::new(service, account).map(|e| e.get_password()) {
+        Ok(Ok(value)) => KeyringRead::Found(value),
+        Ok(Err(keyring::Error::NoEntry)) => KeyringRead::Absent,
+        Ok(Err(_)) | Err(_) => KeyringRead::Unavailable,
+    }
+}
+
+/// Só em teste: força o que `read_keyring` devolve para um serviço de
+/// keyring, para os testes não dependerem do keyring de quem os roda (o CI
+/// não tem Secret Service). Chaveado pelo nome do serviço, que cada teste
+/// escolhe único; vale também para as threads que o teste dispara.
+#[cfg(test)]
+pub(crate) mod test_keyring {
+    use super::KeyringRead;
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    fn forced_map() -> &'static Mutex<HashMap<String, KeyringRead>> {
+        static MAP: OnceLock<Mutex<HashMap<String, KeyringRead>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(crate) fn force(service: &str, read: KeyringRead) {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(service.to_string(), read);
+    }
+
+    pub(crate) fn forced(service: &str) -> Option<KeyringRead> {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(service)
+            .cloned()
+    }
+
+    pub(crate) fn clear(service: &str) {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
+    }
+}
+
 /// Lê um segredo de texto (chave hex, blob cifrado, JSON) do keyring do SO,
 /// com fallback em arquivo — padrão repetido em `get_device_key_hex`
 /// (`lib.rs`), `get_arweave_wallet` (`lib.rs`), `get_local_wallet_key_hex`
@@ -339,11 +401,10 @@ pub(crate) fn get_keyring_or_file(
     account: &str,
     path: &Path,
 ) -> Result<Option<String>, String> {
-    if let Ok(entry) = Entry::new(service, account) {
-        if let Ok(value) = entry.get_password() {
-            if !value.trim().is_empty() {
-                return Ok(Some(value));
-            }
+    let keyring = read_keyring(service, account);
+    if let KeyringRead::Found(value) = &keyring {
+        if !value.trim().is_empty() {
+            return Ok(Some(value.clone()));
         }
     }
 
@@ -471,6 +532,94 @@ mod tests {
         migrate_file_secret(&file, "abc", || true);
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // P110b: `get_keyring_or_file` com o resultado do keyring forçado. Serviço
+    // e diretório únicos por teste; o arquivo de fallback fica num diretório
+    // próprio.
+    struct KeyringFixture {
+        service: String,
+        dir: PathBuf,
+    }
+
+    impl KeyringFixture {
+        fn new(label: &str, read: KeyringRead) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let unique = format!("{label}-{}-{nanos}", std::process::id());
+            let dir = std::env::temp_dir().join(format!("truthid_config_keyring_{unique}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let service = format!("truthid-test-{unique}");
+            test_keyring::force(&service, read);
+            Self { service, dir }
+        }
+
+        fn path(&self) -> PathBuf {
+            self.dir.join("secret.key")
+        }
+
+        fn get(&self) -> Result<Option<String>, String> {
+            get_keyring_or_file(&self.service, "acct", &self.path())
+        }
+    }
+
+    impl Drop for KeyringFixture {
+        fn drop(&mut self) {
+            test_keyring::clear(&self.service);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn get_keyring_or_file_returns_the_keyring_value_when_found() {
+        let fx = KeyringFixture::new("found", KeyringRead::Found("k1".into()));
+        assert_eq!(fx.get(), Ok(Some("k1".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_returns_none_when_keyring_has_no_entry_and_no_file() {
+        let fx = KeyringFixture::new("absent", KeyringRead::Absent);
+        assert_eq!(fx.get(), Ok(None));
+    }
+
+    #[test]
+    fn get_keyring_or_file_treats_a_blank_keyring_entry_as_absent() {
+        let fx = KeyringFixture::new("blank", KeyringRead::Found("  ".into()));
+        assert_eq!(fx.get(), Ok(None));
+    }
+
+    #[test]
+    fn get_keyring_or_file_errors_when_keyring_is_unavailable_and_there_is_no_file() {
+        let fx = KeyringFixture::new("down", KeyringRead::Unavailable);
+        let out = fx.get();
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+    }
+
+    #[test]
+    fn get_keyring_or_file_reads_the_file_when_keyring_is_unavailable() {
+        let fx = KeyringFixture::new("down-file", KeyringRead::Unavailable);
+        std::fs::write(fx.path(), " abc \n").unwrap();
+        assert_eq!(fx.get(), Ok(Some("abc".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_reads_the_file_when_keyring_has_no_entry() {
+        let fx = KeyringFixture::new("absent-file", KeyringRead::Absent);
+        std::fs::write(fx.path(), "abc").unwrap();
+        assert_eq!(fx.get(), Ok(Some("abc".to_string())));
+    }
+
+    // O erro não pode carregar o conteúdo do arquivo nem o nome do serviço.
+    #[test]
+    fn get_keyring_or_file_unavailable_error_does_not_echo_the_service() {
+        let fx = KeyringFixture::new("down-echo", KeyringRead::Unavailable);
+        let err = fx.get().unwrap_err();
+        assert!(!err.contains(&fx.service), "o erro ecoou o serviço: {err}");
     }
 
     #[test]

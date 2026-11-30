@@ -2019,10 +2019,12 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             let unique = format!("{label}-{}-{nanos}", std::process::id());
             let dir = std::env::temp_dir().join(format!("truthid_device_key_{unique}"));
             std::fs::create_dir_all(&dir).unwrap();
-            Self {
-                service: format!("truthid-test-{unique}"),
-                dir,
-            }
+            let service = format!("truthid-test-{unique}");
+            // O CI não tem Secret Service: sem isto a leitura do keyring daria
+            // "indisponível" (P110b) em vez de "sem entrada". Os testes de
+            // "indisponível" trocam isto por `KeyringRead::Unavailable`.
+            config::test_keyring::force(&service, config::KeyringRead::Absent);
+            Self { service, dir }
         }
 
         fn path(&self) -> std::path::PathBuf {
@@ -2037,6 +2039,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     impl Drop for DeviceKeyFixture {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
+            config::test_keyring::clear(&self.service);
             if let Ok(entry) = Entry::new(&self.service, ACCOUNT) {
                 let _ = entry.delete_password();
             }
@@ -2099,6 +2102,63 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             Err("device key file exists but is empty".to_string())
         );
         assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), "  \n\t ");
+    }
+
+    // P110b: keyring que não responde (bloqueado, sem Secret Service) não prova
+    // "sem chave". Ler devolve `Err`, não `None`.
+    #[test]
+    fn read_device_key_hex_errors_when_keyring_is_unavailable_and_there_is_no_file() {
+        let fx = DeviceKeyFixture::new("kr-down-read");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        let out = read_device_key_hex(&fx.service, ACCOUNT, &fx.path());
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+    }
+
+    #[test]
+    fn read_device_key_hex_reads_the_fallback_file_when_keyring_is_unavailable() {
+        let fx = DeviceKeyFixture::new("kr-down-file");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
+        assert_eq!(
+            read_device_key_hex(&fx.service, ACCOUNT, &fx.path()),
+            Ok(Some(KNOWN_PRIV_HEX.to_string()))
+        );
+    }
+
+    // O ponto do P110b: com o keyring fora e sem arquivo, a chave existente
+    // pode estar dentro dele. Gerar outra a esconderia e a gravaria em texto
+    // plano. Nem o gancho "depois da leitura" pode rodar (ele marca o ponto de
+    // gerar), e nenhum arquivo nasce.
+    #[test]
+    fn get_or_create_device_key_hex_does_not_generate_when_keyring_is_unavailable() {
+        let fx = DeviceKeyFixture::new("kr-down-create");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        let mut reached_generation = false;
+        let out = get_or_create_device_key_hex_with(&fx.service, ACCOUNT, &fx.path(), || {
+            reached_generation = true;
+        });
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!reached_generation, "chegou a gerar uma chave nova");
+        assert!(!fx.path().exists(), "gravou device.key");
+    }
+
+    // Controle: com o keyring respondendo "sem entrada" e sem arquivo, gerar
+    // continua valendo (primeiro uso).
+    #[test]
+    fn get_or_create_device_key_hex_still_generates_when_keyring_says_no_entry() {
+        let fx = DeviceKeyFixture::new("kr-absent-create");
+        let mut reached_generation = false;
+        let out = get_or_create_device_key_hex_with(&fx.service, ACCOUNT, &fx.path(), || {
+            reached_generation = true;
+        });
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        assert!(reached_generation);
     }
 
     // P109: prova que `call` toma `lock_device_key()`. A thread principal
