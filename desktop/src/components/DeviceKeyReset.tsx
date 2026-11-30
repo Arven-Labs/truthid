@@ -39,7 +39,7 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
       <p>{t("desktopDevice.resetBody")}</p>
       {error && <p className="error-text">{t("desktopDevice.resetError", { error })}</p>}
       <div className="actions-row">
-        <button onClick={() => setConfirming(false)} disabled={busy}>
+        <button onClick={() => setConfirming(true)} disabled={busy}>
           {t("desktopDevice.resetCancel")}
         </button>
         <button onClick={handleConfirm} disabled={busy}>
