@@ -497,8 +497,6 @@ fn reset_invalid_device_key_at_with(
     path: &std::path::Path,
     after_plan: impl FnOnce(),
 ) -> Result<String, String> {
-    let _guard = lock_device_key();
-
     let keyring_value = Entry::new(service, account)
         .ok()
         .and_then(|entry| entry.get_password().ok())
