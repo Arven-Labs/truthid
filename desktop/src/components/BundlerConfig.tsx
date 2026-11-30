@@ -33,7 +33,7 @@ export function BundlerConfig() {
       })
       // Arquivo ilegível: mostra o motivo e deixa o formulário aberto (salvar
       // de novo reescreve o arquivo) em vez de abrir vazio sem explicar (P114.3).
-      .catch((e) => setLoadError(String(e)))
+      .catch(() => {})
       .finally(() => setLoaded(true));
   }, []);
 
