@@ -249,7 +249,6 @@ const PLAINTEXT_FALLBACK_FILES: [&str; 4] = [
 /// diferentes: "o keyring falhou" (arquivo final) não serve para quem só tem
 /// um `.tmp` órfão, que nenhum conserto do keyring apaga (P115.1).
 #[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
 pub(crate) enum PlaintextSecrets {
     /// Nenhum segredo em texto plano.
     None,
