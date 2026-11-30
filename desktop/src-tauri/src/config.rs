@@ -268,13 +268,13 @@ pub(crate) fn plaintext_secrets_state() -> PlaintextSecrets {
 }
 
 fn plaintext_secrets_in_dir(dir: &Path) -> PlaintextSecrets {
-    if PLAINTEXT_FALLBACK_FILES
+    if has_orphan_secret_tmp(dir) {
+        PlaintextSecrets::OrphanTmpOnly
+    } else if PLAINTEXT_FALLBACK_FILES
         .iter()
         .any(|name| dir.join(name).is_file())
     {
         PlaintextSecrets::Files
-    } else if has_orphan_secret_tmp(dir) {
-        PlaintextSecrets::OrphanTmpOnly
     } else {
         PlaintextSecrets::None
     }
