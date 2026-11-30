@@ -552,6 +552,9 @@ mod tests {
             ".device.key.tmp",
             ".device.key.4242.1.tmp",
             ".device.key.a.b.c.tmp",
+            // quatro campos numéricos, ou um só deles não numérico
+            ".device.key.4242.1.0.5.tmp",
+            ".device.key.4242.1.x.tmp",
             // campo vazio entre os pontos
             ".device.key..1.0.tmp",
             ".device.key.4242.1..tmp",
