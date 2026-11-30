@@ -27,10 +27,11 @@ pub(crate) fn load_config() -> Result<BundlerConfig, String> {
 pub(crate) fn load_config_from(path: &Path) -> Result<BundlerConfig, String> {
     crate::config::load_json(path).map_err(|e| {
         // A saída guiada só vale quando o problema é o CONTEÚDO (JSON inválido,
-        // UTF-16 ou UTF-8 inválido = `InvalidData`): salvar de novo reescreve o
-        // arquivo. Em erro de I/O (permissão, diretório, disco) sobrescrever não
-        // conserta e pode apagar uma chave que está íntegra.
-        if e.contains("is not valid JSON") || e.contains("InvalidData") {
+        // UTF-16 ou UTF-8 inválido = `ErrorKind::InvalidData`, que o `Display`
+        // escreve "invalid data"): salvar de novo reescreve o arquivo. Em erro
+        // de I/O (permissão, diretório, disco) sobrescrever não conserta e pode
+        // apagar uma chave que está íntegra.
+        if e.contains("is not valid JSON") || e.contains("invalid data") {
             format!("{e}; save the Pimlico key again in Settings → Transactions (Pimlico) to rewrite the file")
         } else {
             e
