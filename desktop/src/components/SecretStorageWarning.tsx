@@ -21,7 +21,7 @@ export function SecretStorageWarning() {
       try {
         const found = await invoke<SecretStorageStatus>("secret_storage_fallback_active");
         // Só os dois valores conhecidos mostram aviso; qualquer outra coisa não.
-        if (!cancelled && (found === "files" || found === "orphan_tmp_only")) setStatus(found);
+        if (!cancelled && found !== "none") setStatus(found);
       } catch {
         // Sem resposta do backend, não mostra aviso (não bloqueia a tela).
       }
