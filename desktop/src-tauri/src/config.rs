@@ -300,7 +300,7 @@ fn is_orphan_secret_tmp(name: &str) -> bool {
 /// `<pid>.<nanos>.<n>`: exatamente três campos, cada um só de dígitos.
 fn is_pid_nanos_counter(middle: &str) -> bool {
     let fields: Vec<&str> = middle.split('.').collect();
-    fields.len() == 3
+    fields.len() >= 3
         && fields
             .iter()
             .all(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()))
