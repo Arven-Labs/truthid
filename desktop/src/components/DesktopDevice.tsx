@@ -14,6 +14,8 @@ import { useWalletModal } from "../contexts/WalletModalContext";
 import { useIdentity } from "../contexts/IdentityContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { LocalSignerStatus } from "./LocalSignerStatus";
+import { DeviceKeyReset } from "./DeviceKeyReset";
+import { isInvalidDeviceKeyError } from "../utils/deviceKeyError";
 
 // invoke() é a ponte entre React e Rust.
 // Quando chamamos invoke("get_or_create_device_key"), o Tauri executa a
@@ -34,11 +36,17 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   const { openConnectModal } = useWalletModal();
   const queryClient = useQueryClient();
 
-  // Na primeira renderização, pede ao Rust para gerar/recuperar a chave do keyring
-  useEffect(() => {
+  // Pede ao Rust para gerar/recuperar a chave do keyring. Roda na primeira
+  // renderização e de novo depois de redefinir uma chave inválida (P112).
+  function loadAddress() {
+    setError(null);
     invoke<string>("get_or_create_device_key")
       .then(setAddress)
       .catch((e) => setError(String(e)));
+  }
+
+  useEffect(() => {
+    loadAddress();
   }, []);
 
   // Consulta a blockchain: este desktop já está registrado como device?
@@ -149,9 +157,12 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
 
   if (error) {
     return (
-      <p className="error-text">
-        {t("desktopDevice.keyringError", { error })}
-      </p>
+      <>
+        <p className="error-text">
+          {t("desktopDevice.keyringError", { error })}
+        </p>
+        {isInvalidDeviceKeyError(error) && <DeviceKeyReset onReset={loadAddress} />}
+      </>
     );
   }
 

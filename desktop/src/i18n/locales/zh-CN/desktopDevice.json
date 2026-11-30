@@ -10,5 +10,12 @@
   "waitingNetwork1": "等待网络（1/2）...",
   "confirmWallet2": "请在钱包中确认（2/2）...",
   "waitingNetwork2": "等待网络（2/2）...",
-  "registerButton": "注册此桌面端"
+  "registerButton": "注册此桌面端",
+  "resetButton": "重置设备密钥",
+  "resetTitle": "重置设备密钥？",
+  "resetBody": "此电脑上保存的密钥已损坏，无法恢复。新密钥将拥有不同的地址，因此您需要使用钱包重新注册此桌面端。由钱包密钥保护的保险库不受影响。只能用旧设备密钥打开的保险库将保持无法读取（目前已经如此）。当前的值会保存在 device.key.invalid 中。",
+  "resetCancel": "取消",
+  "resetConfirm": "重置密钥",
+  "resetting": "正在重置...",
+  "resetError": "无法重置设备密钥：{{error}}"
 }

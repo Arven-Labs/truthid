@@ -10,5 +10,12 @@
   "waitingNetwork1": "Aguardando a rede (1/2)...",
   "confirmWallet2": "Confirmando na carteira (2/2)...",
   "waitingNetwork2": "Aguardando a rede (2/2)...",
-  "registerButton": "Registrar este desktop"
+  "registerButton": "Registrar este desktop",
+  "resetButton": "Redefinir chave do dispositivo",
+  "resetTitle": "Redefinir a chave do dispositivo?",
+  "resetBody": "A chave guardada neste computador está corrompida e não pode ser recuperada. Uma chave nova terá outro endereço, então você precisará registrar este desktop de novo com a sua carteira. Cofres protegidos pela chave da sua carteira não são afetados. Um cofre que só abria com a chave antiga do dispositivo continua ilegível (ele já está). O valor atual fica guardado em device.key.invalid.",
+  "resetCancel": "Cancelar",
+  "resetConfirm": "Redefinir chave",
+  "resetting": "Redefinindo...",
+  "resetError": "Não foi possível redefinir a chave do dispositivo: {{error}}"
 }
