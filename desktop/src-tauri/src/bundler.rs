@@ -47,7 +47,7 @@ pub(crate) fn save_config(config: &BundlerConfig) -> Result<(), String> {
 /// A `api_key` é segredo: o arquivo sai 0600 em Unix (P115.2). No Windows o
 /// `secret` não faz nada (sem ACL; ver P115.3).
 pub(crate) fn save_config_to(path: &Path, config: &BundlerConfig) -> Result<(), String> {
-    crate::config::save_json(path, config, true)
+    crate::config::save_json(path, config, false)
 }
 
 #[cfg(test)]
