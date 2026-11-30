@@ -436,20 +436,101 @@ fn read_device_key_hex(
 const RESET_REFUSED_VALID_KEY: &str = "device key reset refused: a valid device key exists";
 const RESET_REFUSED_NO_KEY: &str = "device key reset refused: no device key found";
 
-/// ESQUELETO (P112): decide se a chave do device pode ser redefinida.
+/// Decide se a chave do device pode ser redefinida (P112), olhando o valor do
+/// keyring e o do arquivo de fallback. Função pura: não lê nem grava nada.
+///
+/// Recusa se nenhum dos dois lugares tem valor (não há o que redefinir) e se
+/// QUALQUER um tem uma chave utilizável: gerar outra no lugar de uma chave
+/// recuperável trocaria a identidade do device sem necessidade. Nos demais
+/// casos devolve o texto do backup do que vai ser descartado, uma linha por
+/// lugar (`keyring: <valor>`, `file: <valor>`), nessa ordem.
+///
+/// "Utilizável" é o mesmo critério que trava o app hoje:
+/// `device_address_from_priv_hex` devolve `Ok`.
 fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<String, String> {
-    let _ = (keyring, file);
-    Err("not implemented".to_string())
+    if keyring.is_none() && file.is_none() {
+        return Err(RESET_REFUSED_NO_KEY.to_string());
+    }
+    let any_valid = [keyring, file]
+        .into_iter()
+        .flatten()
+        .any(|value| device_address_from_priv_hex(value).is_ok());
+    if any_valid {
+        return Err(RESET_REFUSED_VALID_KEY.to_string());
+    }
+    let mut backup = String::new();
+    if let Some(value) = keyring {
+        backup.push_str(&format!("keyring: {value}\n"));
+    }
+    if let Some(value) = file {
+        backup.push_str(&format!("file: {value}\n"));
+    }
+    Ok(backup)
 }
 
-/// ESQUELETO (P112): redefine uma device key inválida.
+/// Redefine uma device key INVÁLIDA (P112) e devolve o endereço da nova.
+///
+/// Só age se `plan_device_key_reset` permitir; com chave válida em qualquer um
+/// dos dois lugares recusa e não toca em nada. O valor descartado vai para
+/// `<arquivo>.invalid` (0600) ANTES de qualquer remoção: se o backup falhar,
+/// nada se perde. Depois apaga o arquivo e a entrada do keyring (senão o
+/// keyring ruim continuaria vencendo a chave nova em
+/// `config::get_keyring_or_file`) e grava uma chave nova.
+///
+/// Segura `lock_device_key()` do começo ao fim, como `get_or_create`: sem isso
+/// uma leitura concorrente poderia gerar outra chave no meio da troca.
 fn reset_invalid_device_key_at(
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
-    let _ = (service, account, path);
-    Err("not implemented".to_string())
+    let _guard = lock_device_key();
+
+    let keyring_value = Entry::new(service, account)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let file_value = if path.exists() {
+        Some(
+            std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())?
+                .trim()
+                .to_string(),
+        )
+    } else {
+        None
+    };
+
+    let backup = plan_device_key_reset(keyring_value.as_deref(), file_value.as_deref())?;
+
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "device.key".to_string());
+    let backup_path = path.with_file_name(format!("{file_name}.invalid"));
+    crate::config::write_secret_file(&backup_path, backup.as_bytes())?;
+
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    if let Ok(entry) = Entry::new(service, account) {
+        let _ = entry.delete_password();
+    }
+
+    let signing_key = SigningKey::random(&mut OsRng);
+    let hex = hex::encode(signing_key.to_bytes());
+    crate::config::set_keyring_or_file(service, account, path, &hex)?;
+    device_address_from_priv_hex(&hex)
+}
+
+/// Redefine a chave do device quando ela está inválida (P112). Recusa se
+/// existir uma chave utilizável. Devolve o endereço da chave nova, que precisa
+/// ser registrada de novo no `DeviceRegistry`.
+#[tauri::command]
+fn device_key_reset() -> Result<String, String> {
+    let path = fallback_key_path()?;
+    reset_invalid_device_key_at(SERVICE, ACCOUNT, &path)
 }
 
 /// Assina um hash de 32 bytes já pronto com o prefixo EIP-191 personal_sign
@@ -1517,6 +1598,7 @@ pub fn run() {
             secret_storage_fallback_active,
             get_or_create_device_key,
             device_key_address,
+            device_key_reset,
             sign_challenge,
             sign_session_hash,
             sign_user_op_hash,
