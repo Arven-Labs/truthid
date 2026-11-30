@@ -28,7 +28,7 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
   if (!confirming) {
     return (
       <div className="actions-row">
-        <button onClick={() => setConfirming(true)}>{t("desktopDevice.resetButton")}</button>
+        <button onClick={handleConfirm}>{t("desktopDevice.resetButton")}</button>
       </div>
     );
   }
