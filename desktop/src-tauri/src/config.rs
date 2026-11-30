@@ -100,7 +100,8 @@ fn atomic_tmp_path(path: &Path) -> PathBuf {
 /// destino que já existia não é preservada: o `rename` troca o arquivo).
 /// Um link simbólico no destino é substituído por um arquivo comum, em vez de
 /// ter o alvo regravado. Se o processo morrer entre criar e renomear, sobra um
-/// `.<nome>.….tmp` (que não aparece em `plaintext_fallback_in_use`).
+/// `.<nome>.….tmp`; o de um segredo da lista do aviso acende
+/// `plaintext_fallback_in_use` (P115.1), mas nada o apaga.
 pub(crate) fn write_file_atomic(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
     write_file_atomic_with(path, data, secret, |_| {})
 }
@@ -257,6 +258,31 @@ fn plaintext_fallback_in_dir(dir: &Path) -> bool {
     PLAINTEXT_FALLBACK_FILES
         .iter()
         .any(|name| dir.join(name).is_file())
+        || has_orphan_secret_tmp(dir)
+}
+
+/// `true` se `name` é o temporário de `write_file_atomic` de um dos segredos:
+/// `.<segredo>.<pid>.<nanos>.<n>.tmp` (ver `atomic_tmp_path`). É o que sobra
+/// se o processo morre entre criar o temporário e o `rename` (P115.1).
+fn is_orphan_secret_tmp(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else {
+        return false;
+    };
+    PLAINTEXT_FALLBACK_FILES.iter().any(|secret| {
+        rest.strip_prefix(secret)
+            .is_some_and(|after| after.starts_with('.') && after.ends_with(".tmp"))
+    })
+}
+
+/// Só lê o diretório; nada é apagado. Um diretório ilegível conta como "sem
+/// órfão" (o aviso é um auxílio, não pode falhar a abertura do app).
+fn has_orphan_secret_tmp(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_name().to_str().is_some_and(is_orphan_secret_tmp) && entry.path().is_file()
+    })
 }
 
 /// Lê um segredo de texto (chave hex, blob cifrado, JSON) do keyring do SO,
