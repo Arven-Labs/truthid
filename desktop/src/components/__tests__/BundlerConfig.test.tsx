@@ -59,4 +59,25 @@ describe("BundlerConfig", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("disk full")).toBeInTheDocument();
   });
+
+  // P114.3: um arquivo ilegível não pode abrir o formulário vazio em silêncio.
+  it("shows why the saved config could not be read and still lets the user save again", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_bundler_config"
+        ? Promise.reject("bundler_config.json is not valid JSON (Eof, line 1, column 12)")
+        : Promise.resolve(undefined),
+    );
+    render(<BundlerConfig />);
+
+    expect(await screen.findByText(/Could not read the saved settings/)).toBeInTheDocument();
+    expect(screen.getByText(/bundler_config\.json is not valid JSON/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Pimlico API key"), "pim_new");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("shows no read error when the config loads", async () => {
+    render(<BundlerConfig />);
+    await screen.findByLabelText("Pimlico API key");
+    expect(screen.queryByText(/Could not read the saved settings/)).not.toBeInTheDocument();
+  });
 });

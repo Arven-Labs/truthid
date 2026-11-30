@@ -223,6 +223,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
 pub(crate) fn save_json<T: serde::Serialize + ?Sized>(
     path: &Path,
     value: &T,
+    _secret: bool,
 ) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     write_file_atomic(path, json.as_bytes(), false)
@@ -600,13 +601,48 @@ mod tests {
 
         let first = serde_json::json!({"api_key": "pk_x", "network": "base"});
         let second = serde_json::json!({"api_key": "pk_y", "network": "base"});
-        save_json(&path, &first).unwrap();
-        save_json(&path, &second).unwrap();
+        save_json(&path, &first, false).unwrap();
+        save_json(&path, &second, false).unwrap();
 
         let read: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(read, second);
         assert_eq!(stray_tmp_files(&dir), Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // P115.2: `secret = true` grava 0600 já na criação.
+    #[test]
+    #[cfg(unix)]
+    fn save_json_secret_creates_the_file_with_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = atomic_test_dir("save-json-secret");
+        let path = dir.join("cfg.json");
+
+        save_json(&path, &serde_json::json!({"api_key": "pk_x"}), true).unwrap();
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // `secret = false` (o checkpoint do Arweave) segue a permissão padrão do
+    // processo: a mesma de um arquivo criado com `std::fs::write` ao lado
+    // (não fixa 0644: depende da umask de quem roda).
+    #[test]
+    #[cfg(unix)]
+    fn save_json_not_secret_keeps_the_default_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = atomic_test_dir("save-json-plain");
+        let reference = dir.join("reference.txt");
+        std::fs::write(&reference, b"x").unwrap();
+        let expected = std::fs::metadata(&reference).unwrap().permissions().mode() & 0o777;
+        let path = dir.join("cfg.json");
+
+        save_json(&path, &serde_json::json!({"n": 1}), false).unwrap();
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, expected);
         std::fs::remove_dir_all(&dir).ok();
     }
 

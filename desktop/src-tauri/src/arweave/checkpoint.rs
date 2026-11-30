@@ -47,7 +47,7 @@ pub(crate) fn load(content_hash: &str) -> Option<PublishCheckpoint> {
 
 pub(crate) fn save(cp: &PublishCheckpoint) -> Result<(), String> {
     let path = checkpoint_path(&cp.content_hash)?;
-    crate::config::save_json(&path, cp)
+    crate::config::save_json(&path, cp, false)
 }
 
 /// Idempotente — não é erro tentar limpar um checkpoint que não existe
