@@ -10,5 +10,12 @@
   "waitingNetwork1": "Esperando la red (1/2)...",
   "confirmWallet2": "Confirmando en la wallet (2/2)...",
   "waitingNetwork2": "Esperando la red (2/2)...",
-  "registerButton": "Registrar este escritorio"
+  "registerButton": "Registrar este escritorio",
+  "resetButton": "Restablecer la clave del dispositivo",
+  "resetTitle": "¿Restablecer la clave del dispositivo?",
+  "resetBody": "La clave guardada en este equipo está dañada y no se puede recuperar. Una clave nueva tendrá otra dirección, así que tendrás que registrar este escritorio de nuevo con tu billetera. Las bóvedas protegidas por la clave de tu billetera no se ven afectadas. Una bóveda que solo se abría con la clave antigua del dispositivo seguirá ilegible (ya lo está). El valor actual se guarda en device.key.invalid.",
+  "resetCancel": "Cancelar",
+  "resetConfirm": "Restablecer clave",
+  "resetting": "Restableciendo...",
+  "resetError": "No se pudo restablecer la clave del dispositivo: {{error}}"
 }

@@ -10,5 +10,12 @@
   "waitingNetwork1": "Waiting for network (1/2)...",
   "confirmWallet2": "Confirm in wallet (2/2)...",
   "waitingNetwork2": "Waiting for network (2/2)...",
-  "registerButton": "Register this desktop"
+  "registerButton": "Register this desktop",
+  "resetButton": "Reset device key",
+  "resetTitle": "Reset the device key?",
+  "resetBody": "The key stored on this computer is corrupted and cannot be recovered. A new key will have a different address, so you will need to register this desktop again with your wallet. Vaults protected by your wallet key are not affected. A vault that could only be opened with the old device key stays unreadable (it already is). The current value is kept in device.key.invalid.",
+  "resetCancel": "Cancel",
+  "resetConfirm": "Reset key",
+  "resetting": "Resetting...",
+  "resetError": "Could not reset the device key: {{error}}"
 }
