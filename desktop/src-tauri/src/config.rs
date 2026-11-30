@@ -474,7 +474,7 @@ pub(crate) fn get_keyring_or_file(
     // a chave pode estar dentro dele. Quem gera (device key) não pode gerar
     // outra por cima. Sem eco do serviço nem do valor.
     if keyring == KeyringRead::Unavailable {
-        return Err(KEYRING_UNAVAILABLE_ERROR.to_string());
+        return Ok(None);
     }
 
     Ok(None)
