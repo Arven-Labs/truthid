@@ -261,6 +261,27 @@ fn plaintext_fallback_in_dir(dir: &Path) -> bool {
         || has_orphan_secret_tmp(dir)
 }
 
+/// O que o aviso de segredo em texto plano encontrou. A UI diz coisas
+/// diferentes: "o keyring falhou" (arquivo final) não serve para quem só tem
+/// um `.tmp` órfão, que nenhum conserto do keyring apaga.
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub(crate) enum PlaintextSecrets {
+    None,
+    Files,
+    OrphanTmpOnly,
+}
+
+#[allow(dead_code)]
+fn plaintext_secrets_in_dir(dir: &Path) -> PlaintextSecrets {
+    if plaintext_fallback_in_dir(dir) {
+        PlaintextSecrets::Files
+    } else {
+        PlaintextSecrets::None
+    }
+}
+
 /// `true` se `name` é o temporário de `write_file_atomic` de um dos segredos:
 /// `.<segredo>.<pid>.<nanos>.<n>.tmp` (ver `atomic_tmp_path`). É o que sobra
 /// se o processo morre entre criar o temporário e o `rename` (P115.1).
@@ -443,15 +464,27 @@ mod tests {
         let dir = std::env::temp_dir().join("truthid_config_plaintext_fallback_test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!plaintext_fallback_in_dir(&dir));
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::None);
 
         // Blob já cifrado não conta como segredo em claro.
         std::fs::write(dir.join("app_lock.enc"), b"x").unwrap();
-        assert!(!plaintext_fallback_in_dir(&dir));
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::None);
 
         std::fs::write(dir.join("vault.key"), b"x").unwrap();
-        assert!(plaintext_fallback_in_dir(&dir));
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::Files);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // O arquivo final decide o texto do aviso: se ele existe, o aviso é o de
+    // "keyring indisponível", mesmo que também haja um órfão.
+    #[test]
+    fn plaintext_secrets_prefers_files_over_an_orphan_tmp() {
+        let dir = atomic_test_dir("orphan-and-final");
+        std::fs::write(dir.join("device.key"), b"x").unwrap();
+        std::fs::write(dir.join(".vault.key.4242.1.0.tmp"), b"x").unwrap();
+
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::Files);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // P115.1: o `.tmp` que sobra de uma queda entre criar e renomear tem o
@@ -466,7 +499,7 @@ mod tests {
                 b"x",
             )
             .unwrap();
-            if !plaintext_fallback_in_dir(&dir) {
+            if plaintext_secrets_in_dir(&dir) != PlaintextSecrets::OrphanTmpOnly {
                 missed.push(name);
             }
             std::fs::remove_dir_all(&dir).ok();
@@ -489,13 +522,36 @@ mod tests {
             "device.key.4242.1.0.tmp",
             // não termina em `.tmp`
             ".device.key.4242.1.0.bak",
+            // o miolo não é `<pid>.<nanos>.<n>` (3 números): o backup do reset
+            // (`device.key.invalid`) e outros nomes parecidos
+            ".device.key.invalid.4242.1.0.tmp",
+            ".device.key.tmp",
+            ".device.key.4242.1.tmp",
+            ".device.key.a.b.c.tmp",
+            // blob já cifrado, fora da lista de propósito
+            ".app_lock.enc.4242.1.0.tmp",
         ] {
             std::fs::write(dir.join(not_a_secret_tmp), b"x").unwrap();
         }
         // diretório com cara de órfão
         std::fs::create_dir(dir.join(".vault.key.4242.1.0.tmp")).unwrap();
 
-        assert!(!plaintext_fallback_in_dir(&dir));
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Um link simbólico com nome de órfão não é um temporário de
+    // `write_file_atomic` (ele cria com `create_new`, que nunca segue link) e
+    // seguir o link pode travar o `stat` num mount morto.
+    #[test]
+    #[cfg(unix)]
+    fn plaintext_secrets_ignores_a_symlink_named_like_an_orphan() {
+        let dir = atomic_test_dir("orphan-symlink");
+        let target = dir.join("alvo.txt");
+        std::fs::write(&target, b"x").unwrap();
+        std::os::unix::fs::symlink(&target, dir.join(".device.key.4242.1.0.tmp")).unwrap();
+
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::None);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -505,15 +561,15 @@ mod tests {
     fn plaintext_fallback_sees_the_real_tmp_in_the_middle_of_a_secret_write() {
         let dir = atomic_test_dir("orphan-real-tmp");
         let path = dir.join("device.key");
-        assert!(!plaintext_fallback_in_dir(&dir));
+        assert_eq!(plaintext_secrets_in_dir(&dir), PlaintextSecrets::None);
 
         let mut seen_in_the_middle = None;
         write_file_atomic_with(&path, b"top-secret", true, |_tmp| {
-            seen_in_the_middle = Some(plaintext_fallback_in_dir(&dir));
+            seen_in_the_middle = Some(plaintext_secrets_in_dir(&dir));
         })
         .unwrap();
 
-        assert_eq!(seen_in_the_middle, Some(true));
+        assert_eq!(seen_in_the_middle, Some(PlaintextSecrets::OrphanTmpOnly));
         std::fs::remove_dir_all(&dir).ok();
     }
 
