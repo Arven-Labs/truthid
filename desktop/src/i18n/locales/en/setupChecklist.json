@@ -8,7 +8,7 @@
     },
     "device": {
       "title": "Register this desktop as a device",
-      "where": "This desktop is not registered yet, or its key was not found. If you already registered this desktop before, unlock the system keyring and reopen the app before opening the Devices tab (opening it can create a new key). Then go to the Devices tab ▸ This desktop and click “Register this desktop”."
+      "where": "This desktop is not registered yet, or its key was not found. Go to the Devices tab ▸ This desktop and click “Register this desktop”."
     },
     "arweave": {
       "title": "Arweave wallet",

@@ -320,6 +320,118 @@ fn has_orphan_secret_tmp(dir: &Path) -> bool {
     })
 }
 
+/// Resultado de consultar uma entrada do keyring do SO (P110b).
+#[derive(Clone, PartialEq)]
+pub(crate) enum KeyringRead {
+    /// A entrada existe (pode ser vazia).
+    Found(String),
+    /// O keyring respondeu que a entrada não existe (`NoEntry`).
+    Absent,
+    /// O keyring não respondeu: bloqueado, sem Secret Service, erro de
+    /// plataforma. Não prova que a chave não existe.
+    Unavailable,
+}
+
+// `Debug` manual: `Found` carrega o segredo, que não pode sair num `{:?}`.
+impl std::fmt::Debug for KeyringRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            KeyringRead::Found(_) => f.write_str("Found(<redacted>)"),
+            KeyringRead::Absent => f.write_str("Absent"),
+            KeyringRead::Unavailable => f.write_str("Unavailable"),
+        }
+    }
+}
+
+/// Só `NoEntry` quer dizer "a entrada não existe". Qualquer outro erro
+/// (`PlatformFailure`, `NoStorageAccess`, `Ambiguous`, ...) é "o keyring não
+/// respondeu" e não prova que não há segredo.
+fn classify_keyring_result(result: Result<String, keyring::Error>) -> KeyringRead {
+    match result {
+        Ok(value) => KeyringRead::Found(value),
+        Err(keyring::Error::NoEntry) => KeyringRead::Absent,
+        Err(_) => KeyringRead::Unavailable,
+    }
+}
+
+fn read_keyring(service: &str, account: &str) -> KeyringRead {
+    #[cfg(test)]
+    if let Some(forced) = test_keyring::forced(service) {
+        return forced;
+    }
+    adapt_real_read(classify_keyring_result(
+        Entry::new(service, account).and_then(|e| e.get_password()),
+    ))
+}
+
+/// Em produção, a leitura real vale como veio.
+#[cfg(not(test))]
+fn adapt_real_read(read: KeyringRead) -> KeyringRead {
+    read
+}
+
+/// Só em teste: os testes que usam o serviço real (vault, signer) rodam no CI
+/// sem Secret Service e contam com "sem entrada" para gerar a chave em
+/// arquivo. O caminho "indisponível" é provado com `test_keyring::force` e o
+/// mapeamento de erros, com `classify_keyring_result`.
+#[cfg(test)]
+fn adapt_real_read(read: KeyringRead) -> KeyringRead {
+    if read == KeyringRead::Unavailable {
+        KeyringRead::Absent
+    } else {
+        read
+    }
+}
+
+const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
+keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
+Service on Linux), install one";
+
+/// Só migra o arquivo para o keyring se o keyring respondeu: com
+/// `Unavailable` um `set_password` bem-sucedido poderia sobrescrever uma
+/// entrada que a leitura não conseguiu ver (P110b, achado da auditoria).
+fn should_migrate_file_secret(keyring: &KeyringRead, value: &str) -> bool {
+    !value.is_empty() && *keyring != KeyringRead::Unavailable
+}
+
+/// Só em teste: força o que `read_keyring` devolve para um serviço de
+/// keyring, para os testes não dependerem do keyring de quem os roda (o CI
+/// não tem Secret Service). Chaveado pelo nome do serviço, que cada teste
+/// escolhe único; vale também para as threads que o teste dispara.
+#[cfg(test)]
+pub(crate) mod test_keyring {
+    use super::KeyringRead;
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    fn forced_map() -> &'static Mutex<HashMap<String, KeyringRead>> {
+        static MAP: OnceLock<Mutex<HashMap<String, KeyringRead>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(crate) fn force(service: &str, read: KeyringRead) {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(service.to_string(), read);
+    }
+
+    pub(crate) fn forced(service: &str) -> Option<KeyringRead> {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(service)
+            .cloned()
+    }
+
+    pub(crate) fn clear(service: &str) {
+        forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
+    }
+}
+
 /// Lê um segredo de texto (chave hex, blob cifrado, JSON) do keyring do SO,
 /// com fallback em arquivo — padrão repetido em `get_device_key_hex`
 /// (`lib.rs`), `get_arweave_wallet` (`lib.rs`), `get_local_wallet_key_hex`
@@ -328,7 +440,9 @@ fn has_orphan_secret_tmp(dir: &Path) -> bool {
 /// segredo em nenhum dos dois lugares — cabe a cada chamador decidir a
 /// mensagem de "não encontrado" (elas variam: "gere uma primeiro", "bloqueio
 /// não está habilitado", etc). Um erro de I/O real lendo o arquivo de
-/// fallback ainda propaga como `Err`, não vira `None` silenciosamente.
+/// fallback ainda propaga como `Err`, não vira `None` silenciosamente. O mesmo
+/// vale para o keyring que não responde (bloqueado, sem Secret Service) sem
+/// arquivo de fallback (P110b): `Err`, porque `None` diria "sem segredo".
 ///
 /// Trata uma entrada de keyring vazia como "não existe" (achado real, P71):
 /// `entry.get_password()` só falha (`Err`) se a entrada não existir — uma
@@ -339,11 +453,10 @@ pub(crate) fn get_keyring_or_file(
     account: &str,
     path: &Path,
 ) -> Result<Option<String>, String> {
-    if let Ok(entry) = Entry::new(service, account) {
-        if let Ok(value) = entry.get_password() {
-            if !value.trim().is_empty() {
-                return Ok(Some(value));
-            }
+    let keyring = read_keyring(service, account);
+    if let KeyringRead::Found(value) = &keyring {
+        if !value.trim().is_empty() {
+            return Ok(Some(value.clone()));
         }
     }
 
@@ -351,10 +464,17 @@ pub(crate) fn get_keyring_or_file(
         let value = read_text(path)?.trim().to_string();
         // Keyring voltou a funcionar: sobe o segredo pra lá e apaga o texto
         // plano (senão o aviso de P95 nunca some e a chave segue exposta).
-        if !value.is_empty() {
+        if should_migrate_file_secret(&keyring, &value) {
             migrate_file_to_keyring(service, account, path, &value);
         }
         return Ok(Some(value));
+    }
+
+    // P110b: keyring que não respondeu e sem arquivo não prova "sem segredo":
+    // a chave pode estar dentro dele. Quem gera (device key) não pode gerar
+    // outra por cima. Sem eco do serviço nem do valor.
+    if keyring == KeyringRead::Unavailable {
+        return Err(KEYRING_UNAVAILABLE_ERROR.to_string());
     }
 
     Ok(None)
@@ -471,6 +591,162 @@ mod tests {
         migrate_file_secret(&file, "abc", || true);
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // P110b: `get_keyring_or_file` com o resultado do keyring forçado. Serviço
+    // e diretório únicos por teste; o arquivo de fallback fica num diretório
+    // próprio.
+    struct KeyringFixture {
+        service: String,
+        dir: PathBuf,
+    }
+
+    impl KeyringFixture {
+        fn new(label: &str, read: KeyringRead) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let unique = format!("{label}-{}-{nanos}", std::process::id());
+            let dir = std::env::temp_dir().join(format!("truthid_config_keyring_{unique}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let service = format!("truthid-test-{unique}");
+            test_keyring::force(&service, read);
+            Self { service, dir }
+        }
+
+        fn path(&self) -> PathBuf {
+            self.dir.join("secret.key")
+        }
+
+        fn get(&self) -> Result<Option<String>, String> {
+            get_keyring_or_file(&self.service, "acct", &self.path())
+        }
+    }
+
+    impl Drop for KeyringFixture {
+        fn drop(&mut self) {
+            test_keyring::clear(&self.service);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn get_keyring_or_file_returns_the_keyring_value_when_found() {
+        let fx = KeyringFixture::new("found", KeyringRead::Found("k1".into()));
+        assert_eq!(fx.get(), Ok(Some("k1".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_returns_none_when_keyring_has_no_entry_and_no_file() {
+        let fx = KeyringFixture::new("absent", KeyringRead::Absent);
+        assert_eq!(fx.get(), Ok(None));
+    }
+
+    #[test]
+    fn get_keyring_or_file_treats_a_blank_keyring_entry_as_absent() {
+        let fx = KeyringFixture::new("blank", KeyringRead::Found("  ".into()));
+        assert_eq!(fx.get(), Ok(None));
+    }
+
+    #[test]
+    fn get_keyring_or_file_errors_when_keyring_is_unavailable_and_there_is_no_file() {
+        let fx = KeyringFixture::new("down", KeyringRead::Unavailable);
+        let out = fx.get();
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+    }
+
+    #[test]
+    fn get_keyring_or_file_reads_the_file_when_keyring_is_unavailable() {
+        let fx = KeyringFixture::new("down-file", KeyringRead::Unavailable);
+        std::fs::write(fx.path(), " abc \n").unwrap();
+        assert_eq!(fx.get(), Ok(Some("abc".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_reads_the_file_when_keyring_has_no_entry() {
+        let fx = KeyringFixture::new("absent-file", KeyringRead::Absent);
+        std::fs::write(fx.path(), "abc").unwrap();
+        assert_eq!(fx.get(), Ok(Some("abc".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_prefers_the_keyring_over_the_file() {
+        let fx = KeyringFixture::new("found-file", KeyringRead::Found("from-keyring".into()));
+        std::fs::write(fx.path(), "from-file").unwrap();
+        assert_eq!(fx.get(), Ok(Some("from-keyring".to_string())));
+    }
+
+    #[test]
+    fn get_keyring_or_file_falls_back_to_the_file_when_the_keyring_entry_is_blank() {
+        let fx = KeyringFixture::new("blank-file", KeyringRead::Found("  ".into()));
+        std::fs::write(fx.path(), "from-file").unwrap();
+        assert_eq!(fx.get(), Ok(Some("from-file".to_string())));
+    }
+
+    // Arquivo vazio com keyring fora: o `Some("")` continua sendo decidido
+    // pelo chamador (`read_device_key_hex` o transforma em `Err`).
+    #[test]
+    fn get_keyring_or_file_returns_some_empty_for_an_empty_file_when_keyring_is_unavailable() {
+        let fx = KeyringFixture::new("down-empty", KeyringRead::Unavailable);
+        std::fs::write(fx.path(), "").unwrap();
+        assert_eq!(fx.get(), Ok(Some(String::new())));
+    }
+
+    // O mapeamento de produção (sem o gancho de teste): só `NoEntry` é "sem
+    // entrada"; qualquer outro erro é "indisponível".
+    #[test]
+    fn classify_keyring_result_maps_only_no_entry_to_absent() {
+        assert_eq!(
+            classify_keyring_result(Ok("v".to_string())),
+            KeyringRead::Found("v".to_string())
+        );
+        assert_eq!(
+            classify_keyring_result(Err(keyring::Error::NoEntry)),
+            KeyringRead::Absent
+        );
+        assert_eq!(
+            classify_keyring_result(Err(keyring::Error::PlatformFailure("dbus down".into()))),
+            KeyringRead::Unavailable
+        );
+        assert_eq!(
+            classify_keyring_result(Err(keyring::Error::NoStorageAccess("locked".into()))),
+            KeyringRead::Unavailable
+        );
+        assert_eq!(
+            classify_keyring_result(Err(keyring::Error::Ambiguous(vec![]))),
+            KeyringRead::Unavailable
+        );
+        assert_eq!(
+            classify_keyring_result(Err(keyring::Error::Invalid("a".into(), "b".into()))),
+            KeyringRead::Unavailable
+        );
+    }
+
+    #[test]
+    fn should_migrate_file_secret_only_when_the_keyring_responded_and_the_value_is_not_empty() {
+        let found = KeyringRead::Found("x".into());
+        assert!(should_migrate_file_secret(&KeyringRead::Absent, "abc"));
+        assert!(should_migrate_file_secret(&found, "abc"));
+        assert!(!should_migrate_file_secret(&KeyringRead::Unavailable, "abc"));
+        assert!(!should_migrate_file_secret(&KeyringRead::Absent, ""));
+    }
+
+    #[test]
+    fn keyring_read_debug_does_not_print_the_secret() {
+        let shown = format!("{:?}", KeyringRead::Found("s3cret-value".into()));
+        assert!(!shown.contains("s3cret"), "o Debug vazou o segredo: {shown}");
+    }
+
+    // O erro não pode carregar o conteúdo do arquivo nem o nome do serviço.
+    #[test]
+    fn get_keyring_or_file_unavailable_error_does_not_echo_the_service() {
+        let fx = KeyringFixture::new("down-echo", KeyringRead::Unavailable);
+        let err = fx.get().unwrap_err();
+        assert!(!err.contains(&fx.service), "o erro ecoou o serviço: {err}");
     }
 
     #[test]

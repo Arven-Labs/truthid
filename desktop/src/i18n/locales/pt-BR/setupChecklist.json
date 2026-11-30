@@ -8,7 +8,7 @@
     },
     "device": {
       "title": "Registrar este desktop como device",
-      "where": "Este desktop ainda não está registrado ou sua chave não foi encontrada. Se você já registrou este desktop antes, desbloqueie o chaveiro do sistema e reabra o app antes de abrir a aba Devices (abri-la pode criar uma chave nova). Depois vá na aba Devices ▸ Este desktop e clique em “Registrar este desktop”."
+      "where": "Este desktop ainda não está registrado ou sua chave não foi encontrada. Vá na aba Devices ▸ Este desktop e clique em “Registrar este desktop”."
     },
     "arweave": {
       "title": "Carteira Arweave",
