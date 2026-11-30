@@ -495,7 +495,6 @@ fn reset_invalid_device_key_at(
         Some(
             std::fs::read_to_string(path)
                 .map_err(|e| e.to_string())?
-                .trim()
                 .to_string(),
         )
     } else {
