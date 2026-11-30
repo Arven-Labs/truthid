@@ -432,9 +432,13 @@ pub(crate) mod test_keyring {
     }
 
     /// Ambiente isolado para os testes de segredo: serviço de keyring único,
-    /// com o resultado da leitura forçado, e diretório temporário único para o
-    /// arquivo de fallback. Nunca toca a entrada real do usuário nem o
-    /// `~/.truthid`. O `Drop` limpa mesmo se uma asserção falhar.
+    /// com o resultado da LEITURA forçado, e diretório temporário único para o
+    /// arquivo de fallback. Não toca o `~/.truthid` nem a entrada real do
+    /// usuário no serviço padrão. A gravação (`set_keyring_or_file`) e a
+    /// migração continuam usando o `Entry` real sob o serviço único: no CI,
+    /// sem Secret Service, caem em arquivo, que é o que os testes assumem.
+    /// Numa máquina com keyring a entrada de teste não é apagada pelo `Drop`
+    /// (os testes só rodam no CI, ADR 0017).
     pub(crate) struct Sandbox {
         pub(crate) service: String,
         dir: std::path::PathBuf,

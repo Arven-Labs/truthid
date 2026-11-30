@@ -831,6 +831,9 @@ mod tests {
         assert!(!sb.path().exists(), "gravou arweave_wallet.json");
     }
 
+    // O JWK abaixo é inválido de propósito: o que prova a guarda é o erro ser o
+    // do keyring e não o de `parse_jwk` (a guarda vem antes). A asserção do
+    // arquivo não prova nada aqui, porque o parse aborta antes de gravar.
     #[test]
     fn arweave_import_wallet_at_refuses_when_keyring_is_unavailable_and_there_is_no_file() {
         let sb = Sandbox::new("aw-imp-down", KeyringRead::Unavailable);

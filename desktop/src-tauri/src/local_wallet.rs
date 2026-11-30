@@ -234,7 +234,10 @@ mod tests {
 
     #[test]
     fn local_wallet_generate_at_refuses_when_a_wallet_already_exists() {
-        let sb = Sandbox::new("lw-exists", KeyringRead::Absent);
+        // `Unavailable` com arquivo: lê o arquivo e não tenta migrar para o
+        // keyring (numa máquina com keyring, `Absent` migraria e apagaria o
+        // arquivo, e a asserção final quebraria).
+        let sb = Sandbox::new("lw-exists", KeyringRead::Unavailable);
         std::fs::write(sb.path(), KNOWN_PRIV_HEX).unwrap();
         let out = local_wallet_generate_at(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path());
         assert_eq!(out, Err("já existe uma wallet local neste device".to_string()));

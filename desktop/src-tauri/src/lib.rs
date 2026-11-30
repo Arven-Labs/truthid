@@ -1168,20 +1168,35 @@ fn extract_local_wallet_from_import(vault_value: &serde_json::Value) -> Option<S
 /// Insere as wallets no envelope do backup. Uma leitura que deu `Err` (keyring
 /// fora) aborta o export: omitir a wallet em silêncio gera um backup que
 /// parece completo e não é (P117). `Ok(None)` (sem wallet) não altera o valor.
+///
+/// A ordem dos dois parâmetros de wallet (local, arweave) é a mesma de
+/// `plan_wallet_import`; os tipos são idênticos, e trocá-los num chamador
+/// compila e poria a chave privada local no campo da Arweave do backup.
 fn splice_wallets_into_export(
     vault_value: serde_json::Value,
-    arweave_wallet: Result<Option<String>, String>,
     local_wallet_priv_hex: Result<Option<String>, String>,
+    arweave_wallet: Result<Option<String>, String>,
 ) -> Result<serde_json::Value, String> {
     let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet?);
     Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
-#[derive(Debug, PartialEq)]
+/// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
+/// `KeyringRead`).
+#[derive(PartialEq)]
 struct WalletImportPlan {
     arweave_to_set: Option<String>,
     local_to_set: Option<String>,
+}
+
+impl std::fmt::Debug for WalletImportPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalletImportPlan")
+            .field("arweave_to_set", &self.arweave_to_set.as_ref().map(|_| "<redacted>"))
+            .field("local_to_set", &self.local_to_set.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// Decide, sem I/O, o que o import faz com as wallets do backup, a partir do
@@ -1252,8 +1267,8 @@ fn vault_export_backup(password: String) -> Result<String, String> {
     let value = serde_json::to_value(&for_export).map_err(|e| e.to_string())?;
     let value = splice_wallets_into_export(
         value,
-        read_arweave_wallet(),
         local_wallet::read_local_wallet_key(),
+        read_arweave_wallet(),
     )?;
     let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let blob = backup::encrypt(&json, &password)?;
@@ -2168,6 +2183,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn splice_wallets_into_export_fails_when_a_wallet_read_failed() {
         let base = serde_json::json!({"version": 1});
+        // (local, arweave): a leitura que falhou é a do argumento certo.
         assert_eq!(
             splice_wallets_into_export(base.clone(), down(), Ok(None)),
             Err(KEYRING_DOWN.to_string())
@@ -2179,12 +2195,22 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     #[test]
+    fn wallet_import_plan_debug_does_not_print_the_keys() {
+        let plan = WalletImportPlan {
+            arweave_to_set: Some("jwk-s3cret".to_string()),
+            local_to_set: Some("priv-s3cret".to_string()),
+        };
+        let shown = format!("{plan:?}");
+        assert!(!shown.contains("s3cret"), "o Debug vazou: {shown}");
+    }
+
+    #[test]
     fn splice_wallets_into_export_adds_both_wallets_and_leaves_a_backup_without_them_alone() {
         let base = serde_json::json!({"version": 1});
         let full = splice_wallets_into_export(
             base.clone(),
-            Ok(Some("jwk".to_string())),
             Ok(Some("priv".to_string())),
+            Ok(Some("jwk".to_string())),
         )
         .unwrap();
         assert_eq!(full["arweave_wallet_jwk"], "jwk");
