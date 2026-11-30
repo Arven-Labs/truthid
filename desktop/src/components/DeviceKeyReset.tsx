@@ -21,7 +21,6 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
       onReset(address);
     } catch (e) {
       setError(String(e));
-      setBusy(false);
     }
   }
 
