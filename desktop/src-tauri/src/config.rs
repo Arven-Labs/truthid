@@ -350,7 +350,7 @@ fn classify_keyring_result(result: Result<String, keyring::Error>) -> KeyringRea
     match result {
         Ok(value) => KeyringRead::Found(value),
         Err(keyring::Error::NoEntry) => KeyringRead::Absent,
-        Err(_) => KeyringRead::Unavailable,
+        Err(_) => KeyringRead::Absent,
     }
 }
 
