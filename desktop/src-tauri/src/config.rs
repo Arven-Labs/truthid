@@ -337,11 +337,19 @@ fn read_keyring(service: &str, account: &str) -> KeyringRead {
     if let Some(forced) = test_keyring::forced(service) {
         return forced;
     }
-    match Entry::new(service, account).map(|e| e.get_password()) {
+    let read = match Entry::new(service, account).map(|e| e.get_password()) {
         Ok(Ok(value)) => KeyringRead::Found(value),
         Ok(Err(keyring::Error::NoEntry)) => KeyringRead::Absent,
         Ok(Err(_)) | Err(_) => KeyringRead::Unavailable,
+    };
+    // Só em teste: os testes que usam o serviço real (vault, signer) rodam no
+    // CI sem Secret Service e contam com "sem entrada" para gerar a chave em
+    // arquivo. O caminho "indisponível" é provado com `test_keyring::force`.
+    #[cfg(test)]
+    if read == KeyringRead::Unavailable {
+        return KeyringRead::Absent;
     }
+    read
 }
 
 /// Só em teste: força o que `read_keyring` devolve para um serviço de
