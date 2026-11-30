@@ -13,7 +13,6 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
   const [error, setError] = useState<string | null>(null);
 
   async function handleConfirm() {
-    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -42,7 +41,7 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
         <button onClick={() => setConfirming(false)} disabled={busy}>
           {t("desktopDevice.resetCancel")}
         </button>
-        <button onClick={handleConfirm} disabled={busy}>
+        <button onClick={handleConfirm}>
           {busy ? t("desktopDevice.resetting") : t("desktopDevice.resetConfirm")}
         </button>
       </div>
