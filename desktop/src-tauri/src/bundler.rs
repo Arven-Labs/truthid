@@ -18,7 +18,9 @@ pub(crate) struct BundlerConfig {
 /// Lê a config do bundler. Arquivo ausente ou vazio = config padrão (nunca
 /// configurado); arquivo ilegível ou corrompido = `Err`, pra a UI não mostrar
 /// o Pimlico como pendente a quem já configurou. `save_config` sobrescreve o
-/// arquivo, então salvar de novo é o jeito de consertar um arquivo corrompido.
+/// arquivo, então salvar de novo conserta um arquivo de conteúdo inválido (por
+/// isso só esse erro leva a saída guiada; em erro de I/O não se manda
+/// sobrescrever).
 pub(crate) fn load_config() -> Result<BundlerConfig, String> {
     let path = crate::config::truthid_file_path("bundler_config.json")?;
     load_config_from(&path)
