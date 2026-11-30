@@ -509,7 +509,9 @@ fn reset_invalid_device_key_at(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "device.key".to_string());
     let backup_path = path.with_file_name(format!("{file_name}.invalid"));
-    crate::config::write_secret_file(&backup_path, backup.as_bytes())?;
+    if backup_path.as_os_str().is_empty() {
+        crate::config::write_secret_file(&backup_path, backup.as_bytes())?;
+    }
 
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
