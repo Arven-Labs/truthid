@@ -200,7 +200,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "arquivo".to_string());
+        .unwrap_or_else(|| "file".to_string());
     let raw = match std::fs::read_to_string(path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),

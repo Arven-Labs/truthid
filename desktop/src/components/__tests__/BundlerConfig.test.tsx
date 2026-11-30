@@ -75,6 +75,21 @@ describe("BundlerConfig", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
+  it("clears the read error once the config is saved again", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_bundler_config"
+        ? Promise.reject("bundler_config.json is not valid JSON (Eof, line 1, column 12)")
+        : Promise.resolve(undefined),
+    );
+    render(<BundlerConfig />);
+    await screen.findByText(/Could not read the saved settings/);
+    await userEvent.type(screen.getByLabelText("Pimlico API key"), "pim_new");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.queryByText(/Could not read the saved settings/)).not.toBeInTheDocument();
+  });
+
   it("shows no read error when the config loads", async () => {
     render(<BundlerConfig />);
     await screen.findByLabelText("Pimlico API key");

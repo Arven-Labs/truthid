@@ -26,7 +26,15 @@ pub(crate) fn load_config() -> Result<BundlerConfig, String> {
 
 pub(crate) fn load_config_from(path: &Path) -> Result<BundlerConfig, String> {
     crate::config::load_json(path).map_err(|e| {
-        format!("{e}; save the Pimlico key again in Settings → Transactions (Pimlico) to rewrite the file")
+        // A saída guiada só vale quando o problema é o CONTEÚDO (JSON inválido,
+        // UTF-16 ou UTF-8 inválido = `InvalidData`): salvar de novo reescreve o
+        // arquivo. Em erro de I/O (permissão, diretório, disco) sobrescrever não
+        // conserta e pode apagar uma chave que está íntegra.
+        if e.contains("is not valid JSON") || e.contains("InvalidData") {
+            format!("{e}; save the Pimlico key again in Settings → Transactions (Pimlico) to rewrite the file")
+        } else {
+            e
+        }
     })
 }
 
@@ -35,7 +43,8 @@ pub(crate) fn save_config(config: &BundlerConfig) -> Result<(), String> {
     save_config_to(&path, config)
 }
 
-/// A `api_key` é segredo: o arquivo sai 0600 (P115.2).
+/// A `api_key` é segredo: o arquivo sai 0600 em Unix (P115.2). No Windows o
+/// `secret` não faz nada (sem ACL; ver P115.3).
 pub(crate) fn save_config_to(path: &Path, config: &BundlerConfig) -> Result<(), String> {
     crate::config::save_json(path, config, true)
 }
@@ -136,6 +145,11 @@ mod tests {
         assert!(
             result.is_err(),
             "caminho que é diretório deve ser Err, veio {result:?}"
+        );
+        // Erro de I/O: salvar de novo não conserta, então sem a saída guiada.
+        assert!(
+            !result.unwrap_err().contains("Pimlico"),
+            "erro de I/O não deve mandar sobrescrever o arquivo"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
