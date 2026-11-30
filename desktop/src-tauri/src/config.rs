@@ -489,6 +489,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // As strings que cruzam para a UI (`SecretStorageWarning.tsx`): renomear uma
+    // variante faria a UI esconder, em silêncio, um aviso verdadeiro.
+    #[test]
+    fn plaintext_secrets_serializes_to_the_strings_the_ui_expects() {
+        let json = |v: PlaintextSecrets| serde_json::to_string(&v).unwrap();
+        assert_eq!(json(PlaintextSecrets::None), "\"none\"");
+        assert_eq!(json(PlaintextSecrets::Files), "\"files\"");
+        assert_eq!(json(PlaintextSecrets::OrphanTmpOnly), "\"orphan_tmp_only\"");
+    }
+
     // O arquivo final decide o texto do aviso: se ele existe, o aviso é o de
     // "keyring indisponível", mesmo que também haja um órfão.
     #[test]
@@ -542,6 +552,9 @@ mod tests {
             ".device.key.tmp",
             ".device.key.4242.1.tmp",
             ".device.key.a.b.c.tmp",
+            // campo vazio entre os pontos
+            ".device.key..1.0.tmp",
+            ".device.key.4242.1..tmp",
             // blob já cifrado, fora da lista de propósito
             ".app_lock.enc.4242.1.0.tmp",
         ] {

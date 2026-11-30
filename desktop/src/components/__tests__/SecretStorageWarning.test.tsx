@@ -30,7 +30,9 @@ describe("SecretStorageWarning", () => {
     render(<SecretStorageWarning />);
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByText("A temporary file with a secret was left behind")).toBeTruthy();
-    expect(screen.getByText(/delete it by hand/)).toBeTruthy();
+    expect(screen.getByText(/delete only that file by hand/)).toBeTruthy();
+    // diz o padrão do nome e que o arquivo sem ponto e sem .tmp não se apaga
+    expect(screen.getByText(/never the one without the leading dot and the \.tmp/)).toBeTruthy();
     expect(screen.queryByText("Secrets are stored in plain files")).toBeNull();
     expect(screen.queryByText(/operating system keyring is unavailable/)).toBeNull();
   });
