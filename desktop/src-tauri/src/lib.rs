@@ -431,6 +431,27 @@ fn read_device_key_hex(
     }
 }
 
+/// Recusas fixas de `reset_invalid_device_key_at` (P112); testes e UI as
+/// comparam por igualdade.
+const RESET_REFUSED_VALID_KEY: &str = "device key reset refused: a valid device key exists";
+const RESET_REFUSED_NO_KEY: &str = "device key reset refused: no device key found";
+
+/// ESQUELETO (P112): decide se a chave do device pode ser redefinida.
+fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<String, String> {
+    let _ = (keyring, file);
+    Err("not implemented".to_string())
+}
+
+/// ESQUELETO (P112): redefine uma device key inválida.
+fn reset_invalid_device_key_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    let _ = (service, account, path);
+    Err("not implemented".to_string())
+}
+
 /// Assina um hash de 32 bytes já pronto com o prefixo EIP-191 personal_sign
 /// (keccak256("\x19Ethereum Signed Message:\n32" + hash)) — o mesmo
 /// procedimento que `TruthIDAccount._validateSignature` espera pra
@@ -2097,6 +2118,165 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             distinct, 0,
             "{distinct} de {THREADS} chamadas devolveram chave diferente da primeira"
         );
+    }
+
+    // P112: decisão pura de redefinir a chave do device. Sem keyring nem
+    // arquivo: roda igual em qualquer CI.
+    #[test]
+    fn reset_plan_refuses_when_there_is_no_key_anywhere() {
+        assert_eq!(
+            plan_device_key_reset(None, None),
+            Err(RESET_REFUSED_NO_KEY.to_string())
+        );
+    }
+
+    // Uma chave boa em QUALQUER um dos dois lugares impede a redefinição, mesmo
+    // que o outro lugar tenha lixo: gerar outra destruiria uma chave recuperável.
+    #[test]
+    fn reset_plan_refuses_when_either_store_holds_a_valid_key() {
+        let bad = "ab".repeat(31);
+        let cases: [(Option<&str>, Option<&str>); 4] = [
+            (Some(KNOWN_PRIV_HEX), None),
+            (None, Some(KNOWN_PRIV_HEX)),
+            (Some(bad.as_str()), Some(KNOWN_PRIV_HEX)),
+            (Some(KNOWN_PRIV_HEX), Some(bad.as_str())),
+        ];
+        for (keyring, file) in cases {
+            assert_eq!(
+                plan_device_key_reset(keyring, file),
+                Err(RESET_REFUSED_VALID_KEY.to_string()),
+                "keyring={keyring:?} file={file:?}"
+            );
+        }
+    }
+
+    // Todo formato inválido que trava o app hoje: 16, 31 e 33 bytes, 64
+    // caracteres que não são hexadecimais e arquivo vazio.
+    #[test]
+    fn reset_plan_accepts_every_shape_of_invalid_value_and_describes_it_for_the_backup() {
+        let shapes = [
+            "ab".repeat(16),
+            "ab".repeat(31),
+            "ab".repeat(33),
+            "zz".repeat(32),
+            String::new(),
+        ];
+        for bad in shapes {
+            assert_eq!(
+                plan_device_key_reset(None, Some(bad.as_str())),
+                Ok(format!("file: {bad}\n")),
+                "arquivo com {bad:?}"
+            );
+            assert_eq!(
+                plan_device_key_reset(Some(bad.as_str()), None),
+                Ok(format!("keyring: {bad}\n")),
+                "keyring com {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reset_plan_backs_up_both_stores_when_both_are_invalid() {
+        assert_eq!(
+            plan_device_key_reset(Some("abab"), Some("cdcd")),
+            Ok("keyring: abab\nfile: cdcd\n".to_string())
+        );
+    }
+
+    // P112: a casca de I/O, só com o arquivo (o keyring do CI pode não existir).
+    #[test]
+    fn reset_replaces_a_truncated_key_with_a_new_valid_one() {
+        let fx = DeviceKeyFixture::new("resetok");
+        let bad = "ab".repeat(31);
+        std::fs::write(fx.path(), &bad).unwrap();
+        let address = reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        let stored = read_device_key_hex(&fx.service, ACCOUNT, &fx.path())
+            .unwrap()
+            .unwrap();
+        assert_ne!(stored, bad, "a chave ruim continua no lugar");
+        assert_eq!(device_address_from_priv_hex(&stored).unwrap(), address);
+    }
+
+    #[test]
+    fn reset_keeps_the_invalid_value_in_a_backup_file() {
+        let fx = DeviceKeyFixture::new("resetbackup");
+        let bad = "ab".repeat(31);
+        std::fs::write(fx.path(), &bad).unwrap();
+        reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fx.dir.join("device.key.invalid")).unwrap(),
+            format!("file: {bad}\n")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reset_backup_file_is_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = DeviceKeyFixture::new("resetmode");
+        std::fs::write(fx.path(), "ab".repeat(31)).unwrap();
+        reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        let mode = std::fs::metadata(fx.dir.join("device.key.invalid"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn reset_refuses_a_valid_key_and_touches_nothing() {
+        let fx = DeviceKeyFixture::new("resetvalid");
+        std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_VALID_KEY.to_string())
+        );
+        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), KNOWN_PRIV_HEX);
+        assert!(!fx.dir.join("device.key.invalid").exists());
+    }
+
+    #[test]
+    fn reset_refuses_when_there_is_no_key_and_creates_nothing() {
+        let fx = DeviceKeyFixture::new("resetnone");
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_NO_KEY.to_string())
+        );
+        assert!(!fx.path().exists());
+        assert!(!fx.dir.join("device.key.invalid").exists());
+        assert!(!fx.keyring_has_entry());
+    }
+
+    // Idempotência: depois de redefinir, a chave nova é válida, então uma
+    // segunda chamada recusa e NÃO troca a identidade outra vez.
+    #[test]
+    fn reset_twice_refuses_the_second_time_and_keeps_the_new_key() {
+        let fx = DeviceKeyFixture::new("resettwice");
+        std::fs::write(fx.path(), "ab".repeat(31)).unwrap();
+        reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        let first = read_device_key_hex(&fx.service, ACCOUNT, &fx.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_VALID_KEY.to_string())
+        );
+        let second = read_device_key_hex(&fx.service, ACCOUNT, &fx.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn reset_waits_for_the_device_key_lock() {
+        let fx = DeviceKeyFixture::new("resetlock");
+        std::fs::write(fx.path(), "ab".repeat(31)).unwrap();
+        let (service, path) = (fx.service.clone(), fx.path());
+        let out = assert_waits_for_device_key_lock("reset_invalid_device_key_at", move || {
+            reset_invalid_device_key_at(&service, ACCOUNT, &path)
+        });
+        assert!(out.is_ok(), "{out:?}");
     }
 
     // Costura de `device_key_address`: a perna de leitura
