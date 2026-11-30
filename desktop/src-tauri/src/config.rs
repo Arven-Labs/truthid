@@ -286,9 +286,7 @@ fn plaintext_secrets_in_dir(dir: &Path) -> PlaintextSecrets {
 /// temporário e o `rename` (P115.1). Estrito de propósito: o backup do reset
 /// (`.device.key.invalid.….tmp`) e outros nomes parecidos não contam.
 fn is_orphan_secret_tmp(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix('.') else {
-        return false;
-    };
+    let rest = name.strip_prefix('.').unwrap_or(name);
     PLAINTEXT_FALLBACK_FILES.iter().any(|secret| {
         rest.strip_prefix(secret)
             .and_then(|after| after.strip_prefix('.'))
