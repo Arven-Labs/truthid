@@ -459,11 +459,11 @@ fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<St
         return Err(RESET_REFUSED_VALID_KEY.to_string());
     }
     let mut backup = String::new();
-    if let Some(value) = keyring {
-        backup.push_str(&format!("keyring: {value}\n"));
-    }
     if let Some(value) = file {
         backup.push_str(&format!("file: {value}\n"));
+    }
+    if let Some(value) = keyring {
+        backup.push_str(&format!("keyring: {value}\n"));
     }
     Ok(backup)
 }
