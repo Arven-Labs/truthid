@@ -460,7 +460,7 @@ pub(crate) fn get_keyring_or_file(
         }
     }
 
-    if path.exists() {
+    if path.exists() && keyring != KeyringRead::Unavailable {
         let value = read_text(path)?.trim().to_string();
         // Keyring voltou a funcionar: sobe o segredo pra lá e apaga o texto
         // plano (senão o aviso de P95 nunca some e a chave segue exposta).
