@@ -9,6 +9,7 @@ use std::path::Path;
 /// ainda — só o suficiente pra configurar a chave manualmente uma vez e os
 /// testes conseguirem rodar contra o bundler de verdade.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
 pub(crate) struct BundlerConfig {
     pub api_key: String,
     pub network: String,
@@ -24,7 +25,9 @@ pub(crate) fn load_config() -> Result<BundlerConfig, String> {
 }
 
 pub(crate) fn load_config_from(path: &Path) -> Result<BundlerConfig, String> {
-    crate::config::load_json(path)
+    crate::config::load_json(path).map_err(|e| {
+        format!("{e}; save the Pimlico key again in Settings → Transactions (Pimlico) to rewrite the file")
+    })
 }
 
 pub(crate) fn save_config(config: &BundlerConfig) -> Result<(), String> {

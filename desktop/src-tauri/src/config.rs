@@ -204,14 +204,17 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     let raw = match std::fs::read_to_string(path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(e) => return Err(format!("não foi possível ler {name} ({})", e.kind())),
+        Err(e) => return Err(format!("cannot read {name} ({})", e.kind())),
     };
+    // Editores do Windows gravam UTF-8 com BOM (U+FEFF); `trim` e o serde não
+    // o aceitam (P114.1).
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
     if raw.trim().is_empty() {
         return Ok(T::default());
     }
-    serde_json::from_str(&raw).map_err(|e| {
+    serde_json::from_str(raw).map_err(|e| {
         format!(
-            "{name} não é um JSON válido ({:?}, linha {}, coluna {})",
+            "{name} is not valid JSON ({:?}, line {}, column {})",
             e.classify(),
             e.line(),
             e.column()
@@ -219,14 +222,15 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(
     })
 }
 
-/// Serializa um valor como JSON pretty-printed e salva no arquivo.
+/// Serializa um valor como JSON pretty-printed e salva no arquivo, de forma
+/// atômica. `secret = true` grava com 0o600 (o JSON tem segredo, ex.: `api_key`).
 pub(crate) fn save_json<T: serde::Serialize + ?Sized>(
     path: &Path,
     value: &T,
-    _secret: bool,
+    secret: bool,
 ) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    write_file_atomic(path, json.as_bytes(), false)
+    write_file_atomic(path, json.as_bytes(), secret)
 }
 
 /// Arquivos em texto plano que só existem quando o keyring do SO falhou

@@ -23,6 +23,7 @@ export function BundlerConfig() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<BundlerConfigData>("get_bundler_config")
@@ -30,7 +31,9 @@ export function BundlerConfig() {
         setApiKey(config.api_key ?? "");
         if (config.network) setNetwork(config.network);
       })
-      .catch(() => {})
+      // Arquivo ilegível: mostra o motivo e deixa o formulário aberto (salvar
+      // de novo reescreve o arquivo) em vez de abrir vazio sem explicar (P114.3).
+      .catch((e) => setLoadError(String(e)))
       .finally(() => setLoaded(true));
   }, []);
 
@@ -56,6 +59,7 @@ export function BundlerConfig() {
 
       {loaded && (
         <>
+          {loadError && <p className="error-text">{t("bundlerConfig.loadError", { detail: loadError })}</p>}
           <div className="field">
             <label htmlFor="bundler-api-key">{t("bundlerConfig.apiKeyLabel")}</label>
             <input

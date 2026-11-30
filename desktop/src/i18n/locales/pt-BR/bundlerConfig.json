@@ -7,5 +7,6 @@
   "networkLabel": "Rede",
   "saveButton": "Salvar",
   "saving": "Salvando...",
-  "saved": "Salvo."
+  "saved": "Salvo.",
+  "loadError": "Não foi possível ler as configurações salvas: {{detail}}"
 }

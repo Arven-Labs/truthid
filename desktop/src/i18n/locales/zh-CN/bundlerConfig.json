@@ -7,5 +7,6 @@
   "networkLabel": "网络",
   "saveButton": "保存",
   "saving": "保存中...",
-  "saved": "已保存。"
+  "saved": "已保存。",
+  "loadError": "无法读取已保存的设置：{{detail}}"
 }
