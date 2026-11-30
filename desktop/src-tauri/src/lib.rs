@@ -448,7 +448,7 @@ const RESET_REFUSED_NO_KEY: &str = "device key reset refused: no device key foun
 /// "Utilizável" é o mesmo critério que trava o app hoje:
 /// `device_address_from_priv_hex` devolve `Ok`.
 fn plan_device_key_reset(keyring: Option<&str>, file: Option<&str>) -> Result<String, String> {
-    if keyring.is_none() && file.is_none() {
+    if keyring.is_none() {
         return Err(RESET_REFUSED_NO_KEY.to_string());
     }
     let any_valid = [keyring, file]
