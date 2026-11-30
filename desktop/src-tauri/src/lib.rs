@@ -275,9 +275,7 @@ pub(crate) fn ensure_arweave_wallet_readable_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<(), String> {
-    // ESQUELETO (P117): ainda não recusa.
-    let _ = read_arweave_wallet_at(service, account, path);
-    Ok(())
+    read_arweave_wallet_at(service, account, path).map(|_| ())
 }
 
 pub(crate) fn set_arweave_wallet(jwk_json: &str) -> Result<(), String> {
@@ -1175,9 +1173,8 @@ fn splice_wallets_into_export(
     arweave_wallet: Result<Option<String>, String>,
     local_wallet_priv_hex: Result<Option<String>, String>,
 ) -> Result<serde_json::Value, String> {
-    // ESQUELETO (P117): o erro do keyring vira "sem wallet".
-    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet.ok().flatten());
-    Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex.ok().flatten()))
+    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet?);
+    Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
@@ -1203,8 +1200,7 @@ fn plan_wallet_import(
 
     if let Some(imported_priv_hex) = extract_local_wallet_from_import(value) {
         local_wallet::derive_address(&imported_priv_hex)?;
-        // ESQUELETO (P117): o erro do keyring vira "não existe".
-        match existing_local.ok().flatten() {
+        match existing_local? {
             Some(existing_hex) => {
                 if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
@@ -1218,7 +1214,7 @@ fn plan_wallet_import(
     }
 
     if let Some(wallet_json) = extract_arweave_wallet_from_import(value) {
-        if existing_arweave.ok().flatten().is_none() {
+        if existing_arweave?.is_none() {
             plan.arweave_to_set = Some(wallet_json);
         }
     }
