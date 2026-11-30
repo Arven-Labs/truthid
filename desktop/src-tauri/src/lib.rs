@@ -247,9 +247,37 @@ fn arweave_wallet_path() -> Result<std::path::PathBuf, String> {
 /// legado: erro explícito se nenhuma wallet foi gerada/importada ainda
 /// (`arweave_wallet_exists`/`arweave_publish` checam isso antes de agir).
 pub(crate) fn get_arweave_wallet() -> Result<String, String> {
-    let path = arweave_wallet_path()?;
-    crate::config::get_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path)?
+    read_arweave_wallet()?
         .ok_or_else(|| "nenhuma wallet Arweave encontrada — gere ou importe uma primeiro".to_string())
+}
+
+/// Lê a wallet Arweave sem confundir "ausente" com "keyring fora" (P117):
+/// `Ok(None)` é "o keyring respondeu que não há chave e não há arquivo"; `Err`
+/// inclui o keyring que não respondeu.
+pub(crate) fn read_arweave_wallet() -> Result<Option<String>, String> {
+    let path = arweave_wallet_path()?;
+    read_arweave_wallet_at(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path)
+}
+
+pub(crate) fn read_arweave_wallet_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<Option<String>, String> {
+    crate::config::get_keyring_or_file(service, account, path)
+}
+
+/// Gerar ou importar uma wallet Arweave grava por cima da que está no
+/// keyring; com o keyring fora a gravação cai em arquivo e a wallet
+/// existente (que paga as publicações) fica escondida. Recusa nesse caso.
+pub(crate) fn ensure_arweave_wallet_readable_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    // ESQUELETO (P117): ainda não recusa.
+    let _ = read_arweave_wallet_at(service, account, path);
+    Ok(())
 }
 
 pub(crate) fn set_arweave_wallet(jwk_json: &str) -> Result<(), String> {
@@ -1139,6 +1167,65 @@ fn extract_local_wallet_from_import(vault_value: &serde_json::Value) -> Option<S
         .map(|s| s.to_string())
 }
 
+/// Insere as wallets no envelope do backup. Uma leitura que deu `Err` (keyring
+/// fora) aborta o export: omitir a wallet em silêncio gera um backup que
+/// parece completo e não é (P117). `Ok(None)` (sem wallet) não altera o valor.
+fn splice_wallets_into_export(
+    vault_value: serde_json::Value,
+    arweave_wallet: Result<Option<String>, String>,
+    local_wallet_priv_hex: Result<Option<String>, String>,
+) -> Result<serde_json::Value, String> {
+    // ESQUELETO (P117): o erro do keyring vira "sem wallet".
+    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet.ok().flatten());
+    Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex.ok().flatten()))
+}
+
+/// O que `vault_import_backup` grava depois de decidido, antes de gravar.
+#[derive(Debug, PartialEq)]
+struct WalletImportPlan {
+    arweave_to_set: Option<String>,
+    local_to_set: Option<String>,
+}
+
+/// Decide, sem I/O, o que o import faz com as wallets do backup, a partir do
+/// que já existe neste device. Uma leitura com `Err` (keyring fora) só aborta
+/// se o backup traz a wallet correspondente: sem ela não há o que decidir. Com
+/// a leitura em `Err`, gravar a do backup poderia sobrescrever a do keyring (P117).
+fn plan_wallet_import(
+    value: &serde_json::Value,
+    existing_local: Result<Option<String>, String>,
+    existing_arweave: Result<Option<String>, String>,
+) -> Result<WalletImportPlan, String> {
+    let mut plan = WalletImportPlan {
+        arweave_to_set: None,
+        local_to_set: None,
+    };
+
+    if let Some(imported_priv_hex) = extract_local_wallet_from_import(value) {
+        local_wallet::derive_address(&imported_priv_hex)?;
+        // ESQUELETO (P117): o erro do keyring vira "não existe".
+        match existing_local.ok().flatten() {
+            Some(existing_hex) => {
+                if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
+                    return Err(
+                        "este backup foi criado com uma wallet local diferente da já configurada neste device — import abortado"
+                            .to_string(),
+                    );
+                }
+            }
+            None => plan.local_to_set = Some(imported_priv_hex),
+        }
+    }
+
+    if let Some(wallet_json) = extract_arweave_wallet_from_import(value) {
+        if existing_arweave.ok().flatten().is_none() {
+            plan.arweave_to_set = Some(wallet_json);
+        }
+    }
+
+    Ok(plan)
+}
+
 /// Retorna true se as duas chaves hex derivam endereços diferentes — usado
 /// por `vault_import_backup` pra abortar o import inteiro em vez de deixar
 /// o vault (identidade nova) dessincronizado da chave de assinatura (ainda
@@ -1167,9 +1254,11 @@ fn vault_export_backup(password: String) -> Result<String, String> {
     // já tem, além da cifra por senha do backup em si.
     let for_export = vault::vault_with_encrypted_card_fields(&v)?;
     let value = serde_json::to_value(&for_export).map_err(|e| e.to_string())?;
-    let value = splice_arweave_wallet_into_export(value, crate::get_arweave_wallet().ok());
-    let value =
-        splice_local_wallet_into_export(value, local_wallet::get_local_wallet_key_hex().ok());
+    let value = splice_wallets_into_export(
+        value,
+        read_arweave_wallet(),
+        local_wallet::read_local_wallet_key(),
+    )?;
     let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let blob = backup::encrypt(&json, &password)?;
     Ok(STANDARD.encode(blob))
@@ -1203,33 +1292,24 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
     // mesmo sem chave existente ainda, fechando o gap de zero-validação do
     // import (P84 #7 — antes só panicava depois, na hora de assinar; agora
     // `derive_address` retorna `Err` de forma limpa).
-    if let Some(imported_priv_hex) = extract_local_wallet_from_import(&value) {
-        local_wallet::derive_address(&imported_priv_hex)?;
+    // (P117: a decisão está em `plan_wallet_import`, que trata o keyring fora
+    // como erro e não como "wallet ausente".)
+    let plan = plan_wallet_import(
+        &value,
+        local_wallet::read_local_wallet_key(),
+        read_arweave_wallet(),
+    )?;
 
-        if let Ok(existing_hex) = local_wallet::get_local_wallet_key_hex() {
-            if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
-                return Err(
-                    "este backup foi criado com uma wallet local diferente da já configurada neste device — import abortado"
-                        .to_string(),
-                );
-            }
-        }
+    if let Some(wallet_json) = &plan.arweave_to_set {
+        crate::set_arweave_wallet(wallet_json)?;
     }
 
-    if crate::get_arweave_wallet().is_err() {
-        if let Some(wallet_json) = extract_arweave_wallet_from_import(&value) {
-            crate::set_arweave_wallet(&wallet_json)?;
-        }
-    }
-
-    if local_wallet::get_local_wallet_key_hex().is_err() {
-        if let Some(priv_hex) = extract_local_wallet_from_import(&value) {
-            local_wallet::set_local_wallet_key_hex(&priv_hex)?;
-            // Importar um backup já prova que existe cópia em outro lugar —
-            // não reexibir o gate de backup obrigatório depois de uma
-            // restauração.
-            local_wallet::mark_backup_confirmed()?;
-        }
+    if let Some(priv_hex) = &plan.local_to_set {
+        local_wallet::set_local_wallet_key_hex(priv_hex)?;
+        // Importar um backup já prova que existe cópia em outro lugar —
+        // não reexibir o gate de backup obrigatório depois de uma
+        // restauração.
+        local_wallet::mark_backup_confirmed()?;
     }
 
     let mut imported: vault::Vault = serde_json::from_value(value)
@@ -1981,6 +2061,139 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let key_a = "11".repeat(32);
         let key_b = "22".repeat(32);
         assert_eq!(local_wallet_keys_conflict(&key_a, &key_b), Ok(true));
+    }
+
+    // P117: o que o import faz com as wallets do backup. As leituras vêm
+    // prontas (`Result<Option<_>>`), então estes testes não tocam o keyring.
+    const KEYRING_DOWN: &str = "keyring unavailable and no fallback file found";
+
+    fn backup_with(local: Option<&str>, arweave: Option<&str>) -> serde_json::Value {
+        let mut v = serde_json::json!({"version": 1});
+        if let Some(l) = local {
+            v["local_wallet_private_key"] = serde_json::Value::String(l.to_string());
+        }
+        if let Some(a) = arweave {
+            v["arweave_wallet_jwk"] = serde_json::Value::String(a.to_string());
+        }
+        v
+    }
+
+    fn down() -> Result<Option<String>, String> {
+        Err(KEYRING_DOWN.to_string())
+    }
+
+    #[test]
+    fn plan_wallet_import_refuses_when_the_local_wallet_read_failed_and_the_backup_has_one() {
+        let key = "11".repeat(32);
+        let out = plan_wallet_import(&backup_with(Some(&key), None), down(), Ok(None));
+        assert_eq!(out, Err(KEYRING_DOWN.to_string()));
+    }
+
+    #[test]
+    fn plan_wallet_import_refuses_when_the_arweave_read_failed_and_the_backup_has_one() {
+        let out = plan_wallet_import(&backup_with(None, Some("{\"kty\":\"RSA\"}")), Ok(None), down());
+        assert_eq!(out, Err(KEYRING_DOWN.to_string()));
+    }
+
+    // Sem wallet no backup não há o que decidir: a leitura que falhou não
+    // aborta o import (o resto do vault segue o seu caminho).
+    #[test]
+    fn plan_wallet_import_ignores_failed_reads_when_the_backup_has_no_wallet() {
+        let out = plan_wallet_import(&backup_with(None, None), down(), down());
+        assert_eq!(
+            out,
+            Ok(WalletImportPlan { arweave_to_set: None, local_to_set: None })
+        );
+    }
+
+    // A leitura da Arweave que falhou não atrapalha um backup que só traz a
+    // wallet local, e o inverso.
+    #[test]
+    fn plan_wallet_import_only_cares_about_the_read_of_the_wallet_the_backup_carries() {
+        let key = "11".repeat(32);
+        let only_local = plan_wallet_import(&backup_with(Some(&key), None), Ok(None), down());
+        assert_eq!(
+            only_local,
+            Ok(WalletImportPlan { arweave_to_set: None, local_to_set: Some(key) })
+        );
+        let only_arweave =
+            plan_wallet_import(&backup_with(None, Some("jwk")), down(), Ok(None));
+        assert_eq!(
+            only_arweave,
+            Ok(WalletImportPlan { arweave_to_set: Some("jwk".to_string()), local_to_set: None })
+        );
+    }
+
+    #[test]
+    fn plan_wallet_import_restores_both_wallets_when_none_exists_here() {
+        let key = "11".repeat(32);
+        let out = plan_wallet_import(&backup_with(Some(&key), Some("jwk")), Ok(None), Ok(None));
+        assert_eq!(
+            out,
+            Ok(WalletImportPlan {
+                arweave_to_set: Some("jwk".to_string()),
+                local_to_set: Some(key)
+            })
+        );
+    }
+
+    #[test]
+    fn plan_wallet_import_keeps_the_existing_wallets() {
+        let key = "11".repeat(32);
+        let out = plan_wallet_import(
+            &backup_with(Some(&key), Some("jwk-from-backup")),
+            Ok(Some(key.clone())),
+            Ok(Some("jwk-here".to_string())),
+        );
+        assert_eq!(
+            out,
+            Ok(WalletImportPlan { arweave_to_set: None, local_to_set: None })
+        );
+    }
+
+    #[test]
+    fn plan_wallet_import_aborts_when_the_backup_has_a_different_local_wallet() {
+        let out = plan_wallet_import(
+            &backup_with(Some(&"11".repeat(32)), None),
+            Ok(Some("22".repeat(32))),
+            Ok(None),
+        );
+        assert!(out.as_ref().is_err_and(|e| e.contains("import abortado")), "veio {out:?}");
+    }
+
+    #[test]
+    fn plan_wallet_import_rejects_a_malformed_local_key_before_anything_else() {
+        let out = plan_wallet_import(&backup_with(Some("not_hex"), None), down(), Ok(None));
+        assert!(out.is_err());
+        assert_ne!(out, Err(KEYRING_DOWN.to_string()), "deveria falhar pela chave, não pelo keyring");
+    }
+
+    // P117: o export não pode omitir a wallet em silêncio.
+    #[test]
+    fn splice_wallets_into_export_fails_when_a_wallet_read_failed() {
+        let base = serde_json::json!({"version": 1});
+        assert_eq!(
+            splice_wallets_into_export(base.clone(), down(), Ok(None)),
+            Err(KEYRING_DOWN.to_string())
+        );
+        assert_eq!(
+            splice_wallets_into_export(base, Ok(None), down()),
+            Err(KEYRING_DOWN.to_string())
+        );
+    }
+
+    #[test]
+    fn splice_wallets_into_export_adds_both_wallets_and_leaves_a_backup_without_them_alone() {
+        let base = serde_json::json!({"version": 1});
+        let full = splice_wallets_into_export(
+            base.clone(),
+            Ok(Some("jwk".to_string())),
+            Ok(Some("priv".to_string())),
+        )
+        .unwrap();
+        assert_eq!(full["arweave_wallet_jwk"], "jwk");
+        assert_eq!(full["local_wallet_private_key"], "priv");
+        assert_eq!(splice_wallets_into_export(base.clone(), Ok(None), Ok(None)), Ok(base));
     }
 
     #[test]

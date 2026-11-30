@@ -430,6 +430,41 @@ pub(crate) mod test_keyring {
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
     }
+
+    /// Ambiente isolado para os testes de segredo: serviço de keyring único,
+    /// com o resultado da leitura forçado, e diretório temporário único para o
+    /// arquivo de fallback. Nunca toca a entrada real do usuário nem o
+    /// `~/.truthid`. O `Drop` limpa mesmo se uma asserção falhar.
+    pub(crate) struct Sandbox {
+        pub(crate) service: String,
+        dir: std::path::PathBuf,
+    }
+
+    impl Sandbox {
+        pub(crate) fn new(label: &str, read: KeyringRead) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let unique = format!("{label}-{}-{nanos}", std::process::id());
+            let dir = std::env::temp_dir().join(format!("truthid_sandbox_{unique}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let service = format!("truthid-test-{unique}");
+            force(&service, read);
+            Self { service, dir }
+        }
+
+        pub(crate) fn path(&self) -> std::path::PathBuf {
+            self.dir.join("secret.key")
+        }
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            clear(&self.service);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
 }
 
 /// Lê um segredo de texto (chave hex, blob cifrado, JSON) do keyring do SO,
