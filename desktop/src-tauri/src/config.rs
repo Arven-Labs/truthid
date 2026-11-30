@@ -68,7 +68,7 @@ pub(crate) fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
 /// `vault.key`, `arweave_wallet.json`). Sem isso, o arquivo sai com o umask
 /// padrão do sistema (tipicamente 0o644, mundo-legível). No Windows é
 /// no-op — ACL de arquivo é outro mecanismo, fora de escopo; por isso o
-/// fallback é sinalizado ao usuário (`plaintext_fallback_in_use`).
+/// fallback é sinalizado ao usuário (`plaintext_secrets_state`).
 pub(crate) fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), String> {
     write_file_atomic(path, data, true)
 }
@@ -101,7 +101,8 @@ fn atomic_tmp_path(path: &Path) -> PathBuf {
 /// Um link simbólico no destino é substituído por um arquivo comum, em vez de
 /// ter o alvo regravado. Se o processo morrer entre criar e renomear, sobra um
 /// `.<nome>.….tmp`; o de um segredo da lista do aviso acende
-/// `plaintext_fallback_in_use` (P115.1), mas nada o apaga.
+/// `plaintext_secrets_state` (P115.1, com texto próprio na UI), mas nada o
+/// apaga.
 pub(crate) fn write_file_atomic(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
     write_file_atomic_with(path, data, secret, |_| {})
 }
@@ -244,65 +245,78 @@ const PLAINTEXT_FALLBACK_FILES: [&str; 4] = [
     "local_wallet.key",
 ];
 
-/// `true` se algum segredo está guardado em arquivo de texto plano em vez do
-/// keyring do SO — a UI usa pra avisar o usuário (P95, revisão de segurança
-/// do winget-pkgs: o fallback era silencioso).
-pub(crate) fn plaintext_fallback_in_use() -> bool {
-    let Ok(dir) = truthid_dir() else {
-        return false;
-    };
-    plaintext_fallback_in_dir(&dir)
-}
-
-fn plaintext_fallback_in_dir(dir: &Path) -> bool {
-    PLAINTEXT_FALLBACK_FILES
-        .iter()
-        .any(|name| dir.join(name).is_file())
-        || has_orphan_secret_tmp(dir)
-}
-
-/// O que o aviso de segredo em texto plano encontrou. A UI diz coisas
+/// O que o aviso de segredo em texto plano encontrou (P95). A UI diz coisas
 /// diferentes: "o keyring falhou" (arquivo final) não serve para quem só tem
-/// um `.tmp` órfão, que nenhum conserto do keyring apaga.
+/// um `.tmp` órfão, que nenhum conserto do keyring apaga (P115.1).
 #[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[allow(dead_code)]
 pub(crate) enum PlaintextSecrets {
+    /// Nenhum segredo em texto plano.
     None,
+    /// Algum segredo está em arquivo de texto plano em vez do keyring do SO.
     Files,
+    /// Só sobrou o temporário de uma gravação interrompida, com o segredo em claro.
     OrphanTmpOnly,
 }
 
-#[allow(dead_code)]
+/// Diz a `~/.truthid` o que há de segredo em texto plano. Só lê; nada é apagado.
+pub(crate) fn plaintext_secrets_state() -> PlaintextSecrets {
+    let Ok(dir) = truthid_dir() else {
+        return PlaintextSecrets::None;
+    };
+    plaintext_secrets_in_dir(&dir)
+}
+
 fn plaintext_secrets_in_dir(dir: &Path) -> PlaintextSecrets {
-    if plaintext_fallback_in_dir(dir) {
+    if PLAINTEXT_FALLBACK_FILES
+        .iter()
+        .any(|name| dir.join(name).is_file())
+    {
         PlaintextSecrets::Files
+    } else if has_orphan_secret_tmp(dir) {
+        PlaintextSecrets::OrphanTmpOnly
     } else {
         PlaintextSecrets::None
     }
 }
 
 /// `true` se `name` é o temporário de `write_file_atomic` de um dos segredos:
-/// `.<segredo>.<pid>.<nanos>.<n>.tmp` (ver `atomic_tmp_path`). É o que sobra
-/// se o processo morre entre criar o temporário e o `rename` (P115.1).
+/// `.<segredo>.<pid>.<nanos>.<n>.tmp`, com os três campos só de dígitos (ver
+/// `atomic_tmp_path`). É o que sobra se o processo morre entre criar o
+/// temporário e o `rename` (P115.1). Estrito de propósito: o backup do reset
+/// (`.device.key.invalid.….tmp`) e outros nomes parecidos não contam.
 fn is_orphan_secret_tmp(name: &str) -> bool {
     let Some(rest) = name.strip_prefix('.') else {
         return false;
     };
     PLAINTEXT_FALLBACK_FILES.iter().any(|secret| {
         rest.strip_prefix(secret)
-            .is_some_and(|after| after.starts_with('.') && after.ends_with(".tmp"))
+            .and_then(|after| after.strip_prefix('.'))
+            .and_then(|after| after.strip_suffix(".tmp"))
+            .is_some_and(is_pid_nanos_counter)
     })
 }
 
+/// `<pid>.<nanos>.<n>`: exatamente três campos, cada um só de dígitos.
+fn is_pid_nanos_counter(middle: &str) -> bool {
+    let fields: Vec<&str> = middle.split('.').collect();
+    fields.len() == 3
+        && fields
+            .iter()
+            .all(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Só lê o diretório; nada é apagado. Um diretório ilegível conta como "sem
-/// órfão" (o aviso é um auxílio, não pode falhar a abertura do app).
+/// órfão" (o aviso é um auxílio, não pode falhar a abertura do app). Usa o
+/// tipo da entrada, que não segue link simbólico: o temporário de
+/// `write_file_atomic` nasce com `create_new` e nunca é um link.
 fn has_orphan_secret_tmp(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
     entries.flatten().any(|entry| {
-        entry.file_name().to_str().is_some_and(is_orphan_secret_tmp) && entry.path().is_file()
+        entry.file_name().to_str().is_some_and(is_orphan_secret_tmp)
+            && entry.file_type().is_ok_and(|t| t.is_file())
     })
 }
 

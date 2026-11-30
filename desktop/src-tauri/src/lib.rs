@@ -107,9 +107,11 @@ fn get_or_create_device_key_hex_with(
 
 /// Diz se algum segredo (chave do device, do vault, wallet) está em arquivo de
 /// texto plano porque o keyring do SO falhou — a UI mostra um aviso (P95).
+/// Devolve `"none"`, `"files"` (arquivo final em texto plano) ou
+/// `"orphan_tmp_only"` (só o `.tmp` de uma gravação interrompida, P115.1).
 #[tauri::command]
-fn secret_storage_fallback_active() -> bool {
-    crate::config::plaintext_fallback_in_use()
+fn secret_storage_fallback_active() -> config::PlaintextSecrets {
+    crate::config::plaintext_secrets_state()
 }
 
 /// Deriva a chave de criptografia do vault a partir da chave privada do device
