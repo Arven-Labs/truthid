@@ -9,7 +9,6 @@ use std::path::Path;
 /// ainda — só o suficiente pra configurar a chave manualmente uma vez e os
 /// testes conseguirem rodar contra o bundler de verdade.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(default)]
 pub(crate) struct BundlerConfig {
     pub api_key: String,
     pub network: String,
