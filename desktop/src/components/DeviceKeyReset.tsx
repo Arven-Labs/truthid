@@ -18,7 +18,8 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
     setError(null);
     try {
       const address = await invoke<string>("device_key_reset");
-      onReset(address);
+      void onReset;
+      void address;
     } catch (e) {
       setError(String(e));
       setBusy(false);
