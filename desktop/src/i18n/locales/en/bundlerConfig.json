@@ -7,5 +7,6 @@
   "networkLabel": "Network",
   "saveButton": "Save",
   "saving": "Saving...",
-  "saved": "Saved."
+  "saved": "Saved.",
+  "loadError": "Could not read the saved settings: {{detail}}"
 }

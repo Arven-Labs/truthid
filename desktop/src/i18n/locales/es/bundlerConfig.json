@@ -7,5 +7,6 @@
   "networkLabel": "Red",
   "saveButton": "Guardar",
   "saving": "Guardando...",
-  "saved": "Guardado."
+  "saved": "Guardado.",
+  "loadError": "No se pudo leer la configuración guardada: {{detail}}"
 }
