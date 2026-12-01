@@ -163,8 +163,9 @@ fn local_wallet_generate_at(
 }
 
 /// Miolo de `local_wallet_generate_at`. `after_read` roda depois que a leitura
-/// disse "sem chave" e antes de gerar, ainda com o lock preso: costura para um
-/// teste observá-lo. Em produção é `|| {}`.
+/// disse "sem chave" e a chave nova foi gerada, imediatamente antes da
+/// gravação, ainda com o lock preso: costura para um teste observá-lo. Em
+/// produção é `|| {}`.
 fn local_wallet_generate_at_with(
     service: &str,
     account: &str,
@@ -177,10 +178,12 @@ fn local_wallet_generate_at_with(
     if read_local_wallet_key_locked(&guard, service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
-    after_read();
     let signing_key = SigningKey::random(&mut OsRng);
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
+    // O gancho fica colado na gravação: soltar o lock em qualquer ponto entre a
+    // leitura e aqui seria visto.
+    after_read();
     crate::config::set_keyring_or_file(service, account, path, &priv_hex)?;
     Ok(address)
 }
