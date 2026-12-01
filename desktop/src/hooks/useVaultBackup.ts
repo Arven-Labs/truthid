@@ -45,7 +45,7 @@ export function useVaultBackup(onImported?: () => void) {
       setExportState("error");
       // Wallet Arweave ilegível (keyring fora) no 1º export: deixa a confirmação
       // pendente (P117); no export parcial o mesmo erro não reabre a confirmação.
-      if (!skipUnreadableWallets && isArweaveExportUnreadableError(raw)) {
+      if (isArweaveExportUnreadableError(raw)) {
         pendingPathRef.current = path;
         setPartialPending(true);
         return "partial";
