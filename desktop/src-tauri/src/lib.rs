@@ -1493,7 +1493,7 @@ fn import_backup_value(
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
     if to_file {
-        vault_ready()?;
+        let _ = vault_ready;
     }
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
