@@ -13,7 +13,7 @@
     "createInFile": {
       "button": "Generar wallet en un archivo",
       "title": "¿Generar la wallet de Arweave en un archivo?",
-      "body": "El llavero del sistema no respondió, así que TruthID no puede saber si ya existe allí una wallet de Arweave. Si tu llavero solo está bloqueado, desbloquéalo y vuelve a hacer clic en Generar wallet de Arweave en su lugar. Esta wallet paga tus publicaciones: si el archivo se pierde, nada puede recuperarla, así que haz una copia de seguridad ahora en Vault → Exportar respaldo. Si el llavero vuelve después con otra wallet, la app usará esa. La wallet se guarda en texto plano en arweave_wallet.json, sin la protección del llavero del sistema.",
+      "body": "El llavero del sistema no respondió, así que TruthID no puede saber si ya existe allí una wallet de Arweave. Si tu llavero solo está bloqueado, desbloquéalo y vuelve a hacer clic en Generar wallet de Arweave en su lugar. Esta wallet paga tus publicaciones: si el archivo se pierde, nada puede recuperarla, así que haz una copia de seguridad ahora en Vault → Exportar respaldo. Si el llavero vuelve después con otra wallet, la app usará esa y este archivo queda sin uso: la recuperación es manual (copiar arweave_wallet.json de vuelta, o quitar la otra wallet del llavero). La wallet se guarda en texto plano en arweave_wallet.json, sin la protección del llavero del sistema.",
       "ack": "Entiendo que la wallet quedará en un archivo sin protección",
       "cancel": "Cancelar",
       "confirm": "Generar wallet",

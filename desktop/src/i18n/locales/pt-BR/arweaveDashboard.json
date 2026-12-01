@@ -13,7 +13,7 @@
     "createInFile": {
       "button": "Gerar wallet em arquivo",
       "title": "Gerar a wallet Arweave em arquivo?",
-      "body": "O keyring do sistema não respondeu, então o TruthID não sabe se já existe uma wallet Arweave lá. Se o seu keyring está apenas bloqueado, desbloqueie e clique em Gerar carteira Arweave de novo em vez disso. Esta wallet paga as suas publicações: se o arquivo for perdido, nada a recupera, então faça backup agora em Vault → Exportar backup. Se o keyring voltar depois com outra wallet, o app passará a usar aquela. A wallet fica em texto plano em arweave_wallet.json, sem a proteção do keyring do sistema.",
+      "body": "O keyring do sistema não respondeu, então o TruthID não sabe se já existe uma wallet Arweave lá. Se o seu keyring está apenas bloqueado, desbloqueie e clique em Gerar carteira Arweave de novo em vez disso. Esta wallet paga as suas publicações: se o arquivo for perdido, nada a recupera, então faça backup agora em Vault → Exportar backup. Se o keyring voltar depois com outra wallet, o app passará a usar aquela e este arquivo fica sem uso: a recuperação é manual (copiar o arweave_wallet.json de volta, ou remover a outra wallet do keyring). A wallet fica em texto plano em arweave_wallet.json, sem a proteção do keyring do sistema.",
       "ack": "Entendo que a wallet ficará num arquivo sem proteção",
       "cancel": "Cancelar",
       "confirm": "Gerar wallet",

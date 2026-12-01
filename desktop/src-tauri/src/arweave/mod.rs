@@ -1097,6 +1097,30 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"theirs\":true}");
     }
 
+    // Revisão do #197 (I1): o keyring volta a responder DURANTE a geração. Só a
+    // releitura da decisão na fase 3 pega isto: sem ela a wallet seria gravada em
+    // arquivo com o keyring respondendo (o `hard_link` não vê o keyring).
+    #[test]
+    fn create_in_file_refuses_when_the_keyring_answers_during_the_generation() {
+        use crate::config::CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED;
+        let sb = Sandbox::new("aw-cif-keyring-back", KeyringRead::Unavailable);
+        let service = sb.service.clone();
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                crate::config::test_keyring::force(&service, KeyringRead::Absent);
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED.to_string()));
+        assert!(!sb.path().exists(), "gravou a wallet com o keyring respondendo");
+    }
+
     // Outro processo cria o arquivo entre a releitura da fase 3 e a gravação: a
     // gravação não substitui.
     #[test]

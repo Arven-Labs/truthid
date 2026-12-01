@@ -70,7 +70,16 @@ describe("ArweaveDashboard", () => {
 
   it("does not offer it for any other generate error", async () => {
     const wrong: string[] = [];
-    for (const message of ["boom", "invalid wallet", "keyring unavailable"]) {
+    // Os dois últimos são erros reais de keyring que `describeSystemError`
+    // traduz como "keyring indisponível" mas que NÃO são "sem keyring e sem
+    // arquivo": a saída não pode aparecer (revisão do #197, I4).
+    for (const message of [
+      "boom",
+      "invalid wallet",
+      "keyring unavailable",
+      "Platform secure storage failure: no D-Bus connection",
+      "NoStorageAccess: the collection is locked",
+    ]) {
       invokeMock.mockReset();
       invokeMock.mockImplementation((cmd: string) => {
         if (cmd === "arweave_wallet_exists") return Promise.resolve(false);

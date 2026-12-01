@@ -13,7 +13,7 @@
     "createInFile": {
       "button": "Generate wallet in a file",
       "title": "Generate the Arweave wallet in a file?",
-      "body": "The system keyring did not respond, so TruthID cannot tell whether an Arweave wallet already exists there. If your keyring is only locked, unlock it and click Generate Arweave wallet again instead. This wallet pays for your publications: if the file is lost, nothing can recover it, so back it up now via Vault → Export Backup. If the keyring later comes back with a different wallet, the app will use that one. The wallet is saved as plain text in arweave_wallet.json, without the protection of the system keyring.",
+      "body": "The system keyring did not respond, so TruthID cannot tell whether an Arweave wallet already exists there. If your keyring is only locked, unlock it and click Generate Arweave wallet again instead. This wallet pays for your publications: if the file is lost, nothing can recover it, so back it up now via Vault → Export Backup. If the keyring later comes back with a different wallet, the app will use that one and this file stays unused: recovering it is manual (copy arweave_wallet.json back, or remove the other wallet from the keyring). The wallet is saved as plain text in arweave_wallet.json, without the protection of the system keyring.",
       "ack": "I understand the wallet will be stored in an unprotected file",
       "cancel": "Cancel",
       "confirm": "Generate wallet",

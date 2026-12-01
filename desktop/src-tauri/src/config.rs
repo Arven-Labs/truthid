@@ -101,6 +101,20 @@ pub(crate) fn write_secret_file_new(path: &Path, data: &[u8]) -> Result<(), Stri
     })();
     drop(file);
     let _ = std::fs::remove_file(&tmp);
+    // Persiste a entrada do diretório (como `write_via_tmp`): sem isso, depois
+    // de uma queda de energia a chave recém-criada pode não existir e o endereço
+    // já foi mostrado. Falhar aqui não desfaz a gravação.
+    #[cfg(unix)]
+    {
+        if result.is_ok() {
+            if let Some(dir) = path
+                .parent()
+                .and_then(|parent| std::fs::File::open(parent).ok())
+            {
+                let _ = dir.sync_all();
+            }
+        }
+    }
     result
 }
 
@@ -435,30 +449,37 @@ fn plan_create_in_file(keyring: &KeyringRead, file_exists: bool) -> Result<(), S
     Ok(())
 }
 
+/// O nome já está ocupado? `symlink_metadata` e não `exists`: um link simbólico
+/// pendente conta como ocupado (o `hard_link` o recusa, e `exists` o daria como
+/// livre). Um erro que não seja "não existe" (permissão no `stat`) não vira
+/// "livre".
+fn path_taken(path: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Lê o keyring e o arquivo e aplica `plan_create_in_file`. O chamador segura o
-/// lock da wallet. `try_exists`: um erro de permissão no `stat` não vira "não
-/// existe".
+/// lock da wallet.
 pub(crate) fn check_create_in_file(
     service: &str,
     account: &str,
     path: &Path,
 ) -> Result<(), String> {
     let keyring = read_keyring(service, account);
-    let file_exists = path.try_exists().map_err(|e| e.to_string())?;
-    plan_create_in_file(&keyring, file_exists)
+    plan_create_in_file(&keyring, path_taken(path)?)
 }
 
 /// Grava a chave nova SEM substituir um arquivo que já exista (o lock só vale
 /// dentro do processo: outro processo pode ter criado o arquivo depois da
-/// decisão). Se a gravação falha e o arquivo existe, a recusa é a de "arquivo
+/// decisão). Se a gravação falha e o nome está ocupado, a recusa é a de "arquivo
 /// existe".
 pub(crate) fn create_secret_file_new(path: &Path, data: &[u8]) -> Result<(), String> {
-    write_secret_file_new(path, data).map_err(|e| {
-        if path.exists() {
-            CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()
-        } else {
-            e
-        }
+    write_secret_file_new(path, data).map_err(|e| match path_taken(path) {
+        Ok(true) => CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string(),
+        _ => e,
     })
 }
 

@@ -95,7 +95,16 @@ describe("ConnectLocalWallet", () => {
 
   it("does not offer it for any other generate error", async () => {
     const wrong: string[] = [];
-    for (const message of ["boom", "já existe uma wallet local neste device", "keyring unavailable"]) {
+    // Os dois últimos são erros reais de keyring que `describeSystemError`
+    // traduz como "keyring indisponível" mas que NÃO são "sem keyring e sem
+    // arquivo": a saída não pode aparecer (revisão do #197, I4).
+    for (const message of [
+      "boom",
+      "já existe uma wallet local neste device",
+      "keyring unavailable",
+      "Platform secure storage failure: no D-Bus connection",
+      "NoStorageAccess: the collection is locked",
+    ]) {
       invokeMock.mockReset();
       invokeMock.mockImplementation((cmd: string) => {
         if (cmd === "local_wallet_exists") return Promise.resolve(false);

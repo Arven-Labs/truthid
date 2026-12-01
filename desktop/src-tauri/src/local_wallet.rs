@@ -489,6 +489,32 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), KNOWN_PRIV_HEX);
     }
 
+    // Auditoria do #197 (B2): um link simbólico pendente no caminho conta como
+    // arquivo existente (o `hard_link` o recusa e `exists` o daria como livre):
+    // a recusa tem o texto fixo e o link fica.
+    #[cfg(unix)]
+    #[test]
+    fn create_in_file_refuses_a_dangling_symlink_with_the_fixed_text_and_keeps_it() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let sb = Sandbox::new("lw-cif-symlink", KeyringRead::Unavailable);
+        let target = sb.path().with_file_name("nowhere");
+        std::os::unix::fs::symlink(&target, sb.path()).unwrap();
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert!(
+            std::fs::symlink_metadata(sb.path()).unwrap().file_type().is_symlink(),
+            "o link simbólico foi substituído"
+        );
+        assert!(!target.exists(), "o alvo do link foi criado");
+    }
+
     // Lição do #177: o lock é da wallet do começo ao fim, conferido por "esta
     // thread segura o guard?" (não por `try_lock`). `observed` começa `None`.
     #[test]

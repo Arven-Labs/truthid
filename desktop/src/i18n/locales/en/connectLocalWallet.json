@@ -19,7 +19,7 @@
   "createInFile": {
     "button": "Create wallet in a file",
     "title": "Create the local wallet in a file?",
-    "body": "The system keyring did not respond, so TruthID cannot tell whether a local wallet already exists there. If your keyring is only locked, unlock it and click Create local wallet again instead. This key owns your account: if the keyring later comes back with a different key, the app will use that one, and this account will stop signing in the app until you restore this key from your backup. The key is saved as plain text in local_wallet.key, without the protection of the system keyring, and the backup step stays mandatory.",
+    "body": "The system keyring did not respond, so TruthID cannot tell whether a local wallet already exists there. If your keyring is only locked, unlock it and click Create local wallet again instead. This key owns your account: if the keyring later comes back with a different key, the app will use that one, and this account will stop signing in the app. Importing your backup does not fix it, because the app refuses a backup whose wallet differs from the one already configured: recovering is manual (copy local_wallet.key back, or remove the other key from the keyring). The key is saved as plain text in local_wallet.key, without the protection of the system keyring, and the backup step stays mandatory.",
     "ack": "I understand the key will be stored in an unprotected file",
     "cancel": "Cancel",
     "confirm": "Create wallet",
