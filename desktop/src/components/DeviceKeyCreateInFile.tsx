@@ -33,7 +33,6 @@ export function DeviceKeyCreateInFile({ onCreated }: { onCreated: (address: stri
   // A confirmação não sobrevive ao cancelar: reabrir exige marcar de novo.
   function handleCancel() {
     setConfirming(false);
-    setAcknowledged(false);
     setError(null);
   }
 
