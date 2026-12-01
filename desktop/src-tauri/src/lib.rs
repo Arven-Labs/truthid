@@ -1177,8 +1177,8 @@ fn splice_wallets_into_export(
     local_wallet_priv_hex: Result<Option<String>, String>,
     arweave_wallet: Result<Option<String>, String>,
 ) -> Result<serde_json::Value, String> {
-    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet?);
-    Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
+    let value = splice_arweave_wallet_into_export(vault_value, local_wallet_priv_hex?);
+    Ok(splice_local_wallet_into_export(value, arweave_wallet?))
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
