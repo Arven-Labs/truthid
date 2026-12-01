@@ -125,7 +125,7 @@ export function useVaultBackup(onImported?: () => void) {
       return "done";
     } catch (e) {
       const raw = String(e);
-      if (!restoreWalletsToFile && isRestoreWalletUnreadableError(raw)) {
+      if (isRestoreWalletUnreadableError(raw)) {
         pendingBlobRef.current = blobB64;
         setRestorePending(true);
         setImportState("idle");
