@@ -747,6 +747,7 @@ fn arweave_generate_wallet_at_with(
     let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
     crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    drop(guard);
     after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
