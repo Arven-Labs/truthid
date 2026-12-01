@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
+import { describeSystemError } from "../utils/systemErrors";
 
 // Saída para quem não tem keyring (P117, item 7). O backend
 // (`device_key_create_in_file`, Rust) só age se o keyring não respondeu e NÃO
@@ -25,7 +26,7 @@ export function DeviceKeyCreateInFile({ onCreated }: { onCreated: (address: stri
       // Texto cru do backend: `describeSystemError` traduziria qualquer recusa
       // que cite "keyring" como "o keyring não está disponível", o contrário
       // da recusa "o keyring respondeu" deste comando.
-      setError(String(e));
+      setError(describeSystemError(String(e)));
       setBusy(false);
     }
   }
