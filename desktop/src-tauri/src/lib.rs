@@ -1348,7 +1348,7 @@ fn reads_for_export(
     skip: bool,
 ) -> (Result<Option<String>, String>, Result<Option<String>, String>) {
     let arweave = match arweave {
-        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
+        Err(_) => {
             if skip {
                 Ok(None)
             } else {
