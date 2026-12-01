@@ -546,9 +546,7 @@ fn reset_invalid_device_key_at_with(
         crate::config::KeyringRead::Found(value) if value.trim().is_empty() => {
             crate::config::KeyringRead::Absent
         }
-        crate::config::KeyringRead::Found(value) => {
-            crate::config::KeyringRead::Found(value.trim().to_string())
-        }
+        crate::config::KeyringRead::Found(value) => crate::config::KeyringRead::Found(value),
         other => other,
     };
     let file_value = if path.exists() {
