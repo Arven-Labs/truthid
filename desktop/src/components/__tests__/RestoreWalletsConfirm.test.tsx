@@ -48,6 +48,18 @@ describe("RestoreWalletsConfirm", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  // Condição composta (`busy || !acknowledged`): aqui só o `busy` decide, porque a
+  // pessoa já marcou o "entendo".
+  it("keeps the confirm button disabled while busy even after the acknowledgement", async () => {
+    const { rerender } = render(<RestoreWalletsConfirm onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    await userEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: "Restore anyway" })).toBeEnabled();
+
+    rerender(<RestoreWalletsConfirm onConfirm={vi.fn()} onCancel={vi.fn()} busy />);
+
+    expect(screen.getByRole("button", { name: "Restoring..." })).toBeDisabled();
+  });
+
   it("disables both buttons while busy", () => {
     render(<RestoreWalletsConfirm onConfirm={vi.fn()} onCancel={vi.fn()} busy />);
 
