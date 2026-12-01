@@ -1551,6 +1551,11 @@ fn vault_export_backup(
 /// local já existente (poderia estar fundada; é a mesma classe do bug real
 /// que motivou isso, só que no sentido import→overwrite em vez de
 /// generate→overwrite).
+///
+/// `restore_wallets_to_file` (ausente vale `false`; a UI só o liga depois da
+/// confirmação) grava em arquivo 0600 a wallet que o keyring não respondeu e
+/// que ainda não tem arquivo (P117, item 7). Sem ele, essa wallet recusa o
+/// restore com `IMPORT_WALLET_UNREADABLE`.
 #[tauri::command]
 fn vault_import_backup(
     blob_b64: String,
@@ -1592,6 +1597,16 @@ fn vault_import_backup(
     if to_file {
         get_vault_key()?;
     }
+    // O vault do backup é desserializado ANTES de gravar qualquer wallet: um
+    // backup autêntico que esta versão não lê falharia depois das chaves já
+    // estarem em texto plano (achado da auditoria do #223).
+    let mut imported: vault::Vault = serde_json::from_value(value.clone())
+        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
+    // save() — o backup carrega os campos já cifrados (ver
+    // vault_export_backup); sem isso, save() cifraria de novo em cima de
+    // um valor já cifrado.
+    vault::decrypt_card_fields_in_place(&mut imported);
     {
         let wallets = wallet_lock::lock_wallets();
         let (existing_local, existing_arweave, in_file) = reads_for_import(
@@ -1623,13 +1638,6 @@ fn vault_import_backup(
         }
     }
 
-    let mut imported: vault::Vault = serde_json::from_value(value)
-        .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
-    vault::decrypt_card_fields_in_place(&mut imported);
     vault::save(&imported)
 }
 

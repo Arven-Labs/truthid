@@ -26,7 +26,7 @@
   },
   "restoreInFile": {
     "title": "Restore the wallets into files?",
-    "body": "The system keyring did not respond, so TruthID cannot save the wallets from this backup there. If your keyring is only locked, unlock it and restore again instead. Otherwise the wallet keys will be written to plain text files in your TruthID folder (readable only by you, but not encrypted): the local wallet key owns your account, and the Arweave wallet pays for your Arweave publications. Anyone who can read those files can use them. Deleting a file later is up to you, and if the keyring comes back with a different key, it takes precedence over the file.",
+    "body": "The system keyring did not respond, so TruthID cannot save the wallets from this backup there. If your keyring is only locked, unlock it and restore again instead. Otherwise the wallet keys will be written to plain text files in your TruthID folder, protected only by your user account's file permissions (on Windows, not even that is guaranteed): the local wallet key owns your account, and the Arweave wallet pays for your Arweave publications. Anyone who can read those files can use them. TruthID cannot look inside a locked keyring: if it already holds a different local wallet, once it is unlocked the app signs with that one, and the restored identity stops signing here. Deleting a file later is up to you.",
     "ack": "I understand the wallet keys will be stored unencrypted in files",
     "confirm": "Restore anyway",
     "cancel": "Cancel",
