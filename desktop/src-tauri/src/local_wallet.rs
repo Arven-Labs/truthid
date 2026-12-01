@@ -178,6 +178,7 @@ fn local_wallet_generate_at_with(
     if read_local_wallet_key_locked(&guard, service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
+    drop(guard);
     let signing_key = SigningKey::random(&mut OsRng);
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
