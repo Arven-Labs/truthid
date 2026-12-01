@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import { bytesToBase64, base64ToBytes } from "../utils/base64";
+import { describeSystemError } from "../utils/systemErrors";
 
 // Export/import de um backup criptografado do vault inteiro (senhas, TOTP,
 // passkeys, perfis, permissões de device), item 4 do roadmap pós-Fase 14.
@@ -31,7 +32,7 @@ export function useVaultBackup(onImported?: () => void) {
       await writeFile(path, base64ToBytes(blobB64));
       setExportState("done");
     } catch (e) {
-      setExportError(String(e));
+      setExportError(describeSystemError(String(e)));
       setExportState("error");
     }
   }
@@ -53,7 +54,7 @@ export function useVaultBackup(onImported?: () => void) {
       setImportState("done");
       onImported?.();
     } catch (e) {
-      setImportError(String(e));
+      setImportError(describeSystemError(String(e)));
       setImportState("error");
     }
   }

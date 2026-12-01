@@ -41,9 +41,25 @@ fn local_wallet_backup_confirmed_path() -> Result<std::path::PathBuf, String> {
 /// nova automaticamente — essa chave só nasce de uma ação explícita do
 /// usuário (`local_wallet_generate`).
 pub(crate) fn get_local_wallet_key_hex() -> Result<String, String> {
-    let path = local_wallet_key_path()?;
-    crate::config::get_keyring_or_file(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)?
+    read_local_wallet_key()?
         .ok_or_else(|| "nenhuma wallet local encontrada — gere uma primeiro".to_string())
+}
+
+/// Lê a wallet local sem confundir "ausente" com "keyring fora" (P117):
+/// `Ok(None)` é "o keyring respondeu que não há chave e não há arquivo";
+/// `Err` inclui o keyring que não respondeu. Quem decide por "existe ou não"
+/// (gerar, importar, exportar) usa esta, não `get_local_wallet_key_hex().is_ok()`.
+pub(crate) fn read_local_wallet_key() -> Result<Option<String>, String> {
+    let path = local_wallet_key_path()?;
+    read_local_wallet_key_at(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
+}
+
+fn read_local_wallet_key_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<Option<String>, String> {
+    crate::config::get_keyring_or_file(service, account, path)
 }
 
 pub(crate) fn set_local_wallet_key_hex(hex: &str) -> Result<(), String> {
@@ -107,14 +123,27 @@ fn format_combined_signature(signature: Signature, recovery_id: RecoveryId) -> S
 /// wallet Arweave, P70/P71).
 #[tauri::command]
 pub fn local_wallet_generate() -> Result<String, String> {
+    let path = local_wallet_key_path()?;
+    local_wallet_generate_at(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
+}
+
+/// Núcleo de `local_wallet_generate` com serviço, conta e caminho injetados,
+/// para os testes não tocarem o keyring real nem `~/.truthid`.
+fn local_wallet_generate_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<String, String> {
     let _guard = lock_local_wallet();
-    if get_local_wallet_key_hex().is_ok() {
+    // P117: `?` e não `.ok()`: com o keyring fora a chave pode existir, e gerar
+    // outra a esconderia.
+    if read_local_wallet_key_at(service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
     let signing_key = SigningKey::random(&mut OsRng);
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
-    set_local_wallet_key_hex(&priv_hex)?;
+    crate::config::set_keyring_or_file(service, account, path, &priv_hex)?;
     Ok(address)
 }
 
@@ -187,6 +216,45 @@ mod tests {
     // pra manter consistência entre os testes do projeto.
     const KNOWN_PRIV_HEX: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     const KNOWN_ADDRESS: &str = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+    use crate::config::{test_keyring::Sandbox, KeyringRead};
+
+    // P117: com o keyring fora e sem arquivo, a chave existente pode estar
+    // dentro dele. Gerar outra a esconderia (e a gravaria em texto plano).
+    #[test]
+    fn local_wallet_generate_at_refuses_when_keyring_is_unavailable_and_there_is_no_file() {
+        let sb = Sandbox::new("lw-down", KeyringRead::Unavailable);
+        let out = local_wallet_generate_at(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path());
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!sb.path().exists(), "gravou local_wallet.key");
+    }
+
+    #[test]
+    fn local_wallet_generate_at_refuses_when_a_wallet_already_exists() {
+        // `Unavailable` com arquivo: lê o arquivo e não tenta migrar para o
+        // keyring (numa máquina com keyring, `Absent` migraria e apagaria o
+        // arquivo, e a asserção final quebraria).
+        let sb = Sandbox::new("lw-exists", KeyringRead::Unavailable);
+        std::fs::write(sb.path(), KNOWN_PRIV_HEX).unwrap();
+        let out = local_wallet_generate_at(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path());
+        assert_eq!(out, Err("já existe uma wallet local neste device".to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), KNOWN_PRIV_HEX);
+    }
+
+    // Controle: keyring que respondeu "sem entrada" e sem arquivo é o primeiro
+    // uso, e gerar continua valendo.
+    #[test]
+    fn local_wallet_generate_at_generates_when_keyring_says_no_entry() {
+        let sb = Sandbox::new("lw-absent", KeyringRead::Absent);
+        let out = local_wallet_generate_at(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path());
+        assert!(
+            out.as_ref().is_ok_and(|a| a.starts_with("0x")),
+            "esperava um endereço, veio {out:?}"
+        );
+    }
 
     #[test]
     fn derive_address_matches_known_vector() {

@@ -51,6 +51,28 @@ describe("ConnectLocalWallet", () => {
     expect(screen.getByRole("button", { name: "Create local wallet" })).toBeInTheDocument();
   });
 
+  // P117: com o keyring fora o backend recusa gerar com "keyring unavailable";
+  // a tela mostra o texto traduzido de `describeSystemError`, não o erro cru.
+  it("shows the translated keyring message when generating fails because the keyring is unavailable", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "local_wallet_exists") return Promise.resolve(false);
+      if (cmd === "local_wallet_generate") {
+        return Promise.reject(
+          "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+        );
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const user = userEvent.setup();
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Create local wallet" }));
+
+    expect(
+      await screen.findByText(/The system keyring is not available, so TruthID can't read its secrets/),
+    ).toBeInTheDocument();
+  });
+
   it("calls onBack when the back button is clicked", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "local_wallet_exists") return Promise.resolve(false);

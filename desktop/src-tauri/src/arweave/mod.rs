@@ -599,10 +599,9 @@ pub(crate) async fn publish_manifest_with_jwk(
 /// claro se ausente, sem fallback pro IPFS: corte direto, mesmo padrão já
 /// usado na rotação de DEK) e delega pro core acima.
 pub(crate) async fn publish_manifest(content: &[u8]) -> Result<crate::PublishResult, String> {
-    let json = crate::get_arweave_wallet().map_err(|_| {
-        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar o vault"
-            .to_string()
-    })?;
+    let json = arweave_wallet_or_missing(
+        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar o vault",
+    )?;
     let jwk = wallet::deserialize_jwk(&json)?;
     publish_manifest_with_jwk(&http_client(), ARWEAVE_DEFAULT_NODE, &jwk, content).await
 }
@@ -617,10 +616,9 @@ pub(crate) async fn publish_vault_entry_with_jwk(
 }
 
 pub(crate) async fn publish_vault_entry(content: &[u8]) -> Result<crate::PublishResult, String> {
-    let json = crate::get_arweave_wallet().map_err(|_| {
-        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar o vault"
-            .to_string()
-    })?;
+    let json = arweave_wallet_or_missing(
+        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar o vault",
+    )?;
     let jwk = wallet::deserialize_jwk(&json)?;
     publish_vault_entry_with_jwk(&http_client(), ARWEAVE_DEFAULT_NODE, &jwk, content).await
 }
@@ -659,10 +657,9 @@ pub(crate) async fn publish_document(
     file_name: &str,
     mime_type: &str,
 ) -> Result<crate::PublishResult, String> {
-    let json = crate::get_arweave_wallet().map_err(|_| {
-        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar documentos"
-            .to_string()
-    })?;
+    let json = arweave_wallet_or_missing(
+        "nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar documentos",
+    )?;
     let jwk = wallet::deserialize_jwk(&json)?;
     publish_document_with_jwk(&http_client(), ARWEAVE_DEFAULT_NODE, &jwk, content, file_name, mime_type).await
 }
@@ -684,10 +681,9 @@ pub(crate) async fn publish_pinned_content_with_jwk(
 /// wallet local, erro claro se ausente, sem fallback pro IPFS: corte
 /// direto).
 pub(crate) async fn publish_pinned_content(content: &[u8]) -> Result<crate::PublishResult, String> {
-    let json = crate::get_arweave_wallet().map_err(|_| {
-        "nenhuma wallet Arweave configurada — gere ou importe uma antes de usar o /pin"
-            .to_string()
-    })?;
+    let json = arweave_wallet_or_missing(
+        "nenhuma wallet Arweave configurada — gere ou importe uma antes de usar o /pin",
+    )?;
     let jwk = wallet::deserialize_jwk(&json)?;
     publish_pinned_content_with_jwk(&http_client(), ARWEAVE_DEFAULT_NODE, &jwk, content).await
 }
@@ -696,20 +692,55 @@ pub(crate) async fn publish_pinned_content(content: &[u8]) -> Result<crate::Publ
 // Tauri commands — validação manual isolada (sem integração com o Vault)
 // ---------------------------------------------------------------------------
 
+/// "Sem wallet" e "keyring fora" são erros diferentes (P117): o segundo não
+/// pode virar a mensagem de "gere ou importe uma", que mandaria criar outra
+/// por cima da que o keyring pode estar guardando.
+fn wallet_or_missing(
+    read: Result<Option<String>, String>,
+    missing_message: &str,
+) -> Result<String, String> {
+    read?.ok_or_else(|| missing_message.to_string())
+}
+
+fn arweave_wallet_or_missing(missing_message: &str) -> Result<String, String> {
+    wallet_or_missing(crate::read_arweave_wallet(), missing_message)
+}
+
 #[tauri::command]
 pub fn arweave_generate_wallet() -> Result<String, String> {
+    let path = crate::arweave_wallet_path()?;
+    arweave_generate_wallet_at(crate::SERVICE, crate::ARWEAVE_WALLET_ACCOUNT, &path)
+}
+
+fn arweave_generate_wallet_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
     let jwk = wallet::generate_jwk()?;
     let address = wallet::wallet_address(&jwk)?;
     let json = serde_json::to_string(&jwk).map_err(|e| e.to_string())?;
-    crate::set_arweave_wallet(&json)?;
+    crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
 }
 
 #[tauri::command]
 pub fn arweave_import_wallet(jwk_json: String) -> Result<String, String> {
-    let jwk = wallet::parse_jwk(&jwk_json)?;
+    let path = crate::arweave_wallet_path()?;
+    arweave_import_wallet_at(crate::SERVICE, crate::ARWEAVE_WALLET_ACCOUNT, &path, &jwk_json)
+}
+
+fn arweave_import_wallet_at(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    jwk_json: &str,
+) -> Result<String, String> {
+    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    let jwk = wallet::parse_jwk(jwk_json)?;
     let address = wallet::wallet_address(&jwk)?;
-    crate::set_arweave_wallet(&jwk_json)?;
+    crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
 
@@ -783,6 +814,56 @@ pub async fn arweave_fetch(node_url: String, tx_id: String) -> Result<Vec<u8>, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{test_keyring::Sandbox, KeyringRead};
+
+    const KEYRING_DOWN: &str = "keyring unavailable and no fallback file found";
+
+    // P117: gerar ou importar com o keyring fora grava por cima da wallet que
+    // pode estar nele (e que paga as publicações).
+    #[test]
+    fn arweave_generate_wallet_at_refuses_when_keyring_is_unavailable_and_there_is_no_file() {
+        let sb = Sandbox::new("aw-gen-down", KeyringRead::Unavailable);
+        let out = arweave_generate_wallet_at(&sb.service, crate::ARWEAVE_WALLET_ACCOUNT, &sb.path());
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
+    // O JWK abaixo é inválido de propósito: o que prova a guarda é o erro ser o
+    // do keyring e não o de `parse_jwk` (a guarda vem antes). A asserção do
+    // arquivo não prova nada aqui, porque o parse aborta antes de gravar.
+    #[test]
+    fn arweave_import_wallet_at_refuses_when_keyring_is_unavailable_and_there_is_no_file() {
+        let sb = Sandbox::new("aw-imp-down", KeyringRead::Unavailable);
+        let out = arweave_import_wallet_at(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            "{\"kty\":\"RSA\"}",
+        );
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
+    #[test]
+    fn wallet_or_missing_keeps_the_keyring_error_instead_of_the_missing_message() {
+        let out = wallet_or_missing(Err(KEYRING_DOWN.to_string()), "nenhuma wallet");
+        assert_eq!(out, Err(KEYRING_DOWN.to_string()));
+    }
+
+    #[test]
+    fn wallet_or_missing_uses_the_missing_message_only_for_no_wallet() {
+        assert_eq!(
+            wallet_or_missing(Ok(None), "nenhuma wallet"),
+            Err("nenhuma wallet".to_string())
+        );
+        assert_eq!(wallet_or_missing(Ok(Some("jwk".into())), "x"), Ok("jwk".to_string()));
+    }
 
     #[test]
     fn default_node_is_https() {
