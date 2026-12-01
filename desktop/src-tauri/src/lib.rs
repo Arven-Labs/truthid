@@ -461,16 +461,16 @@ fn read_device_key_hex(
 /// comparam por igualdade.
 const RESET_REFUSED_VALID_KEY: &str = "device key reset refused: a valid device key exists";
 const RESET_REFUSED_NO_KEY: &str = "device key reset refused: no device key found";
-// Esqueleto: ainda sem uso fora dos testes; a implementação o usa no plano.
-#[allow(dead_code)]
 const RESET_REFUSED_KEYRING_UNAVAILABLE: &str = "device key reset refused: the OS keyring did not respond, so a valid key may still be stored there. Unlock the keyring and try again";
 
 /// Decide se a chave do device pode ser redefinida (P112), olhando o valor do
 /// keyring e o do arquivo de fallback. Função pura: não lê nem grava nada.
 ///
-/// Recusa se nenhum dos dois lugares tem valor (não há o que redefinir) e se
-/// QUALQUER um tem uma chave utilizável: gerar outra no lugar de uma chave
-/// recuperável trocaria a identidade do device sem necessidade. Nos demais
+/// Recusa, nesta ordem: se QUALQUER lugar tem uma chave utilizável (gerar outra
+/// no lugar de uma chave recuperável trocaria a identidade do device sem
+/// necessidade); se o keyring não respondeu (`Unavailable`: a chave pode estar
+/// lá, então "sem chave" seria falso e a nova a sobrescreveria); e se nenhum
+/// dos dois lugares tem valor (não há o que redefinir). Nos demais
 /// casos devolve o texto do backup do que vai ser descartado, uma linha por
 /// lugar (`keyring: <valor>`, `file: <valor>`), nessa ordem.
 ///
@@ -480,20 +480,25 @@ fn plan_device_key_reset(
     keyring: &crate::config::KeyringRead,
     file: Option<&str>,
 ) -> Result<String, String> {
-    // Esqueleto: o comportamento antigo (só `Found` conta como valor).
+    let unavailable = *keyring == crate::config::KeyringRead::Unavailable;
     let keyring = match keyring {
         crate::config::KeyringRead::Found(value) => Some(value.as_str()),
         crate::config::KeyringRead::Absent | crate::config::KeyringRead::Unavailable => None,
     };
-    if keyring.is_none() && file.is_none() {
-        return Err(RESET_REFUSED_NO_KEY.to_string());
-    }
     let any_valid = [keyring, file]
         .into_iter()
         .flatten()
         .any(|value| device_address_from_priv_hex(value).is_ok());
     if any_valid {
         return Err(RESET_REFUSED_VALID_KEY.to_string());
+    }
+    // Com o keyring fora, "sem chave" seria falso: ela pode estar lá, e gravar
+    // uma nova por cima a destruiria (P117).
+    if unavailable {
+        return Err(RESET_REFUSED_KEYRING_UNAVAILABLE.to_string());
+    }
+    if keyring.is_none() && file.is_none() {
+        return Err(RESET_REFUSED_NO_KEY.to_string());
     }
     let mut backup = String::new();
     if let Some(value) = keyring {
