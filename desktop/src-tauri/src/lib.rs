@@ -1507,7 +1507,7 @@ fn import_backup_value(
         let (existing_local, existing_arweave, in_file) = reads_for_import(
             config::get_keyring_or_file(&local.service, &local.account, &local.path),
             config::get_keyring_or_file(&arweave.service, &arweave.account, &arweave.path),
-            to_file,
+            false,
         );
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
         let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
