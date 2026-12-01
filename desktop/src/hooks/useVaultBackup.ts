@@ -54,7 +54,7 @@ export function useVaultBackup(onImported?: () => void) {
       setImportState("done");
       onImported?.();
     } catch (e) {
-      setImportError(describeSystemError(String(e)));
+      setImportError(String(e));
       setImportState("error");
     }
   }
