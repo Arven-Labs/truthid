@@ -15,5 +15,13 @@
   "backupImported": "Backup imported ✓",
   "importing": "Importing...",
   "importButton": "Choose file and import",
-  "confirmOverwrite": "This will overwrite the ENTIRE local vault on this device with the contents of the backup file. This cannot be undone. Continue?"
+  "confirmOverwrite": "This will overwrite the ENTIRE local vault on this device with the contents of the backup file. This cannot be undone. Continue?",
+  "partial": {
+    "title": "Export without some wallets?",
+    "body": "The system keyring did not respond, so TruthID cannot read any wallet that lives only in it. Wallets stored in a file are included. If your keyring is only locked, unlock it and export again instead: this backup will NOT contain any wallet that is only in the keyring, and you will not be able to restore that wallet from this file.",
+    "ack": "I understand this backup may be incomplete",
+    "confirm": "Export anyway",
+    "cancel": "Cancel",
+    "exporting": "Exporting..."
+  }
 }

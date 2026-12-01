@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import { bytesToBase64, base64ToBytes } from "../utils/base64";
 import { describeSystemError } from "../utils/systemErrors";
+import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 
 // Export/import de um backup criptografado do vault inteiro (senhas, TOTP,
 // passkeys, perfis, permissões de device), item 4 do roadmap pós-Fase 14.
@@ -17,13 +18,45 @@ export type ExportResult = "done" | "partial" | "error" | "cancelled";
 export function useVaultBackup(onImported?: () => void) {
   const [exportState, setExportState] = useState<"idle" | "exporting" | "done" | "error">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
+  // Confirmação do export parcial pendente e o caminho já escolhido no diálogo.
+  const [partialPending, setPartialPending] = useState(false);
+  const pendingPathRef = useRef<string | null>(null);
   const [importState, setImportState] = useState<"idle" | "importing" | "done" | "error">("idle");
   const [importError, setImportError] = useState<string | null>(null);
 
-  // ESQUELETO (P117, export parcial): o resultado já é devolvido, mas o erro de
-  // keyring ainda não abre a confirmação (`partialPending` fica sempre falso).
+  // Grava o backup em `path`. Com `skipUnreadableWallets` o backend exporta sem
+  // as wallets que o keyring não respondeu (só depois da confirmação).
+  async function exportTo(
+    path: string,
+    password: string,
+    skipUnreadableWallets: boolean,
+  ): Promise<ExportResult> {
+    try {
+      const args = skipUnreadableWallets ? { password, skipUnreadableWallets: true } : { password };
+      const blobB64 = await invoke<string>("vault_export_backup", args);
+      await writeFile(path, base64ToBytes(blobB64));
+      setPartialPending(false);
+      setExportState("done");
+      return "done";
+    } catch (e) {
+      const raw = String(e);
+      setExportError(describeSystemError(raw));
+      setExportState("error");
+      // "Keyring fora e sem arquivo" no 1º export: deixa a confirmação pendente
+      // (P117); no export parcial o mesmo erro não reabre a confirmação.
+      if (!skipUnreadableWallets && isKeyringUnavailableError(raw)) {
+        pendingPathRef.current = path;
+        setPartialPending(true);
+        return "partial";
+      }
+      setPartialPending(false);
+      return "error";
+    }
+  }
+
   async function exportBackup(password: string): Promise<ExportResult> {
     setExportError(null);
+    setPartialPending(false);
     setExportState("exporting");
     try {
       const path = await save({
@@ -34,10 +67,7 @@ export function useVaultBackup(onImported?: () => void) {
         setExportState("idle");
         return "cancelled";
       }
-      const blobB64 = await invoke<string>("vault_export_backup", { password });
-      await writeFile(path, base64ToBytes(blobB64));
-      setExportState("done");
-      return "done";
+      return await exportTo(path, password, false);
     } catch (e) {
       setExportError(describeSystemError(String(e)));
       setExportState("error");
@@ -45,11 +75,20 @@ export function useVaultBackup(onImported?: () => void) {
     }
   }
 
-  const partialPending = false;
-  async function confirmPartialExport(_password: string): Promise<ExportResult> {
-    return "error";
+  // Confirmação do export parcial: reaproveita o caminho já escolhido no
+  // diálogo (não pergunta de novo) e exporta sem as wallets ilegíveis.
+  async function confirmPartialExport(password: string): Promise<ExportResult> {
+    const path = pendingPathRef.current;
+    if (!path) return "error";
+    setExportError(null);
+    setExportState("exporting");
+    return exportTo(path, password, true);
   }
-  function cancelPartialExport() {}
+
+  function cancelPartialExport() {
+    pendingPathRef.current = null;
+    setPartialPending(false);
+  }
 
   async function importBackup(password: string) {
     setImportError(null);

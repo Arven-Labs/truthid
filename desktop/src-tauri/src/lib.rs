@@ -1331,14 +1331,26 @@ fn splice_wallets_into_export(
 
 /// Export parcial (P117): com `skip`, uma wallet cuja leitura deu EXATAMENTE
 /// "keyring fora e sem arquivo" vira "sem wallet" e o export segue sem ela;
-/// qualquer outro erro continua abortando, e sem `skip` nada muda. ESQUELETO:
-/// ainda devolve as leituras como vieram.
+/// qualquer outro erro continua abortando (arquivo ilegível ou vazio é problema
+/// de uma wallet que EXISTE: omiti-la em silêncio geraria um backup que parece
+/// completo), e sem `skip` nada muda. Cada wallet é decidida sozinha.
 fn reads_for_export(
     local: Result<Option<String>, String>,
     arweave: Result<Option<String>, String>,
-    _skip: bool,
+    skip: bool,
 ) -> (Result<Option<String>, String>, Result<Option<String>, String>) {
-    (local, arweave)
+    if !skip {
+        return (local, arweave);
+    }
+    (without_unreadable(local), without_unreadable(arweave))
+}
+
+/// `Err(KEYRING_UNAVAILABLE_ERROR)` exato vira `Ok(None)`; o resto passa.
+fn without_unreadable(read: Result<Option<String>, String>) -> Result<Option<String>, String> {
+    match read {
+        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => Ok(None),
+        other => other,
+    }
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
@@ -2380,12 +2392,18 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         Ok(Some(v.to_string()))
     }
 
+    // O erro REAL de "keyring fora e sem arquivo" (`down()` das vizinhas é só o
+    // prefixo: o export parcial decide pelo texto inteiro da constante).
+    fn real_down() -> Result<Option<String>, String> {
+        Err(config::KEYRING_UNAVAILABLE_ERROR.to_string())
+    }
+
     #[test]
     fn reads_for_export_keeps_the_error_without_skip() {
         let cases = [
-            ("local fora", down(), Ok(None)),
-            ("arweave fora", Ok(None), down()),
-            ("as duas fora", down(), down()),
+            ("local fora", real_down(), Ok(None)),
+            ("arweave fora", Ok(None), real_down()),
+            ("as duas fora", real_down(), real_down()),
         ];
         let mut wrong = Vec::new();
         for (name, local, arweave) in cases {
@@ -2401,9 +2419,9 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn reads_for_export_skips_a_wallet_whose_keyring_read_failed() {
         let key = "11".repeat(32);
         let cases: [(&str, Result<Option<String>, String>, Result<Option<String>, String>, _, _); 3] = [
-            ("só a arweave fora", ok_some(&key), down(), ok_some(&key), Ok(None)),
-            ("só a local fora", Ok(None), down(), Ok(None), Ok(None)),
-            ("as duas fora", down(), down(), Ok(None), Ok(None)),
+            ("só a arweave fora", ok_some(&key), real_down(), ok_some(&key), Ok(None)),
+            ("só a local fora", Ok(None), real_down(), Ok(None), Ok(None)),
+            ("as duas fora", real_down(), real_down(), Ok(None), Ok(None)),
         ];
         let mut wrong = Vec::new();
         for (name, local, arweave, want_local, want_arweave) in cases {
@@ -2419,10 +2437,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn reads_for_export_decides_each_wallet_on_its_own() {
         let jwk = "{\"kty\":\"RSA\"}";
-        let (l, a) = reads_for_export(down(), ok_some(jwk), true);
+        let (l, a) = reads_for_export(real_down(), ok_some(jwk), true);
         assert_eq!((l, a), (Ok(None), ok_some(jwk)));
         let key = "22".repeat(32);
-        let (l, a) = reads_for_export(ok_some(&key), down(), true);
+        let (l, a) = reads_for_export(ok_some(&key), real_down(), true);
         assert_eq!((l, a), (ok_some(&key), Ok(None)));
     }
 
@@ -2434,7 +2452,11 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let cases = [
             ("local", Err(other.to_string()), Ok(None)),
             ("arweave", Ok(None), Err(other.to_string())),
-            ("texto parecido", Err(format!("{KEYRING_DOWN} (outro)")), Ok(None)),
+            (
+                "texto parecido",
+                Err(format!("{} (outro)", config::KEYRING_UNAVAILABLE_ERROR)),
+                Ok(None),
+            ),
         ];
         let mut wrong = Vec::new();
         for (name, local, arweave) in cases {
@@ -2452,7 +2474,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn partial_export_keeps_the_local_wallet_and_leaves_out_the_arweave_one() {
         let key = "33".repeat(32);
         let base = serde_json::json!({"version": 1});
-        let (local, arweave) = reads_for_export(ok_some(&key), down(), true);
+        let (local, arweave) = reads_for_export(ok_some(&key), real_down(), true);
         let out = splice_wallets_into_export(base, local, arweave);
         let exported = out.expect("o export parcial devia dar certo");
         assert_eq!(extract_local_wallet_from_import(&exported), Some(key));
