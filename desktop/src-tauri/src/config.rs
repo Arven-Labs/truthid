@@ -91,7 +91,6 @@ pub(crate) fn write_secret_file_new(path: &Path, data: &[u8]) -> Result<(), Stri
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
     }
     let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
     let result = (|| -> Result<(), String> {
