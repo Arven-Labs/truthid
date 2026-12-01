@@ -414,6 +414,16 @@ fn adapt_real_read(read: KeyringRead) -> KeyringRead {
     }
 }
 
+/// Recusas fixas da saída "criar a chave em arquivo" das wallets (P117, item
+/// 7); testes e UI as comparam por igualdade. ESQUELETO: ainda não usadas
+/// fora de teste.
+#[allow(dead_code)]
+pub(crate) const CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED: &str =
+    "key creation in a file refused: the OS keyring responded, so use the normal flow";
+#[allow(dead_code)]
+pub(crate) const CREATE_IN_FILE_REFUSED_FILE_EXISTS: &str =
+    "key creation in a file refused: a key file already exists";
+
 pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
 keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
 Service on Linux), install one";

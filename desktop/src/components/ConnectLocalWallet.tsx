@@ -5,6 +5,8 @@ import { useConnect } from "wagmi";
 import { localWallet } from "../connectors/localWallet";
 import { LocalWalletBackupGate } from "./LocalWalletBackupGate";
 import { describeSystemError } from "../utils/systemErrors";
+import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { CreateKeyInFile } from "./CreateKeyInFile";
 
 type Phase = "checking" | "intro" | "existing" | "created" | "connecting";
 
@@ -27,6 +29,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [connectingExisting, setConnectingExisting] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [keyringDown, setKeyringDown] = useState(false);
 
   useEffect(() => {
     invoke<boolean>("local_wallet_exists")
@@ -45,16 +48,29 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
 
   async function handleCreate() {
     setError(null);
+    setKeyringDown(false);
     setCreating(true);
     try {
       const addr = await invoke<string>("local_wallet_generate");
       setAddress(addr);
       setPhase("created");
     } catch (e) {
-      setError(describeSystemError(String(e)));
+      const raw = String(e);
+      setError(describeSystemError(raw));
+      // O erro cru decide a saída "criar em arquivo" (P117, item 7).
+      setKeyringDown(isKeyringUnavailableError(raw));
     } finally {
       setCreating(false);
     }
+  }
+
+  // Wallet criada em arquivo (sem keyring): segue o mesmo fluxo de "criada",
+  // com o gate de backup.
+  function handleCreatedInFile(addr: string) {
+    setError(null);
+    setKeyringDown(false);
+    setAddress(addr);
+    setPhase("created");
   }
 
   async function handleBackupConfirmed() {
@@ -111,6 +127,22 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
           <button onClick={handleCreate} disabled={creating}>
             {t("connectLocalWallet.intro.createButton")}
           </button>
+          {keyringDown && (
+            <CreateKeyInFile
+              command="local_wallet_create_in_file"
+              onCreated={handleCreatedInFile}
+              texts={{
+                button: t("connectLocalWallet.createInFile.button"),
+                title: t("connectLocalWallet.createInFile.title"),
+                body: t("connectLocalWallet.createInFile.body"),
+                ack: t("connectLocalWallet.createInFile.ack"),
+                cancel: t("connectLocalWallet.createInFile.cancel"),
+                confirm: t("connectLocalWallet.createInFile.confirm"),
+                creating: t("connectLocalWallet.createInFile.creating"),
+                error: (error) => t("connectLocalWallet.createInFile.error", { error }),
+              }}
+            />
+          )}
         </>
       )}
 

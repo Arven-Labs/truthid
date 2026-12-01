@@ -720,6 +720,31 @@ fn arweave_generate_wallet_at(
     arweave_generate_wallet_at_with(service, account, path, generate_wallet_json, || {})
 }
 
+/// Gera a wallet Arweave em arquivo (0600), por escolha explícita da pessoa,
+/// quando o keyring não responde e não existe nenhum arquivo (P117, item 7).
+/// ESQUELETO: ainda não faz nada.
+#[tauri::command]
+pub fn arweave_create_wallet_in_file() -> Result<String, String> {
+    let path = crate::arweave_wallet_path()?;
+    arweave_create_wallet_in_file_at_with(
+        crate::SERVICE,
+        crate::ARWEAVE_WALLET_ACCOUNT,
+        &path,
+        generate_wallet_json,
+        || {},
+    )
+}
+
+fn arweave_create_wallet_in_file_at_with(
+    _service: &str,
+    _account: &str,
+    _path: &std::path::Path,
+    _generate: impl FnOnce() -> Result<(String, String), String>,
+    _after_check: impl FnOnce(),
+) -> Result<String, String> {
+    Err("not implemented".to_string())
+}
+
 /// Gera um JWK novo e devolve `(json, endereço)`. Lento (segundos, RSA-4096):
 /// roda FORA do lock das wallets.
 fn generate_wallet_json() -> Result<(String, String), String> {
@@ -897,6 +922,229 @@ mod tests {
     // não paga a geração real.
     fn fake_generated_wallet() -> Result<(String, String), String> {
         Ok(("{\"fake\":true}".to_string(), "fake-address".to_string()))
+    }
+
+    // P117, item 7: criar a wallet Arweave em arquivo, por escolha da pessoa,
+    // quando o keyring não responde. O gerador é o falso (sem RSA real).
+    #[test]
+    fn create_in_file_writes_the_generated_wallet_when_the_keyring_did_not_respond() {
+        let sb = Sandbox::new("aw-cif-ok", KeyringRead::Unavailable);
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            fake_generated_wallet,
+            || {},
+        );
+
+        assert_eq!(out, Ok("fake-address".to_string()));
+        assert_eq!(
+            std::fs::read_to_string(sb.path()).unwrap_or_default(),
+            "{\"fake\":true}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_in_file_writes_the_wallet_with_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("aw-cif-0600", KeyringRead::Unavailable);
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            fake_generated_wallet,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        let mode = std::fs::metadata(sb.path()).map(|m| m.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o600));
+    }
+
+    #[test]
+    fn create_in_file_wallet_is_read_back_while_the_keyring_is_still_down() {
+        let sb = Sandbox::new("aw-cif-readback", KeyringRead::Unavailable);
+
+        let created = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            fake_generated_wallet,
+            || {},
+        );
+        assert!(created.is_ok(), "esperava Ok, veio {created:?}");
+
+        let read = crate::read_arweave_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+        assert_eq!(read, Ok(Some("{\"fake\":true}".to_string())));
+    }
+
+    // Recusas, uma por caso, ANTES de gerar: o gerador (RSA-4096 de verdade em
+    // produção) não pode ser chamado. O `assert` fica dentro do laço e acumula
+    // os casos que falham; o texto da recusa é conferido.
+    #[test]
+    fn create_in_file_refuses_before_generating_everything_but_an_unresponsive_keyring_without_a_file() {
+        use crate::config::{CREATE_IN_FILE_REFUSED_FILE_EXISTS, CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED};
+        let cases: [(&str, KeyringRead, Option<&str>, &str); 6] = [
+            (
+                "keyring Absent e arquivo existente (a ordem das recusas)",
+                KeyringRead::Absent,
+                Some("{\"kty\":\"RSA\"}"),
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Absent, sem arquivo",
+                KeyringRead::Absent,
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Found, sem arquivo",
+                KeyringRead::Found("{\"kty\":\"RSA\"}".to_string()),
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring fora, arquivo com JWK",
+                KeyringRead::Unavailable,
+                Some("{\"kty\":\"RSA\"}"),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo não JSON",
+                KeyringRead::Unavailable,
+                Some("not json"),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo vazio",
+                KeyringRead::Unavailable,
+                Some(""),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, keyring, file, expected) in cases {
+            let sb = Sandbox::new("aw-cif-refuse", keyring);
+            if let Some(content) = file {
+                std::fs::write(sb.path(), content).unwrap();
+            }
+            let mut generated = false;
+
+            let out = arweave_create_wallet_in_file_at_with(
+                &sb.service,
+                crate::ARWEAVE_WALLET_ACCOUNT,
+                &sb.path(),
+                || {
+                    generated = true;
+                    fake_generated_wallet()
+                },
+                || {},
+            );
+
+            let after = std::fs::read_to_string(sb.path()).ok();
+            if out != Err(expected.to_string()) || generated || after.as_deref() != file {
+                wrong.push(format!(
+                    "{name}: {out:?}, gerou: {generated}, arquivo depois: {after:?}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Outro processo cria o arquivo DURANTE a geração (segundos): a decisão é
+    // relida sob o lock na fase 3 e a chave dele sobrevive.
+    #[test]
+    fn create_in_file_does_not_replace_a_wallet_created_during_the_generation() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let sb = Sandbox::new("aw-cif-race-gen", KeyringRead::Unavailable);
+        let path = sb.path();
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &path,
+            || {
+                std::fs::write(&path, "{\"theirs\":true}").unwrap();
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"theirs\":true}");
+    }
+
+    // Outro processo cria o arquivo entre a releitura da fase 3 e a gravação: a
+    // gravação não substitui.
+    #[test]
+    fn create_in_file_does_not_replace_a_wallet_created_after_the_decision() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let sb = Sandbox::new("aw-cif-race-write", KeyringRead::Unavailable);
+        let path = sb.path();
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &path,
+            fake_generated_wallet,
+            || std::fs::write(&path, "{\"theirs\":true}").unwrap(),
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"theirs\":true}");
+    }
+
+    #[test]
+    fn create_in_file_does_not_hold_the_wallet_lock_while_generating() {
+        let sb = Sandbox::new("aw-cif-lock-slow", KeyringRead::Unavailable);
+        let mut observed = None;
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                observed = Some(!crate::wallet_lock::held_by_this_thread());
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert_eq!(
+            observed,
+            Some(true),
+            "o gerador não rodou, ou o lock das wallets ficou preso durante a geração"
+        );
+        assert!(out.is_ok(), "{out:?}");
+    }
+
+    #[test]
+    fn create_in_file_holds_the_wallet_lock_between_the_decision_and_the_write() {
+        let sb = Sandbox::new("aw-cif-lock", KeyringRead::Unavailable);
+        let mut observed = None;
+
+        let out = arweave_create_wallet_in_file_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            fake_generated_wallet,
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
+        );
+
+        assert_eq!(
+            observed,
+            Some(true),
+            "o gancho não rodou, ou esta thread já tinha soltado o lock das wallets"
+        );
+        assert!(out.is_ok(), "{out:?}");
     }
 
     #[test]

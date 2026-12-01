@@ -48,6 +48,67 @@ describe("ArweaveDashboard", () => {
     ).toBeInTheDocument();
   });
 
+  // P117, item 7: a saída para quem não tem keyring só aparece com o erro
+  // "keyring unavailable" (o texto cru, antes da tradução).
+  const KEYRING_UNAVAILABLE =
+    "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
+
+  it("offers to generate the wallet in a file when generating fails because the keyring did not respond", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(false);
+      if (cmd === "arweave_generate_wallet") return Promise.reject(KEYRING_UNAVAILABLE);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    render(<ArweaveDashboard />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Generate wallet in a file" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer it for any other generate error", async () => {
+    const wrong: string[] = [];
+    for (const message of ["boom", "invalid wallet", "keyring unavailable"]) {
+      invokeMock.mockReset();
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "arweave_wallet_exists") return Promise.resolve(false);
+        if (cmd === "arweave_generate_wallet") return Promise.reject(message);
+        throw new Error(`unexpected invoke: ${cmd}`);
+      });
+      const { unmount } = render(<ArweaveDashboard />);
+      await userEvent.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+      await screen.findByText(/boom|invalid wallet|system keyring is not available/);
+      if (screen.queryByRole("button", { name: "Generate wallet in a file" })) {
+        wrong.push(message);
+      }
+      unmount();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("generates the wallet in a file after the confirmation and shows the new address", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(false);
+      if (cmd === "arweave_generate_wallet") return Promise.reject(KEYRING_UNAVAILABLE);
+      if (cmd === "arweave_create_wallet_in_file") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve("0");
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    render(<ArweaveDashboard />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Generate wallet in a file" }));
+    expect(screen.getByText(/pays for your publications/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Generate wallet" }));
+
+    expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
+    expect(invokeMock.mock.calls.map(([c]) => c)).toContain("arweave_create_wallet_in_file");
+  });
+
   it("shows balance and history once a wallet exists", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "arweave_wallet_exists") return Promise.resolve(true);

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { formatDateTime } from "../i18n/formatDate";
 import { describeSystemError } from "../utils/systemErrors";
+import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { CreateKeyInFile } from "./CreateKeyInFile";
 
 type ArweaveTxSummary = {
   id: string;
@@ -32,6 +34,7 @@ export function ArweaveDashboard() {
   const [address, setAddress] = useState<string | null>(null);
   const [balanceWinston, setBalanceWinston] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [keyringDown, setKeyringDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -71,24 +74,40 @@ export function ArweaveDashboard() {
 
   useEffect(loadWallet, []);
 
+  // Depois de gerar (pelo keyring ou em arquivo): mostra o endereço e o saldo.
+  async function showGeneratedWallet(addr: string) {
+    setAddress(addr);
+    setExists(true);
+    try {
+      setBalanceWinston(await invoke<string>("arweave_wallet_balance"));
+    } catch {
+      setBalanceWinston(null);
+    }
+    loadHistory(addr);
+  }
+
   async function handleGenerate() {
     setError(null);
+    setKeyringDown(false);
     setGenerating(true);
     try {
       const addr = await invoke<string>("arweave_generate_wallet");
-      setAddress(addr);
-      setExists(true);
-      try {
-        setBalanceWinston(await invoke<string>("arweave_wallet_balance"));
-      } catch {
-        setBalanceWinston(null);
-      }
-      loadHistory(addr);
+      await showGeneratedWallet(addr);
     } catch (e) {
-      setError(describeSystemError(String(e)));
+      const raw = String(e);
+      setError(describeSystemError(raw));
+      // O erro cru decide a saída "gerar em arquivo" (P117, item 7).
+      setKeyringDown(isKeyringUnavailableError(raw));
     } finally {
       setGenerating(false);
     }
+  }
+
+  // Wallet gerada em arquivo (sem keyring).
+  async function handleCreatedInFile(addr: string) {
+    setError(null);
+    setKeyringDown(false);
+    await showGeneratedWallet(addr);
   }
 
   async function handleCopy() {
@@ -121,6 +140,23 @@ export function ArweaveDashboard() {
                 ? t("arweaveDashboard.arweaveWallet.generating")
                 : t("arweaveDashboard.arweaveWallet.generate")}
             </button>
+            {keyringDown && (
+              <CreateKeyInFile
+                command="arweave_create_wallet_in_file"
+                onCreated={handleCreatedInFile}
+                texts={{
+                  button: t("arweaveDashboard.arweaveWallet.createInFile.button"),
+                  title: t("arweaveDashboard.arweaveWallet.createInFile.title"),
+                  body: t("arweaveDashboard.arweaveWallet.createInFile.body"),
+                  ack: t("arweaveDashboard.arweaveWallet.createInFile.ack"),
+                  cancel: t("arweaveDashboard.arweaveWallet.createInFile.cancel"),
+                  confirm: t("arweaveDashboard.arweaveWallet.createInFile.confirm"),
+                  creating: t("arweaveDashboard.arweaveWallet.createInFile.creating"),
+                  error: (error) =>
+                    t("arweaveDashboard.arweaveWallet.createInFile.error", { error }),
+                }}
+              />
+            )}
           </div>
         ) : (
           <div>
