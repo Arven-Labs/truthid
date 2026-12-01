@@ -717,10 +717,37 @@ fn arweave_generate_wallet_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
-    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    arweave_generate_wallet_at_with(service, account, path, generate_wallet_json, || {})
+}
+
+/// Gera um JWK novo e devolve `(json, endereço)`. Lento (segundos, RSA-4096):
+/// roda FORA do lock das wallets.
+fn generate_wallet_json() -> Result<(String, String), String> {
     let jwk = wallet::generate_jwk()?;
     let address = wallet::wallet_address(&jwk)?;
     let json = serde_json::to_string(&jwk).map_err(|e| e.to_string())?;
+    Ok((json, address))
+}
+
+/// Miolo de `arweave_generate_wallet_at`, em duas fases para não segurar o lock
+/// das wallets durante a geração (que bloquearia assinaturas e publicações por
+/// segundos): (1) sob o lock, recusa cedo se a leitura falha (keyring fora);
+/// (2) gera FORA do lock; (3) sob o lock outra vez, relê a checagem e grava.
+/// `generate` e `after_check` são costuras de teste: o gerador é trocado por um
+/// falso rápido, e `after_check` roda na fase 3, depois da checagem e antes da
+/// gravação, com o lock preso. Em produção são `generate_wallet_json` e `|| {}`.
+fn arweave_generate_wallet_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    generate: impl FnOnce() -> Result<(String, String), String>,
+    after_check: impl FnOnce(),
+) -> Result<String, String> {
+    crate::read_arweave_wallet_at_with(service, account, path, || {}).map(|_| ())?;
+    let (json, address) = generate()?;
+    let guard = crate::wallet_lock::lock_wallets();
+    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
 }
@@ -737,7 +764,20 @@ fn arweave_import_wallet_at(
     path: &std::path::Path,
     jwk_json: &str,
 ) -> Result<String, String> {
-    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    arweave_import_wallet_at_with(service, account, path, jwk_json, || {})
+}
+
+/// Miolo de `arweave_import_wallet_at`; ver `arweave_generate_wallet_at_with`.
+fn arweave_import_wallet_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    jwk_json: &str,
+    after_check: impl FnOnce(),
+) -> Result<String, String> {
+    let guard = crate::wallet_lock::lock_wallets();
+    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    after_check();
     let jwk = wallet::parse_jwk(jwk_json)?;
     let address = wallet::wallet_address(&jwk)?;
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
@@ -848,6 +888,102 @@ mod tests {
             "esperava Err com 'keyring unavailable', veio {out:?}"
         );
         assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
+    // P117: o lock das wallets vale da checagem de leitura até a gravação. O
+    // gancho roda ainda com o lock preso; `observed` começa `None`, então o
+    // teste falha se o gancho não rodar.
+    // A geração do JWK (RSA-4096, segundos) é trocada por um falso rápido: o teste
+    // não paga a geração real.
+    fn fake_generated_wallet() -> Result<(String, String), String> {
+        Ok(("{\"fake\":true}".to_string(), "fake-address".to_string()))
+    }
+
+    #[test]
+    fn arweave_generate_wallet_holds_the_wallet_lock_between_the_check_and_the_write() {
+        let sb = Sandbox::new("aw-lock-gen", KeyringRead::Absent);
+        let mut observed = None;
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            fake_generated_wallet,
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_check` não rodou, ou o lock das wallets não estava preso"
+        );
+        assert_eq!(out, Ok("fake-address".to_string()));
+    }
+
+    // A geração lenta roda FORA do lock: senão assinaturas e publicações
+    // esperariam segundos. `observed` começa `None`: o teste falha se o gerador
+    // não rodar.
+    #[test]
+    fn arweave_generate_wallet_does_not_hold_the_wallet_lock_while_generating() {
+        let sb = Sandbox::new("aw-lock-slow", KeyringRead::Absent);
+        let mut observed = None;
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                observed = Some(!crate::wallet_lock::held_by_this_thread());
+                fake_generated_wallet()
+            },
+            || {},
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o gerador não rodou, ou o lock das wallets ficou preso durante a geração"
+        );
+        assert!(out.is_ok(), "{out:?}");
+    }
+
+    // Recusa cedo, antes da geração lenta: com o keyring fora e sem arquivo o
+    // gerador nem roda (um JWK gerado à toa custa segundos).
+    #[test]
+    fn arweave_generate_wallet_refuses_before_generating_when_the_keyring_is_unavailable() {
+        let sb = Sandbox::new("aw-lock-early", KeyringRead::Unavailable);
+        let mut generated = false;
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                generated = true;
+                fake_generated_wallet()
+            },
+            || {},
+        );
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!generated, "gerou o JWK antes de recusar");
+    }
+
+    // O JWK é inválido de propósito: o erro vem DEPOIS do gancho, que é o que se
+    // observa.
+    #[test]
+    fn arweave_import_wallet_holds_the_wallet_lock_between_the_check_and_the_write() {
+        let sb = Sandbox::new("aw-lock-imp", KeyringRead::Absent);
+        let mut observed = None;
+        let _ = arweave_import_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            "{\"kty\":\"RSA\"}",
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_check` não rodou, ou o lock das wallets não estava preso"
+        );
     }
 
     #[test]
