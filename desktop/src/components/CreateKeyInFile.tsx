@@ -80,7 +80,7 @@ export function CreateKeyInFile({
         <button onClick={handleCancel} disabled={busy}>
           {texts.cancel}
         </button>
-        <button onClick={handleConfirm} disabled={busy || !acknowledged}>
+        <button onClick={handleConfirm} disabled={busy}>
           {busy ? texts.creating : texts.confirm}
         </button>
       </div>
