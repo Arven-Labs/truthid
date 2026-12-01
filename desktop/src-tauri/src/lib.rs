@@ -1408,7 +1408,7 @@ fn reads_for_import(
     to_file: bool,
 ) -> (Result<Option<String>, String>, Result<Option<String>, String>, ImportInFile) {
     let convert = |read: Result<Option<String>, String>| match read {
-        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
+        Err(e) if e.contains("keyring unavailable") => {
             if to_file {
                 (Ok(None), true)
             } else {
