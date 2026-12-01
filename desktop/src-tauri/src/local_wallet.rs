@@ -85,7 +85,6 @@ fn read_local_wallet_key_at_with(
 
 /// Erro fixo de uma chave que não é hex: o `hex::decode` ecoa o caractere
 /// inválido, e a UI mostraria um pedaço da chave (P117, bj).
-#[allow(dead_code)] // esqueleto: sai na implementação
 pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex";
 
 /// Deriva o endereço Ethereum a partir de uma chave privada hex — mesma
@@ -93,7 +92,7 @@ pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex"
 /// chave pública não comprimida (sem o prefixo `0x04`), últimos 20 bytes.
 /// Extraída aqui como função pura testável com uma chave conhecida.
 pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
-    let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = hex::decode(priv_hex).map_err(|_| INVALID_KEY_HEX.to_string())?;
     let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
     let pub_point = signing_key.verifying_key().to_encoded_point(false);
     let pub_bytes = pub_point.as_bytes();

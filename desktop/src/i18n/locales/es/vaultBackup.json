@@ -31,5 +31,9 @@
     "confirm": "Restaurar de todos modos",
     "cancel": "Cancelar",
     "restoring": "Restaurando..."
+  },
+  "restoreRefused": {
+    "keyringResponded": "El llavero del sistema volvió a responder durante la restauración del respaldo, así que las wallets no se guardaron en archivos. Parte de la restauración puede estar hecha: intenta restaurar de nuevo, repetir es seguro.",
+    "fileExists": "Este dispositivo ya tiene un archivo de wallet, así que la restauración no lo sobrescribió. Parte de la restauración puede estar hecha: intenta restaurar de nuevo, repetir es seguro; si el error vuelve, revisa los archivos en tu carpeta de TruthID."
   }
 }

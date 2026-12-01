@@ -3,10 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import { bytesToBase64, base64ToBytes } from "../utils/base64";
+import i18n from "../i18n";
 import { describeSystemError } from "../utils/systemErrors";
 import {
   isArweaveExportUnreadableError,
   isRestoreWalletUnreadableError,
+  restoreRefusalKey,
 } from "../utils/deviceKeyError";
 
 // Export/import de um backup criptografado do vault inteiro (senhas, TOTP,
@@ -133,7 +135,12 @@ export function useVaultBackup(onImported?: () => void) {
       }
       pendingBlobRef.current = null;
       setRestorePending(false);
-      setImportError(describeSystemError(raw));
+      // As recusas fixas de "criar em arquivo" têm texto próprio aqui (P117, be):
+      // `describeSystemError` mostraria a do keyring como "keyring indisponível".
+      const refusal = restoreRefusalKey(raw);
+      setImportError(
+        refusal ? i18n.t(`vaultBackup.restoreRefused.${refusal}`) : describeSystemError(raw),
+      );
       setImportState("error");
       return "error";
     }

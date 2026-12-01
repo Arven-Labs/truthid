@@ -31,5 +31,9 @@
     "confirm": "Restore anyway",
     "cancel": "Cancel",
     "restoring": "Restoring..."
+  },
+  "restoreRefused": {
+    "keyringResponded": "The system keyring came back while the backup was being restored, so the wallets were not written to files. Part of the restore may already be done: try the restore again, it is safe to repeat.",
+    "fileExists": "This device already has a wallet file, so the restore did not overwrite it. Part of the restore may already be done: try the restore again, it is safe to repeat; if the error comes back, check the files in your TruthID folder."
   }
 }

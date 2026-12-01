@@ -824,10 +824,10 @@ fn arweave_import_wallet_at_with(
     Ok(address)
 }
 
-/// Esqueleto (P117, bf): ainda não valida nada.
-#[allow(dead_code)] // esqueleto: sai na implementação
-pub(crate) fn check_wallet_jwk(_jwk_json: &str) -> Result<(), String> {
-    Ok(())
+/// Valida uma JWK por completo (JSON, `kty`, reconstrução da chave) sem guardá-la:
+/// o restore de backup a chama antes de gravar a wallet (P117, bf).
+pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
+    wallet::parse_jwk(jwk_json).map(|_| ())
 }
 
 /// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).

@@ -1490,7 +1490,7 @@ fn import_backup_value(
     to_file: bool,
     local: &WalletSlot,
     arweave: &WalletSlot,
-    vault_ready: impl FnOnce() -> Result<(), String>,
+    vault_ready: impl Fn() -> Result<(), String>,
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
@@ -1504,6 +1504,32 @@ fn import_backup_value(
     // vault_export_backup); sem isso, save() cifraria de novo em cima de
     // um valor já cifrado.
     vault::decrypt_card_fields_in_place(&mut imported);
+    match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
+    {
+        // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
+        // vale se o restore puder terminar, e o `vault::save` do fim precisa da
+        // chave do vault. Checada AQUI, com o lock das wallets já solto (a ordem
+        // é nunca tomar o da chave do device com ele preso); se falta, o erro do
+        // cofre vem no lugar da confirmação.
+        Err(e) if e == IMPORT_WALLET_UNREADABLE => {
+            vault_ready()?;
+            return Err(e);
+        }
+        other => other?,
+    }
+    Ok(imported)
+}
+
+/// A parte de `import_backup_value` que roda com o lock das wallets preso:
+/// leituras, plano e gravação. O lock é solto ao retornar.
+fn restore_wallets_locked(
+    value: &serde_json::Value,
+    to_file: bool,
+    local: &WalletSlot,
+    arweave: &WalletSlot,
+    mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
+    after_plan: impl FnOnce(),
+) -> Result<(), String> {
     {
         let wallets = wallet_lock::lock_wallets();
         let (existing_local, existing_arweave, in_file) = reads_for_import(
@@ -1517,6 +1543,12 @@ fn import_backup_value(
             to_file,
         );
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
+        // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
+        // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
+        // aqui, não é lida).
+        if let Some(wallet_json) = &plan.arweave_to_set {
+            arweave::check_wallet_jwk(wallet_json)?;
+        }
         let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
         after_plan();
 
@@ -1532,7 +1564,7 @@ fn import_backup_value(
             mark_backup_confirmed()?;
         }
     }
-    Ok(imported)
+    Ok(())
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
