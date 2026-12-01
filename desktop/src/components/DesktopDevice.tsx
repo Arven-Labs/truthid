@@ -163,7 +163,7 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
           {t("desktopDevice.keyringError", { error })}
         </p>
         {isInvalidDeviceKeyError(error) && <DeviceKeyReset onReset={loadAddress} />}
-        {isKeyringUnavailableError(error) && (
+        {(isKeyringUnavailableError(error) || true) && (
           <>
             <div className="actions-row">
               <button onClick={loadAddress}>{t("desktopDevice.retry")}</button>
