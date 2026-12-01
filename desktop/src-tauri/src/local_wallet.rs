@@ -59,7 +59,7 @@ pub(crate) fn read_local_wallet_key_guarded(
     read_local_wallet_key_locked(guard, crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
 }
 
-fn read_local_wallet_key_locked(
+pub(crate) fn read_local_wallet_key_locked(
     _guard: &WalletGuard,
     service: &str,
     account: &str,
@@ -261,8 +261,8 @@ pub fn confirm_local_wallet_backup() -> Result<(), String> {
 }
 
 /// Marca o backup como confirmado sem passar pelo comando Tauri — chamado
-/// internamente por `vault_import_backup` (`lib.rs`) quando a chave da
-/// wallet local é restaurada de um backup: importar um backup já prova que
+/// internamente pelo restore de backup (`import_backup_value`, `lib.rs`, que o
+/// recebe por argumento) quando a chave da wallet local é restaurada: importar um backup já prova que
 /// existe cópia em outro lugar, não faz sentido reexibir o gate depois de
 /// uma restauração.
 pub(crate) fn mark_backup_confirmed() -> Result<(), String> {

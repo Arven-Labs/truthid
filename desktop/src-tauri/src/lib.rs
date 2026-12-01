@@ -1417,8 +1417,10 @@ struct WalletSlot {
     path: std::path::PathBuf,
 }
 
-/// Os dois slots de produção, com nomes (e não uma tupla): trocar a local pela
-/// Arweave na chamada não compila.
+/// Os dois slots de produção, com campos nomeados (e não uma tupla), para a
+/// construção em `real_wallet_slots` não trocar um pelo outro. A CHAMADA de
+/// `import_backup_value` recebe os dois como argumentos do mesmo tipo: passá-los
+/// trocados compila e nenhum teste o pega (pendente do #241).
 struct RealSlots {
     local: WalletSlot,
     arweave: WalletSlot,
@@ -1505,8 +1507,13 @@ fn import_backup_value(
     {
         let wallets = wallet_lock::lock_wallets();
         let (existing_local, existing_arweave, in_file) = reads_for_import(
-            config::get_keyring_or_file(&local.service, &local.account, &local.path),
-            config::get_keyring_or_file(&arweave.service, &arweave.account, &arweave.path),
+            local_wallet::read_local_wallet_key_locked(
+                &wallets,
+                &local.service,
+                &local.account,
+                &local.path,
+            ),
+            read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
             to_file,
         );
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
@@ -2924,7 +2931,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 || kept != "do-outro-processo"
                 || marked.get()
             {
-                wrong.push(format!("corrida na local={race_on_local}: arquivo {kept:?}, mark={}", marked.get()));
+                wrong.push(format!(
+                    "corrida na local={race_on_local}: arquivo {kept:?}, mark={}",
+                    marked.get()
+                ));
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
@@ -3127,19 +3137,13 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn real_wallet_slots_point_to_the_right_accounts_and_files() {
         let s = real_wallet_slots().expect("slots de produção");
 
-        let shown = |w: &WalletSlot| {
-            (
-                w.service.clone(),
-                w.account.clone(),
-                w.path.file_name().map(|n| n.to_string_lossy().into_owned()),
-            )
-        };
+        let shown = |w: &WalletSlot| (w.service.clone(), w.account.clone(), w.path.clone());
         assert_eq!(
             shown(&s.local),
             (
                 SERVICE.to_string(),
                 "local-wallet-private-key".to_string(),
-                Some("local_wallet.key".to_string())
+                config::truthid_file_path("local_wallet.key").expect("caminho")
             )
         );
         assert_eq!(
@@ -3147,7 +3151,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             (
                 SERVICE.to_string(),
                 "arweave-wallet".to_string(),
-                Some("arweave_wallet.json".to_string())
+                config::truthid_file_path("arweave_wallet.json").expect("caminho")
             )
         );
     }
