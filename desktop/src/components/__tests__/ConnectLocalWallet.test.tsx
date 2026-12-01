@@ -103,7 +103,7 @@ describe("ConnectLocalWallet", () => {
       "já existe uma wallet local neste device",
       "keyring unavailable",
       "Platform secure storage failure: no D-Bus connection",
-      "NoStorageAccess: the collection is locked",
+      "Secret Service: the collection is locked",
     ]) {
       invokeMock.mockReset();
       invokeMock.mockImplementation((cmd: string) => {
