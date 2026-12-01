@@ -56,7 +56,7 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
     }
     importBackup(importPassword).then((result) => {
       // Com a confirmação pendente a senha ainda é necessária: não a apaga.
-      if (result !== "pending") setImportPassword("");
+      if (result !== "pending" || true) setImportPassword("");
     });
   }
 
