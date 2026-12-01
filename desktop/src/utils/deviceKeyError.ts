@@ -7,3 +7,8 @@ const INVALID_DEVICE_KEY = /device key must be 32 bytes, got \d+/;
 export function isInvalidDeviceKeyError(message: string): boolean {
   return INVALID_DEVICE_KEY.test(message);
 }
+
+// ESQUELETO (P117, item 7): ainda não reconhece nada.
+export function isKeyringUnavailableError(_message: string): boolean {
+  return false;
+}

@@ -15,7 +15,8 @@ import { useIdentity } from "../contexts/IdentityContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { LocalSignerStatus } from "./LocalSignerStatus";
 import { DeviceKeyReset } from "./DeviceKeyReset";
-import { isInvalidDeviceKeyError } from "../utils/deviceKeyError";
+import { DeviceKeyCreateInFile } from "./DeviceKeyCreateInFile";
+import { isInvalidDeviceKeyError, isKeyringUnavailableError } from "../utils/deviceKeyError";
 
 // invoke() é a ponte entre React e Rust.
 // Quando chamamos invoke("get_or_create_device_key"), o Tauri executa a
@@ -162,6 +163,7 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
           {t("desktopDevice.keyringError", { error })}
         </p>
         {isInvalidDeviceKeyError(error) && <DeviceKeyReset onReset={loadAddress} />}
+        {isKeyringUnavailableError(error) && <DeviceKeyCreateInFile onCreated={loadAddress} />}
       </>
     );
   }

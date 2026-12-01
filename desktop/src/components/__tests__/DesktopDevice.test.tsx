@@ -74,6 +74,67 @@ function setupMocks() {
   } as unknown as ReturnType<typeof useIdentity>);
 }
 
+const KEYRING_UNAVAILABLE =
+  "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret Service on Linux), install one";
+
+describe("DesktopDevice with the keyring unavailable", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupMocks();
+  });
+
+  it("offers to create the key in a file when the keyring did not respond", async () => {
+    vi.mocked(invoke).mockRejectedValue(KEYRING_UNAVAILABLE);
+    render(<DesktopDevice onRegistered={vi.fn()} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Create key in a file" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reset device key" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer it for an invalid key or for any other error", async () => {
+    const wrong: string[] = [];
+    for (const message of ["device key must be 32 bytes, got 31", "keyring is locked", "boom"]) {
+      vi.mocked(invoke).mockRejectedValue(message);
+      const { unmount } = render(<DesktopDevice onRegistered={vi.fn()} />);
+      await screen.findByText(new RegExp(message));
+      if (screen.queryByRole("button", { name: "Create key in a file" })) {
+        wrong.push(message);
+      }
+      unmount();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("loads the key again after creating it and shows the new address", async () => {
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === "device_key_create_in_file") return NEW_ADDRESS;
+      if (vi.mocked(invoke).mock.calls.some(([c]) => c === "device_key_create_in_file")) {
+        return NEW_ADDRESS;
+      }
+      throw KEYRING_UNAVAILABLE;
+    });
+    render(<DesktopDevice onRegistered={vi.fn()} />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create key in a file" }),
+    );
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+    expect(await screen.findByText("0x11111111…111111")).toBeInTheDocument();
+    const commands = vi.mocked(invoke).mock.calls.map(([c]) => c);
+    expect(commands).toEqual([
+      "get_or_create_device_key",
+      "device_key_create_in_file",
+      "get_or_create_device_key",
+    ]);
+  });
+});
+
 describe("DesktopDevice with an invalid device key", () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -61,10 +61,37 @@ pub(crate) fn get_device_key_hex() -> Result<String, String> {
 // chave" faria a segunda gerar e gravar uma chave nova por cima da migrada.
 static DEVICE_KEY_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn lock_device_key() -> std::sync::MutexGuard<'static, ()> {
-    DEVICE_KEY_MUTEX
+// Só em teste: quantos `DeviceKeyGuard` ESTA thread segura agora. Pergunta
+// "a minha thread segura o lock aqui?" em vez de espiar o mutex de fora
+// (`try_lock` não distingue quem o segura; mesmo padrão de `wallet_lock.rs`).
+#[cfg(test)]
+thread_local! {
+    static DEVICE_KEY_HELD_BY_THIS_THREAD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Prova de que `DEVICE_KEY_MUTEX` está preso. Solta o lock ao sair de escopo.
+struct DeviceKeyGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+fn lock_device_key() -> DeviceKeyGuard {
+    let guard = DEVICE_KEY_MUTEX
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    DEVICE_KEY_HELD_BY_THIS_THREAD.with(|held| held.set(held.get() + 1));
+    DeviceKeyGuard(guard)
+}
+
+#[cfg(test)]
+impl Drop for DeviceKeyGuard {
+    fn drop(&mut self) {
+        DEVICE_KEY_HELD_BY_THIS_THREAD.with(|held| held.set(held.get() - 1));
+    }
+}
+
+/// Só em teste: esta thread segura o lock da device key agora?
+#[cfg(test)]
+fn device_key_held_by_this_thread() -> bool {
+    DEVICE_KEY_HELD_BY_THIS_THREAD.with(|held| held.get() > 0)
 }
 
 /// Núcleo de `get_device_key_hex` com serviço, conta e caminho injetados, pra
@@ -616,6 +643,33 @@ fn reset_invalid_device_key_at_with(
     let hex = hex::encode(signing_key.to_bytes());
     crate::config::set_keyring_or_file(service, account, path, &hex)?;
     device_address_from_priv_hex(&hex)
+}
+
+/// Recusas fixas de `device_key_create_in_file_at_with` (P117, item 7); testes
+/// e UI as comparam por igualdade. ESQUELETO: ainda não usadas fora de teste.
+#[allow(dead_code)]
+const CREATE_REFUSED_KEYRING_RESPONDED: &str = "device key creation refused: the OS keyring responded, so use the normal flow";
+#[allow(dead_code)]
+const CREATE_REFUSED_FILE_EXISTS: &str = "device key creation refused: a device key file already exists";
+
+/// Gera a PRIMEIRA chave do device em arquivo (0600), para quem não tem
+/// keyring (P117, item 7). ESQUELETO: ainda não faz nada; a implementação vem
+/// depois dos testes.
+fn device_key_create_in_file_at_with(
+    _service: &str,
+    _account: &str,
+    _path: &std::path::Path,
+    _after_read: impl FnOnce(),
+) -> Result<String, String> {
+    Err("not implemented".to_string())
+}
+
+/// Cria a chave do device em arquivo, por escolha explícita da pessoa, quando o
+/// keyring não responde e não existe nenhuma chave (P117, item 7).
+#[tauri::command]
+fn device_key_create_in_file() -> Result<String, String> {
+    let path = fallback_key_path()?;
+    device_key_create_in_file_at_with(SERVICE, ACCOUNT, &path, || {})
 }
 
 /// Redefine a chave do device quando ela está inválida (P112). Recusa se
@@ -1772,6 +1826,7 @@ pub fn run() {
             get_or_create_device_key,
             device_key_address,
             device_key_reset,
+            device_key_create_in_file,
             sign_challenge,
             sign_session_hash,
             sign_user_op_hash,
@@ -2577,6 +2632,145 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             distinct, 0,
             "{distinct} de {THREADS} chamadas devolveram chave diferente da primeira"
         );
+    }
+
+    // P117, item 7: criar a 1ª chave do device em arquivo, por escolha da
+    // pessoa, quando o keyring não responde. O keyring é forçado por
+    // `test_keyring::force` (o `Unavailable` real vira `Absent` em teste).
+    #[test]
+    fn create_in_file_writes_a_valid_key_file_when_the_keyring_did_not_respond() {
+        let fx = DeviceKeyFixture::new("create-ok");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+
+        let out = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &fx.path(), || {});
+
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        let written = std::fs::read_to_string(fx.path()).unwrap_or_default();
+        assert_eq!(written.trim().len(), 64, "o arquivo tem de ter a chave em hex");
+        assert_eq!(
+            device_address_from_priv_hex(written.trim()),
+            out,
+            "o endereço devolvido tem de ser o da chave gravada"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_in_file_writes_the_key_with_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = DeviceKeyFixture::new("create-0600");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+
+        let out = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &fx.path(), || {});
+
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        let mode = std::fs::metadata(fx.path()).map(|m| m.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o600));
+    }
+
+    // Depois de criada, a chave volta pela leitura normal enquanto o keyring
+    // segue fora: é a chave do endereço devolvido.
+    #[test]
+    fn create_in_file_key_is_read_back_while_the_keyring_is_still_down() {
+        let fx = DeviceKeyFixture::new("create-readback");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+
+        let created = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &fx.path(), || {});
+        assert!(created.is_ok(), "esperava Ok, veio {created:?}");
+
+        let read = read_device_key_hex(&fx.service, ACCOUNT, &fx.path());
+        let read_address = read
+            .clone()
+            .and_then(|hex| address_of_optional(hex))
+            .ok()
+            .flatten();
+        assert_eq!(Some(created.unwrap()), read_address);
+    }
+
+    // Recusas, uma por caso, com o valor mais próximo do permitido que viola UMA
+    // regra. O `assert` fica dentro do laço e acumula os casos que falham. O
+    // texto da recusa é conferido: um caso que cai por outro motivo não prova a
+    // regra que parece provar.
+    #[test]
+    fn create_in_file_refuses_everything_but_an_unresponsive_keyring_without_any_key_file() {
+        let invalid_short = "ab".repeat(16);
+        let invalid_not_hex = "zz".repeat(32);
+        let cases: [(&str, config::KeyringRead, Option<&str>, &str); 6] = [
+            (
+                "keyring Absent, sem arquivo",
+                config::KeyringRead::Absent,
+                None,
+                CREATE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Found, sem arquivo",
+                config::KeyringRead::Found(KNOWN_PRIV_HEX.to_string()),
+                None,
+                CREATE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring fora, arquivo válido",
+                config::KeyringRead::Unavailable,
+                Some(KNOWN_PRIV_HEX),
+                CREATE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo curto",
+                config::KeyringRead::Unavailable,
+                Some(invalid_short.as_str()),
+                CREATE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo não hex",
+                config::KeyringRead::Unavailable,
+                Some(invalid_not_hex.as_str()),
+                CREATE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo vazio",
+                config::KeyringRead::Unavailable,
+                Some(""),
+                CREATE_REFUSED_FILE_EXISTS,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, keyring, file, expected) in cases {
+            let fx = DeviceKeyFixture::new("create-refuse");
+            config::test_keyring::force(&fx.service, keyring);
+            if let Some(content) = file {
+                std::fs::write(fx.path(), content).unwrap();
+            }
+
+            let out = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &fx.path(), || {});
+
+            let after = std::fs::read_to_string(fx.path()).ok();
+            let unchanged = after.as_deref() == file;
+            if out != Err(expected.to_string()) || !unchanged {
+                wrong.push(format!("{name}: {out:?}, arquivo depois: {after:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // P117 + lição do #177: o lock é da device key do começo ao fim, conferido
+    // por "esta thread segura o guard?" (não por `try_lock`, que não diz quem o
+    // segura). `observed` começa `None`: se o gancho não rodar, o teste falha.
+    #[test]
+    fn create_in_file_holds_the_device_key_lock_between_the_read_and_the_write() {
+        let fx = DeviceKeyFixture::new("create-lock");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        let mut observed = None;
+
+        let out = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &fx.path(), || {
+            observed = Some(device_key_held_by_this_thread());
+        });
+
+        assert_eq!(
+            observed,
+            Some(true),
+            "o gancho não rodou, ou esta thread já tinha soltado o lock da device key"
+        );
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
     }
 
     // P112: decisão pura de redefinir a chave do device. Sem keyring nem
