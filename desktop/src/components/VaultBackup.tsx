@@ -129,7 +129,6 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={importPassword}
             onChange={(e) => setImportPassword(e.target.value)}
-            disabled={restorePending}
           />
         </div>
         {importError && <p className="error-text">{importError}</p>}
