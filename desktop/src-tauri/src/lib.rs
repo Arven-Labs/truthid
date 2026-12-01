@@ -1228,8 +1228,9 @@ fn plan_wallet_import(
         }
     }
 
+    let existing_arweave = existing_arweave?;
     if let Some(wallet_json) = extract_arweave_wallet_from_import(value) {
-        if existing_arweave?.is_none() {
+        if existing_arweave.is_none() {
             plan.arweave_to_set = Some(wallet_json);
         }
     }
