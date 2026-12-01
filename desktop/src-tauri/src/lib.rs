@@ -1514,7 +1514,7 @@ fn import_backup_value(
         after_plan();
 
         if let Some(wallet_json) = &plan.arweave_to_set {
-            write_restored_wallet(&wallets, arweave, wallet_json, arweave_to_file)?;
+            write_restored_wallet(&wallets, local, wallet_json, arweave_to_file)?;
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
