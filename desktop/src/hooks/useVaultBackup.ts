@@ -91,7 +91,6 @@ export function useVaultBackup(onImported?: () => void) {
 
   function cancelPartialExport() {
     pendingPathRef.current = null;
-    setPartialPending(false);
   }
 
   async function importBackup(password: string) {
