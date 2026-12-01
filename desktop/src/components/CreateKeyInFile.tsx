@@ -50,7 +50,6 @@ export function CreateKeyInFile({
   // A confirmação não sobrevive ao cancelar: reabrir exige marcar de novo.
   function handleCancel() {
     setConfirming(false);
-    setAcknowledged(false);
     setError(null);
   }
 
