@@ -433,7 +433,7 @@ fn adapt_real_read(read: KeyringRead) -> KeyringRead {
 pub(crate) const CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED: &str =
     "key creation in a file refused: the OS keyring responded, so use the normal flow";
 pub(crate) const CREATE_IN_FILE_REFUSED_FILE_EXISTS: &str =
-    "key creation in a file refused: a key file already exists";
+    "key creation in a file refused: the key file already exists";
 
 /// Decide se uma chave pode ser criada em arquivo (P117, item 7). Função pura.
 /// Só vale com o keyring SEM responder (`Unavailable`) e sem nenhum arquivo
