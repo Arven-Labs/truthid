@@ -1502,6 +1502,7 @@ fn import_backup_value(
     // vault_export_backup); sem isso, save() cifraria de novo em cima de
     // um valor já cifrado.
     vault::decrypt_card_fields_in_place(&mut imported);
+    let mut local_restored = false;
     {
         let wallets = wallet_lock::lock_wallets();
         let (existing_local, existing_arweave, in_file) = reads_for_import(
@@ -1522,8 +1523,11 @@ fn import_backup_value(
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
-            mark_backup_confirmed()?;
+            local_restored = true;
         }
+    }
+    if local_restored {
+        mark_backup_confirmed()?;
     }
     Ok(imported)
 }
