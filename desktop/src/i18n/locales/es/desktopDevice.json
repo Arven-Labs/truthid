@@ -17,5 +17,14 @@
   "resetCancel": "Cancelar",
   "resetConfirm": "Restablecer clave",
   "resetting": "Restableciendo...",
-  "resetError": "No se pudo restablecer la clave del dispositivo: {{error}}"
+  "resetError": "No se pudo restablecer la clave del dispositivo: {{error}}",
+  "createButton": "Crear clave en un archivo",
+  "createTitle": "¿Crear la clave del dispositivo en un archivo?",
+  "createBody": "El llavero del sistema no respondió, así que TruthID no puede saber si ya existe allí una clave del dispositivo. Si tu llavero solo está bloqueado, desbloquéalo e inténtalo de nuevo en su lugar (usa el botón Reintentar). Una clave creada aquí puede tener una dirección distinta de cualquier clave ya guardada allí, y tendrías que registrar este escritorio de nuevo con tu billetera. Si el llavero vuelve con la clave antigua, la clave antigua vuelve a valer: revoca el dispositivo registrado aquí y borra device.key a mano. Una bóveda que solo se abría con la clave antigua del dispositivo no se abrirá con la nueva. La clave nueva se guarda en texto plano en device.key, sin la protección del llavero del sistema.",
+  "retry": "Reintentar",
+  "createAck": "Entiendo que la clave quedará en un archivo sin protección",
+  "createCancel": "Cancelar",
+  "createConfirm": "Crear clave",
+  "creating": "Creando...",
+  "createError": "No se pudo crear la clave del dispositivo: {{error}}"
 }
