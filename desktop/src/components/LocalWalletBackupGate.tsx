@@ -86,7 +86,6 @@ export function LocalWalletBackupGate({
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            disabled={partialPending}
           />
         </div>
         <div className="field" style={{ marginTop: "0.5rem" }}>
