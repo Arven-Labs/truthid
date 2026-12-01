@@ -1329,6 +1329,18 @@ fn splice_wallets_into_export(
     Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
 }
 
+/// Export parcial (P117): com `skip`, uma wallet cuja leitura deu EXATAMENTE
+/// "keyring fora e sem arquivo" vira "sem wallet" e o export segue sem ela;
+/// qualquer outro erro continua abortando, e sem `skip` nada muda. ESQUELETO:
+/// ainda devolve as leituras como vieram.
+fn reads_for_export(
+    local: Result<Option<String>, String>,
+    arweave: Result<Option<String>, String>,
+    _skip: bool,
+) -> (Result<Option<String>, String>, Result<Option<String>, String>) {
+    (local, arweave)
+}
+
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
 /// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
 /// `KeyringRead`).
@@ -1405,7 +1417,10 @@ fn local_wallet_keys_conflict(a_priv_hex: &str, b_priv_hex: &str) -> Result<bool
 /// 221: wallet órfã depois de reinstalar, saldo perdido por não ter
 /// backup nenhum).
 #[tauri::command]
-fn vault_export_backup(password: String) -> Result<String, String> {
+fn vault_export_backup(
+    password: String,
+    skip_unreadable_wallets: Option<bool>,
+) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let v = vault::load()?;
     // Fase 15.8: backup exportado sai de circulação (USB, nuvem, etc.) —
@@ -1422,6 +1437,8 @@ fn vault_export_backup(password: String) -> Result<String, String> {
             read_arweave_wallet_guarded(&wallets),
         )
     };
+    let (local, arweave) =
+        reads_for_export(local, arweave, skip_unreadable_wallets.unwrap_or(false));
     let value = splice_wallets_into_export(value, local, arweave)?;
     let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let blob = backup::encrypt(&json, &password)?;
@@ -2355,6 +2372,91 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             splice_wallets_into_export(base, Ok(None), down()),
             Err(KEYRING_DOWN.to_string())
         );
+    }
+
+    // P117: export parcial. Só com `skip` e só para o erro EXATO de "keyring fora
+    // e sem arquivo"; cada wallet é decidida sozinha.
+    fn ok_some(v: &str) -> Result<Option<String>, String> {
+        Ok(Some(v.to_string()))
+    }
+
+    #[test]
+    fn reads_for_export_keeps_the_error_without_skip() {
+        let cases = [
+            ("local fora", down(), Ok(None)),
+            ("arweave fora", Ok(None), down()),
+            ("as duas fora", down(), down()),
+        ];
+        let mut wrong = Vec::new();
+        for (name, local, arweave) in cases {
+            let (l, a) = reads_for_export(local.clone(), arweave.clone(), false);
+            if l != local || a != arweave {
+                wrong.push(format!("{name}: {l:?} {a:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    #[test]
+    fn reads_for_export_skips_a_wallet_whose_keyring_read_failed() {
+        let key = "11".repeat(32);
+        let cases: [(&str, Result<Option<String>, String>, Result<Option<String>, String>, _, _); 3] = [
+            ("só a arweave fora", ok_some(&key), down(), ok_some(&key), Ok(None)),
+            ("só a local fora", Ok(None), down(), Ok(None), Ok(None)),
+            ("as duas fora", down(), down(), Ok(None), Ok(None)),
+        ];
+        let mut wrong = Vec::new();
+        for (name, local, arweave, want_local, want_arweave) in cases {
+            let (l, a) = reads_for_export(local, arweave, true);
+            if l != want_local || a != want_arweave {
+                wrong.push(format!("{name}: {l:?} {a:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Cada wallet sozinha: a local fora com a Arweave legível (e o inverso).
+    #[test]
+    fn reads_for_export_decides_each_wallet_on_its_own() {
+        let jwk = "{\"kty\":\"RSA\"}";
+        let (l, a) = reads_for_export(down(), ok_some(jwk), true);
+        assert_eq!((l, a), (Ok(None), ok_some(jwk)));
+        let key = "22".repeat(32);
+        let (l, a) = reads_for_export(ok_some(&key), down(), true);
+        assert_eq!((l, a), (ok_some(&key), Ok(None)));
+    }
+
+    // Qualquer outro erro (arquivo ilegível, vazio) é problema de uma wallet que
+    // EXISTE: omiti-la em silêncio geraria um backup que parece completo.
+    #[test]
+    fn reads_for_export_does_not_skip_any_other_error() {
+        let other = "device key file exists but is empty";
+        let cases = [
+            ("local", Err(other.to_string()), Ok(None)),
+            ("arweave", Ok(None), Err(other.to_string())),
+            ("texto parecido", Err(format!("{KEYRING_DOWN} (outro)")), Ok(None)),
+        ];
+        let mut wrong = Vec::new();
+        for (name, local, arweave) in cases {
+            let (l, a) = reads_for_export(local.clone(), arweave.clone(), true);
+            if l != local || a != arweave {
+                wrong.push(format!("{name}: {l:?} {a:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O export parcial inclui a wallet do arquivo e deixa de fora a que o keyring
+    // não respondeu: o backup resultante traz só a local.
+    #[test]
+    fn partial_export_keeps_the_local_wallet_and_leaves_out_the_arweave_one() {
+        let key = "33".repeat(32);
+        let base = serde_json::json!({"version": 1});
+        let (local, arweave) = reads_for_export(ok_some(&key), down(), true);
+        let out = splice_wallets_into_export(base, local, arweave);
+        let exported = out.expect("o export parcial devia dar certo");
+        assert_eq!(extract_local_wallet_from_import(&exported), Some(key));
+        assert_eq!(extract_arweave_wallet_from_import(&exported), None);
     }
 
     #[test]

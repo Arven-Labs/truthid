@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { useVaultBackup } from "../hooks/useVaultBackup";
+import { PartialBackupConfirm } from "./PartialBackupConfirm";
 
 // Gate de backup OBRIGATÓRIO da wallet local (P78, pedaço 1) — essa chave é
 // o único jeito de controlar a identidade até uma eventual migração pra
@@ -24,7 +25,8 @@ export function LocalWalletBackupGate({
   inline?: boolean;
 }) {
   const { t } = useTranslation();
-  const { exportState, exportError, exportBackup } = useVaultBackup();
+  const { exportState, exportError, exportBackup, partialPending, confirmPartialExport, cancelPartialExport } =
+    useVaultBackup();
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [alreadyDone, setAlreadyDone] = useState(false);
@@ -38,10 +40,25 @@ export function LocalWalletBackupGate({
     }
   }, [exportState, onConfirmed]);
 
-  async function handleExport() {
-    await exportBackup(password);
+  function clearPasswords() {
     setPassword("");
     setPasswordConfirm("");
+  }
+
+  async function handleExport() {
+    const result = await exportBackup(password);
+    // Com a confirmação pendente a senha ainda é necessária: não a apaga.
+    if (result !== "partial") clearPasswords();
+  }
+
+  async function handleConfirmPartial() {
+    await confirmPartialExport(password);
+    clearPasswords();
+  }
+
+  function handleCancelPartial() {
+    cancelPartialExport();
+    clearPasswords();
   }
 
   async function handleConfirmAlreadyDone() {
@@ -76,6 +93,13 @@ export function LocalWalletBackupGate({
           />
         </div>
         {exportError && <p className="error-text">{exportError}</p>}
+        {partialPending && (
+          <PartialBackupConfirm
+            onConfirm={handleConfirmPartial}
+            onCancel={handleCancelPartial}
+            busy={exportState === "exporting"}
+          />
+        )}
         <div className="actions-row">
           <button onClick={handleExport} disabled={exportInvalid || exportState === "exporting"}>
             {exportState === "exporting"

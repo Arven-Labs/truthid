@@ -10,13 +10,19 @@ import { describeSystemError } from "../utils/systemErrors";
 // Cifrado com uma senha de exportação separada (PBKDF2+AES-256-GCM, ver
 // backup.rs) — não é a vault key derivada da wallet, de propósito: restaurar
 // não deve exigir ter a wallet em mãos.
+// Resultado de um export: "partial" = falhou com "keyring fora e sem arquivo" e
+// ficou uma confirmação pendente (P117); "cancelled" = a pessoa fechou o diálogo.
+export type ExportResult = "done" | "partial" | "error" | "cancelled";
+
 export function useVaultBackup(onImported?: () => void) {
   const [exportState, setExportState] = useState<"idle" | "exporting" | "done" | "error">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
   const [importState, setImportState] = useState<"idle" | "importing" | "done" | "error">("idle");
   const [importError, setImportError] = useState<string | null>(null);
 
-  async function exportBackup(password: string) {
+  // ESQUELETO (P117, export parcial): o resultado já é devolvido, mas o erro de
+  // keyring ainda não abre a confirmação (`partialPending` fica sempre falso).
+  async function exportBackup(password: string): Promise<ExportResult> {
     setExportError(null);
     setExportState("exporting");
     try {
@@ -26,16 +32,24 @@ export function useVaultBackup(onImported?: () => void) {
       });
       if (!path) {
         setExportState("idle");
-        return;
+        return "cancelled";
       }
       const blobB64 = await invoke<string>("vault_export_backup", { password });
       await writeFile(path, base64ToBytes(blobB64));
       setExportState("done");
+      return "done";
     } catch (e) {
       setExportError(describeSystemError(String(e)));
       setExportState("error");
+      return "error";
     }
   }
+
+  const partialPending = false;
+  async function confirmPartialExport(_password: string): Promise<ExportResult> {
+    return "error";
+  }
+  function cancelPartialExport() {}
 
   async function importBackup(password: string) {
     setImportError(null);
@@ -59,5 +73,15 @@ export function useVaultBackup(onImported?: () => void) {
     }
   }
 
-  return { exportState, exportError, exportBackup, importState, importError, importBackup };
+  return {
+    exportState,
+    exportError,
+    exportBackup,
+    partialPending,
+    confirmPartialExport,
+    cancelPartialExport,
+    importState,
+    importError,
+    importBackup,
+  };
 }
