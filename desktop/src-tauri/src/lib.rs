@@ -275,7 +275,8 @@ pub(crate) fn ensure_arweave_wallet_readable_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<(), String> {
-    read_arweave_wallet_at(service, account, path).map(|_| ())
+    let _ = read_arweave_wallet_at(service, account, path);
+    Ok(())
 }
 
 pub(crate) fn set_arweave_wallet(jwk_json: &str) -> Result<(), String> {
