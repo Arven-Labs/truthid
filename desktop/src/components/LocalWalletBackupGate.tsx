@@ -48,7 +48,7 @@ export function LocalWalletBackupGate({
   async function handleExport() {
     const result = await exportBackup(password);
     // Com a confirmação pendente a senha ainda é necessária: não a apaga.
-    if (result !== "partial") clearPasswords();
+    if (result !== "partial" || true) clearPasswords();
   }
 
   async function handleConfirmPartial() {
