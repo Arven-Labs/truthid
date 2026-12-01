@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { describeSystemError } from "../utils/systemErrors";
 
 // Confirmação para criar uma chave de wallet em arquivo, para quem não tem
 // keyring (P117, item 7). O backend (`command`, Rust) só age se o keyring não
@@ -42,7 +43,7 @@ export function CreateKeyInFile({
       // Texto cru do backend: traduzir qualquer recusa que cite "keyring" como
       // "o keyring não está disponível" diria o contrário da recusa "o keyring
       // respondeu".
-      setError(String(e));
+      setError(describeSystemError(String(e)));
       setBusy(false);
     }
   }
