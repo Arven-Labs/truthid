@@ -1492,9 +1492,7 @@ fn import_backup_value(
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
-    if to_file {
-        vault_ready()?;
-    }
+    let ready = vault_ready;
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
     // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
@@ -1504,6 +1502,9 @@ fn import_backup_value(
     vault::decrypt_card_fields_in_place(&mut imported);
     {
         let wallets = wallet_lock::lock_wallets();
+        if to_file {
+            ready()?;
+        }
         let (existing_local, existing_arweave, in_file) = reads_for_import(
             config::get_keyring_or_file(&local.service, &local.account, &local.path),
             config::get_keyring_or_file(&arweave.service, &arweave.account, &arweave.path),
