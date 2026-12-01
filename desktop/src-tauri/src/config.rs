@@ -501,7 +501,7 @@ pub(crate) fn restore_secret_in_file_locked(
 ) -> Result<(), String> {
     check_create_in_file(service, account, path)?;
     after_check();
-    create_secret_file_new(path, data.as_bytes())
+    write_secret_file(path, data.as_bytes())
 }
 
 pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
