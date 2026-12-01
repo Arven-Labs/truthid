@@ -1,7 +1,8 @@
 use k256::ecdsa::{RecoveryId, Signature, SigningKey};
 use rand::rngs::OsRng;
-use crate::wallet_lock::{lock_wallets, WalletGuard};
 use sha3::{Digest, Keccak256};
+
+use crate::wallet_lock::{lock_wallets, WalletGuard};
 
 /// Wallet local embutida (P78, pedaço 1) — permite criar uma identidade
 /// TruthID sem Ledger/Trezor/WalletConnect: gera e guarda uma chave

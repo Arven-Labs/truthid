@@ -27,13 +27,13 @@ pub(crate) fn lock_wallets() -> WalletGuard {
     )
 }
 
-/// Só em teste: o lock está preso agora e continua assim por 500 ms? Outros
-/// testes seguram o lock por instantes, então tenta por até 500 ms e só diz
-/// "preso" se ele nunca ficou livre; `try_lock` com o guard preso dá
-/// `WouldBlock`, conferido pelo valor (um mutex envenenado também dá `Err`).
+/// Só em teste: o lock fica livre em algum momento dos próximos 500 ms? Outros
+/// testes seguram o lock por instantes, então tenta por até 500 ms; `try_lock`
+/// com o guard preso dá `WouldBlock`, conferido pelo valor (um mutex
+/// envenenado também dá `Err`, e não conta como preso).
 #[cfg(test)]
-pub(crate) fn stays_held_for_500ms() -> bool {
-    let was_free = (0..50).any(|_| {
+pub(crate) fn becomes_free_within_500ms() -> bool {
+    (0..50).any(|_| {
         let held = matches!(
             WALLET_MUTEX.try_lock(),
             Err(std::sync::TryLockError::WouldBlock)
@@ -42,6 +42,13 @@ pub(crate) fn stays_held_for_500ms() -> bool {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         !held
-    });
-    !was_free
+    })
+}
+
+/// Só em teste: o lock está preso agora e continua assim por 500 ms? É o
+/// contrário de `becomes_free_within_500ms`: só diz "preso" se ele nunca ficou
+/// livre.
+#[cfg(test)]
+pub(crate) fn stays_held_for_500ms() -> bool {
+    !becomes_free_within_500ms()
 }

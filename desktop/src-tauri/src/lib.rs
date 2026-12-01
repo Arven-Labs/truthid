@@ -1367,8 +1367,9 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
     //
     // P117: o lock das wallets vale da leitura (que decide) até a gravação:
     // sem ele um `local_wallet_generate` podia rodar no meio e o import o
-    // sobrescrevia. Solto ANTES do `vault::save` (que pode tomar o lock da
-    // device key): a ordem global é `lock_vault` e depois o das wallets.
+    // sobrescrevia. Solto ANTES do `vault::save` para ficar preso o mínimo
+    // (a ordem global, quando os dois são tomados, é `lock_vault` e depois o
+    // das wallets; nenhum caminho toma o `lock_device_key` com ele preso).
     {
         let wallets = wallet_lock::lock_wallets();
         let plan = plan_wallet_import(
@@ -2784,8 +2785,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!fx.dir.join("device.key.invalid").exists());
     }
 
-    // A tradução do modal só dispara se o texto do Rust contiver "keyring"
-    // (regex de `describeSystemError`); o teste de Vitest copia o texto à mão.
     // P117: a leitura da wallet Arweave segura o lock das wallets, porque
     // `get_keyring_or_file` migra o arquivo e o apaga. O gancho roda ainda com o
     // lock preso; `observed` começa `None`, então o teste falha se não rodar.
@@ -2804,6 +2803,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(out, Ok(None));
     }
 
+    // A tradução do modal só dispara se o texto do Rust contiver "keyring"
+    // (regex de `describeSystemError`); o teste de Vitest copia o texto à mão.
     #[test]
     fn reset_keyring_refusal_mentions_the_keyring_for_the_ui_translation() {
         assert!(RESET_REFUSED_KEYRING_UNAVAILABLE
