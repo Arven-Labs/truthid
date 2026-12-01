@@ -1522,8 +1522,8 @@ fn import_backup_value(
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
-            mark_backup_confirmed()?;
         }
+        mark_backup_confirmed()?;
     }
     Ok(imported)
 }
