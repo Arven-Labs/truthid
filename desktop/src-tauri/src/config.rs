@@ -354,7 +354,7 @@ fn classify_keyring_result(result: Result<String, keyring::Error>) -> KeyringRea
     }
 }
 
-fn read_keyring(service: &str, account: &str) -> KeyringRead {
+pub(crate) fn read_keyring(service: &str, account: &str) -> KeyringRead {
     #[cfg(test)]
     if let Some(forced) = test_keyring::forced(service) {
         return forced;

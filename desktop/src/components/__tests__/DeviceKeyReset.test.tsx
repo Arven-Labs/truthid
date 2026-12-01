@@ -68,6 +68,26 @@ describe("DeviceKeyReset", () => {
     expect(screen.getByRole("button", { name: "Reset key" })).toBeEnabled();
   });
 
+  it("shows the translated keyring message when the reset is refused because the keyring did not respond", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      "device key reset refused: the OS keyring did not respond, so a valid key may still be stored there. Unlock the keyring and try again",
+    );
+    const onReset = vi.fn();
+    render(<DeviceKeyReset onReset={onReset} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Reset device key" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset key" }));
+
+    expect(
+      await screen.findByText(
+        /The system keyring is not available, so TruthID can't read its secrets/,
+      ),
+    ).toBeInTheDocument();
+    // O texto cru do backend continua visível junto da tradução.
+    expect(screen.getByText(/Unlock the keyring and try again/)).toBeInTheDocument();
+    expect(onReset).not.toHaveBeenCalled();
+  });
+
   it("calls the backend only once on a double click", async () => {
     let resolve!: (address: string) => void;
     vi.mocked(invoke).mockReturnValue(

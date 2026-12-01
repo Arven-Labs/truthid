@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
+import { describeSystemError } from "../utils/systemErrors";
 
 // Saída para uma `device.key` inválida (P112). O backend (`device_key_reset`,
 // Rust) só age se NENHUMA chave utilizável existir e guarda o valor descartado
@@ -20,7 +21,7 @@ export function DeviceKeyReset({ onReset }: { onReset: (address: string) => void
       const address = await invoke<string>("device_key_reset");
       onReset(address);
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
       setBusy(false);
     }
   }
