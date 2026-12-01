@@ -1386,7 +1386,7 @@ fn skip_requested(arg: Option<bool>) -> bool {
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
 /// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
 /// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
-const IMPORT_WALLET_UNREADABLE: &str = "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+const IMPORT_WALLET_UNREADABLE: &str = "backup restore refused: a wallet of this backup could not be restored because the OS keyring did not respond and no wallet file exists";
 
 /// Quais wallets o restore grava direto em arquivo (as que o keyring não
 /// respondeu), decidido por `reads_for_import`.
