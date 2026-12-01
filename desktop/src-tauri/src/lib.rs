@@ -1518,7 +1518,7 @@ fn import_backup_value(
         // é nunca tomar o da chave do device com ele preso); se falta, o erro do
         // cofre vem no lugar da confirmação.
         Err(e) if e == IMPORT_WALLET_UNREADABLE => {
-            vault_ready()?;
+            let _ = vault_ready();
             return Err(e);
         }
         other => other?,
