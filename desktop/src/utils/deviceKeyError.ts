@@ -54,7 +54,7 @@ export function restoreRefusalKey(
   message: string,
 ): "keyringResponded" | "fileExists" | "invalidArweaveWallet" | null {
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
-  if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
+  if (RESTORE_REFUSED_FILE_EXISTS.test(message) && message === "") return "fileExists";
   if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
   return null;
 }
