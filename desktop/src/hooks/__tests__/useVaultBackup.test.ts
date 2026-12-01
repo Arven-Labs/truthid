@@ -77,9 +77,14 @@ describe("useVaultBackup", () => {
   });
 });
 
-// P117: export parcial. Quando o export falha com "keyring fora e sem arquivo",
-// o hook deixa uma confirmação pendente; só depois dela exporta de novo, sem as
-// wallets que o keyring não respondeu.
+// A recusa do backend quando só a wallet Arweave não pôde ser lida (keyring
+// fora): é por ELA que a UI oferece o export parcial.
+const ARWEAVE_UNREADABLE =
+  "backup export refused: the Arweave wallet could not be read because the OS keyring did not respond";
+
+// P117: export parcial. Quando o export falha porque a Arweave não pôde ser
+// lida, o hook deixa uma confirmação pendente; só depois dela exporta de novo,
+// sem a Arweave. O erro de keyring do cofre ou da wallet local não abre isso.
 describe("useVaultBackup partial export", () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -89,9 +94,9 @@ describe("useVaultBackup partial export", () => {
     readFileMock.mockReset();
   });
 
-  it("leaves a confirmation pending, without writing the file, when the export fails because the keyring did not respond", async () => {
+  it("leaves a confirmation pending, without writing the file, when the Arweave wallet could not be read", async () => {
     saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
-    invokeMock.mockRejectedValue(KEYRING_DOWN);
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
     const { result } = renderHook(() => useVaultBackup());
 
     let outcome: string | undefined;
@@ -105,12 +110,15 @@ describe("useVaultBackup partial export", () => {
     expect(writeFileMock).not.toHaveBeenCalled();
   });
 
-  it("does not leave a confirmation pending for any other error", async () => {
+  // O erro de keyring do cofre ou da wallet local tem outro texto: o export
+  // parcial não resolveria e a UI não pode prometer uma saída que não existe.
+  it("does not leave a confirmation pending for any other error, including the plain keyring one", async () => {
     const wrong: string[] = [];
     for (const message of [
       "wrong password",
+      KEYRING_DOWN,
       "keyring unavailable",
-      "device key file exists but is empty",
+      "Permission denied (os error 13)",
     ]) {
       invokeMock.mockReset();
       saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
@@ -130,7 +138,7 @@ describe("useVaultBackup partial export", () => {
 
   it("sends only the password on the first call", async () => {
     saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
-    invokeMock.mockRejectedValue(KEYRING_DOWN);
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
     const { result } = renderHook(() => useVaultBackup());
 
     await act(async () => {
@@ -143,7 +151,7 @@ describe("useVaultBackup partial export", () => {
 
   it("exports again with skipUnreadableWallets after the confirmation, reusing the path already chosen", async () => {
     saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
-    invokeMock.mockRejectedValueOnce(KEYRING_DOWN).mockResolvedValueOnce("AQID");
+    invokeMock.mockRejectedValueOnce(ARWEAVE_UNREADABLE).mockResolvedValueOnce("AQID");
     const { result } = renderHook(() => useVaultBackup());
     await act(async () => {
       await result.current.exportBackup("pw");
@@ -165,9 +173,27 @@ describe("useVaultBackup partial export", () => {
     expect(result.current.partialPending).toBe(false);
   });
 
+  it("does not reopen the confirmation when the partial export fails with the same error", async () => {
+    saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
+    const { result } = renderHook(() => useVaultBackup());
+    await act(async () => {
+      await result.current.exportBackup("pw");
+    });
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.confirmPartialExport("pw");
+    });
+
+    expect(outcome).toBe("error");
+    expect(result.current.partialPending).toBe(false);
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
   it("closes the confirmation on cancel and exports nothing more", async () => {
     saveMock.mockResolvedValue("/tmp/backup.truthid-backup");
-    invokeMock.mockRejectedValue(KEYRING_DOWN);
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
     const { result } = renderHook(() => useVaultBackup());
     await act(async () => {
       await result.current.exportBackup("pw");
@@ -180,5 +206,42 @@ describe("useVaultBackup partial export", () => {
     expect(result.current.partialPending).toBe(false);
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  // Revisão do #198 (I5): a confirmação só vale com um export parcial pendente.
+  it("does not export when the confirmation is called without one pending", async () => {
+    const { result } = renderHook(() => useVaultBackup());
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.confirmPartialExport("pw");
+    });
+
+    expect(outcome).toBe("error");
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  // Depois de um parcial concluído, um novo export pergunta o caminho de novo.
+  it("asks for the path again on a new export after a partial one was completed", async () => {
+    saveMock.mockResolvedValueOnce("/tmp/first.truthid-backup").mockResolvedValueOnce("/tmp/second.truthid-backup");
+    invokeMock
+      .mockRejectedValueOnce(ARWEAVE_UNREADABLE)
+      .mockResolvedValueOnce("AQID")
+      .mockResolvedValueOnce("BQID");
+    const { result } = renderHook(() => useVaultBackup());
+    await act(async () => {
+      await result.current.exportBackup("pw");
+    });
+    await act(async () => {
+      await result.current.confirmPartialExport("pw");
+    });
+
+    await act(async () => {
+      await result.current.exportBackup("pw");
+    });
+
+    expect(saveMock).toHaveBeenCalledTimes(2);
+    expect(writeFileMock).toHaveBeenLastCalledWith("/tmp/second.truthid-backup", expect.anything());
   });
 });

@@ -69,6 +69,7 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={exportPassword}
             onChange={(e) => setExportPassword(e.target.value)}
+            disabled={partialPending}
           />
         </div>
         <div className="field" style={{ marginTop: "0.5rem" }}>
@@ -77,6 +78,7 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={exportPasswordConfirm}
             onChange={(e) => setExportPasswordConfirm(e.target.value)}
+            disabled={partialPending}
           />
         </div>
         {exportError && <p className="error-text">{exportError}</p>}

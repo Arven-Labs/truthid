@@ -4,7 +4,7 @@ import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import { bytesToBase64, base64ToBytes } from "../utils/base64";
 import { describeSystemError } from "../utils/systemErrors";
-import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { isArweaveExportUnreadableError } from "../utils/deviceKeyError";
 
 // Export/import de um backup criptografado do vault inteiro (senhas, TOTP,
 // passkeys, perfis, permissões de device), item 4 do roadmap pós-Fase 14.
@@ -35,6 +35,7 @@ export function useVaultBackup(onImported?: () => void) {
       const args = skipUnreadableWallets ? { password, skipUnreadableWallets: true } : { password };
       const blobB64 = await invoke<string>("vault_export_backup", args);
       await writeFile(path, base64ToBytes(blobB64));
+      pendingPathRef.current = null;
       setPartialPending(false);
       setExportState("done");
       return "done";
@@ -42,13 +43,14 @@ export function useVaultBackup(onImported?: () => void) {
       const raw = String(e);
       setExportError(describeSystemError(raw));
       setExportState("error");
-      // "Keyring fora e sem arquivo" no 1º export: deixa a confirmação pendente
-      // (P117); no export parcial o mesmo erro não reabre a confirmação.
-      if (!skipUnreadableWallets && isKeyringUnavailableError(raw)) {
+      // Wallet Arweave ilegível (keyring fora) no 1º export: deixa a confirmação
+      // pendente (P117); no export parcial o mesmo erro não reabre a confirmação.
+      if (!skipUnreadableWallets && isArweaveExportUnreadableError(raw)) {
         pendingPathRef.current = path;
         setPartialPending(true);
         return "partial";
       }
+      pendingPathRef.current = null;
       setPartialPending(false);
       return "error";
     }
@@ -56,6 +58,7 @@ export function useVaultBackup(onImported?: () => void) {
 
   async function exportBackup(password: string): Promise<ExportResult> {
     setExportError(null);
+    pendingPathRef.current = null;
     setPartialPending(false);
     setExportState("exporting");
     try {
@@ -79,7 +82,8 @@ export function useVaultBackup(onImported?: () => void) {
   // diálogo (não pergunta de novo) e exporta sem as wallets ilegíveis.
   async function confirmPartialExport(password: string): Promise<ExportResult> {
     const path = pendingPathRef.current;
-    if (!path) return "error";
+    // Só vale com a confirmação pendente: uma chamada "do nada" não exporta.
+    if (!partialPending || !path) return "error";
     setExportError(null);
     setExportState("exporting");
     return exportTo(path, password, true);

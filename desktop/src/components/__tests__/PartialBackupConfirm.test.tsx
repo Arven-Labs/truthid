@@ -8,8 +8,8 @@ describe("PartialBackupConfirm", () => {
     const onConfirm = vi.fn();
     render(<PartialBackupConfirm onConfirm={onConfirm} onCancel={vi.fn()} />);
 
-    expect(screen.getByText("Export without some wallets?")).toBeInTheDocument();
-    expect(screen.getByText(/will NOT contain any wallet/)).toBeInTheDocument();
+    expect(screen.getByText("Export without the Arweave wallet?")).toBeInTheDocument();
+    expect(screen.getByText(/will NOT contain the Arweave wallet/)).toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
   });
 

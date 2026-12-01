@@ -82,7 +82,12 @@ export function LocalWalletBackupGate({
         <h3 style={{ marginTop: 0 }}>{t("localWalletBackupGate.exportSectionTitle")}</h3>
         <div className="field">
           <label>{t("localWalletBackupGate.exportPasswordLabel")}</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={partialPending}
+          />
         </div>
         <div className="field" style={{ marginTop: "0.5rem" }}>
           <label>{t("localWalletBackupGate.confirmPasswordLabel")}</label>
@@ -90,6 +95,7 @@ export function LocalWalletBackupGate({
             type="password"
             value={passwordConfirm}
             onChange={(e) => setPasswordConfirm(e.target.value)}
+            disabled={partialPending}
           />
         </div>
         {exportError && <p className="error-text">{exportError}</p>}

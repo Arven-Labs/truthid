@@ -20,6 +20,10 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   readFile: vi.fn(),
 }));
 
+// Só a recusa "a wallet Arweave não pôde ser lida" abre o export parcial; o erro
+// de keyring comum (cofre ou wallet local) não.
+const ARWEAVE_UNREADABLE =
+  "backup export refused: the Arweave wallet could not be read because the OS keyring did not respond";
 const KEYRING_DOWN =
   "keyring unavailable and no fallback file found: the OS keyring did not respond.";
 
@@ -44,14 +48,34 @@ describe("VaultBackup partial export", () => {
   });
 
   it("offers the partial export when the export fails because the keyring did not respond, and keeps the password", async () => {
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+
+    await fillAndExport(container);
+
+    expect(await screen.findByText("Export without the Arweave wallet?")).toBeInTheDocument();
+    expect(exportPasswordInputs(container).map((i) => i.value)).toEqual(["backup-pw", "backup-pw"]);
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  it("locks the export password fields while the partial confirmation is open", async () => {
+    invokeMock.mockRejectedValue(ARWEAVE_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+
+    await fillAndExport(container);
+    await screen.findByText("Export without the Arweave wallet?");
+
+    expect(exportPasswordInputs(container).map((i) => i.disabled)).toEqual([true, true]);
+  });
+
+  it("does not offer the partial export for the plain keyring error", async () => {
     invokeMock.mockRejectedValue(KEYRING_DOWN);
     const { container } = render(<VaultBackup />);
 
     await fillAndExport(container);
 
-    expect(await screen.findByText("Export without some wallets?")).toBeInTheDocument();
-    expect(exportPasswordInputs(container).map((i) => i.value)).toEqual(["backup-pw", "backup-pw"]);
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(/The system keyring is not available/)).toBeInTheDocument();
+    expect(screen.queryByText("Export without the Arweave wallet?")).not.toBeInTheDocument();
   });
 
   it("does not offer it for any other export error", async () => {
@@ -61,21 +85,21 @@ describe("VaultBackup partial export", () => {
     await fillAndExport(container);
 
     expect(await screen.findByText("wrong password")).toBeInTheDocument();
-    expect(screen.queryByText("Export without some wallets?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Export without the Arweave wallet?")).not.toBeInTheDocument();
     expect(exportPasswordInputs(container).map((i) => i.value)).toEqual(["", ""]);
   });
 
   it("exports without the unreadable wallets after the confirmation and shows the saved message", async () => {
     invokeMock.mockImplementation((cmd: string, args?: { skipUnreadableWallets?: boolean }) => {
       if (cmd === "vault_export_backup") {
-        return args?.skipUnreadableWallets ? Promise.resolve("AQID") : Promise.reject(KEYRING_DOWN);
+        return args?.skipUnreadableWallets ? Promise.resolve("AQID") : Promise.reject(ARWEAVE_UNREADABLE);
       }
       throw new Error(`unexpected invoke: ${cmd}`);
     });
     const { container } = render(<VaultBackup />);
 
     await fillAndExport(container);
-    await userEvent.click(await screen.findByRole("checkbox", { name: /may be incomplete/ }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /may not include the Arweave wallet/ }));
     await userEvent.click(screen.getByRole("button", { name: "Export anyway" }));
 
     expect(await screen.findByText("Backup saved ✓")).toBeInTheDocument();

@@ -1329,28 +1329,40 @@ fn splice_wallets_into_export(
     Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
 }
 
-/// Export parcial (P117): com `skip`, uma wallet cuja leitura deu EXATAMENTE
-/// "keyring fora e sem arquivo" vira "sem wallet" e o export segue sem ela;
-/// qualquer outro erro continua abortando (arquivo ilegível ou vazio é problema
-/// de uma wallet que EXISTE: omiti-la em silêncio geraria um backup que parece
-/// completo), e sem `skip` nada muda. Cada wallet é decidida sozinha.
+/// Recusa do export quando a wallet Arweave não pôde ser lida porque o keyring
+/// não respondeu (P117, export parcial). Texto próprio: a UI só oferece o export
+/// parcial para ESTE erro (o erro de keyring do cofre ou da wallet local, que
+/// tem outro texto, não ganha a saída: ali o export parcial não resolveria).
+const EXPORT_ARWEAVE_UNREADABLE: &str = "backup export refused: the Arweave wallet could not be read because the OS keyring did not respond";
+
+/// Export parcial (P117). A wallet LOCAL nunca é omitida: ela é a chave dona da
+/// conta, e um backup sem ela, dado como cumprido pelo gate, perderia a
+/// identidade em silêncio. A wallet Arweave, se a leitura deu EXATAMENTE "keyring
+/// fora e sem arquivo", vira `EXPORT_ARWEAVE_UNREADABLE` (recusa com texto
+/// próprio) ou, com `skip`, "sem wallet Arweave" e o export segue sem ela.
+/// Qualquer outro erro da Arweave continua passando (uma wallet que EXISTE e
+/// não pôde ser lida não pode ser omitida em silêncio).
 fn reads_for_export(
     local: Result<Option<String>, String>,
     arweave: Result<Option<String>, String>,
     skip: bool,
 ) -> (Result<Option<String>, String>, Result<Option<String>, String>) {
-    if !skip {
-        return (local, arweave);
-    }
-    (without_unreadable(local), without_unreadable(arweave))
+    let arweave = match arweave {
+        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
+            if skip {
+                Ok(None)
+            } else {
+                Err(EXPORT_ARWEAVE_UNREADABLE.to_string())
+            }
+        }
+        other => other,
+    };
+    (local, arweave)
 }
 
-/// `Err(KEYRING_UNAVAILABLE_ERROR)` exato vira `Ok(None)`; o resto passa.
-fn without_unreadable(read: Result<Option<String>, String>) -> Result<Option<String>, String> {
-    match read {
-        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => Ok(None),
-        other => other,
-    }
+/// O argumento `skipUnreadableWallets` do comando: ausente vale `false`.
+fn skip_requested(arg: Option<bool>) -> bool {
+    arg.unwrap_or(false)
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
@@ -1450,7 +1462,7 @@ fn vault_export_backup(
         )
     };
     let (local, arweave) =
-        reads_for_export(local, arweave, skip_unreadable_wallets.unwrap_or(false));
+        reads_for_export(local, arweave, skip_requested(skip_unreadable_wallets));
     let value = splice_wallets_into_export(value, local, arweave)?;
     let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let blob = backup::encrypt(&json, &password)?;
@@ -2386,8 +2398,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         );
     }
 
-    // P117: export parcial. Só com `skip` e só para o erro EXATO de "keyring fora
-    // e sem arquivo"; cada wallet é decidida sozinha.
+    // P117: export parcial. Só a wallet ARWEAVE pode ser omitida, só com `skip` e
+    // só para o erro EXATO de "keyring fora e sem arquivo"; a local nunca.
     fn ok_some(v: &str) -> Result<Option<String>, String> {
         Ok(Some(v.to_string()))
     }
@@ -2398,30 +2410,46 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         Err(config::KEYRING_UNAVAILABLE_ERROR.to_string())
     }
 
+    fn arweave_unreadable() -> Result<Option<String>, String> {
+        Err(EXPORT_ARWEAVE_UNREADABLE.to_string())
+    }
+
+    // Sem `skip`, a Arweave ilegível vira a recusa com texto PRÓPRIO (é por ela
+    // que a UI oferece o export parcial); a local passa como veio.
     #[test]
-    fn reads_for_export_keeps_the_error_without_skip() {
+    fn reads_for_export_gives_an_unreadable_arweave_wallet_its_own_refusal_without_skip() {
+        let key = "11".repeat(32);
         let cases = [
-            ("local fora", real_down(), Ok(None)),
-            ("arweave fora", Ok(None), real_down()),
-            ("as duas fora", real_down(), real_down()),
+            ("só a arweave fora", ok_some(&key), real_down(), ok_some(&key), arweave_unreadable()),
+            ("as duas fora", real_down(), real_down(), real_down(), arweave_unreadable()),
         ];
         let mut wrong = Vec::new();
-        for (name, local, arweave) in cases {
-            let (l, a) = reads_for_export(local.clone(), arweave.clone(), false);
-            if l != local || a != arweave {
+        for (name, local, arweave, want_local, want_arweave) in cases {
+            let (l, a) = reads_for_export(local, arweave, false);
+            if l != want_local || a != want_arweave {
                 wrong.push(format!("{name}: {l:?} {a:?}"));
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
     }
 
+    // Com `skip`, só a Arweave ilegível some; a local legível entra.
     #[test]
-    fn reads_for_export_skips_a_wallet_whose_keyring_read_failed() {
+    fn reads_for_export_skips_an_unreadable_arweave_wallet_with_skip() {
         let key = "11".repeat(32);
-        let cases: [(&str, Result<Option<String>, String>, Result<Option<String>, String>, _, _); 3] = [
-            ("só a arweave fora", ok_some(&key), real_down(), ok_some(&key), Ok(None)),
-            ("só a local fora", Ok(None), real_down(), Ok(None), Ok(None)),
-            ("as duas fora", real_down(), real_down(), Ok(None), Ok(None)),
+        let (l, a) = reads_for_export(ok_some(&key), real_down(), true);
+        assert_eq!((l, a), (ok_some(&key), Ok(None)));
+    }
+
+    // A wallet LOCAL é a chave dona da conta: nunca é omitida, nem com `skip`. O
+    // erro dela passa como veio (o gate não pode ser dado como cumprido com um
+    // backup sem ela).
+    #[test]
+    fn reads_for_export_never_skips_the_local_wallet() {
+        let jwk = "{\"kty\":\"RSA\"}";
+        let cases = [
+            ("local fora, arweave legível", real_down(), ok_some(jwk), real_down(), ok_some(jwk)),
+            ("as duas fora", real_down(), real_down(), real_down(), Ok(None)),
         ];
         let mut wrong = Vec::new();
         for (name, local, arweave, want_local, want_arweave) in cases {
@@ -2433,39 +2461,58 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
     }
 
-    // Cada wallet sozinha: a local fora com a Arweave legível (e o inverso).
+    // Qualquer outro erro da Arweave (permissão, texto parecido) é problema de
+    // uma wallet que pode EXISTIR: omiti-la em silêncio geraria um backup que
+    // parece completo.
     #[test]
-    fn reads_for_export_decides_each_wallet_on_its_own() {
-        let jwk = "{\"kty\":\"RSA\"}";
-        let (l, a) = reads_for_export(real_down(), ok_some(jwk), true);
-        assert_eq!((l, a), (Ok(None), ok_some(jwk)));
-        let key = "22".repeat(32);
-        let (l, a) = reads_for_export(ok_some(&key), real_down(), true);
-        assert_eq!((l, a), (ok_some(&key), Ok(None)));
-    }
-
-    // Qualquer outro erro (arquivo ilegível, vazio) é problema de uma wallet que
-    // EXISTE: omiti-la em silêncio geraria um backup que parece completo.
-    #[test]
-    fn reads_for_export_does_not_skip_any_other_error() {
-        let other = "device key file exists but is empty";
+    fn reads_for_export_does_not_skip_any_other_arweave_error() {
         let cases = [
-            ("local", Err(other.to_string()), Ok(None)),
-            ("arweave", Ok(None), Err(other.to_string())),
+            ("permissão", Err("Permission denied (os error 13)".to_string())),
             (
                 "texto parecido",
                 Err(format!("{} (outro)", config::KEYRING_UNAVAILABLE_ERROR)),
-                Ok(None),
             ),
         ];
         let mut wrong = Vec::new();
-        for (name, local, arweave) in cases {
-            let (l, a) = reads_for_export(local.clone(), arweave.clone(), true);
-            if l != local || a != arweave {
-                wrong.push(format!("{name}: {l:?} {a:?}"));
+        for skip in [false, true] {
+            for (name, arweave) in cases.clone() {
+                let (l, a) = reads_for_export(Ok(None), arweave.clone(), skip);
+                if l != Ok(None) || a != arweave {
+                    wrong.push(format!("{name} (skip={skip}): {l:?} {a:?}"));
+                }
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Uma wallet lida de arquivo entra, com ou sem `skip`.
+    #[test]
+    fn reads_for_export_keeps_a_wallet_read_from_a_file() {
+        let key = "44".repeat(32);
+        let jwk = "{\"kty\":\"RSA\"}";
+        for skip in [false, true] {
+            let (l, a) = reads_for_export(ok_some(&key), ok_some(jwk), skip);
+            assert_eq!((l, a), (ok_some(&key), ok_some(jwk)), "skip={skip}");
+        }
+    }
+
+    // O argumento ausente vale `false`: sem `skip` o comando se comporta como antes.
+    #[test]
+    fn skip_requested_defaults_to_false() {
+        assert_eq!(
+            [skip_requested(None), skip_requested(Some(false)), skip_requested(Some(true))],
+            [false, false, true]
+        );
+    }
+
+    // A UI abre o export parcial por este fragmento do erro (`deviceKeyError.ts`):
+    // se o texto mudar, este teste cai.
+    #[test]
+    fn the_arweave_unreadable_refusal_contains_the_text_the_ui_matches() {
+        assert!(
+            EXPORT_ARWEAVE_UNREADABLE.contains("the Arweave wallet could not be read"),
+            "a UI (deviceKeyError.ts) procura este fragmento"
+        );
     }
 
     // O export parcial inclui a wallet do arquivo e deixa de fora a que o keyring

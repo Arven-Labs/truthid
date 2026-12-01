@@ -17,9 +17,9 @@
   "importButton": "Escolher arquivo e importar",
   "confirmOverwrite": "Isso vai sobrescrever TODO o vault local deste dispositivo com o conteúdo do arquivo de backup. Não pode ser desfeito. Continuar?",
   "partial": {
-    "title": "Exportar sem algumas wallets?",
-    "body": "O keyring do sistema não respondeu, então o TruthID não consegue ler nenhuma wallet que esteja só nele. As wallets guardadas em arquivo entram. Se o seu keyring está apenas bloqueado, desbloqueie e exporte de novo em vez disso: este backup NÃO terá nenhuma wallet que esteja só no keyring, e você não conseguirá restaurar essa wallet a partir deste arquivo.",
-    "ack": "Entendo que este backup pode ficar incompleto",
+    "title": "Exportar sem a wallet Arweave?",
+    "body": "O keyring do sistema não respondeu, então o TruthID não consegue ler a sua wallet Arweave se ela estiver só nele. A wallet local entra. Se o seu keyring está apenas bloqueado, desbloqueie e exporte de novo em vez disso: este backup NÃO terá a wallet Arweave, e você não conseguirá restaurá-la a partir deste arquivo.",
+    "ack": "Entendo que este backup pode não incluir a wallet Arweave",
     "confirm": "Exportar mesmo assim",
     "cancel": "Cancelar",
     "exporting": "Exportando..."
