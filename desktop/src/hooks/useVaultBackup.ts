@@ -32,7 +32,7 @@ export function useVaultBackup(onImported?: () => void) {
       await writeFile(path, base64ToBytes(blobB64));
       setExportState("done");
     } catch (e) {
-      setExportError(describeSystemError(String(e)));
+      setExportError(String(e));
       setExportState("error");
     }
   }
