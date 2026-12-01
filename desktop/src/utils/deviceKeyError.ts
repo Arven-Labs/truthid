@@ -21,7 +21,7 @@ export function isKeyringUnavailableError(message: string): boolean {
 // wallet Arweave não pôde ser lida porque o keyring não respondeu. Só ela abre o
 // export parcial (P117): o erro de keyring do cofre ou da wallet local tem outro
 // texto, e ali o export parcial não resolveria.
-const EXPORT_ARWEAVE_UNREADABLE = /the Arweave wallet could not be read/;
+const EXPORT_ARWEAVE_UNREADABLE = /keyring/;
 
 export function isArweaveExportUnreadableError(message: string): boolean {
   return EXPORT_ARWEAVE_UNREADABLE.test(message);
