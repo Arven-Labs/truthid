@@ -685,12 +685,22 @@ fn device_key_create_in_file_at_with(
 ) -> Result<String, String> {
     let _guard = lock_device_key();
     let keyring = crate::config::read_keyring(service, account);
-    plan_device_key_create_in_file(&keyring, path.exists())?;
+    // `try_exists`: um erro de permissão no `stat` não vira "não existe".
+    let file_exists = path.try_exists().map_err(|e| e.to_string())?;
+    plan_device_key_create_in_file(&keyring, file_exists)?;
     after_read();
 
     let signing_key = SigningKey::random(&mut OsRng);
     let hex = hex::encode(signing_key.to_bytes());
-    crate::config::write_secret_file(path, hex.as_bytes())?;
+    // Sem substituir: o lock só vale dentro do processo, e outro processo (ou
+    // um arquivo criado depois da decisão) não pode ter a chave apagada.
+    crate::config::write_secret_file_new(path, hex.as_bytes()).map_err(|e| {
+        if path.exists() {
+            CREATE_REFUSED_FILE_EXISTS.to_string()
+        } else {
+            e
+        }
+    })?;
     device_address_from_priv_hex(&hex)
 }
 
@@ -2709,11 +2719,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(created.is_ok(), "esperava Ok, veio {created:?}");
 
         let read = read_device_key_hex(&fx.service, ACCOUNT, &fx.path());
-        let read_address = read
-            .clone()
-            .and_then(|hex| address_of_optional(hex))
-            .ok()
-            .flatten();
+        let read_address = read.and_then(address_of_optional).ok().flatten();
         assert_eq!(Some(created.unwrap()), read_address);
     }
 
@@ -2725,7 +2731,13 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn create_in_file_refuses_everything_but_an_unresponsive_keyring_without_any_key_file() {
         let invalid_short = "ab".repeat(16);
         let invalid_not_hex = "zz".repeat(32);
-        let cases: [(&str, config::KeyringRead, Option<&str>, &str); 6] = [
+        let cases: [(&str, config::KeyringRead, Option<&str>, &str); 7] = [
+            (
+                "keyring Absent e arquivo válido (a ordem das recusas)",
+                config::KeyringRead::Absent,
+                Some(KNOWN_PRIV_HEX),
+                CREATE_REFUSED_KEYRING_RESPONDED,
+            ),
             (
                 "keyring Absent, sem arquivo",
                 config::KeyringRead::Absent,
@@ -2780,6 +2792,47 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Revisão do #187: outro processo (o lock é só do processo) cria o
+    // `device.key` depois da decisão e antes da gravação. A chave dele tem de
+    // sobreviver e o comando recusa, em vez de substituí-la.
+    #[test]
+    fn create_in_file_does_not_replace_a_key_file_created_after_the_decision() {
+        let fx = DeviceKeyFixture::new("create-race");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        let path = fx.path();
+
+        let out = device_key_create_in_file_at_with(&fx.service, ACCOUNT, &path, || {
+            std::fs::write(&path, KNOWN_PRIV_HEX).unwrap();
+        });
+
+        assert_eq!(out, Err(CREATE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), KNOWN_PRIV_HEX);
+    }
+
+    // O prefixo que a UI procura (`isKeyringUnavailableError`) é o da mensagem
+    // real do backend: se alguém a mudar, este teste cai.
+    #[test]
+    fn the_keyring_unavailable_message_starts_with_the_text_the_ui_matches() {
+        assert!(
+            config::KEYRING_UNAVAILABLE_ERROR
+                .starts_with("keyring unavailable and no fallback file found"),
+            "a UI (deviceKeyError.ts) procura este prefixo"
+        );
+    }
+
+    // P109: o comando espera o lock da device key (prova de espera por tempo,
+    // camada extra; a posição exata do lock é a do teste do contador).
+    #[test]
+    fn create_in_file_waits_for_the_device_key_lock() {
+        let fx = DeviceKeyFixture::new("create-waits");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        let (service, path) = (fx.service.clone(), fx.path());
+        let out = assert_waits_for_device_key_lock("device_key_create_in_file_at_with", move || {
+            device_key_create_in_file_at_with(&service, ACCOUNT, &path, || {})
+        });
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
     }
 
     // P117 + lição do #177: o lock é da device key do começo ao fim, conferido

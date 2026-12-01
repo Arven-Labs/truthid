@@ -97,7 +97,13 @@ describe("DesktopDevice with the keyring unavailable", () => {
 
   it("does not offer it for an invalid key or for any other error", async () => {
     const wrong: string[] = [];
-    for (const message of ["device key must be 32 bytes, got 31", "keyring is locked", "boom"]) {
+    for (const message of [
+      "device key must be 32 bytes, got 31",
+      "keyring is locked",
+      "boom",
+      "keyring unavailable",
+      "device key reset refused: the OS keyring did not respond, so a valid key may still be stored there. Unlock the keyring and try again",
+    ]) {
       vi.mocked(invoke).mockRejectedValue(message);
       const { unmount } = render(<DesktopDevice onRegistered={vi.fn()} />);
       await screen.findByText(new RegExp(message));
@@ -107,6 +113,30 @@ describe("DesktopDevice with the keyring unavailable", () => {
       unmount();
     }
     expect(wrong).toEqual([]);
+  });
+
+  it("offers Try again, which loads the key again without creating one", async () => {
+    let calls = 0;
+    vi.mocked(invoke).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw KEYRING_UNAVAILABLE;
+      return NEW_ADDRESS;
+    });
+    render(<DesktopDevice onRegistered={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("0x11111111…111111")).toBeInTheDocument();
+    const commands = vi.mocked(invoke).mock.calls.map(([c]) => c);
+    expect(commands).toEqual(["get_or_create_device_key", "get_or_create_device_key"]);
+  });
+
+  it("does not offer Try again for an invalid key", async () => {
+    vi.mocked(invoke).mockRejectedValue("device key must be 32 bytes, got 31");
+    render(<DesktopDevice onRegistered={vi.fn()} />);
+
+    await screen.findByText(/device key must be 32 bytes, got 31/);
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("loads the key again after creating it and shows the new address", async () => {

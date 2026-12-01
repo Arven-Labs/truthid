@@ -73,6 +73,37 @@ pub(crate) fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), String> 
     write_file_atomic(path, data, true)
 }
 
+/// Como `write_secret_file`, mas NUNCA substitui um destino que já exista
+/// (P117, item 7): grava o temporário (0o600 na criação) e o publica com
+/// `hard_link`, que falha com `AlreadyExists` se o destino existir, inclusive
+/// um link simbólico. Com dois processos ou um arquivo criado entre a decisão
+/// e a gravação, a segunda gravação perde em vez de apagar a chave da primeira.
+/// O temporário é sempre apagado depois.
+pub(crate) fn write_secret_file_new(path: &Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = atomic_tmp_path(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        file.write_all(data).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::hard_link(&tmp, path).map_err(|e| e.to_string())
+    })();
+    drop(file);
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
 /// Nome do temporário de `write_file_atomic`: no mesmo diretório do destino
 /// (o `rename` só é atômico dentro do mesmo sistema de arquivos), oculto, com
 /// o pid, a hora e um contador, para duas gravações do mesmo caminho não
@@ -383,7 +414,7 @@ fn adapt_real_read(read: KeyringRead) -> KeyringRead {
     }
 }
 
-const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
+pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
 keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
 Service on Linux), install one";
 
@@ -933,6 +964,66 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"top-secret");
 
         std::fs::remove_file(&path).ok();
+    }
+
+    // --- write_secret_file_new (P117, item 7) ---
+
+    fn dir_entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_secret_file_new_creates_the_file_with_0600_and_leaves_no_tmp() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = atomic_test_dir("new-creates");
+        let path = dir.join("device.key");
+
+        let out = write_secret_file_new(&path, b"top-secret");
+
+        assert_eq!(out, Ok(()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"top-secret");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(dir_entries(&dir), vec!["device.key".to_string()]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_secret_file_new_never_replaces_an_existing_file() {
+        let dir = atomic_test_dir("new-exists");
+        let path = dir.join("device.key");
+        std::fs::write(&path, b"first").unwrap();
+
+        let out = write_secret_file_new(&path, b"second");
+
+        assert!(out.is_err(), "esperava Err, veio {out:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(dir_entries(&dir), vec!["device.key".to_string()], "sobrou temporário");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_secret_file_new_refuses_a_dangling_symlink_and_keeps_it() {
+        let dir = atomic_test_dir("new-symlink");
+        let path = dir.join("device.key");
+        std::os::unix::fs::symlink(dir.join("nowhere"), &path).unwrap();
+
+        let out = write_secret_file_new(&path, b"second");
+
+        assert!(out.is_err(), "esperava Err, veio {out:?}");
+        assert!(
+            std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink(),
+            "o link simbólico foi substituído"
+        );
+        assert!(!dir.join("nowhere").exists(), "o alvo do link foi criado");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // --- write_file_atomic (P113) ---

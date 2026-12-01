@@ -66,6 +66,42 @@ describe("DeviceKeyCreateInFile", () => {
     expect(onCreated).toHaveBeenCalledWith(NEW_ADDRESS);
   });
 
+  it("forgets the acknowledgement and the old error when the confirmation is cancelled and reopened", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      "device key creation refused: a device key file already exists",
+    );
+    render(<DeviceKeyCreateInFile onCreated={vi.fn()} />);
+
+    await openConfirmation();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Create key" }));
+    await screen.findByText(/Could not create the device key/);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await openConfirmation();
+
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Create key" })).toBeDisabled();
+    expect(screen.queryByText(/Could not create the device key/)).not.toBeInTheDocument();
+  });
+
+  it("shows the keyring-responded refusal as is, without saying the keyring is unavailable", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      "device key creation refused: the OS keyring responded, so use the normal flow",
+    );
+    render(<DeviceKeyCreateInFile onCreated={vi.fn()} />);
+
+    await openConfirmation();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+    expect(
+      await screen.findByText(
+        "Could not create the device key: device key creation refused: the OS keyring responded, so use the normal flow",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/not available/)).not.toBeInTheDocument();
+  });
+
   it("shows the backend refusal, does not report a creation, and lets the user try again", async () => {
     vi.mocked(invoke).mockRejectedValue(
       "device key creation refused: a device key file already exists",
