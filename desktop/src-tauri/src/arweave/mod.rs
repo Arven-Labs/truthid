@@ -744,8 +744,8 @@ fn arweave_generate_wallet_at_with(
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
     crate::read_arweave_wallet_at_with(service, account, path, || {}).map(|_| ())?;
-    let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
+    let (json, address) = generate()?;
     crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
     after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
