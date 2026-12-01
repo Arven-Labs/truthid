@@ -688,6 +688,7 @@ fn device_key_create_in_file_at_with(
     // `try_exists`: um erro de permissão no `stat` não vira "não existe".
     let file_exists = path.try_exists().map_err(|e| e.to_string())?;
     plan_device_key_create_in_file(&keyring, file_exists)?;
+    drop(_guard);
     after_read();
 
     let signing_key = SigningKey::random(&mut OsRng);
