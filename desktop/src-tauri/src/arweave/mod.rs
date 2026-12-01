@@ -837,7 +837,7 @@ pub(crate) const INVALID_BACKUP_JWK: &str =
 pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     wallet::parse_jwk(jwk_json)
         .map(|_| ())
-        .map_err(|_| INVALID_BACKUP_JWK.to_string())
+        .map_err(|e| e)
 }
 
 /// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).
