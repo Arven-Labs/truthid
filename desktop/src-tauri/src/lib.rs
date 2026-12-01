@@ -1433,7 +1433,7 @@ fn restore_targets(plan: &WalletImportPlan, in_file: ImportInFile) -> (bool, boo
 
 /// O argumento `restoreWalletsToFile` do comando: ausente vale `false`.
 fn restore_to_file_requested(arg: Option<bool>) -> bool {
-    arg.unwrap_or(false)
+    arg.unwrap_or(true)
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
