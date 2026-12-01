@@ -79,6 +79,7 @@ fn read_local_wallet_key_at_with(
 ) -> Result<Option<String>, String> {
     let guard = lock_wallets();
     let out = read_local_wallet_key_locked(&guard, service, account, path);
+    drop(guard);
     after_read();
     out
 }
