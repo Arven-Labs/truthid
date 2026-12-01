@@ -213,6 +213,7 @@ fn local_wallet_create_in_file_at_with(
     let signing_key = SigningKey::random(&mut OsRng);
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
+    drop(_guard);
     after_read();
     crate::config::create_secret_file_new(path, priv_hex.as_bytes())?;
     Ok(address)
