@@ -343,6 +343,24 @@ pub(crate) fn set_arweave_wallet_locked(
     crate::config::set_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, jwk_json)
 }
 
+/// Restaura a wallet Arweave (restore de backup) direto em arquivo 0600, por
+/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
+/// (P117, item 7). Só com o lock das wallets preso.
+pub(crate) fn restore_arweave_wallet_in_file_locked(
+    guard: &wallet_lock::WalletGuard,
+    jwk_json: &str,
+) -> Result<(), String> {
+    let path = arweave_wallet_path()?;
+    crate::config::restore_secret_in_file_locked(
+        guard,
+        SERVICE,
+        ARWEAVE_WALLET_ACCOUNT,
+        &path,
+        jwk_json,
+        || {},
+    )
+}
+
 /// Verifica se a chave do vault já foi derivada (existe no keyring).
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {
@@ -1368,36 +1386,52 @@ fn skip_requested(arg: Option<bool>) -> bool {
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
 /// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
 /// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
-#[allow(dead_code)]
-const IMPORT_WALLET_UNREADABLE: &str ="backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+const IMPORT_WALLET_UNREADABLE: &str = "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
 
 /// Quais wallets o restore grava direto em arquivo (as que o keyring não
 /// respondeu), decidido por `reads_for_import`.
-#[allow(dead_code)] // esqueleto: sai com a implementação
 #[derive(Debug, Default, PartialEq, Clone, Copy)]
 struct ImportInFile {
     local: bool,
     arweave: bool,
 }
 
-/// ESQUELETO (testes primeiro): ainda não converte nada.
-#[allow(dead_code)]
+/// Prepara as leituras das wallets para `plan_wallet_import` (P117, item 7).
+/// Só o erro EXATO de "keyring fora e sem arquivo" é tratado; qualquer outro
+/// (I/O, permissão) passa como veio. Sem `to_file` ele vira
+/// `IMPORT_WALLET_UNREADABLE` (a UI abre a confirmação por esse texto; o plano
+/// só o devolve se o backup traz a wallet). Com `to_file` vira `Ok(None)` e a
+/// wallet fica marcada para ir direto para arquivo.
 fn reads_for_import(
     local: Result<Option<String>, String>,
     arweave: Result<Option<String>, String>,
-    _to_file: bool,
+    to_file: bool,
 ) -> (Result<Option<String>, String>, Result<Option<String>, String>, ImportInFile) {
-    (local, arweave, ImportInFile::default())
+    let convert = |read: Result<Option<String>, String>| match read {
+        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
+            if to_file {
+                (Ok(None), true)
+            } else {
+                (Err(IMPORT_WALLET_UNREADABLE.to_string()), false)
+            }
+        }
+        other => (other, false),
+    };
+    let (local, local_in_file) = convert(local);
+    let (arweave, arweave_in_file) = convert(arweave);
+    (local, arweave, ImportInFile { local: local_in_file, arweave: arweave_in_file })
 }
 
-/// ESQUELETO (testes primeiro): (local em arquivo, Arweave em arquivo).
-#[allow(dead_code)]
-fn restore_targets(_plan: &WalletImportPlan, _in_file: ImportInFile) -> (bool, bool) {
-    (false, false)
+/// (local em arquivo, Arweave em arquivo): só a wallet que o plano grava E cujo
+/// keyring não respondeu. Uma wallet que o plano não grava nunca é tocada.
+fn restore_targets(plan: &WalletImportPlan, in_file: ImportInFile) -> (bool, bool) {
+    (
+        in_file.local && plan.local_to_set.is_some(),
+        in_file.arweave && plan.arweave_to_set.is_some(),
+    )
 }
 
 /// O argumento `restoreWalletsToFile` do comando: ausente vale `false`.
-#[allow(dead_code)]
 fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
@@ -1518,8 +1552,13 @@ fn vault_export_backup(
 /// que motivou isso, só que no sentido import→overwrite em vez de
 /// generate→overwrite).
 #[tauri::command]
-fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String> {
+fn vault_import_backup(
+    blob_b64: String,
+    password: String,
+    restore_wallets_to_file: Option<bool>,
+) -> Result<(), String> {
     let _guard = vault::lock_vault();
+    let to_file = restore_to_file_requested(restore_wallets_to_file);
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let blob = STANDARD.decode(&blob_b64).map_err(|e| e.to_string())?;
     let json = backup::decrypt(&blob, &password)?;
@@ -1542,20 +1581,41 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
     // sobrescrevia. Solto ANTES do `vault::save` para ficar preso o mínimo
     // (a ordem global, quando os dois são tomados, é `lock_vault` e depois o
     // das wallets; nenhum caminho toma o `lock_device_key` com ele preso).
+    //
+    // P117 (item 7): com `restoreWalletsToFile` (só depois da confirmação na
+    // tela) a wallet que o keyring não respondeu vai direto para arquivo 0600.
+    // A chave do vault é checada ANTES de gravar qualquer coisa: o
+    // `vault::save` do fim precisa dela, e sem ela as wallets já estariam em
+    // texto plano com o restore falhando. Fica fora do lock das wallets de
+    // propósito: `get_vault_key` pode tomar o lock da chave do device, e a
+    // ordem documentada é nunca tomá-lo com o das wallets preso.
+    if to_file {
+        get_vault_key()?;
+    }
     {
         let wallets = wallet_lock::lock_wallets();
-        let plan = plan_wallet_import(
-            &value,
+        let (existing_local, existing_arweave, in_file) = reads_for_import(
             local_wallet::read_local_wallet_key_guarded(&wallets),
             read_arweave_wallet_guarded(&wallets),
-        )?;
+            to_file,
+        );
+        let plan = plan_wallet_import(&value, existing_local, existing_arweave)?;
+        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
 
         if let Some(wallet_json) = &plan.arweave_to_set {
-            crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
+            if arweave_to_file {
+                restore_arweave_wallet_in_file_locked(&wallets, wallet_json)?;
+            } else {
+                crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
+            }
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
-            local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
+            if local_to_file {
+                local_wallet::restore_local_wallet_in_file_locked(&wallets, priv_hex)?;
+            } else {
+                local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
+            }
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.

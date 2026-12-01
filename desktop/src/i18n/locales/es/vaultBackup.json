@@ -23,5 +23,13 @@
     "confirm": "Exportar de todos modos",
     "cancel": "Cancelar",
     "exporting": "Exportando..."
+  },
+  "restoreInFile": {
+    "title": "¿Restaurar las wallets en archivos?",
+    "body": "El llavero del sistema no respondió, así que TruthID no puede guardar allí las wallets de este respaldo. Si tu llavero solo está bloqueado, desbloquéalo y restaura de nuevo en su lugar. De lo contrario, las claves de las wallets se escribirán en archivos de texto plano en tu carpeta de TruthID (legibles solo por ti, pero sin cifrar): la clave de la wallet local es dueña de tu cuenta, y la wallet de Arweave paga tus publicaciones en Arweave. Quien pueda leer esos archivos puede usarlas. Borrar un archivo después depende de ti, y si el llavero vuelve con otra clave, esta prevalece sobre el archivo.",
+    "ack": "Entiendo que las claves de las wallets se guardarán sin cifrar en archivos",
+    "confirm": "Restaurar de todos modos",
+    "cancel": "Cancelar",
+    "restoring": "Restaurando..."
   }
 }

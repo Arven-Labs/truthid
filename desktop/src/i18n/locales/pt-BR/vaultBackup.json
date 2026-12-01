@@ -23,5 +23,13 @@
     "confirm": "Exportar mesmo assim",
     "cancel": "Cancelar",
     "exporting": "Exportando..."
+  },
+  "restoreInFile": {
+    "title": "Restaurar as wallets em arquivos?",
+    "body": "O keyring do sistema não respondeu, então o TruthID não consegue guardar nele as wallets deste backup. Se o seu keyring está apenas bloqueado, desbloqueie e restaure de novo em vez disso. Caso contrário, as chaves das wallets serão gravadas em arquivos de texto simples na sua pasta do TruthID (legíveis só por você, mas sem criptografia): a chave da wallet local é dona da sua conta, e a wallet Arweave paga as suas publicações no Arweave. Quem puder ler esses arquivos pode usá-las. Apagar um arquivo depois fica por sua conta, e se o keyring voltar com outra chave, ela vale mais que o arquivo.",
+    "ack": "Entendo que as chaves das wallets ficarão sem criptografia em arquivos",
+    "confirm": "Restaurar mesmo assim",
+    "cancel": "Cancelar",
+    "restoring": "Restaurando..."
   }
 }

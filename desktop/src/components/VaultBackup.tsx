@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVaultBackup } from "../hooks/useVaultBackup";
 import { PartialBackupConfirm } from "./PartialBackupConfirm";
+import { RestoreWalletsConfirm } from "./RestoreWalletsConfirm";
 
 export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
   const { t } = useTranslation();
@@ -15,6 +16,9 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
     importState,
     importError,
     importBackup,
+    restorePending,
+    confirmRestoreToFile,
+    cancelRestoreToFile,
   } = useVaultBackup(onImported);
 
   const [exportPassword, setExportPassword] = useState("");
@@ -50,7 +54,20 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
     if (!window.confirm(t("vaultBackup.confirmOverwrite"))) {
       return;
     }
-    importBackup(importPassword).then(() => setImportPassword(""));
+    importBackup(importPassword).then((result) => {
+      // Com a confirmação pendente a senha ainda é necessária: não a apaga.
+      if (result !== "pending") setImportPassword("");
+    });
+  }
+
+  async function handleConfirmRestore() {
+    await confirmRestoreToFile(importPassword);
+    setImportPassword("");
+  }
+
+  function handleCancelRestore() {
+    cancelRestoreToFile();
+    setImportPassword("");
   }
 
   return (
@@ -112,9 +129,17 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={importPassword}
             onChange={(e) => setImportPassword(e.target.value)}
+            disabled={restorePending}
           />
         </div>
         {importError && <p className="error-text">{importError}</p>}
+        {restorePending && (
+          <RestoreWalletsConfirm
+            onConfirm={handleConfirmRestore}
+            onCancel={handleCancelRestore}
+            busy={importState === "importing"}
+          />
+        )}
         {importState === "done" && <p className="muted">{t("vaultBackup.backupImported")}</p>}
         <div className="actions-row">
           <button

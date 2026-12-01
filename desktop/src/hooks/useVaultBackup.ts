@@ -4,7 +4,10 @@ import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import { bytesToBase64, base64ToBytes } from "../utils/base64";
 import { describeSystemError } from "../utils/systemErrors";
-import { isArweaveExportUnreadableError } from "../utils/deviceKeyError";
+import {
+  isArweaveExportUnreadableError,
+  isRestoreWalletUnreadableError,
+} from "../utils/deviceKeyError";
 
 // Export/import de um backup criptografado do vault inteiro (senhas, TOTP,
 // passkeys, perfis, permissões de device), item 4 do roadmap pós-Fase 14.
@@ -27,6 +30,9 @@ export function useVaultBackup(onImported?: () => void) {
   const pendingPathRef = useRef<string | null>(null);
   const [importState, setImportState] = useState<"idle" | "importing" | "done" | "error">("idle");
   const [importError, setImportError] = useState<string | null>(null);
+  // Confirmação do restore em arquivo pendente e o arquivo já lido (P117).
+  const [restorePending, setRestorePending] = useState(false);
+  const pendingBlobRef = useRef<string | null>(null);
 
   // Grava o backup em `path`. Com `skipUnreadableWallets` o backend exporta sem
   // as wallets que o keyring não respondeu (só depois da confirmação).
@@ -98,8 +104,45 @@ export function useVaultBackup(onImported?: () => void) {
     setPartialPending(false);
   }
 
+  // Chama o restore. Com `restoreWalletsToFile` o backend grava em arquivo as
+  // wallets que o keyring não respondeu (só depois da confirmação). A recusa de
+  // texto próprio (só no 1º envio) deixa a confirmação pendente, sem mostrar erro:
+  // a pergunta já é a mensagem.
+  async function restore(
+    blobB64: string,
+    password: string,
+    restoreWalletsToFile: boolean,
+  ): Promise<ImportResult> {
+    try {
+      const args = restoreWalletsToFile
+        ? { blobB64, password, restoreWalletsToFile: true }
+        : { blobB64, password };
+      await invoke("vault_import_backup", args);
+      pendingBlobRef.current = null;
+      setRestorePending(false);
+      setImportState("done");
+      onImported?.();
+      return "done";
+    } catch (e) {
+      const raw = String(e);
+      if (!restoreWalletsToFile && isRestoreWalletUnreadableError(raw)) {
+        pendingBlobRef.current = blobB64;
+        setRestorePending(true);
+        setImportState("idle");
+        return "pending";
+      }
+      pendingBlobRef.current = null;
+      setRestorePending(false);
+      setImportError(describeSystemError(raw));
+      setImportState("error");
+      return "error";
+    }
+  }
+
   async function importBackup(password: string): Promise<ImportResult> {
     setImportError(null);
+    pendingBlobRef.current = null;
+    setRestorePending(false);
     setImportState("importing");
     try {
       const path = await open({
@@ -111,10 +154,7 @@ export function useVaultBackup(onImported?: () => void) {
         return "cancelled";
       }
       const bytes = await readFile(path);
-      await invoke("vault_import_backup", { blobB64: bytesToBase64(bytes), password });
-      setImportState("done");
-      onImported?.();
-      return "done";
+      return await restore(bytesToBase64(bytes), password, false);
     } catch (e) {
       setImportError(describeSystemError(String(e)));
       setImportState("error");
@@ -122,12 +162,22 @@ export function useVaultBackup(onImported?: () => void) {
     }
   }
 
-  // ESQUELETO (testes primeiro): a confirmação do restore ainda não existe.
-  const restorePending = false;
-  async function confirmRestoreToFile(_password: string): Promise<ImportResult> {
-    return "error";
+  // Confirmação do restore em arquivo: reaproveita o arquivo já lido (não
+  // pergunta de novo) e pede ao backend que grave em arquivo as wallets que o
+  // keyring não respondeu.
+  async function confirmRestoreToFile(password: string): Promise<ImportResult> {
+    const blobB64 = pendingBlobRef.current;
+    // Só vale com a confirmação pendente: uma chamada "do nada" não restaura.
+    if (!restorePending || !blobB64) return "error";
+    setImportError(null);
+    setImportState("importing");
+    return restore(blobB64, password, true);
   }
-  function cancelRestoreToFile() {}
+
+  function cancelRestoreToFile() {
+    pendingBlobRef.current = null;
+    setRestorePending(false);
+  }
 
   return {
     exportState,

@@ -31,8 +31,8 @@ export function isArweaveExportUnreadableError(message: string): boolean {
 // wallet que o backup traz não pôde ser restaurada porque o keyring não
 // respondeu e não há arquivo. Só ela abre "restaurar as wallets em arquivo"
 // (P117, item 7).
-//
-// ESQUELETO (testes primeiro): ainda não reconhece nada.
-export function isRestoreWalletUnreadableError(_message: string): boolean {
-  return false;
+const RESTORE_WALLET_UNREADABLE = /a wallet in this backup could not be restored/;
+
+export function isRestoreWalletUnreadableError(message: string): boolean {
+  return RESTORE_WALLET_UNREADABLE.test(message);
 }

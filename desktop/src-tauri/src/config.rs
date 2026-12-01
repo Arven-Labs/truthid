@@ -488,21 +488,23 @@ pub(crate) fn create_secret_file_new(path: &Path, data: &[u8]) -> Result<(), Str
 /// preso (`&WalletGuard` é a prova). Decide de novo sob o lock (keyring sem
 /// responder e sem nenhum arquivo) e grava SEM substituir. `after_check` é a
 /// costura de teste, entre a decisão e a gravação; em produção é `|| {}`.
-///
-/// ESQUELETO (testes primeiro): ainda não grava.
-#[allow(dead_code)]
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file` (que tentaria o keyring
+/// antes: num keyring só bloqueado ele poderia aceitar e trocar uma chave que a
+/// leitura não conseguiu ver).
 pub(crate) fn restore_secret_in_file_locked(
     _guard: &crate::wallet_lock::WalletGuard,
-    _service: &str,
-    _account: &str,
-    _path: &Path,
-    _data: &str,
-    _after_check: impl FnOnce(),
+    service: &str,
+    account: &str,
+    path: &Path,
+    data: &str,
+    after_check: impl FnOnce(),
 ) -> Result<(), String> {
-    Err("not implemented".to_string())
+    check_create_in_file(service, account, path)?;
+    after_check();
+    create_secret_file_new(path, data.as_bytes())
 }
 
-pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str ="keyring unavailable and no fallback file found: the OS \
+pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
 keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
 Service on Linux), install one";
 

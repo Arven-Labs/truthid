@@ -92,6 +92,24 @@ pub(crate) fn set_local_wallet_key_hex_locked(
     crate::config::set_keyring_or_file(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, hex)
 }
 
+/// Restaura a wallet local (restore de backup) direto em arquivo 0600, por
+/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
+/// (P117, item 7). Só com o lock das wallets preso.
+pub(crate) fn restore_local_wallet_in_file_locked(
+    guard: &WalletGuard,
+    hex: &str,
+) -> Result<(), String> {
+    let path = local_wallet_key_path()?;
+    crate::config::restore_secret_in_file_locked(
+        guard,
+        crate::SERVICE,
+        LOCAL_WALLET_ACCOUNT,
+        &path,
+        hex,
+        || {},
+    )
+}
+
 /// Deriva o endereço Ethereum a partir de uma chave privada hex — mesma
 /// lógica já usada em `get_or_create_device_key` (`lib.rs`): keccak256 da
 /// chave pública não comprimida (sem o prefixo `0x04`), últimos 20 bytes.
