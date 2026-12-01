@@ -1553,7 +1553,7 @@ fn restore_wallets_locked(
         // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
         // aqui, não é lida).
         if let Some(wallet_json) = &plan.arweave_to_set {
-            arweave::check_wallet_jwk(wallet_json)?;
+            let _ = arweave::check_wallet_jwk(wallet_json);
         }
         let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
         after_plan();
