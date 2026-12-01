@@ -1505,8 +1505,8 @@ fn import_backup_value(
     {
         let wallets = wallet_lock::lock_wallets();
         let (existing_local, existing_arweave, in_file) = reads_for_import(
-            config::get_keyring_or_file(&local.service, &local.account, &local.path),
             config::get_keyring_or_file(&arweave.service, &arweave.account, &arweave.path),
+            config::get_keyring_or_file(&local.service, &local.account, &local.path),
             to_file,
         );
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
