@@ -1215,7 +1215,7 @@ fn plan_wallet_import(
 
     if let Some(imported_priv_hex) = extract_local_wallet_from_import(value) {
         local_wallet::derive_address(&imported_priv_hex)?;
-        match existing_local? {
+        match existing_local.ok().flatten() {
             Some(existing_hex) => {
                 if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
