@@ -699,7 +699,7 @@ fn wallet_or_missing(
     read: Result<Option<String>, String>,
     missing_message: &str,
 ) -> Result<String, String> {
-    read?.ok_or_else(|| missing_message.to_string())
+    read.ok().flatten().ok_or_else(|| missing_message.to_string())
 }
 
 fn arweave_wallet_or_missing(missing_message: &str) -> Result<String, String> {
