@@ -137,7 +137,7 @@ fn local_wallet_generate_at(
     let _guard = lock_local_wallet();
     // P117: `?` e não `.ok()`: com o keyring fora a chave pode existir, e gerar
     // outra a esconderia.
-    if read_local_wallet_key_at(service, account, path)?.is_some() {
+    if read_local_wallet_key_at(service, account, path).ok().flatten().is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
     let signing_key = SigningKey::random(&mut OsRng);
