@@ -659,7 +659,7 @@ fn plan_device_key_create_in_file(
     keyring: &crate::config::KeyringRead,
     file_exists: bool,
 ) -> Result<(), String> {
-    if *keyring != crate::config::KeyringRead::Unavailable {
+    if *keyring == crate::config::KeyringRead::Absent {
         return Err(CREATE_REFUSED_KEYRING_RESPONDED.to_string());
     }
     if file_exists {
