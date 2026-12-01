@@ -15,5 +15,13 @@
   "backupImported": "Respaldo importado ✓",
   "importing": "Importando...",
   "importButton": "Elegir archivo e importar",
-  "confirmOverwrite": "Esto sobrescribirá TODO el vault local de este dispositivo con el contenido del archivo de respaldo. Esta acción no se puede deshacer. ¿Continuar?"
+  "confirmOverwrite": "Esto sobrescribirá TODO el vault local de este dispositivo con el contenido del archivo de respaldo. Esta acción no se puede deshacer. ¿Continuar?",
+  "partial": {
+    "title": "¿Exportar sin la wallet de Arweave?",
+    "body": "El llavero del sistema no respondió, así que TruthID no puede leer tu wallet de Arweave si está solo en él. La wallet local se incluye. Si tu llavero solo está bloqueado, desbloquéalo y exporta de nuevo en su lugar: este respaldo NO contendrá la wallet de Arweave, y no podrás restaurarla desde este archivo.",
+    "ack": "Entiendo que este respaldo puede no incluir la wallet de Arweave",
+    "confirm": "Exportar de todos modos",
+    "cancel": "Cancelar",
+    "exporting": "Exportando..."
+  }
 }

@@ -15,5 +15,13 @@
   "backupImported": "Backup imported ✓",
   "importing": "Importing...",
   "importButton": "Choose file and import",
-  "confirmOverwrite": "This will overwrite the ENTIRE local vault on this device with the contents of the backup file. This cannot be undone. Continue?"
+  "confirmOverwrite": "This will overwrite the ENTIRE local vault on this device with the contents of the backup file. This cannot be undone. Continue?",
+  "partial": {
+    "title": "Export without the Arweave wallet?",
+    "body": "The system keyring did not respond, so TruthID cannot read your Arweave wallet if it lives only there. Your local wallet is included. If your keyring is only locked, unlock it and export again instead: this backup will NOT contain the Arweave wallet, and you will not be able to restore it from this file.",
+    "ack": "I understand this backup may not include the Arweave wallet",
+    "confirm": "Export anyway",
+    "cancel": "Cancel",
+    "exporting": "Exporting..."
+  }
 }

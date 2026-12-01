@@ -16,3 +16,13 @@ const KEYRING_UNAVAILABLE = /keyring unavailable and no fallback file found/;
 export function isKeyringUnavailableError(message: string): boolean {
   return KEYRING_UNAVAILABLE.test(message);
 }
+
+// Recusa do `vault_export_backup` (Rust, `EXPORT_ARWEAVE_UNREADABLE`) quando a
+// wallet Arweave não pôde ser lida porque o keyring não respondeu. Só ela abre o
+// export parcial (P117): o erro de keyring do cofre ou da wallet local tem outro
+// texto, e ali o export parcial não resolveria.
+const EXPORT_ARWEAVE_UNREADABLE = /the Arweave wallet could not be read/;
+
+export function isArweaveExportUnreadableError(message: string): boolean {
+  return EXPORT_ARWEAVE_UNREADABLE.test(message);
+}
