@@ -1434,7 +1434,7 @@ fn real_wallet_slots() -> Result<RealSlots, String> {
         },
         arweave: WalletSlot {
             service: SERVICE.to_string(),
-            account: ARWEAVE_WALLET_ACCOUNT.to_string(),
+            account: local_wallet::LOCAL_WALLET_ACCOUNT.to_string(),
             path: arweave_wallet_path()?,
         },
     })
