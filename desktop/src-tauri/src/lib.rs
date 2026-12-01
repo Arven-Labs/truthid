@@ -54,7 +54,7 @@ pub(crate) fn get_device_key_hex() -> Result<String, String> {
     get_or_create_device_key_hex_at(SERVICE, ACCOUNT, &path)
 }
 
-// Mesmo padrão de LOCAL_WALLET_MUTEX/lock_local_wallet (`local_wallet.rs`) e
+// Mesmo padrão de WALLET_MUTEX/lock_wallets (`wallet_lock.rs`) e
 // VAULT_MUTEX/lock_vault (`vault.rs`). Serializa toda leitura da chave do
 // device (P109): `config::get_keyring_or_file` MIGRA o `device.key` para o
 // keyring e apaga o arquivo; uma leitura que migra enquanto outra já viu "sem
@@ -257,10 +257,21 @@ pub(crate) fn get_arweave_wallet() -> Result<String, String> {
 /// inclui o keyring que não respondeu.
 pub(crate) fn read_arweave_wallet() -> Result<Option<String>, String> {
     let path = arweave_wallet_path()?;
-    read_arweave_wallet_at(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path)
+    read_arweave_wallet_at_with(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, || {})
 }
 
-pub(crate) fn read_arweave_wallet_at(
+/// Leitura para quem JÁ segura o lock das wallets (import e export de backup):
+/// o `&WalletGuard` é a prova, e o lock não é tomado de novo (o `Mutex` não é
+/// reentrante).
+pub(crate) fn read_arweave_wallet_guarded(
+    guard: &wallet_lock::WalletGuard,
+) -> Result<Option<String>, String> {
+    let path = arweave_wallet_path()?;
+    read_arweave_wallet_locked(guard, SERVICE, ARWEAVE_WALLET_ACCOUNT, &path)
+}
+
+pub(crate) fn read_arweave_wallet_locked(
+    _guard: &wallet_lock::WalletGuard,
     service: &str,
     account: &str,
     path: &std::path::Path,
@@ -268,32 +279,39 @@ pub(crate) fn read_arweave_wallet_at(
     crate::config::get_keyring_or_file(service, account, path)
 }
 
-/// Miolo de leitura com o gancho `after_read`, que roda depois da leitura e
-/// antes de soltar o lock das wallets: costura para um teste observar o lock
-/// por dentro. Em produção é `|| {}`. (Esqueleto: ainda sem o lock.)
+/// Lê com o lock das wallets preso (a leitura migra o arquivo para o keyring e
+/// o apaga, P117). `after_read` roda depois da leitura e antes de soltar o
+/// lock: costura para um teste observá-lo por dentro. Em produção é `|| {}`.
 pub(crate) fn read_arweave_wallet_at_with(
     service: &str,
     account: &str,
     path: &std::path::Path,
     after_read: impl FnOnce(),
 ) -> Result<Option<String>, String> {
-    let out = read_arweave_wallet_at(service, account, path);
+    let guard = wallet_lock::lock_wallets();
+    let out = read_arweave_wallet_locked(&guard, service, account, path);
     after_read();
     out
 }
 
 /// Gerar ou importar uma wallet Arweave grava por cima da que está no
 /// keyring; com o keyring fora a gravação cai em arquivo e a wallet
-/// existente (que paga as publicações) fica escondida. Recusa nesse caso.
-pub(crate) fn ensure_arweave_wallet_readable_at(
+/// existente (que paga as publicações) fica escondida. Recusa nesse caso. Só
+/// com o lock das wallets preso: a checagem e a gravação ficam sob o mesmo lock.
+pub(crate) fn ensure_arweave_wallet_readable_locked(
+    guard: &wallet_lock::WalletGuard,
     service: &str,
     account: &str,
     path: &std::path::Path,
 ) -> Result<(), String> {
-    read_arweave_wallet_at(service, account, path).map(|_| ())
+    read_arweave_wallet_locked(guard, service, account, path).map(|_| ())
 }
 
-pub(crate) fn set_arweave_wallet(jwk_json: &str) -> Result<(), String> {
+/// Grava a wallet Arweave (import de backup). Só com o lock das wallets preso.
+pub(crate) fn set_arweave_wallet_locked(
+    _guard: &wallet_lock::WalletGuard,
+    jwk_json: &str,
+) -> Result<(), String> {
     let path = arweave_wallet_path()?;
     crate::config::set_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, jwk_json)
 }
@@ -1301,11 +1319,16 @@ fn vault_export_backup(password: String) -> Result<String, String> {
     // já tem, além da cifra por senha do backup em si.
     let for_export = vault::vault_with_encrypted_card_fields(&v)?;
     let value = serde_json::to_value(&for_export).map_err(|e| e.to_string())?;
-    let value = splice_wallets_into_export(
-        value,
-        local_wallet::read_local_wallet_key(),
-        read_arweave_wallet(),
-    )?;
+    // P117: as duas leituras com o lock das wallets preso, para um generate ou
+    // uma migração no meio não mostrar uma wallet e esconder a outra.
+    let (local, arweave) = {
+        let wallets = wallet_lock::lock_wallets();
+        (
+            local_wallet::read_local_wallet_key_guarded(&wallets),
+            read_arweave_wallet_guarded(&wallets),
+        )
+    };
+    let value = splice_wallets_into_export(value, local, arweave)?;
     let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let blob = backup::encrypt(&json, &password)?;
     Ok(STANDARD.encode(blob))
@@ -1341,22 +1364,30 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
     // `derive_address` retorna `Err` de forma limpa).
     // (P117: a decisão está em `plan_wallet_import`, que trata o keyring fora
     // como erro e não como "wallet ausente".)
-    let plan = plan_wallet_import(
-        &value,
-        local_wallet::read_local_wallet_key(),
-        read_arweave_wallet(),
-    )?;
+    //
+    // P117: o lock das wallets vale da leitura (que decide) até a gravação:
+    // sem ele um `local_wallet_generate` podia rodar no meio e o import o
+    // sobrescrevia. Solto ANTES do `vault::save` (que pode tomar o lock da
+    // device key): a ordem global é `lock_vault` e depois o das wallets.
+    {
+        let wallets = wallet_lock::lock_wallets();
+        let plan = plan_wallet_import(
+            &value,
+            local_wallet::read_local_wallet_key_guarded(&wallets),
+            read_arweave_wallet_guarded(&wallets),
+        )?;
 
-    if let Some(wallet_json) = &plan.arweave_to_set {
-        crate::set_arweave_wallet(wallet_json)?;
-    }
+        if let Some(wallet_json) = &plan.arweave_to_set {
+            crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
+        }
 
-    if let Some(priv_hex) = &plan.local_to_set {
-        local_wallet::set_local_wallet_key_hex(priv_hex)?;
-        // Importar um backup já prova que existe cópia em outro lugar —
-        // não reexibir o gate de backup obrigatório depois de uma
-        // restauração.
-        local_wallet::mark_backup_confirmed()?;
+        if let Some(priv_hex) = &plan.local_to_set {
+            local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
+            // Importar um backup já prova que existe cópia em outro lugar —
+            // não reexibir o gate de backup obrigatório depois de uma
+            // restauração.
+            local_wallet::mark_backup_confirmed()?;
+        }
     }
 
     let mut imported: vault::Vault = serde_json::from_value(value)

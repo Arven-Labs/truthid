@@ -1,7 +1,7 @@
 use k256::ecdsa::{RecoveryId, Signature, SigningKey};
 use rand::rngs::OsRng;
+use crate::wallet_lock::{lock_wallets, WalletGuard};
 use sha3::{Digest, Keccak256};
-use std::sync::Mutex;
 
 /// Wallet local embutida (P78, pedaço 1) — permite criar uma identidade
 /// TruthID sem Ledger/Trezor/WalletConnect: gera e guarda uma chave
@@ -13,17 +13,11 @@ use std::sync::Mutex;
 /// HID/USB — não há hardware, a chave privada é local.
 const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
 
-// Mesmo padrão de VAULT_MUTEX/lock_vault (vault.rs) — fecha a corrida de
-// duplo-clique em `local_wallet_generate`: duas chamadas concorrentes
-// podiam ambas passar no check-then-act e gerar chaves diferentes, a
-// última escrita vencendo silenciosamente (achado real, P84 #6).
-static LOCAL_WALLET_MUTEX: Mutex<()> = Mutex::new(());
-
-fn lock_local_wallet() -> std::sync::MutexGuard<'static, ()> {
-    LOCAL_WALLET_MUTEX
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+// O lock das wallets (`crate::wallet_lock`, P117) cobre toda leitura e todo
+// "ler, decidir, gravar" da wallet local e da Arweave. Antes só o generate
+// tinha um lock próprio (`LOCAL_WALLET_MUTEX`, achado real P84 #6: duplo
+// clique gerava duas chaves); as leituras, que migram o arquivo para o keyring
+// e o apagam, ficavam de fora.
 
 fn local_wallet_key_path() -> Result<std::path::PathBuf, String> {
     crate::config::truthid_file_path("local_wallet.key")
@@ -51,10 +45,21 @@ pub(crate) fn get_local_wallet_key_hex() -> Result<String, String> {
 /// (gerar, importar, exportar) usa esta, não `get_local_wallet_key_hex().is_ok()`.
 pub(crate) fn read_local_wallet_key() -> Result<Option<String>, String> {
     let path = local_wallet_key_path()?;
-    read_local_wallet_key_at(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
+    read_local_wallet_key_at_with(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, || {})
 }
 
-fn read_local_wallet_key_at(
+/// Leitura para quem JÁ segura o lock das wallets (import e export de backup):
+/// o `&WalletGuard` é a prova, e o lock não é tomado de novo (o `Mutex` não é
+/// reentrante).
+pub(crate) fn read_local_wallet_key_guarded(
+    guard: &WalletGuard,
+) -> Result<Option<String>, String> {
+    let path = local_wallet_key_path()?;
+    read_local_wallet_key_locked(guard, crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
+}
+
+fn read_local_wallet_key_locked(
+    _guard: &WalletGuard,
     service: &str,
     account: &str,
     path: &std::path::Path,
@@ -62,22 +67,26 @@ fn read_local_wallet_key_at(
     crate::config::get_keyring_or_file(service, account, path)
 }
 
-/// Miolo de leitura com o gancho `after_read`, que roda depois da leitura e
+/// Lê com o lock das wallets preso. `after_read` roda depois da leitura e
 /// antes de soltar o lock: é a costura que deixa um teste observar o lock por
-/// dentro, sem depender de tempo. Em produção é `|| {}`. (Esqueleto: ainda sem
-/// o lock.)
+/// dentro, sem depender de tempo. Em produção é `|| {}`.
 fn read_local_wallet_key_at_with(
     service: &str,
     account: &str,
     path: &std::path::Path,
     after_read: impl FnOnce(),
 ) -> Result<Option<String>, String> {
-    let out = read_local_wallet_key_at(service, account, path);
+    let guard = lock_wallets();
+    let out = read_local_wallet_key_locked(&guard, service, account, path);
     after_read();
     out
 }
 
-pub(crate) fn set_local_wallet_key_hex(hex: &str) -> Result<(), String> {
+/// Grava a wallet local (import de backup). Só com o lock das wallets preso.
+pub(crate) fn set_local_wallet_key_hex_locked(
+    _guard: &WalletGuard,
+    hex: &str,
+) -> Result<(), String> {
     let path = local_wallet_key_path()?;
     crate::config::set_keyring_or_file(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, hex)
 }
@@ -161,10 +170,10 @@ fn local_wallet_generate_at_with(
     path: &std::path::Path,
     after_read: impl FnOnce(),
 ) -> Result<String, String> {
-    let _guard = lock_local_wallet();
+    let guard = lock_wallets();
     // P117: `?` e não `.ok()`: com o keyring fora a chave pode existir, e gerar
     // outra a esconderia.
-    if read_local_wallet_key_at(service, account, path)?.is_some() {
+    if read_local_wallet_key_locked(&guard, service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
     after_read();

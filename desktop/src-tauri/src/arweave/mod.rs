@@ -722,15 +722,15 @@ fn arweave_generate_wallet_at(
 
 /// Miolo de `arweave_generate_wallet_at`. `after_check` roda depois da checagem
 /// de leitura e antes de gerar e gravar, ainda com o lock das wallets preso:
-/// costura para um teste observá-lo. Em produção é `|| {}`. (Esqueleto: ainda
-/// sem o lock.)
+/// costura para um teste observá-lo. Em produção é `|| {}`.
 fn arweave_generate_wallet_at_with(
     service: &str,
     account: &str,
     path: &std::path::Path,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    let guard = crate::wallet_lock::lock_wallets();
+    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
     after_check();
     let jwk = wallet::generate_jwk()?;
     let address = wallet::wallet_address(&jwk)?;
@@ -762,7 +762,8 @@ fn arweave_import_wallet_at_with(
     jwk_json: &str,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    let guard = crate::wallet_lock::lock_wallets();
+    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
     after_check();
     let jwk = wallet::parse_jwk(jwk_json)?;
     let address = wallet::wallet_address(&jwk)?;
