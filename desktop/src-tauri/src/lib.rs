@@ -1517,7 +1517,7 @@ fn import_backup_value(
         // chave do vault. Checada AQUI, com o lock das wallets já solto (a ordem
         // é nunca tomar o da chave do device com ele preso); se falta, o erro do
         // cofre vem no lugar da confirmação.
-        Err(e) if e == IMPORT_WALLET_UNREADABLE => {
+        Err(e) if e == IMPORT_WALLET_UNREADABLE || !e.is_empty() => {
             vault_ready()?;
             return Err(e);
         }
