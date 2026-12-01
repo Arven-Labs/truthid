@@ -190,20 +190,32 @@ fn local_wallet_generate_at_with(
 
 /// Gera a wallet local em arquivo (0600), por escolha explícita da pessoa,
 /// quando o keyring não responde e não existe nenhum arquivo (P117, item 7).
-/// ESQUELETO: ainda não faz nada.
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file` (que tentaria o keyring
+/// antes: num keyring só bloqueado ele poderia aceitar e trocar a chave dona da
+/// conta sem a pessoa ter escolhido o arquivo).
 #[tauri::command]
 pub fn local_wallet_create_in_file() -> Result<String, String> {
     let path = local_wallet_key_path()?;
     local_wallet_create_in_file_at_with(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, || {})
 }
 
+/// Miolo de `local_wallet_create_in_file`. Segura o lock das wallets da decisão
+/// à gravação. `after_read` roda depois da decisão e da geração, colado na
+/// gravação, com o lock preso: costura de teste; em produção é `|| {}`.
 fn local_wallet_create_in_file_at_with(
-    _service: &str,
-    _account: &str,
-    _path: &std::path::Path,
-    _after_read: impl FnOnce(),
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
 ) -> Result<String, String> {
-    Err("not implemented".to_string())
+    let _guard = lock_wallets();
+    crate::config::check_create_in_file(service, account, path)?;
+    let signing_key = SigningKey::random(&mut OsRng);
+    let priv_hex = hex::encode(signing_key.to_bytes());
+    let address = derive_address(&priv_hex)?;
+    after_read();
+    crate::config::create_secret_file_new(path, priv_hex.as_bytes())?;
+    Ok(address)
 }
 
 #[tauri::command]

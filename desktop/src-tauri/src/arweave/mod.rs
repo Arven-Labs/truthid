@@ -722,7 +722,7 @@ fn arweave_generate_wallet_at(
 
 /// Gera a wallet Arweave em arquivo (0600), por escolha explícita da pessoa,
 /// quando o keyring não responde e não existe nenhum arquivo (P117, item 7).
-/// ESQUELETO: ainda não faz nada.
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file`.
 #[tauri::command]
 pub fn arweave_create_wallet_in_file() -> Result<String, String> {
     let path = crate::arweave_wallet_path()?;
@@ -735,14 +735,29 @@ pub fn arweave_create_wallet_in_file() -> Result<String, String> {
     )
 }
 
+/// Miolo de `arweave_create_wallet_in_file`, em três fases como o generate: (1)
+/// sob o lock, recusa cedo (antes de gerar, que leva segundos); (2) gera FORA do
+/// lock (não trava assinaturas nem publicações); (3) sob o lock outra vez,
+/// decide de novo (outro processo pode ter criado o arquivo no intervalo) e grava
+/// sem substituir. `generate` e `after_check` são costuras de teste: em produção
+/// são `generate_wallet_json` e `|| {}`.
 fn arweave_create_wallet_in_file_at_with(
-    _service: &str,
-    _account: &str,
-    _path: &std::path::Path,
-    _generate: impl FnOnce() -> Result<(String, String), String>,
-    _after_check: impl FnOnce(),
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    generate: impl FnOnce() -> Result<(String, String), String>,
+    after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    Err("not implemented".to_string())
+    {
+        let _guard = crate::wallet_lock::lock_wallets();
+        crate::config::check_create_in_file(service, account, path)?;
+    }
+    let (json, address) = generate()?;
+    let _guard = crate::wallet_lock::lock_wallets();
+    crate::config::check_create_in_file(service, account, path)?;
+    after_check();
+    crate::config::create_secret_file_new(path, json.as_bytes())?;
+    Ok(address)
 }
 
 /// Gera um JWK novo e devolve `(json, endereço)`. Lento (segundos, RSA-4096):

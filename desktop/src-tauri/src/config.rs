@@ -415,14 +415,52 @@ fn adapt_real_read(read: KeyringRead) -> KeyringRead {
 }
 
 /// Recusas fixas da saída "criar a chave em arquivo" das wallets (P117, item
-/// 7); testes e UI as comparam por igualdade. ESQUELETO: ainda não usadas
-/// fora de teste.
-#[allow(dead_code)]
+/// 7); testes e UI as comparam por igualdade.
 pub(crate) const CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED: &str =
     "key creation in a file refused: the OS keyring responded, so use the normal flow";
-#[allow(dead_code)]
 pub(crate) const CREATE_IN_FILE_REFUSED_FILE_EXISTS: &str =
     "key creation in a file refused: a key file already exists";
+
+/// Decide se uma chave pode ser criada em arquivo (P117, item 7). Função pura.
+/// Só vale com o keyring SEM responder (`Unavailable`) e sem nenhum arquivo
+/// (válido, inválido ou vazio): com o keyring respondendo o caminho é o normal,
+/// e com arquivo criar por cima o destruiria.
+fn plan_create_in_file(keyring: &KeyringRead, file_exists: bool) -> Result<(), String> {
+    if *keyring != KeyringRead::Unavailable {
+        return Err(CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED.to_string());
+    }
+    if file_exists {
+        return Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string());
+    }
+    Ok(())
+}
+
+/// Lê o keyring e o arquivo e aplica `plan_create_in_file`. O chamador segura o
+/// lock da wallet. `try_exists`: um erro de permissão no `stat` não vira "não
+/// existe".
+pub(crate) fn check_create_in_file(
+    service: &str,
+    account: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let keyring = read_keyring(service, account);
+    let file_exists = path.try_exists().map_err(|e| e.to_string())?;
+    plan_create_in_file(&keyring, file_exists)
+}
+
+/// Grava a chave nova SEM substituir um arquivo que já exista (o lock só vale
+/// dentro do processo: outro processo pode ter criado o arquivo depois da
+/// decisão). Se a gravação falha e o arquivo existe, a recusa é a de "arquivo
+/// existe".
+pub(crate) fn create_secret_file_new(path: &Path, data: &[u8]) -> Result<(), String> {
+    write_secret_file_new(path, data).map_err(|e| {
+        if path.exists() {
+            CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()
+        } else {
+            e
+        }
+    })
+}
 
 pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
 keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
