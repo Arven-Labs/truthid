@@ -85,7 +85,7 @@ export function ArweaveDashboard() {
       }
       loadHistory(addr);
     } catch (e) {
-      setError(describeSystemError(String(e)));
+      setError(String(e));
     } finally {
       setGenerating(false);
     }
