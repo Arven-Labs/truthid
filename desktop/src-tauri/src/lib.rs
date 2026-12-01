@@ -334,33 +334,6 @@ pub(crate) fn ensure_arweave_wallet_readable_locked(
     read_arweave_wallet_locked(guard, service, account, path).map(|_| ())
 }
 
-/// Grava a wallet Arweave (import de backup). Só com o lock das wallets preso.
-pub(crate) fn set_arweave_wallet_locked(
-    _guard: &wallet_lock::WalletGuard,
-    jwk_json: &str,
-) -> Result<(), String> {
-    let path = arweave_wallet_path()?;
-    crate::config::set_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, jwk_json)
-}
-
-/// Restaura a wallet Arweave (restore de backup) direto em arquivo 0600, por
-/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
-/// (P117, item 7). Só com o lock das wallets preso.
-pub(crate) fn restore_arweave_wallet_in_file_locked(
-    guard: &wallet_lock::WalletGuard,
-    jwk_json: &str,
-) -> Result<(), String> {
-    let path = arweave_wallet_path()?;
-    crate::config::restore_secret_in_file_locked(
-        guard,
-        SERVICE,
-        ARWEAVE_WALLET_ACCOUNT,
-        &path,
-        jwk_json,
-        || {},
-    )
-}
-
 /// Verifica se a chave do vault já foi derivada (existe no keyring).
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {
@@ -1451,8 +1424,7 @@ struct RealSlots {
     arweave: WalletSlot,
 }
 
-/// ESQUELETO (testes primeiro): os slots de produção.
-#[allow(dead_code)]
+/// Os slots de produção.
 fn real_wallet_slots() -> Result<RealSlots, String> {
     Ok(RealSlots {
         local: WalletSlot {
@@ -1468,19 +1440,92 @@ fn real_wallet_slots() -> Result<RealSlots, String> {
     })
 }
 
-/// ESQUELETO (testes primeiro): o miolo de `vault_import_backup` (tudo menos
-/// decifrar o blob e o `vault::save`) ainda não existe.
-#[allow(dead_code)]
+/// Grava uma wallet restaurada do backup. Só com o lock das wallets preso
+/// (`&WalletGuard` é a prova). `in_file` (só depois da confirmação na tela, e só
+/// quando o keyring não respondeu) grava direto em arquivo 0600 sem substituir;
+/// senão é o caminho normal, keyring primeiro.
+fn write_restored_wallet(
+    guard: &wallet_lock::WalletGuard,
+    slot: &WalletSlot,
+    secret: &str,
+    in_file: bool,
+) -> Result<(), String> {
+    if in_file {
+        config::restore_secret_in_file_locked(
+            guard,
+            &slot.service,
+            &slot.account,
+            &slot.path,
+            secret,
+            || {},
+        )
+    } else {
+        config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, secret)
+    }
+}
+
+/// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
+/// `vault::save`. Os slots das wallets e as três costuras entram por argumento
+/// para o teste provar a ORDEM e o LOCK (P117, bb): `vault_ready` (em produção,
+/// `get_vault_key`), `mark_backup_confirmed` e `after_plan` (`|| {}`).
+///
+/// Ordem: (1) com `to_file`, a chave do vault é checada ANTES de gravar qualquer
+/// coisa, porque o `vault::save` do fim precisa dela e sem ela as wallets já
+/// estariam em texto plano com o restore falhando; fica FORA do lock das wallets
+/// de propósito (`get_vault_key` pode tomar o lock da chave do device, e a ordem
+/// documentada é nunca tomá-lo com o das wallets preso). (2) O vault do backup é
+/// desserializado ANTES de gravar qualquer wallet: um backup autêntico que esta
+/// versão não lê falharia depois das chaves já estarem em texto plano. (3) O lock
+/// das wallets vale da leitura (que decide) até a gravação: sem ele um
+/// `local_wallet_generate` podia rodar no meio e o import o sobrescrevia.
+///
+/// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
+/// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
+/// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
+/// que trata o keyring fora como erro e não como "wallet ausente" (P117).
 fn import_backup_value(
-    _value: &serde_json::Value,
-    _to_file: bool,
-    _local: &WalletSlot,
-    _arweave: &WalletSlot,
-    _vault_ready: impl FnOnce() -> Result<(), String>,
-    _mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
-    _after_plan: impl FnOnce(),
+    value: &serde_json::Value,
+    to_file: bool,
+    local: &WalletSlot,
+    arweave: &WalletSlot,
+    vault_ready: impl FnOnce() -> Result<(), String>,
+    mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
+    after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
-    Err("not implemented".to_string())
+    if to_file {
+        vault_ready()?;
+    }
+    let mut imported: vault::Vault = serde_json::from_value(value.clone())
+        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
+    // save() — o backup carrega os campos já cifrados (ver
+    // vault_export_backup); sem isso, save() cifraria de novo em cima de
+    // um valor já cifrado.
+    vault::decrypt_card_fields_in_place(&mut imported);
+    {
+        let wallets = wallet_lock::lock_wallets();
+        let (existing_local, existing_arweave, in_file) = reads_for_import(
+            config::get_keyring_or_file(&local.service, &local.account, &local.path),
+            config::get_keyring_or_file(&arweave.service, &arweave.account, &arweave.path),
+            to_file,
+        );
+        let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
+        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
+        after_plan();
+
+        if let Some(wallet_json) = &plan.arweave_to_set {
+            write_restored_wallet(&wallets, arweave, wallet_json, arweave_to_file)?;
+        }
+
+        if let Some(priv_hex) = &plan.local_to_set {
+            write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            // Importar um backup já prova que existe cópia em outro lugar —
+            // não reexibir o gate de backup obrigatório depois de uma
+            // restauração.
+            mark_backup_confirmed()?;
+        }
+    }
+    Ok(imported)
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
@@ -1617,73 +1662,21 @@ fn vault_import_backup(
     let value: serde_json::Value = serde_json::from_slice(&json)
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
 
-    // Detecta ANTES de mutar qualquer coisa: se este device já tem uma
-    // wallet local e o backup carrega uma diferente, aborta o import
-    // inteiro — continuar deixaria o vault (identidade nova) dessincronizado
-    // da chave de assinatura (ainda a identidade antiga), sem aviso nenhum
-    // (achado real, P84 #8). Também valida o formato da chave importada
-    // mesmo sem chave existente ainda, fechando o gap de zero-validação do
-    // import (P84 #7 — antes só panicava depois, na hora de assinar; agora
-    // `derive_address` retorna `Err` de forma limpa).
-    // (P117: a decisão está em `plan_wallet_import`, que trata o keyring fora
-    // como erro e não como "wallet ausente".)
-    //
-    // P117: o lock das wallets vale da leitura (que decide) até a gravação:
-    // sem ele um `local_wallet_generate` podia rodar no meio e o import o
-    // sobrescrevia. Solto ANTES do `vault::save` para ficar preso o mínimo
-    // (a ordem global, quando os dois são tomados, é `lock_vault` e depois o
-    // das wallets; nenhum caminho toma o `lock_device_key` com ele preso).
-    //
-    // P117 (item 7): com `restoreWalletsToFile` (só depois da confirmação na
-    // tela) a wallet que o keyring não respondeu vai direto para arquivo 0600.
-    // A chave do vault é checada ANTES de gravar qualquer coisa: o
-    // `vault::save` do fim precisa dela, e sem ela as wallets já estariam em
-    // texto plano com o restore falhando. Fica fora do lock das wallets de
-    // propósito: `get_vault_key` pode tomar o lock da chave do device, e a
-    // ordem documentada é nunca tomá-lo com o das wallets preso.
-    if to_file {
-        get_vault_key()?;
-    }
-    // O vault do backup é desserializado ANTES de gravar qualquer wallet: um
-    // backup autêntico que esta versão não lê falharia depois das chaves já
-    // estarem em texto plano (achado da auditoria do #223).
-    let mut imported: vault::Vault = serde_json::from_value(value.clone())
-        .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
-    vault::decrypt_card_fields_in_place(&mut imported);
-    {
-        let wallets = wallet_lock::lock_wallets();
-        let (existing_local, existing_arweave, in_file) = reads_for_import(
-            local_wallet::read_local_wallet_key_guarded(&wallets),
-            read_arweave_wallet_guarded(&wallets),
-            to_file,
-        );
-        let plan = plan_wallet_import(&value, existing_local, existing_arweave)?;
-        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
-
-        if let Some(wallet_json) = &plan.arweave_to_set {
-            if arweave_to_file {
-                restore_arweave_wallet_in_file_locked(&wallets, wallet_json)?;
-            } else {
-                crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
-            }
-        }
-
-        if let Some(priv_hex) = &plan.local_to_set {
-            if local_to_file {
-                local_wallet::restore_local_wallet_in_file_locked(&wallets, priv_hex)?;
-            } else {
-                local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
-            }
-            // Importar um backup já prova que existe cópia em outro lugar —
-            // não reexibir o gate de backup obrigatório depois de uma
-            // restauração.
-            local_wallet::mark_backup_confirmed()?;
-        }
-    }
+    // A decisão, a ordem e o lock das wallets estão em `import_backup_value`
+    // (testado com os slots injetados); aqui só entram os argumentos de
+    // produção. O lock das wallets é solto ANTES do `vault::save` para ficar
+    // preso o mínimo (a ordem global, quando os dois são tomados, é
+    // `lock_vault` e depois o das wallets).
+    let slots = real_wallet_slots()?;
+    let imported = import_backup_value(
+        &value,
+        to_file,
+        &slots.local,
+        &slots.arweave,
+        || get_vault_key().map(|_| ()),
+        local_wallet::mark_backup_confirmed,
+        || {},
+    )?;
 
     vault::save(&imported)
 }
