@@ -35,7 +35,7 @@ export function PartialBackupConfirm({
         <button onClick={onCancel} disabled={busy}>
           {t("vaultBackup.partial.cancel")}
         </button>
-        <button onClick={onConfirm} disabled={busy || !acknowledged}>
+        <button onClick={onConfirm} disabled={busy}>
           {busy ? t("vaultBackup.partial.exporting") : t("vaultBackup.partial.confirm")}
         </button>
       </div>
