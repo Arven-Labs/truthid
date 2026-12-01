@@ -499,7 +499,7 @@ pub(crate) fn restore_secret_in_file_locked(
     data: &str,
     after_check: impl FnOnce(),
 ) -> Result<(), String> {
-    check_create_in_file(service, account, path)?;
+    let _ = (service, account);
     after_check();
     create_secret_file_new(path, data.as_bytes())
 }
