@@ -51,7 +51,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
       setAddress(addr);
       setPhase("created");
     } catch (e) {
-      setError(describeSystemError(String(e)));
+      setError(String(e));
     } finally {
       setCreating(false);
     }
