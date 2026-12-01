@@ -1194,7 +1194,7 @@ impl std::fmt::Debug for WalletImportPlan {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WalletImportPlan")
             .field("arweave_to_set", &self.arweave_to_set.as_ref().map(|_| "<redacted>"))
-            .field("local_to_set", &self.local_to_set.as_ref().map(|_| "<redacted>"))
+            .field("local_to_set", &self.local_to_set)
             .finish()
     }
 }
