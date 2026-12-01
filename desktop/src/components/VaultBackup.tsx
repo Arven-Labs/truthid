@@ -1,11 +1,21 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVaultBackup } from "../hooks/useVaultBackup";
+import { PartialBackupConfirm } from "./PartialBackupConfirm";
 
 export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
   const { t } = useTranslation();
-  const { exportState, exportError, exportBackup, importState, importError, importBackup } =
-    useVaultBackup(onImported);
+  const {
+    exportState,
+    exportError,
+    exportBackup,
+    partialPending,
+    confirmPartialExport,
+    cancelPartialExport,
+    importState,
+    importError,
+    importBackup,
+  } = useVaultBackup(onImported);
 
   const [exportPassword, setExportPassword] = useState("");
   const [exportPasswordConfirm, setExportPasswordConfirm] = useState("");
@@ -14,10 +24,25 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
   const exportInvalid =
     !exportPassword.trim() || exportPassword !== exportPasswordConfirm;
 
-  async function handleExport() {
-    await exportBackup(exportPassword);
+  function clearExportPasswords() {
     setExportPassword("");
     setExportPasswordConfirm("");
+  }
+
+  async function handleExport() {
+    const result = await exportBackup(exportPassword);
+    // Com a confirmação pendente a senha ainda é necessária: não a apaga.
+    if (result !== "partial") clearExportPasswords();
+  }
+
+  async function handleConfirmPartial() {
+    await confirmPartialExport(exportPassword);
+    clearExportPasswords();
+  }
+
+  function handleCancelPartial() {
+    cancelPartialExport();
+    clearExportPasswords();
   }
 
   function handleImport() {
@@ -44,6 +69,7 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={exportPassword}
             onChange={(e) => setExportPassword(e.target.value)}
+            disabled={partialPending}
           />
         </div>
         <div className="field" style={{ marginTop: "0.5rem" }}>
@@ -52,9 +78,17 @@ export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
             type="password"
             value={exportPasswordConfirm}
             onChange={(e) => setExportPasswordConfirm(e.target.value)}
+            disabled={partialPending}
           />
         </div>
         {exportError && <p className="error-text">{exportError}</p>}
+        {partialPending && (
+          <PartialBackupConfirm
+            onConfirm={handleConfirmPartial}
+            onCancel={handleCancelPartial}
+            busy={exportState === "exporting"}
+          />
+        )}
         {exportState === "done" && <p className="muted">{t("vaultBackup.backupSaved")}</p>}
         <div className="actions-row">
           <button
