@@ -1518,7 +1518,7 @@ fn import_backup_value(
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
-            write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            write_restored_wallet(&wallets, arweave, priv_hex, local_to_file)?;
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
