@@ -694,7 +694,7 @@ fn device_key_create_in_file_at_with(
     let hex = hex::encode(signing_key.to_bytes());
     // Sem substituir: o lock só vale dentro do processo, e outro processo (ou
     // um arquivo criado depois da decisão) não pode ter a chave apagada.
-    crate::config::write_secret_file_new(path, hex.as_bytes()).map_err(|e| {
+    crate::config::write_secret_file(path, hex.as_bytes()).map_err(|e| {
         if path.exists() {
             CREATE_REFUSED_FILE_EXISTS.to_string()
         } else {
