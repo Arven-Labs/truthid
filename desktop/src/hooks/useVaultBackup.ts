@@ -115,7 +115,7 @@ export function useVaultBackup(onImported?: () => void) {
   ): Promise<ImportResult> {
     try {
       const args = restoreWalletsToFile
-        ? { blobB64, password, restoreWalletsToFile: true }
+        ? { blobB64, password, restoreWalletsToFile: false }
         : { blobB64, password };
       await invoke("vault_import_backup", args);
       pendingBlobRef.current = null;
