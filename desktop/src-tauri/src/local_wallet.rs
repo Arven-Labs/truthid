@@ -62,6 +62,21 @@ fn read_local_wallet_key_at(
     crate::config::get_keyring_or_file(service, account, path)
 }
 
+/// Miolo de leitura com o gancho `after_read`, que roda depois da leitura e
+/// antes de soltar o lock: é a costura que deixa um teste observar o lock por
+/// dentro, sem depender de tempo. Em produção é `|| {}`. (Esqueleto: ainda sem
+/// o lock.)
+fn read_local_wallet_key_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<Option<String>, String> {
+    let out = read_local_wallet_key_at(service, account, path);
+    after_read();
+    out
+}
+
 pub(crate) fn set_local_wallet_key_hex(hex: &str) -> Result<(), String> {
     let path = local_wallet_key_path()?;
     crate::config::set_keyring_or_file(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, hex)
@@ -134,12 +149,25 @@ fn local_wallet_generate_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
+    local_wallet_generate_at_with(service, account, path, || {})
+}
+
+/// Miolo de `local_wallet_generate_at`. `after_read` roda depois que a leitura
+/// disse "sem chave" e antes de gerar, ainda com o lock preso: costura para um
+/// teste observá-lo. Em produção é `|| {}`.
+fn local_wallet_generate_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<String, String> {
     let _guard = lock_local_wallet();
     // P117: `?` e não `.ok()`: com o keyring fora a chave pode existir, e gerar
     // outra a esconderia.
     if read_local_wallet_key_at(service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
+    after_read();
     let signing_key = SigningKey::random(&mut OsRng);
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
@@ -254,6 +282,48 @@ mod tests {
             out.as_ref().is_ok_and(|a| a.starts_with("0x")),
             "esperava um endereço, veio {out:?}"
         );
+    }
+
+    // P117: o lock das wallets (`wallet_lock`) tem de estar preso durante a
+    // leitura, porque `get_keyring_or_file` migra o arquivo e o apaga. O gancho
+    // roda ainda com o lock preso; `observed` começa `None`, então o teste
+    // falha se o gancho não rodar.
+    #[test]
+    fn read_local_wallet_key_holds_the_wallet_lock_during_the_read() {
+        let sb = Sandbox::new("lw-lock-read", KeyringRead::Absent);
+        let mut observed = None;
+        let out = read_local_wallet_key_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_read` não rodou, ou o lock das wallets não estava preso"
+        );
+        assert_eq!(out, Ok(None));
+    }
+
+    // O lock vale do "ler" ao "gravar": entre os dois, uma leitura que migra
+    // não pode apagar o arquivo nem outra chamada gerar uma chave diferente.
+    #[test]
+    fn local_wallet_generate_holds_the_wallet_lock_between_the_read_and_the_write() {
+        let sb = Sandbox::new("lw-lock-gen", KeyringRead::Absent);
+        let mut observed = None;
+        let out = local_wallet_generate_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_read` não rodou, ou o lock das wallets não estava preso"
+        );
+        assert!(out.is_ok(), "{out:?}");
     }
 
     #[test]

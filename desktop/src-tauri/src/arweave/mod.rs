@@ -717,7 +717,21 @@ fn arweave_generate_wallet_at(
     account: &str,
     path: &std::path::Path,
 ) -> Result<String, String> {
+    arweave_generate_wallet_at_with(service, account, path, || {})
+}
+
+/// Miolo de `arweave_generate_wallet_at`. `after_check` roda depois da checagem
+/// de leitura e antes de gerar e gravar, ainda com o lock das wallets preso:
+/// costura para um teste observá-lo. Em produção é `|| {}`. (Esqueleto: ainda
+/// sem o lock.)
+fn arweave_generate_wallet_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_check: impl FnOnce(),
+) -> Result<String, String> {
     crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    after_check();
     let jwk = wallet::generate_jwk()?;
     let address = wallet::wallet_address(&jwk)?;
     let json = serde_json::to_string(&jwk).map_err(|e| e.to_string())?;
@@ -737,7 +751,19 @@ fn arweave_import_wallet_at(
     path: &std::path::Path,
     jwk_json: &str,
 ) -> Result<String, String> {
+    arweave_import_wallet_at_with(service, account, path, jwk_json, || {})
+}
+
+/// Miolo de `arweave_import_wallet_at`; ver `arweave_generate_wallet_at_with`.
+fn arweave_import_wallet_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    jwk_json: &str,
+    after_check: impl FnOnce(),
+) -> Result<String, String> {
     crate::ensure_arweave_wallet_readable_at(service, account, path)?;
+    after_check();
     let jwk = wallet::parse_jwk(jwk_json)?;
     let address = wallet::wallet_address(&jwk)?;
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
@@ -848,6 +874,47 @@ mod tests {
             "esperava Err com 'keyring unavailable', veio {out:?}"
         );
         assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
+    // P117: o lock das wallets vale da checagem de leitura até a gravação. O
+    // gancho roda ainda com o lock preso; `observed` começa `None`, então o
+    // teste falha se o gancho não rodar.
+    #[test]
+    fn arweave_generate_wallet_holds_the_wallet_lock_between_the_check_and_the_write() {
+        let sb = Sandbox::new("aw-lock-gen", KeyringRead::Absent);
+        let mut observed = None;
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_check` não rodou, ou o lock das wallets não estava preso"
+        );
+        assert!(out.is_ok(), "{out:?}");
+    }
+
+    // O JWK é inválido de propósito: o erro vem DEPOIS do gancho, que é o que se
+    // observa.
+    #[test]
+    fn arweave_import_wallet_holds_the_wallet_lock_between_the_check_and_the_write() {
+        let sb = Sandbox::new("aw-lock-imp", KeyringRead::Absent);
+        let mut observed = None;
+        let _ = arweave_import_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            "{\"kty\":\"RSA\"}",
+            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+        );
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_check` não rodou, ou o lock das wallets não estava preso"
+        );
     }
 
     #[test]

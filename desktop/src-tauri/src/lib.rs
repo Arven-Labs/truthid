@@ -30,6 +30,7 @@ mod single_slot_channel;
 mod storage;
 mod vault;
 mod vault_edit;
+mod wallet_lock;
 
 const SERVICE: &str = "truthid";
 const ACCOUNT: &str = "device-private-key";
@@ -265,6 +266,20 @@ pub(crate) fn read_arweave_wallet_at(
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
     crate::config::get_keyring_or_file(service, account, path)
+}
+
+/// Miolo de leitura com o gancho `after_read`, que roda depois da leitura e
+/// antes de soltar o lock das wallets: costura para um teste observar o lock
+/// por dentro. Em produção é `|| {}`. (Esqueleto: ainda sem o lock.)
+pub(crate) fn read_arweave_wallet_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<Option<String>, String> {
+    let out = read_arweave_wallet_at(service, account, path);
+    after_read();
+    out
 }
 
 /// Gerar ou importar uma wallet Arweave grava por cima da que está no
@@ -2740,6 +2755,24 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
 
     // A tradução do modal só dispara se o texto do Rust contiver "keyring"
     // (regex de `describeSystemError`); o teste de Vitest copia o texto à mão.
+    // P117: a leitura da wallet Arweave segura o lock das wallets, porque
+    // `get_keyring_or_file` migra o arquivo e o apaga. O gancho roda ainda com o
+    // lock preso; `observed` começa `None`, então o teste falha se não rodar.
+    #[test]
+    fn read_arweave_wallet_holds_the_wallet_lock_during_the_read() {
+        let sb = config::test_keyring::Sandbox::new("aw-lock-read", config::KeyringRead::Absent);
+        let mut observed = None;
+        let out = read_arweave_wallet_at_with(&sb.service, ARWEAVE_WALLET_ACCOUNT, &sb.path(), || {
+            observed = Some(crate::wallet_lock::stays_held_for_500ms())
+        });
+        assert_eq!(
+            observed,
+            Some(true),
+            "o `after_read` não rodou, ou o lock das wallets não estava preso"
+        );
+        assert_eq!(out, Ok(None));
+    }
+
     #[test]
     fn reset_keyring_refusal_mentions_the_keyring_for_the_ui_translation() {
         assert!(RESET_REFUSED_KEYRING_UNAVAILABLE
