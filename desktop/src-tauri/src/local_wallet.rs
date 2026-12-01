@@ -83,6 +83,11 @@ fn read_local_wallet_key_at_with(
     out
 }
 
+/// Erro fixo de uma chave que não é hex: o `hex::decode` ecoa o caractere
+/// inválido, e a UI mostraria um pedaço da chave (P117, bj).
+#[allow(dead_code)] // esqueleto: sai na implementação
+pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex";
+
 /// Deriva o endereço Ethereum a partir de uma chave privada hex — mesma
 /// lógica já usada em `get_or_create_device_key` (`lib.rs`): keccak256 da
 /// chave pública não comprimida (sem o prefixo `0x04`), últimos 20 bytes.
@@ -578,6 +583,22 @@ mod tests {
     #[test]
     fn derive_address_rejects_invalid_hex() {
         assert!(derive_address("not_hex").is_err());
+    }
+
+    // P117 (bj): o erro do `hex::decode` ecoa o caractere inválido ("Invalid
+    // character 'Q' at position 3") e a UI o mostra: um pedaço da chave não deve
+    // aparecer. O texto é fixo. Dois casos: caractere fora do alfabeto e tamanho
+    // ímpar (que também não ecoa nada, mas tem de dar o mesmo texto).
+    #[test]
+    fn derive_address_hex_error_does_not_echo_the_key() {
+        let mut wrong = Vec::new();
+        for bad in ["11Q1", "111"] {
+            let out = derive_address(bad);
+            if out != Err(INVALID_KEY_HEX.to_string()) {
+                wrong.push(format!("{bad}: {out:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
     }
 
     // P84 #7: antes disso, uma chave hex válida mas de tamanho errado

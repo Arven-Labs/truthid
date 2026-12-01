@@ -824,6 +824,16 @@ fn arweave_import_wallet_at_with(
     Ok(address)
 }
 
+/// Esqueleto (P117, bf): ainda não valida nada.
+#[allow(dead_code)] // esqueleto: sai na implementação
+pub(crate) fn check_wallet_jwk(_jwk_json: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).
+#[cfg(test)]
+pub(crate) use wallet::TEST_WALLET_JWK_JSON;
+
 #[tauri::command]
 pub fn arweave_wallet_exists() -> Result<bool, String> {
     Ok(crate::get_arweave_wallet().is_ok())

@@ -2789,7 +2789,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     use std::cell::Cell;
 
     const BB_LOCAL_KEY_FILL: &str = "11";
-    const BB_JWK: &str = "jwk-do-backup";
+    // Uma JWK de verdade: o restore a valida antes de gravar (P117, bf).
+    const BB_JWK: &str = crate::arweave::TEST_WALLET_JWK_JSON;
 
     fn bb_key() -> String {
         BB_LOCAL_KEY_FILL.repeat(32)
@@ -3006,6 +3007,120 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
 
         assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
         assert!(!called.get(), "checou a chave do vault sem a flag");
+    }
+
+    // P117 (bc): sem a flag, a confirmação "restaurar em arquivo" só pode abrir se
+    // o restore puder terminar. Sem a chave do vault (o `vault::save` do fim a
+    // exige) o erro do cofre vem no lugar da confirmação, e nada é gravado.
+    #[test]
+    fn restore_without_the_flag_returns_the_vault_key_error_instead_of_the_confirmation() {
+        let l = Sandbox::new("bc-novk-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bc-novk-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || Err("no vault key".to_string()),
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some("no vault key".to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou algo");
+    }
+
+    // Com a chave do vault disponível, a confirmação abre como antes, e a checagem
+    // roda SEM o lock das wallets (mesma ordem de lock do caminho com a flag).
+    #[test]
+    fn restore_without_the_flag_checks_the_vault_key_outside_the_wallet_lock() {
+        let l = Sandbox::new("bc-lock-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bc-lock-a", config::KeyringRead::Unavailable);
+        let ready_held = Cell::new(None);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                ready_held.set(Some(crate::wallet_lock::held_by_this_thread()));
+                Ok(())
+            },
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_WALLET_UNREADABLE.to_string()));
+        assert_eq!(ready_held.get(), Some(false), "chave do vault: None = não checou, true = lock preso");
+    }
+
+    // P117 (bf): a JWK do backup é validada ANTES de gravar qualquer wallet, nas
+    // duas rotas (em arquivo e normal). Casos: JSON quebrado, JWK sem campos, e
+    // uma JWK com os campos todos mas componentes inconsistentes (só o
+    // round-trip de `parse_jwk` a pega: o `d` de outra chave).
+    #[test]
+    fn restore_refuses_a_malformed_arweave_jwk_before_writing_any_wallet() {
+        let mut inconsistent: serde_json::Value =
+            serde_json::from_str(BB_JWK).expect("fixture é JSON");
+        inconsistent["d"] = inconsistent["n"].clone();
+        let bad = [
+            ("json quebrado", "{not json".to_string()),
+            ("sem campos", "{\"kty\":\"RSA\"}".to_string()),
+            ("componentes inconsistentes", inconsistent.to_string()),
+        ];
+        let mut wrong = Vec::new();
+        for (name, jwk) in &bad {
+            for (to_file, read) in [(true, config::KeyringRead::Unavailable), (false, config::KeyringRead::Absent)] {
+                let l = Sandbox::new("bf-bad-l", read.clone());
+                let a = Sandbox::new("bf-bad-a", read);
+                let marked = Cell::new(false);
+                let out = import_backup_value(
+                    &bb_vault(Some(&bb_key()), Some(jwk.as_str())),
+                    to_file,
+                    &slot(&l, "local"),
+                    &slot(&a, "arweave"),
+                    ok,
+                    || {
+                        marked.set(true);
+                        Ok(())
+                    },
+                    || {},
+                );
+                if out.is_ok() || l.path().exists() || a.path().exists() || marked.get() {
+                    wrong.push(format!(
+                        "{name}, to_file={to_file}: ok={} local={} arweave={} mark={}",
+                        out.is_ok(),
+                        l.path().exists(),
+                        a.path().exists(),
+                        marked.get()
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Controle: uma JWK que o restore NÃO vai gravar (já existe uma wallet Arweave
+    // aqui) não é validada, e o restore segue (só a local é gravada).
+    #[test]
+    fn restore_does_not_validate_an_arweave_jwk_it_will_not_write() {
+        let l = Sandbox::new("bf-skip-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bf-skip-a", config::KeyringRead::Found("do-device".to_string()));
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some("{not json")),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), bb_key());
     }
 
     // Ordem dos locks: a chave do vault é checada SEM o lock das wallets (o
