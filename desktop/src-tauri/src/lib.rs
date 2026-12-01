@@ -1412,7 +1412,7 @@ fn reads_for_import(
             if to_file {
                 (Ok(None), true)
             } else {
-                (Err(IMPORT_WALLET_UNREADABLE.to_string()), false)
+                (Err(e), false)
             }
         }
         other => (other, false),
