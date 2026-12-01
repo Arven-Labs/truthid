@@ -33,7 +33,8 @@
     "restoring": "Restaurando..."
   },
   "restoreRefused": {
-    "keyringResponded": "El llavero del sistema volvió a responder durante la restauración del respaldo, así que las wallets no se guardaron en archivos. Parte de la restauración puede estar hecha: intenta restaurar de nuevo, repetir es seguro.",
+    "keyringResponded": "El llavero del sistema volvió a responder durante la restauración del respaldo, así que las wallets no se guardaron en archivos. Parte de la restauración puede estar hecha: intenta restaurar de nuevo. Si entonces dice que la wallet local es diferente, el llavero guarda otra clave: no repitas, revisa antes qué wallet guarda el llavero.",
+    "invalidArweaveWallet": "La wallet de Arweave dentro de este respaldo está dañada o no es una clave válida, así que no se restauró nada, ni siquiera tu bóveda. Este archivo de respaldo no se puede reparar desde aquí.",
     "fileExists": "Este dispositivo ya tiene un archivo de wallet, así que la restauración no lo sobrescribió. Parte de la restauración puede estar hecha: intenta restaurar de nuevo, repetir es seguro; si el error vuelve, revisa los archivos en tu carpeta de TruthID."
   }
 }

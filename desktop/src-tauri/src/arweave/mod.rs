@@ -824,10 +824,20 @@ fn arweave_import_wallet_at_with(
     Ok(address)
 }
 
+/// Erro fixo de uma JWK de backup inválida. Os erros de `parse_jwk` ecoam o
+/// conteúdo (o `base64` diz o byte inválido, o `serde_json` o valor que não era
+/// objeto, e uma JWK com dupla codificação JSON levaria a chave inteira), e a UI
+/// mostra o texto cru.
+pub(crate) const INVALID_BACKUP_JWK: &str =
+    "the Arweave wallet in this backup is not a valid key, so nothing was restored";
+
 /// Valida uma JWK por completo (JSON, `kty`, reconstrução da chave) sem guardá-la:
-/// o restore de backup a chama antes de gravar a wallet (P117, bf).
+/// o restore de backup a chama antes de gravar a wallet (P117, bf). O erro é fixo
+/// e não carrega pedaço da entrada.
 pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
-    wallet::parse_jwk(jwk_json).map(|_| ())
+    wallet::parse_jwk(jwk_json)
+        .map(|_| ())
+        .map_err(|_| INVALID_BACKUP_JWK.to_string())
 }
 
 /// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).

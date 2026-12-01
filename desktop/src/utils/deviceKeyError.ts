@@ -45,8 +45,16 @@ const RESTORE_REFUSED_KEYRING_RESPONDED =
   /key creation in a file refused: the OS keyring responded, so use the normal flow/;
 const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file already exists/;
 
-export function restoreRefusalKey(message: string): "keyringResponded" | "fileExists" | null {
+// E a recusa da JWK da Arweave do backup que não é uma chave válida (Rust,
+// `INVALID_BACKUP_JWK`): texto fixo, sem eco da entrada.
+const RESTORE_REFUSED_INVALID_ARWEAVE =
+  /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
+
+export function restoreRefusalKey(
+  message: string,
+): "keyringResponded" | "fileExists" | "invalidArweaveWallet" | null {
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
   if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
+  if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
   return null;
 }

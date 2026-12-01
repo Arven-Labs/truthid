@@ -439,6 +439,10 @@ describe("useVaultBackup restore refusals", () => {
     const cases: [string, RegExp][] = [
       [CREATE_REFUSED_KEYRING_RESPONDED, /keyring came back/],
       [CREATE_REFUSED_FILE_EXISTS, /already has a wallet file/],
+      [
+        "the Arweave wallet in this backup is not a valid key, so nothing was restored",
+        /damaged or is not a valid key/,
+      ],
     ];
     for (const [raw, expected] of cases) {
       invokeMock.mockReset();

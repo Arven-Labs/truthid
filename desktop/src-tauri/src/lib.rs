@@ -1481,6 +1481,12 @@ fn write_restored_wallet(
 /// das wallets vale da leitura (que decide) até a gravação: sem ele um
 /// `local_wallet_generate` podia rodar no meio e o import o sobrescrevia.
 ///
+/// (4) Sem a flag, quando o resultado seria `IMPORT_WALLET_UNREADABLE`, a chave do
+/// vault também é checada (P117, bc), já com o lock das wallets solto: a UI só
+/// pode oferecer "restaurar em arquivo" se o restore puder terminar. Efeito
+/// colateral conhecido: `get_vault_key` pode migrar `vault.key` para o keyring ou
+/// criar a chave do device, mesmo que a pessoa cancele a confirmação.
+///
 /// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
 /// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
@@ -3097,10 +3103,18 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let mut inconsistent: serde_json::Value =
             serde_json::from_str(BB_JWK).expect("fixture é JSON");
         inconsistent["d"] = inconsistent["n"].clone();
+        // Os erros de `parse_jwk` ecoam o conteúdo (byte inválido do base64, o
+        // valor que não era objeto): a recusa do restore é um texto fixo.
+        let mut bad_base64: serde_json::Value =
+            serde_json::from_str(BB_JWK).expect("fixture é JSON");
+        bad_base64["d"] = serde_json::json!("==segredo==");
+        let double_encoded = serde_json::Value::String(BB_JWK.to_string()).to_string();
         let bad = [
             ("json quebrado", "{not json".to_string()),
             ("sem campos", "{\"kty\":\"RSA\"}".to_string()),
             ("componentes inconsistentes", inconsistent.to_string()),
+            ("base64 inválido num campo privado", bad_base64.to_string()),
+            ("dupla codificação JSON", double_encoded),
         ];
         let mut wrong = Vec::new();
         for (name, jwk) in &bad {
@@ -3120,10 +3134,14 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                     },
                     || {},
                 );
-                if out.is_ok() || l.path().exists() || a.path().exists() || marked.get() {
+                if out.as_ref().err().map(String::as_str) != Some(arweave::INVALID_BACKUP_JWK)
+                    || l.path().exists()
+                    || a.path().exists()
+                    || marked.get()
+                {
                     wrong.push(format!(
-                        "{name}, to_file={to_file}: ok={} local={} arweave={} mark={}",
-                        out.is_ok(),
+                        "{name}, to_file={to_file}: erro={:?} local={} arweave={} mark={}",
+                        out.as_ref().err(),
                         l.path().exists(),
                         a.path().exists(),
                         marked.get()
@@ -3132,6 +3150,60 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // P117 (be): o texto "repetir é seguro" da UI. Uma falha no meio (a Arweave
+    // gravada, a local recusada porque o arquivo apareceu depois do plano, aqui
+    // com a MESMA chave) e a repetição termina sem substituir nada.
+    #[test]
+    fn restore_repeated_after_a_partial_run_finishes_without_replacing_anything() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let l = Sandbox::new("be-rep-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("be-rep-a", config::KeyringRead::Unavailable);
+        let local_path = l.path();
+
+        let first = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || std::fs::write(&local_path, bb_key()).unwrap(),
+        );
+        assert_eq!(first.err(), Some(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(a.path()).unwrap_or_default(), BB_JWK);
+
+        let second = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+        assert!(second.is_ok(), "a repetição deveria terminar, veio {:?}", second.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), bb_key());
+        assert_eq!(std::fs::read_to_string(a.path()).unwrap_or_default(), BB_JWK);
+    }
+
+    // A UI (`restoreRefusalKey`, deviceKeyError.ts) procura estas frases: se a
+    // constante mudar, o restore volta a mostrar "keyring indisponível".
+    #[test]
+    fn create_in_file_refusals_keep_the_text_the_restore_ui_looks_for() {
+        assert_eq!(
+            crate::config::CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            "key creation in a file refused: the OS keyring responded, so use the normal flow"
+        );
+        assert_eq!(
+            crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            "key creation in a file refused: a key file already exists"
+        );
+        assert_eq!(
+            arweave::INVALID_BACKUP_JWK,
+            "the Arweave wallet in this backup is not a valid key, so nothing was restored"
+        );
     }
 
     // Controle: uma JWK que o restore NÃO vai gravar (já existe uma wallet Arweave
