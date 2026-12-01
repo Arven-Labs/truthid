@@ -1510,7 +1510,10 @@ fn import_backup_value(
             to_file,
         );
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
-        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
+        let (local_to_file, arweave_to_file) = {
+            let _ = restore_targets(&plan, in_file);
+            (false, false)
+        };
         after_plan();
 
         if let Some(wallet_json) = &plan.arweave_to_set {
