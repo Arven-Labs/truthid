@@ -73,6 +73,80 @@ describe("ConnectLocalWallet", () => {
     ).toBeInTheDocument();
   });
 
+  // P117, item 7: a saída para quem não tem keyring só aparece com o erro
+  // "keyring unavailable" (o texto cru, antes da tradução).
+  const KEYRING_UNAVAILABLE =
+    "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
+
+  it("offers to create the wallet in a file when generating fails because the keyring did not respond", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "local_wallet_exists") return Promise.resolve(false);
+      if (cmd === "local_wallet_generate") return Promise.reject(KEYRING_UNAVAILABLE);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Create local wallet" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Create wallet in a file" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer it for any other generate error", async () => {
+    const wrong: string[] = [];
+    // Os dois últimos são erros reais de keyring que `describeSystemError`
+    // traduz como "keyring indisponível" mas que NÃO são "sem keyring e sem
+    // arquivo": a saída não pode aparecer (revisão do #197, I4).
+    for (const message of [
+      "boom",
+      "já existe uma wallet local neste device",
+      "keyring unavailable",
+      "Platform secure storage failure: no D-Bus connection",
+      "Secret Service: the collection is locked",
+    ]) {
+      invokeMock.mockReset();
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "local_wallet_exists") return Promise.resolve(false);
+        if (cmd === "local_wallet_generate") return Promise.reject(message);
+        throw new Error(`unexpected invoke: ${cmd}`);
+      });
+      const { unmount } = render(<ConnectLocalWallet onBack={vi.fn()} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Create local wallet" }));
+      await screen.findByText(/boom|já existe|system keyring is not available/);
+      if (screen.queryByRole("button", { name: "Create wallet in a file" })) {
+        wrong.push(message);
+      }
+      unmount();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("creates the wallet in a file after the confirmation and goes to the backup gate", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "local_wallet_exists") return Promise.resolve(false);
+      if (cmd === "local_wallet_generate") return Promise.reject(KEYRING_UNAVAILABLE);
+      if (cmd === "local_wallet_create_in_file") return Promise.resolve(ADDRESS);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Create local wallet" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create wallet in a file" }));
+    expect(screen.getByText(/owns your account/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Create wallet" }));
+
+    expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
+    expect(screen.getByText("Backup required")).toBeInTheDocument();
+    expect(invokeMock.mock.calls.map(([c]) => c)).toEqual([
+      "local_wallet_exists",
+      "local_wallet_generate",
+      "local_wallet_create_in_file",
+    ]);
+    expect(connectAsyncMock).not.toHaveBeenCalled();
+  });
+
   it("calls onBack when the back button is clicked", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "local_wallet_exists") return Promise.resolve(false);

@@ -101,6 +101,20 @@ pub(crate) fn write_secret_file_new(path: &Path, data: &[u8]) -> Result<(), Stri
     })();
     drop(file);
     let _ = std::fs::remove_file(&tmp);
+    // Persiste a entrada do diretório (como `write_via_tmp`): sem isso, depois
+    // de uma queda de energia a chave recém-criada pode não existir e o endereço
+    // já foi mostrado. Falhar aqui não desfaz a gravação.
+    #[cfg(unix)]
+    {
+        if result.is_ok() {
+            if let Some(dir) = path
+                .parent()
+                .and_then(|parent| std::fs::File::open(parent).ok())
+            {
+                let _ = dir.sync_all();
+            }
+        }
+    }
     result
 }
 
@@ -412,6 +426,61 @@ fn adapt_real_read(read: KeyringRead) -> KeyringRead {
     } else {
         read
     }
+}
+
+/// Recusas fixas da saída "criar a chave em arquivo" das wallets (P117, item
+/// 7); testes e UI as comparam por igualdade.
+pub(crate) const CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED: &str =
+    "key creation in a file refused: the OS keyring responded, so use the normal flow";
+pub(crate) const CREATE_IN_FILE_REFUSED_FILE_EXISTS: &str =
+    "key creation in a file refused: a key file already exists";
+
+/// Decide se uma chave pode ser criada em arquivo (P117, item 7). Função pura.
+/// Só vale com o keyring SEM responder (`Unavailable`) e sem nenhum arquivo
+/// (válido, inválido ou vazio): com o keyring respondendo o caminho é o normal,
+/// e com arquivo criar por cima o destruiria.
+fn plan_create_in_file(keyring: &KeyringRead, file_exists: bool) -> Result<(), String> {
+    if *keyring != KeyringRead::Unavailable {
+        return Err(CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED.to_string());
+    }
+    if file_exists {
+        return Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string());
+    }
+    Ok(())
+}
+
+/// O nome já está ocupado? `symlink_metadata` e não `exists`: um link simbólico
+/// pendente conta como ocupado (o `hard_link` o recusa, e `exists` o daria como
+/// livre). Um erro que não seja "não existe" (permissão no `stat`) não vira
+/// "livre".
+fn path_taken(path: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Lê o keyring e o arquivo e aplica `plan_create_in_file`. O chamador segura o
+/// lock da wallet.
+pub(crate) fn check_create_in_file(
+    service: &str,
+    account: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let keyring = read_keyring(service, account);
+    plan_create_in_file(&keyring, path_taken(path)?)
+}
+
+/// Grava a chave nova SEM substituir um arquivo que já exista (o lock só vale
+/// dentro do processo: outro processo pode ter criado o arquivo depois da
+/// decisão). Se a gravação falha e o nome está ocupado, a recusa é a de "arquivo
+/// existe".
+pub(crate) fn create_secret_file_new(path: &Path, data: &[u8]) -> Result<(), String> {
+    write_secret_file_new(path, data).map_err(|e| match path_taken(path) {
+        Ok(true) => CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string(),
+        _ => e,
+    })
 }
 
 pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \

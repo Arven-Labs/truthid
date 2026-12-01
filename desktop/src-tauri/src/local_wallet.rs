@@ -188,6 +188,36 @@ fn local_wallet_generate_at_with(
     Ok(address)
 }
 
+/// Gera a wallet local em arquivo (0600), por escolha explícita da pessoa,
+/// quando o keyring não responde e não existe nenhum arquivo (P117, item 7).
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file` (que tentaria o keyring
+/// antes: num keyring só bloqueado ele poderia aceitar e trocar a chave dona da
+/// conta sem a pessoa ter escolhido o arquivo).
+#[tauri::command]
+pub fn local_wallet_create_in_file() -> Result<String, String> {
+    let path = local_wallet_key_path()?;
+    local_wallet_create_in_file_at_with(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, || {})
+}
+
+/// Miolo de `local_wallet_create_in_file`. Segura o lock das wallets da decisão
+/// à gravação. `after_read` roda depois da decisão e da geração, colado na
+/// gravação, com o lock preso: costura de teste; em produção é `|| {}`.
+fn local_wallet_create_in_file_at_with(
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
+) -> Result<String, String> {
+    let _guard = lock_wallets();
+    crate::config::check_create_in_file(service, account, path)?;
+    let signing_key = SigningKey::random(&mut OsRng);
+    let priv_hex = hex::encode(signing_key.to_bytes());
+    let address = derive_address(&priv_hex)?;
+    after_read();
+    crate::config::create_secret_file_new(path, priv_hex.as_bytes())?;
+    Ok(address)
+}
+
 #[tauri::command]
 pub fn local_wallet_exists() -> Result<bool, String> {
     Ok(get_local_wallet_key_hex().is_ok())
@@ -295,6 +325,216 @@ mod tests {
             out.as_ref().is_ok_and(|a| a.starts_with("0x")),
             "esperava um endereço, veio {out:?}"
         );
+    }
+
+    // P117, item 7: criar a wallet local em arquivo, por escolha da pessoa,
+    // quando o keyring não responde. O keyring é forçado pelo `Sandbox`.
+    #[test]
+    fn create_in_file_writes_a_valid_key_file_when_the_keyring_did_not_respond() {
+        let sb = Sandbox::new("lw-cif-ok", KeyringRead::Unavailable);
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        let written = std::fs::read_to_string(sb.path()).unwrap_or_default();
+        assert_eq!(written.trim().len(), 64, "o arquivo tem de ter a chave em hex");
+        assert_eq!(
+            derive_address(written.trim()),
+            out,
+            "o endereço devolvido tem de ser o da chave gravada"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_in_file_writes_the_key_with_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("lw-cif-0600", KeyringRead::Unavailable);
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
+        let mode = std::fs::metadata(sb.path()).map(|m| m.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o600));
+    }
+
+    // Depois de criada, a chave volta pela leitura normal enquanto o keyring
+    // segue fora, e é a do endereço devolvido.
+    #[test]
+    fn create_in_file_key_is_read_back_while_the_keyring_is_still_down() {
+        let sb = Sandbox::new("lw-cif-readback", KeyringRead::Unavailable);
+
+        let created = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+        assert!(created.is_ok(), "esperava Ok, veio {created:?}");
+
+        let read = read_local_wallet_key_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+        let read_address = read
+            .and_then(|hex| hex.map(|h| derive_address(&h)).transpose())
+            .ok()
+            .flatten();
+        assert_eq!(created.ok(), read_address);
+    }
+
+    // Recusas, uma por caso, com o valor mais próximo do permitido que viola UMA
+    // regra; o `assert` fica dentro do laço e acumula os casos que falham, e o
+    // texto da recusa é conferido (um caso que cai por outro motivo não prova a
+    // regra que parece provar).
+    #[test]
+    fn create_in_file_refuses_everything_but_an_unresponsive_keyring_without_any_key_file() {
+        use crate::config::{CREATE_IN_FILE_REFUSED_FILE_EXISTS, CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED};
+        let invalid_short = "ab".repeat(16);
+        let invalid_not_hex = "zz".repeat(32);
+        let cases: [(&str, KeyringRead, Option<&str>, &str); 7] = [
+            (
+                "keyring Absent e arquivo válido (a ordem das recusas)",
+                KeyringRead::Absent,
+                Some(KNOWN_PRIV_HEX),
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Absent, sem arquivo",
+                KeyringRead::Absent,
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Found, sem arquivo",
+                KeyringRead::Found(KNOWN_PRIV_HEX.to_string()),
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring fora, arquivo válido",
+                KeyringRead::Unavailable,
+                Some(KNOWN_PRIV_HEX),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo curto",
+                KeyringRead::Unavailable,
+                Some(invalid_short.as_str()),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo não hex",
+                KeyringRead::Unavailable,
+                Some(invalid_not_hex.as_str()),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo vazio",
+                KeyringRead::Unavailable,
+                Some(""),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, keyring, file, expected) in cases {
+            let sb = Sandbox::new("lw-cif-refuse", keyring);
+            if let Some(content) = file {
+                std::fs::write(sb.path(), content).unwrap();
+            }
+
+            let out = local_wallet_create_in_file_at_with(
+                &sb.service,
+                LOCAL_WALLET_ACCOUNT,
+                &sb.path(),
+                || {},
+            );
+
+            let after = std::fs::read_to_string(sb.path()).ok();
+            if out != Err(expected.to_string()) || after.as_deref() != file {
+                wrong.push(format!("{name}: {out:?}, arquivo depois: {after:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Outro processo (o lock é só do processo) cria o arquivo depois da decisão
+    // e antes da gravação: a chave dele sobrevive e o comando recusa.
+    #[test]
+    fn create_in_file_does_not_replace_a_key_file_created_after_the_decision() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let sb = Sandbox::new("lw-cif-race", KeyringRead::Unavailable);
+        let path = sb.path();
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &path,
+            || std::fs::write(&path, KNOWN_PRIV_HEX).unwrap(),
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), KNOWN_PRIV_HEX);
+    }
+
+    // Auditoria do #197 (B2): um link simbólico pendente no caminho conta como
+    // arquivo existente (o `hard_link` o recusa e `exists` o daria como livre):
+    // a recusa tem o texto fixo e o link fica.
+    #[cfg(unix)]
+    #[test]
+    fn create_in_file_refuses_a_dangling_symlink_with_the_fixed_text_and_keeps_it() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let sb = Sandbox::new("lw-cif-symlink", KeyringRead::Unavailable);
+        let target = sb.path().with_file_name("nowhere");
+        std::os::unix::fs::symlink(&target, sb.path()).unwrap();
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || {},
+        );
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert!(
+            std::fs::symlink_metadata(sb.path()).unwrap().file_type().is_symlink(),
+            "o link simbólico foi substituído"
+        );
+        assert!(!target.exists(), "o alvo do link foi criado");
+    }
+
+    // Lição do #177: o lock é da wallet do começo ao fim, conferido por "esta
+    // thread segura o guard?" (não por `try_lock`). `observed` começa `None`.
+    #[test]
+    fn create_in_file_holds_the_wallet_lock_between_the_decision_and_the_write() {
+        let sb = Sandbox::new("lw-cif-lock", KeyringRead::Unavailable);
+        let mut observed = None;
+
+        let out = local_wallet_create_in_file_at_with(
+            &sb.service,
+            LOCAL_WALLET_ACCOUNT,
+            &sb.path(),
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
+        );
+
+        assert_eq!(
+            observed,
+            Some(true),
+            "o gancho não rodou, ou esta thread já tinha soltado o lock das wallets"
+        );
+        assert!(out.is_ok(), "esperava Ok, veio {out:?}");
     }
 
     // P117: o lock das wallets (`wallet_lock`) tem de estar preso durante a

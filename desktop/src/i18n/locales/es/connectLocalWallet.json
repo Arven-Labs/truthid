@@ -15,5 +15,15 @@
     "addressLabel": "Dirección",
     "fundingHint": "Deposita ETH en esta dirección antes de crear tu identidad — no hay paymaster, el financiamiento es manual."
   },
-  "connecting": "Conectando…"
+  "connecting": "Conectando…",
+  "createInFile": {
+    "button": "Crear wallet en un archivo",
+    "title": "¿Crear la wallet local en un archivo?",
+    "body": "El llavero del sistema no respondió, así que TruthID no puede saber si ya existe allí una wallet local. Si tu llavero solo está bloqueado, desbloquéalo y vuelve a hacer clic en Crear wallet local en su lugar. Esta clave es la dueña de tu cuenta: si el llavero vuelve después con otra clave, la app usará esa, y esta cuenta dejará de firmar en la app. Importar tu copia de seguridad no lo arregla, porque la app rechaza una copia cuya wallet difiere de la ya configurada: la recuperación es manual (copiar local_wallet.key de vuelta, o quitar la otra clave del llavero). La clave se guarda en texto plano en local_wallet.key, sin la protección del llavero del sistema, y el paso de copia de seguridad sigue siendo obligatorio.",
+    "ack": "Entiendo que la clave quedará en un archivo sin protección",
+    "cancel": "Cancelar",
+    "confirm": "Crear wallet",
+    "creating": "Creando...",
+    "error": "No se pudo crear la wallet: {{error}}"
+  }
 }

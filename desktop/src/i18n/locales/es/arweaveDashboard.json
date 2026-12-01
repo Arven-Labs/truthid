@@ -9,7 +9,17 @@
     "balance": "Saldo: {{balance}} AR",
     "balanceUnavailable": "Saldo no disponible en este momento",
     "noBalanceWarning": "Aún no hay saldo — compra AR en un exchange y envíalo a la dirección de arriba antes de hacer clic en \"Enviar\".",
-    "backupWarning": "Las claves de esta wallet solo existen en este dispositivo — hazle una copia de seguridad ahora en Vault → Exportar respaldo, o perderás el acceso a cualquier fondo de forma permanente si pierdes o reinstalas este dispositivo."
+    "backupWarning": "Las claves de esta wallet solo existen en este dispositivo — hazle una copia de seguridad ahora en Vault → Exportar respaldo, o perderás el acceso a cualquier fondo de forma permanente si pierdes o reinstalas este dispositivo.",
+    "createInFile": {
+      "button": "Generar wallet en un archivo",
+      "title": "¿Generar la wallet de Arweave en un archivo?",
+      "body": "El llavero del sistema no respondió, así que TruthID no puede saber si ya existe allí una wallet de Arweave. Si tu llavero solo está bloqueado, desbloquéalo y vuelve a hacer clic en Generar wallet de Arweave en su lugar. Esta wallet paga tus publicaciones: si el archivo se pierde, nada puede recuperarla, así que haz una copia de seguridad ahora en Vault → Exportar respaldo. Si el llavero vuelve después con otra wallet, la app usará esa y este archivo queda sin uso: la recuperación es manual (copiar arweave_wallet.json de vuelta, o quitar la otra wallet del llavero). La wallet se guarda en texto plano en arweave_wallet.json, sin la protección del llavero del sistema.",
+      "ack": "Entiendo que la wallet quedará en un archivo sin protección",
+      "cancel": "Cancelar",
+      "confirm": "Generar wallet",
+      "creating": "Generando...",
+      "error": "No se pudo generar la wallet: {{error}}"
+    }
   },
   "history": {
     "title": "Historial de transacciones",

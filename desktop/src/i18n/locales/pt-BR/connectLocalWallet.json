@@ -15,5 +15,15 @@
     "addressLabel": "Endereço",
     "fundingHint": "Deposite ETH neste endereço antes de criar sua identidade — não há paymaster, o financiamento é manual."
   },
-  "connecting": "Conectando…"
+  "connecting": "Conectando…",
+  "createInFile": {
+    "button": "Criar wallet em arquivo",
+    "title": "Criar a wallet local em arquivo?",
+    "body": "O keyring do sistema não respondeu, então o TruthID não sabe se já existe uma wallet local lá. Se o seu keyring está apenas bloqueado, desbloqueie e clique em Criar wallet local de novo em vez disso. Esta chave é a dona da sua conta: se o keyring voltar depois com outra chave, o app passará a usar aquela, e esta conta deixará de assinar no app. Importar o seu backup não resolve, porque o app recusa um backup cuja wallet difere da já configurada: a recuperação é manual (copiar o local_wallet.key de volta, ou remover a outra chave do keyring). A chave fica em texto plano em local_wallet.key, sem a proteção do keyring do sistema, e a etapa de backup continua obrigatória.",
+    "ack": "Entendo que a chave ficará num arquivo sem proteção",
+    "cancel": "Cancelar",
+    "confirm": "Criar wallet",
+    "creating": "Criando...",
+    "error": "Não foi possível criar a wallet: {{error}}"
+  }
 }
