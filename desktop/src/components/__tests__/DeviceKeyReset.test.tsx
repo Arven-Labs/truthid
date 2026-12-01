@@ -83,6 +83,8 @@ describe("DeviceKeyReset", () => {
         /The system keyring is not available, so TruthID can't read its secrets/,
       ),
     ).toBeInTheDocument();
+    // O texto cru do backend continua visível junto da tradução.
+    expect(screen.getByText(/Unlock the keyring and try again/)).toBeInTheDocument();
     expect(onReset).not.toHaveBeenCalled();
   });
 

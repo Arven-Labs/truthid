@@ -2690,6 +2690,63 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!fx.dir.join("device.key.invalid").exists());
     }
 
+    // Revisão do #169: o `trim` do `Found`. Uma chave VÁLIDA no keyring com
+    // quebra de linha tem de ser reconhecida como válida; sem o `trim` o reset a
+    // trataria como lixo e a destruiria.
+    #[test]
+    fn reset_refuses_a_valid_keyring_key_that_has_surrounding_whitespace() {
+        let fx = DeviceKeyFixture::new("resetkrspace");
+        config::test_keyring::force(
+            &fx.service,
+            config::KeyringRead::Found(format!("  {KNOWN_PRIV_HEX}\n")),
+        );
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_VALID_KEY.to_string())
+        );
+        assert!(!fx.path().exists());
+        assert!(!fx.dir.join("device.key.invalid").exists());
+    }
+
+    // Valor só de espaços no keyring E arquivo inválido: o reset segue, e o
+    // backup traz só o arquivo (a entrada em branco não é "chave").
+    #[test]
+    fn reset_with_a_whitespace_only_keyring_value_backs_up_only_the_invalid_file() {
+        let fx = DeviceKeyFixture::new("resetblankfile");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Found("  \n".to_string()));
+        let bad = "ab".repeat(31);
+        std::fs::write(fx.path(), &bad).unwrap();
+        reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fx.dir.join("device.key.invalid")).unwrap(),
+            format!("file: {bad}\n")
+        );
+    }
+
+    // Ordem na casca: com o keyring fora e uma chave boa no arquivo, o motivo é
+    // "já existe chave válida", e o arquivo não é tocado.
+    #[test]
+    fn reset_refuses_with_the_valid_key_message_when_the_keyring_did_not_respond() {
+        let fx = DeviceKeyFixture::new("resetunavailvalid");
+        config::test_keyring::force(&fx.service, config::KeyringRead::Unavailable);
+        std::fs::write(fx.path(), KNOWN_PRIV_HEX).unwrap();
+        assert_eq!(
+            reset_invalid_device_key_at(&fx.service, ACCOUNT, &fx.path()),
+            Err(RESET_REFUSED_VALID_KEY.to_string())
+        );
+        assert_eq!(std::fs::read_to_string(fx.path()).unwrap(), KNOWN_PRIV_HEX);
+        assert!(!fx.dir.join("device.key.invalid").exists());
+    }
+
+    // A tradução do modal só dispara se o texto do Rust contiver "keyring"
+    // (regex de `describeSystemError`); o teste de Vitest copia o texto à mão.
+    #[test]
+    fn reset_keyring_refusal_mentions_the_keyring_for_the_ui_translation() {
+        assert!(RESET_REFUSED_KEYRING_UNAVAILABLE
+            .to_lowercase()
+            .contains("keyring"));
+    }
+
     // P112: a casca de I/O, só com o arquivo (o keyring do CI pode não existir).
     #[test]
     fn reset_replaces_a_truncated_key_with_a_new_valid_one() {
