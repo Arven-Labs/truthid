@@ -485,17 +485,17 @@ fn plan_device_key_reset(
         crate::config::KeyringRead::Found(value) => Some(value.as_str()),
         crate::config::KeyringRead::Absent | crate::config::KeyringRead::Unavailable => None,
     };
+    // Com o keyring fora, "sem chave" seria falso: ela pode estar lá, e gravar
+    // uma nova por cima a destruiria (P117).
+    if unavailable {
+        return Err(RESET_REFUSED_KEYRING_UNAVAILABLE.to_string());
+    }
     let any_valid = [keyring, file]
         .into_iter()
         .flatten()
         .any(|value| device_address_from_priv_hex(value).is_ok());
     if any_valid {
         return Err(RESET_REFUSED_VALID_KEY.to_string());
-    }
-    // Com o keyring fora, "sem chave" seria falso: ela pode estar lá, e gravar
-    // uma nova por cima a destruiria (P117).
-    if unavailable {
-        return Err(RESET_REFUSED_KEYRING_UNAVAILABLE.to_string());
     }
     if keyring.is_none() && file.is_none() {
         return Err(RESET_REFUSED_NO_KEY.to_string());
