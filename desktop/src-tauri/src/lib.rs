@@ -343,6 +343,24 @@ pub(crate) fn set_arweave_wallet_locked(
     crate::config::set_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, jwk_json)
 }
 
+/// Restaura a wallet Arweave (restore de backup) direto em arquivo 0600, por
+/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
+/// (P117, item 7). Só com o lock das wallets preso.
+pub(crate) fn restore_arweave_wallet_in_file_locked(
+    guard: &wallet_lock::WalletGuard,
+    jwk_json: &str,
+) -> Result<(), String> {
+    let path = arweave_wallet_path()?;
+    crate::config::restore_secret_in_file_locked(
+        guard,
+        SERVICE,
+        ARWEAVE_WALLET_ACCOUNT,
+        &path,
+        jwk_json,
+        || {},
+    )
+}
+
 /// Verifica se a chave do vault já foi derivada (existe no keyring).
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {
@@ -1365,6 +1383,59 @@ fn skip_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
+/// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
+/// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
+const IMPORT_WALLET_UNREADABLE: &str = "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+
+/// Quais wallets o restore grava direto em arquivo (as que o keyring não
+/// respondeu), decidido por `reads_for_import`.
+#[derive(Debug, Default, PartialEq, Clone, Copy)]
+struct ImportInFile {
+    local: bool,
+    arweave: bool,
+}
+
+/// Prepara as leituras das wallets para `plan_wallet_import` (P117, item 7).
+/// Só o erro EXATO de "keyring fora e sem arquivo" é tratado; qualquer outro
+/// (I/O, permissão) passa como veio. Sem `to_file` ele vira
+/// `IMPORT_WALLET_UNREADABLE` (a UI abre a confirmação por esse texto; o plano
+/// só o devolve se o backup traz a wallet). Com `to_file` vira `Ok(None)` e a
+/// wallet fica marcada para ir direto para arquivo.
+fn reads_for_import(
+    local: Result<Option<String>, String>,
+    arweave: Result<Option<String>, String>,
+    to_file: bool,
+) -> (Result<Option<String>, String>, Result<Option<String>, String>, ImportInFile) {
+    let convert = |read: Result<Option<String>, String>| match read {
+        Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
+            if to_file {
+                (Ok(None), true)
+            } else {
+                (Err(IMPORT_WALLET_UNREADABLE.to_string()), false)
+            }
+        }
+        other => (other, false),
+    };
+    let (local, local_in_file) = convert(local);
+    let (arweave, arweave_in_file) = convert(arweave);
+    (local, arweave, ImportInFile { local: local_in_file, arweave: arweave_in_file })
+}
+
+/// (local em arquivo, Arweave em arquivo): só a wallet que o plano grava E cujo
+/// keyring não respondeu. Uma wallet que o plano não grava nunca é tocada.
+fn restore_targets(plan: &WalletImportPlan, in_file: ImportInFile) -> (bool, bool) {
+    (
+        in_file.local && plan.local_to_set.is_some(),
+        in_file.arweave && plan.arweave_to_set.is_some(),
+    )
+}
+
+/// O argumento `restoreWalletsToFile` do comando: ausente vale `false`.
+fn restore_to_file_requested(arg: Option<bool>) -> bool {
+    arg.unwrap_or(false)
+}
+
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
 /// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
 /// `KeyringRead`).
@@ -1480,9 +1551,19 @@ fn vault_export_backup(
 /// local já existente (poderia estar fundada; é a mesma classe do bug real
 /// que motivou isso, só que no sentido import→overwrite em vez de
 /// generate→overwrite).
+///
+/// `restore_wallets_to_file` (ausente vale `false`; a UI só o liga depois da
+/// confirmação) grava em arquivo 0600 a wallet que o keyring não respondeu e
+/// que ainda não tem arquivo (P117, item 7). Sem ele, essa wallet recusa o
+/// restore com `IMPORT_WALLET_UNREADABLE`.
 #[tauri::command]
-fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String> {
+fn vault_import_backup(
+    blob_b64: String,
+    password: String,
+    restore_wallets_to_file: Option<bool>,
+) -> Result<(), String> {
     let _guard = vault::lock_vault();
+    let to_file = restore_to_file_requested(restore_wallets_to_file);
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let blob = STANDARD.decode(&blob_b64).map_err(|e| e.to_string())?;
     let json = backup::decrypt(&blob, &password)?;
@@ -1505,20 +1586,51 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
     // sobrescrevia. Solto ANTES do `vault::save` para ficar preso o mínimo
     // (a ordem global, quando os dois são tomados, é `lock_vault` e depois o
     // das wallets; nenhum caminho toma o `lock_device_key` com ele preso).
+    //
+    // P117 (item 7): com `restoreWalletsToFile` (só depois da confirmação na
+    // tela) a wallet que o keyring não respondeu vai direto para arquivo 0600.
+    // A chave do vault é checada ANTES de gravar qualquer coisa: o
+    // `vault::save` do fim precisa dela, e sem ela as wallets já estariam em
+    // texto plano com o restore falhando. Fica fora do lock das wallets de
+    // propósito: `get_vault_key` pode tomar o lock da chave do device, e a
+    // ordem documentada é nunca tomá-lo com o das wallets preso.
+    if to_file {
+        get_vault_key()?;
+    }
+    // O vault do backup é desserializado ANTES de gravar qualquer wallet: um
+    // backup autêntico que esta versão não lê falharia depois das chaves já
+    // estarem em texto plano (achado da auditoria do #223).
+    let mut imported: vault::Vault = serde_json::from_value(value.clone())
+        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
+    // save() — o backup carrega os campos já cifrados (ver
+    // vault_export_backup); sem isso, save() cifraria de novo em cima de
+    // um valor já cifrado.
+    vault::decrypt_card_fields_in_place(&mut imported);
     {
         let wallets = wallet_lock::lock_wallets();
-        let plan = plan_wallet_import(
-            &value,
+        let (existing_local, existing_arweave, in_file) = reads_for_import(
             local_wallet::read_local_wallet_key_guarded(&wallets),
             read_arweave_wallet_guarded(&wallets),
-        )?;
+            to_file,
+        );
+        let plan = plan_wallet_import(&value, existing_local, existing_arweave)?;
+        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
 
         if let Some(wallet_json) = &plan.arweave_to_set {
-            crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
+            if arweave_to_file {
+                restore_arweave_wallet_in_file_locked(&wallets, wallet_json)?;
+            } else {
+                crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
+            }
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
-            local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
+            if local_to_file {
+                local_wallet::restore_local_wallet_in_file_locked(&wallets, priv_hex)?;
+            } else {
+                local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
+            }
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
@@ -1526,13 +1638,6 @@ fn vault_import_backup(blob_b64: String, password: String) -> Result<(), String>
         }
     }
 
-    let mut imported: vault::Vault = serde_json::from_value(value)
-        .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
-    vault::decrypt_card_fields_in_place(&mut imported);
     vault::save(&imported)
 }
 
@@ -2383,6 +2488,250 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = plan_wallet_import(&backup_with(Some("not_hex"), None), down(), Ok(None));
         assert!(out.is_err());
         assert_ne!(out, Err(KEYRING_DOWN.to_string()), "deveria falhar pela chave, não pelo keyring");
+    }
+
+    // P117 (ap): restaurar o backup com o keyring fora. A decisão é pura: as
+    // leituras passam por `reads_for_import` (que consome a flag e a recusa de
+    // texto próprio) e depois por `plan_wallet_import`; `restore_targets` diz
+    // quais wallets vão direto para arquivo. O erro REAL de "keyring fora e sem
+    // arquivo" é `real_down()` (o `down()` das vizinhas é só um prefixo dele).
+    fn import_chain(
+        backup: &serde_json::Value,
+        local: Result<Option<String>, String>,
+        arweave: Result<Option<String>, String>,
+        to_file: bool,
+    ) -> (Result<WalletImportPlan, String>, (bool, bool)) {
+        let (local, arweave, in_file) = reads_for_import(local, arweave, to_file);
+        let plan = plan_wallet_import(backup, local, arweave);
+        let targets = match &plan {
+            Ok(p) => restore_targets(p, in_file),
+            Err(_) => (false, false),
+        };
+        (plan, targets)
+    }
+
+    fn plan_of(local: Option<&str>, arweave: Option<&str>) -> WalletImportPlan {
+        WalletImportPlan {
+            arweave_to_set: arweave.map(str::to_string),
+            local_to_set: local.map(str::to_string),
+        }
+    }
+
+    // Sem a flag, a wallet do backup cuja leitura deu "keyring fora e sem arquivo"
+    // recusa com o texto PRÓPRIO (é por ele que a UI abre a confirmação).
+    #[test]
+    fn restore_without_the_flag_refuses_with_the_fixed_text_when_the_keyring_is_down() {
+        let key = "11".repeat(32);
+        let cases = [
+            (
+                "local",
+                backup_with(Some(&key), None),
+                real_down(),
+                Ok(None),
+            ),
+            (
+                "arweave",
+                backup_with(None, Some("jwk")),
+                Ok(None),
+                real_down(),
+            ),
+            (
+                "as duas",
+                backup_with(Some(&key), Some("jwk")),
+                real_down(),
+                real_down(),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, backup, local, arweave) in cases {
+            let (plan, targets) = import_chain(&backup, local, arweave, false);
+            if plan != Err(IMPORT_WALLET_UNREADABLE.to_string()) || targets != (false, false) {
+                wrong.push(format!("{name}: {plan:?} {targets:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Com a flag, a wallet que o keyring não respondeu vira "gravar em arquivo";
+    // a decisão é POR wallet.
+    #[test]
+    fn restore_with_the_flag_writes_to_file_only_the_wallets_the_keyring_did_not_answer() {
+        let key = "11".repeat(32);
+        let both = backup_with(Some(&key), Some("jwk"));
+        let cases = [
+            (
+                "local fora, arweave Ok(None)",
+                backup_with(Some(&key), Some("jwk")),
+                real_down(),
+                Ok(None),
+                plan_of(Some(&key), Some("jwk")),
+                (true, false),
+            ),
+            (
+                "arweave fora, local Ok(None)",
+                both.clone(),
+                Ok(None),
+                real_down(),
+                plan_of(Some(&key), Some("jwk")),
+                (false, true),
+            ),
+            (
+                "as duas fora",
+                both.clone(),
+                real_down(),
+                real_down(),
+                plan_of(Some(&key), Some("jwk")),
+                (true, true),
+            ),
+            (
+                "só a local no backup, local fora",
+                backup_with(Some(&key), None),
+                real_down(),
+                real_down(),
+                plan_of(Some(&key), None),
+                (true, false),
+            ),
+            (
+                "só a arweave no backup, arweave fora",
+                backup_with(None, Some("jwk")),
+                real_down(),
+                real_down(),
+                plan_of(None, Some("jwk")),
+                (false, true),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, backup, local, arweave, want_plan, want_targets) in cases {
+            let (plan, targets) = import_chain(&backup, local, arweave, true);
+            if plan != Ok(want_plan) || targets != want_targets {
+                wrong.push(format!("{name}: {plan:?} {targets:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O keyring respondeu (`Ok(None)`): caminho normal, nada vai para arquivo
+    // por conta da flag.
+    #[test]
+    fn restore_with_the_flag_keeps_the_normal_route_when_the_keyring_answered() {
+        let key = "11".repeat(32);
+        let (plan, targets) = import_chain(
+            &backup_with(Some(&key), Some("jwk")),
+            Ok(None),
+            Ok(None),
+            true,
+        );
+        assert_eq!(plan, Ok(plan_of(Some(&key), Some("jwk"))));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Só o erro EXATO de "keyring fora e sem arquivo" é tratado: texto parecido
+    // (o prefixo, o texto com sobra) e erros de I/O seguem recusando como vieram,
+    // com a flag ligada ou não, e nunca com o texto próprio.
+    #[test]
+    fn restore_only_treats_the_exact_unavailable_error_and_passes_every_other_error_through() {
+        let key = "11".repeat(32);
+        let near = format!("{} (extra)", config::KEYRING_UNAVAILABLE_ERROR);
+        let errors = [
+            KEYRING_DOWN.to_string(),
+            near,
+            "Permission denied (os error 13)".to_string(),
+        ];
+        let mut wrong = Vec::new();
+        for to_file in [false, true] {
+            for e in &errors {
+                let (plan, targets) = import_chain(
+                    &backup_with(Some(&key), None),
+                    Err(e.clone()),
+                    Ok(None),
+                    to_file,
+                );
+                if plan != Err(e.clone()) || targets != (false, false) {
+                    wrong.push(format!("to_file={to_file} {e:?}: {plan:?} {targets:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // A flag não pula nada além da leitura: wallet local diferente ainda aborta
+    // (inclusive com a Arweave fora), e a que já existe e é igual não é regravada.
+    #[test]
+    fn restore_with_the_flag_still_aborts_on_a_different_local_wallet_and_never_rewrites_an_equal_one() {
+        let key = "11".repeat(32);
+        let (conflict, targets) = import_chain(
+            &backup_with(Some(&key), Some("jwk")),
+            Ok(Some("22".repeat(32))),
+            real_down(),
+            true,
+        );
+        assert!(
+            conflict.as_ref().is_err_and(|e| e.contains("import abortado")),
+            "veio {conflict:?}"
+        );
+        assert_eq!(targets, (false, false));
+
+        let (equal, targets) = import_chain(
+            &backup_with(Some(&key), None),
+            Ok(Some(key.clone())),
+            real_down(),
+            true,
+        );
+        assert_eq!(equal, Ok(plan_of(None, None)));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Backup sem wallet: a leitura que falhou não aborta nem grava nada, com ou
+    // sem a flag (o resto do vault segue o seu caminho).
+    #[test]
+    fn restore_ignores_unavailable_reads_when_the_backup_carries_no_wallet() {
+        for to_file in [false, true] {
+            let (plan, targets) =
+                import_chain(&backup_with(None, None), real_down(), real_down(), to_file);
+            assert_eq!(plan, Ok(plan_of(None, None)), "to_file={to_file}");
+            assert_eq!(targets, (false, false), "to_file={to_file}");
+        }
+    }
+
+    // A chave local malformada é recusada pela validação, não pelo keyring nem
+    // pela flag (a validação vem antes de qualquer leitura).
+    #[test]
+    fn restore_with_the_flag_still_rejects_a_malformed_local_key() {
+        let (plan, targets) =
+            import_chain(&backup_with(Some("not_hex"), None), real_down(), Ok(None), true);
+        assert!(plan.is_err(), "veio {plan:?}");
+        assert_ne!(plan, Err(IMPORT_WALLET_UNREADABLE.to_string()));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Só quando o plano grava a wallet E o keyring não respondeu ela vai para
+    // arquivo: uma wallet que o plano não grava (já existe) nunca é tocada.
+    #[test]
+    fn restore_targets_need_both_the_plan_and_the_unanswered_keyring() {
+        let all = ImportInFile { local: true, arweave: true };
+        let none = ImportInFile::default();
+        let both = plan_of(Some("k"), Some("j"));
+        assert_eq!(restore_targets(&both, all), (true, true));
+        assert_eq!(restore_targets(&both, none), (false, false));
+        assert_eq!(restore_targets(&plan_of(None, None), all), (false, false));
+        assert_eq!(restore_targets(&plan_of(Some("k"), None), all), (true, false));
+        assert_eq!(restore_targets(&plan_of(None, Some("j")), all), (false, true));
+    }
+
+    #[test]
+    fn restore_to_file_is_off_unless_the_argument_says_so() {
+        assert!(!restore_to_file_requested(None));
+        assert!(!restore_to_file_requested(Some(false)));
+        assert!(restore_to_file_requested(Some(true)));
+    }
+
+    // A UI (deviceKeyError.ts) decide pelo fragmento deste texto.
+    #[test]
+    fn the_restore_refusal_contains_the_fragment_the_ui_matches() {
+        assert!(
+            IMPORT_WALLET_UNREADABLE.contains("a wallet in this backup could not be restored"),
+            "a UI (deviceKeyError.ts) procura este fragmento"
+        );
     }
 
     // P117: o export não pode omitir a wallet em silêncio.

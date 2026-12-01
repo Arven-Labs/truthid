@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isInvalidDeviceKeyError } from "../deviceKeyError";
+import { isInvalidDeviceKeyError, isRestoreWalletUnreadableError } from "../deviceKeyError";
 
 describe("isInvalidDeviceKeyError", () => {
   it.each([
@@ -18,5 +18,27 @@ describe("isInvalidDeviceKeyError", () => {
     "",
   ])("não confunde %j com chave do device inválida", (message) => {
     expect(isInvalidDeviceKeyError(message)).toBe(false);
+  });
+});
+
+// A recusa do restore (Rust, `IMPORT_WALLET_UNREADABLE`) é a única que abre a
+// confirmação "restaurar as wallets em arquivo".
+describe("isRestoreWalletUnreadableError", () => {
+  it("reconhece a recusa do restore, como vem do Rust", () => {
+    expect(
+      isRestoreWalletUnreadableError(
+        "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists",
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+    "backup export refused: the Arweave wallet could not be read because the OS keyring did not respond",
+    "wrong password",
+    "Permission denied (os error 13)",
+    "",
+  ])("não confunde %j com a recusa do restore", (message) => {
+    expect(isRestoreWalletUnreadableError(message)).toBe(false);
   });
 });

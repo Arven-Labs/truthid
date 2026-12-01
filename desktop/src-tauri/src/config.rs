@@ -483,6 +483,27 @@ pub(crate) fn create_secret_file_new(path: &Path, data: &[u8]) -> Result<(), Str
     })
 }
 
+/// Restaura um segredo de wallet (o restore de backup, P117 item 7) direto em
+/// arquivo 0600, por escolha explícita da pessoa. Só com o lock das wallets
+/// preso (`&WalletGuard` é a prova). Decide de novo sob o lock (keyring sem
+/// responder e sem nenhum arquivo) e grava SEM substituir. `after_check` é a
+/// costura de teste, entre a decisão e a gravação; em produção é `|| {}`.
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file` (que tentaria o keyring
+/// antes: num keyring só bloqueado ele poderia aceitar e trocar uma chave que a
+/// leitura não conseguiu ver).
+pub(crate) fn restore_secret_in_file_locked(
+    _guard: &crate::wallet_lock::WalletGuard,
+    service: &str,
+    account: &str,
+    path: &Path,
+    data: &str,
+    after_check: impl FnOnce(),
+) -> Result<(), String> {
+    check_create_in_file(service, account, path)?;
+    after_check();
+    create_secret_file_new(path, data.as_bytes())
+}
+
 pub(crate) const KEYRING_UNAVAILABLE_ERROR: &str = "keyring unavailable and no fallback file found: the OS \
 keyring did not respond. Unlock it and try again; if this system has no keyring (no Secret \
 Service on Linux), install one";
@@ -1312,5 +1333,136 @@ mod tests {
             path.parent(),
             "o temporário fica no mesmo diretório"
         );
+    }
+
+    // P117 (ap): restaurar uma wallet do backup direto em arquivo. O keyring é
+    // forçado pelo `Sandbox`; o lock das wallets é preso pelo próprio teste.
+    #[test]
+    fn restore_in_file_writes_exactly_the_data_when_the_keyring_did_not_respond() {
+        let sb = test_keyring::Sandbox::new("cfg-rif-ok", KeyringRead::Unavailable);
+        let guard = crate::wallet_lock::lock_wallets();
+
+        let out = restore_secret_in_file_locked(
+            &guard,
+            &sb.service,
+            "acct",
+            &sb.path(),
+            "the-restored-secret",
+            || {},
+        );
+
+        assert_eq!(out, Ok(()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), "the-restored-secret");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_in_file_writes_with_0600_and_leaves_no_tmp() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = test_keyring::Sandbox::new("cfg-rif-0600", KeyringRead::Unavailable);
+        let guard = crate::wallet_lock::lock_wallets();
+
+        let out =
+            restore_secret_in_file_locked(&guard, &sb.service, "acct", &sb.path(), "s", || {});
+
+        assert_eq!(out, Ok(()));
+        let mode = std::fs::metadata(sb.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let dir = sb.path().parent().unwrap().to_path_buf();
+        assert_eq!(dir_entries(&dir), vec!["secret.key".to_string()], "sobrou temporário");
+    }
+
+    // Só vale com o keyring SEM responder e sem nenhum arquivo; o texto da
+    // recusa é conferido (um caso que cai por outro motivo não prova a regra).
+    #[test]
+    fn restore_in_file_refuses_everything_but_an_unresponsive_keyring_without_any_file() {
+        let cases: [(&str, KeyringRead, Option<&str>, &str); 6] = [
+            (
+                "keyring Absent, sem arquivo",
+                KeyringRead::Absent,
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Found, sem arquivo",
+                KeyringRead::Found("outra".to_string()),
+                None,
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring Absent e arquivo (a ordem das recusas)",
+                KeyringRead::Absent,
+                Some("antigo"),
+                CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED,
+            ),
+            (
+                "keyring fora, arquivo com valor",
+                KeyringRead::Unavailable,
+                Some("antigo"),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo vazio",
+                KeyringRead::Unavailable,
+                Some(""),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+            (
+                "keyring fora, arquivo só com espaço",
+                KeyringRead::Unavailable,
+                Some("  \n"),
+                CREATE_IN_FILE_REFUSED_FILE_EXISTS,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, keyring, file, expected) in cases {
+            let sb = test_keyring::Sandbox::new("cfg-rif-refuse", keyring);
+            if let Some(content) = file {
+                std::fs::write(sb.path(), content).unwrap();
+            }
+            let guard = crate::wallet_lock::lock_wallets();
+
+            let out =
+                restore_secret_in_file_locked(&guard, &sb.service, "acct", &sb.path(), "novo", || {});
+
+            let after = std::fs::read_to_string(sb.path()).ok();
+            if out != Err(expected.to_string()) || after.as_deref() != file {
+                wrong.push(format!("{name}: {out:?}, arquivo depois: {after:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Outro processo (o lock é só do processo) cria o arquivo depois da decisão
+    // e antes da gravação: o dele sobrevive e a recusa tem o texto fixo.
+    #[test]
+    fn restore_in_file_does_not_replace_a_file_created_after_the_decision() {
+        let sb = test_keyring::Sandbox::new("cfg-rif-race", KeyringRead::Unavailable);
+        let path = sb.path();
+        let guard = crate::wallet_lock::lock_wallets();
+
+        let out = restore_secret_in_file_locked(&guard, &sb.service, "acct", &path, "novo", || {
+            std::fs::write(&path, "do-outro-processo").unwrap()
+        });
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "do-outro-processo");
+    }
+
+    // Um link simbólico pendente conta como arquivo existente e fica.
+    #[cfg(unix)]
+    #[test]
+    fn restore_in_file_refuses_a_dangling_symlink_and_keeps_it() {
+        let sb = test_keyring::Sandbox::new("cfg-rif-symlink", KeyringRead::Unavailable);
+        let target = sb.path().with_file_name("nowhere");
+        std::os::unix::fs::symlink(&target, sb.path()).unwrap();
+        let guard = crate::wallet_lock::lock_wallets();
+
+        let out =
+            restore_secret_in_file_locked(&guard, &sb.service, "acct", &sb.path(), "novo", || {});
+
+        assert_eq!(out, Err(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string()));
+        assert!(std::fs::symlink_metadata(sb.path()).unwrap().file_type().is_symlink());
+        assert!(!target.exists(), "o alvo do link foi criado");
     }
 }
