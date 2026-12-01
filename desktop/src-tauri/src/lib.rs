@@ -3069,6 +3069,36 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!l.path().exists() && !a.path().exists(), "gravou algo");
     }
 
+    // Só a recusa `IMPORT_WALLET_UNREADABLE` dispara a checagem da chave do vault:
+    // qualquer outro erro do restore (aqui, a wallet local diferente) passa como
+    // veio e `vault_ready` nem roda, mesmo com a chave do vault faltando.
+    #[test]
+    fn restore_without_the_flag_passes_any_other_error_without_checking_the_vault_key() {
+        let l = Sandbox::new("bc-other-l", config::KeyringRead::Found("22".repeat(32)));
+        let a = Sandbox::new("bc-other-a", config::KeyringRead::Absent);
+        let called = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                called.set(true);
+                Err("no vault key".to_string())
+            },
+            ok,
+            || {},
+        );
+
+        assert!(
+            out.as_ref().err().is_some_and(|e| e.contains("import abortado")),
+            "veio {:?}",
+            out.err()
+        );
+        assert!(!called.get(), "checou a chave do vault para um erro que não é o UNREADABLE");
+    }
+
     // Com a chave do vault disponível, a confirmação abre como antes, e a checagem
     // roda SEM o lock das wallets (mesma ordem de lock do caminho com a flag).
     #[test]
