@@ -70,7 +70,7 @@ export function useVaultBackup(onImported?: () => void) {
         setExportState("idle");
         return "cancelled";
       }
-      return await exportTo(path, password, false);
+      return await exportTo(path, password, true);
     } catch (e) {
       setExportError(describeSystemError(String(e)));
       setExportState("error");
