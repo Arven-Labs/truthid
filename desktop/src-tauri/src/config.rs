@@ -440,7 +440,7 @@ pub(crate) const CREATE_IN_FILE_REFUSED_FILE_EXISTS: &str =
 /// (válido, inválido ou vazio): com o keyring respondendo o caminho é o normal,
 /// e com arquivo criar por cima o destruiria.
 fn plan_create_in_file(keyring: &KeyringRead, file_exists: bool) -> Result<(), String> {
-    if *keyring != KeyringRead::Unavailable {
+    if matches!(keyring, KeyringRead::Found(_)) {
         return Err(CREATE_IN_FILE_REFUSED_KEYRING_RESPONDED.to_string());
     }
     if file_exists {
