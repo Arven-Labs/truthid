@@ -127,7 +127,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
           <button onClick={handleCreate} disabled={creating}>
             {t("connectLocalWallet.intro.createButton")}
           </button>
-          {keyringDown && (
+          {(keyringDown || true) && (
             <CreateKeyInFile
               command="local_wallet_create_in_file"
               onCreated={handleCreatedInFile}
