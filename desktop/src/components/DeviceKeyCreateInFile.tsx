@@ -63,7 +63,7 @@ export function DeviceKeyCreateInFile({ onCreated }: { onCreated: (address: stri
         <button onClick={handleCancel} disabled={busy}>
           {t("desktopDevice.createCancel")}
         </button>
-        <button onClick={handleConfirm} disabled={busy || !acknowledged}>
+        <button onClick={handleConfirm} disabled={busy}>
           {busy ? t("desktopDevice.creating") : t("desktopDevice.createConfirm")}
         </button>
       </div>
