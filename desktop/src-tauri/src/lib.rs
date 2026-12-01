@@ -1436,6 +1436,53 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Onde uma wallet vive: serviço e conta do keyring e o arquivo de fallback.
+/// Injetável para o miolo do restore ser testável com `Sandbox` (P117, bb).
+struct WalletSlot {
+    service: String,
+    account: String,
+    path: std::path::PathBuf,
+}
+
+/// Os dois slots de produção, com nomes (e não uma tupla): trocar a local pela
+/// Arweave na chamada não compila.
+struct RealSlots {
+    local: WalletSlot,
+    arweave: WalletSlot,
+}
+
+/// ESQUELETO (testes primeiro): os slots de produção.
+#[allow(dead_code)]
+fn real_wallet_slots() -> Result<RealSlots, String> {
+    Ok(RealSlots {
+        local: WalletSlot {
+            service: SERVICE.to_string(),
+            account: local_wallet::LOCAL_WALLET_ACCOUNT.to_string(),
+            path: local_wallet::local_wallet_key_path()?,
+        },
+        arweave: WalletSlot {
+            service: SERVICE.to_string(),
+            account: ARWEAVE_WALLET_ACCOUNT.to_string(),
+            path: arweave_wallet_path()?,
+        },
+    })
+}
+
+/// ESQUELETO (testes primeiro): o miolo de `vault_import_backup` (tudo menos
+/// decifrar o blob e o `vault::save`) ainda não existe.
+#[allow(dead_code)]
+fn import_backup_value(
+    _value: &serde_json::Value,
+    _to_file: bool,
+    _local: &WalletSlot,
+    _arweave: &WalletSlot,
+    _vault_ready: impl FnOnce() -> Result<(), String>,
+    _mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
+    _after_plan: impl FnOnce(),
+) -> Result<vault::Vault, String> {
+    Err("not implemented".to_string())
+}
+
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
 /// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
 /// `KeyringRead`).
@@ -2731,6 +2778,384 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(
             IMPORT_WALLET_UNREADABLE.contains("a wallet in this backup could not be restored"),
             "a UI (deviceKeyError.ts) procura este fragmento"
+        );
+    }
+
+    // P117 (bb): o miolo do restore (`import_backup_value`) com os dois slots
+    // injetados (um `Sandbox` por wallet: serviço único, leitura forçada, arquivo
+    // próprio). Os conteúdos (chave hex × JWK) são diferentes de propósito: um slot
+    // trocado não passa por coincidência.
+    use crate::config::test_keyring::Sandbox;
+    use std::cell::Cell;
+
+    const BB_LOCAL_KEY_FILL: &str = "11";
+    const BB_JWK: &str = "jwk-do-backup";
+
+    fn bb_key() -> String {
+        BB_LOCAL_KEY_FILL.repeat(32)
+    }
+
+    fn bb_vault(local: Option<&str>, arweave: Option<&str>) -> serde_json::Value {
+        let mut v = backup_with(local, arweave);
+        v["entries"] = serde_json::json!([]);
+        v["version"] = serde_json::json!(7);
+        v["profile_names"] = serde_json::json!(["Trabalho"]);
+        v
+    }
+
+    fn slot(sb: &Sandbox, account: &str) -> WalletSlot {
+        WalletSlot {
+            service: sb.service.clone(),
+            account: account.to_string(),
+            path: sb.path(),
+        }
+    }
+
+    fn ok() -> Result<(), String> {
+        Ok(())
+    }
+
+    #[test]
+    fn restore_in_file_writes_each_wallet_to_its_own_slot() {
+        let l = Sandbox::new("bb-slots-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-slots-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), bb_key());
+        assert_eq!(std::fs::read_to_string(a.path()).unwrap_or_default(), BB_JWK);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_in_file_writes_both_files_with_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = Sandbox::new("bb-0600-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-0600-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        let modes: Vec<Option<u32>> = [l.path(), a.path()]
+            .iter()
+            .map(|p| std::fs::metadata(p).ok().map(|m| m.permissions().mode() & 0o777))
+            .collect();
+        assert_eq!(modes, vec![Some(0o600), Some(0o600)]);
+    }
+
+    #[test]
+    fn restore_without_the_flag_refuses_with_the_fixed_text_and_writes_nothing() {
+        let l = Sandbox::new("bb-noflag-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-noflag-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_WALLET_UNREADABLE.to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou sem a flag");
+    }
+
+    // O keyring respondeu (`Absent`): a flag não muda a rota, que é a normal
+    // (`set_keyring_or_file`). A rota "em arquivo" recusaria aqui ("keyring
+    // respondeu"), então um `Ok` prova que não foi ela.
+    #[test]
+    fn restore_with_the_flag_takes_the_normal_route_when_the_keyring_answered() {
+        let l = Sandbox::new("bb-absent-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-absent-a", config::KeyringRead::Absent);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+    }
+
+    // No CI as duas rotas gravam o mesmo arquivo; só um arquivo criado entre o
+    // plano e a gravação as distingue (a normal o substitui, a "em arquivo"
+    // recusa). Vale para as duas wallets e nenhuma conclui o restore.
+    #[test]
+    fn restore_in_file_does_not_replace_a_file_created_after_the_plan() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let mut wrong = Vec::new();
+        for race_on_local in [true, false] {
+            let l = Sandbox::new("bb-race-l", config::KeyringRead::Unavailable);
+            let a = Sandbox::new("bb-race-a", config::KeyringRead::Unavailable);
+            let raced = if race_on_local { l.path() } else { a.path() };
+            let marked = Cell::new(false);
+
+            let out = import_backup_value(
+                &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+                true,
+                &slot(&l, "local"),
+                &slot(&a, "arweave"),
+                ok,
+                || {
+                    marked.set(true);
+                    Ok(())
+                },
+                || std::fs::write(&raced, "do-outro-processo").unwrap(),
+            );
+
+            let kept = std::fs::read_to_string(&raced).unwrap_or_default();
+            if out.err() != Some(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string())
+                || kept != "do-outro-processo"
+                || marked.get()
+            {
+                wrong.push(format!("corrida na local={race_on_local}: arquivo {kept:?}, mark={}", marked.get()));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Wallet local diferente já existe: aborta antes de gravar QUALQUER wallet
+    // (inclusive a Arweave, que viria antes da local na gravação).
+    #[test]
+    fn restore_aborts_on_a_different_local_wallet_before_writing_anything() {
+        let l = Sandbox::new("bb-conflict-l", config::KeyringRead::Found("22".repeat(32)));
+        let a = Sandbox::new("bb-conflict-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(
+            out.as_ref().err().is_some_and(|e| e.contains("import abortado")),
+            "veio {:?}",
+            out.err()
+        );
+        assert!(!a.path().exists() && !l.path().exists(), "gravou antes de abortar");
+    }
+
+    // A chave do vault é checada ANTES de gravar: se falta, nada vai para arquivo.
+    #[test]
+    fn restore_returns_the_vault_key_error_and_writes_nothing() {
+        let l = Sandbox::new("bb-vk-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-vk-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || Err("no vault key".to_string()),
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some("no vault key".to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou sem a chave do vault");
+    }
+
+    #[test]
+    fn restore_does_not_check_the_vault_key_without_the_flag() {
+        let l = Sandbox::new("bb-novk-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-novk-a", config::KeyringRead::Absent);
+        let called = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                called.set(true);
+                Ok(())
+            },
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert!(!called.get(), "checou a chave do vault sem a flag");
+    }
+
+    // Ordem dos locks: a chave do vault é checada SEM o lock das wallets (o
+    // `get_vault_key` pode tomar o lock da chave do device, e a ordem documentada
+    // é nunca tomá-lo com o das wallets preso); o plano, a gravação e a marca do
+    // backup rodam COM ele. `None` se o gancho não rodar.
+    #[test]
+    fn restore_checks_the_vault_key_outside_the_wallet_lock_and_writes_inside_it() {
+        let l = Sandbox::new("bb-lock-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-lock-a", config::KeyringRead::Unavailable);
+        let ready_held = Cell::new(None);
+        let plan_held = Cell::new(None);
+        let mark_held = Cell::new(None);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                ready_held.set(Some(crate::wallet_lock::held_by_this_thread()));
+                Ok(())
+            },
+            || {
+                mark_held.set(Some(crate::wallet_lock::held_by_this_thread()));
+                Ok(())
+            },
+            || plan_held.set(Some(crate::wallet_lock::held_by_this_thread())),
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(
+            (ready_held.get(), plan_held.get(), mark_held.get()),
+            (Some(false), Some(true), Some(true)),
+            "(chave do vault, depois do plano, marca do backup): preso ou solto"
+        );
+    }
+
+    // O vault do backup é lido ANTES de gravar qualquer wallet: um backup que esta
+    // versão não lê não pode deixar chave em texto plano (achado do #223).
+    #[test]
+    fn restore_refuses_an_unreadable_vault_before_writing_any_wallet() {
+        let l = Sandbox::new("bb-badvault-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-badvault-a", config::KeyringRead::Unavailable);
+        // Sem `entries`: não desserializa como `Vault`, mas traz as duas wallets.
+        let mut broken = backup_with(Some(&bb_key()), Some(BB_JWK));
+        broken["version"] = serde_json::json!(7);
+
+        let out = import_backup_value(
+            &broken,
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some("backup file has invalid vault contents".to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou com o vault ilegível");
+    }
+
+    // O gate de backup só é dispensado quando a wallet LOCAL foi restaurada, e
+    // depois de gravá-la.
+    #[test]
+    fn restore_marks_the_backup_only_for_a_restored_local_wallet_and_after_writing_it() {
+        let l = Sandbox::new("bb-mark-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-mark-a", config::KeyringRead::Unavailable);
+        let local_written_when_marked = Cell::new(None);
+        let local_path = l.path();
+
+        let both = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                local_written_when_marked.set(Some(local_path.exists()));
+                Ok(())
+            },
+            || {},
+        );
+        assert!(both.is_ok(), "esperava Ok, veio {:?}", both.err());
+        assert_eq!(local_written_when_marked.get(), Some(true), "marcou antes de gravar a local");
+
+        let l2 = Sandbox::new("bb-mark2-l", config::KeyringRead::Unavailable);
+        let a2 = Sandbox::new("bb-mark2-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+        let only_arweave = import_backup_value(
+            &bb_vault(None, Some(BB_JWK)),
+            true,
+            &slot(&l2, "local"),
+            &slot(&a2, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+        assert!(only_arweave.is_ok(), "esperava Ok, veio {:?}", only_arweave.err());
+        assert!(!marked.get(), "marcou o backup sem restaurar a wallet local");
+    }
+
+    #[test]
+    fn restore_returns_the_vault_of_the_backup() {
+        let l = Sandbox::new("bb-ret-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-ret-a", config::KeyringRead::Absent);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        let vault = out.expect("esperava o vault do backup");
+        assert_eq!((vault.version, vault.profile_names), (7, vec!["Trabalho".to_string()]));
+    }
+
+    // Os slots de PRODUÇÃO (valores lidos do código: `local_wallet.key` em
+    // `local_wallet.rs`, `arweave_wallet.json` em `lib.rs`): trocar a conta ou o
+    // arquivo de uma wallet pela da outra não derruba nenhum outro teste.
+    #[test]
+    fn real_wallet_slots_point_to_the_right_accounts_and_files() {
+        let s = real_wallet_slots().expect("slots de produção");
+
+        let shown = |w: &WalletSlot| {
+            (
+                w.service.clone(),
+                w.account.clone(),
+                w.path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            )
+        };
+        assert_eq!(
+            shown(&s.local),
+            (
+                SERVICE.to_string(),
+                "local-wallet-private-key".to_string(),
+                Some("local_wallet.key".to_string())
+            )
+        );
+        assert_eq!(
+            shown(&s.arweave),
+            (
+                SERVICE.to_string(),
+                "arweave-wallet".to_string(),
+                Some("arweave_wallet.json".to_string())
+            )
         );
     }
 

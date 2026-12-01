@@ -12,7 +12,7 @@ use crate::wallet_lock::{lock_wallets, WalletGuard};
 /// já usada por `sign_ledger_transaction`/`sign_ledger_personal_message`
 /// (`ledger.rs`), só que a assinatura acontece direto aqui em vez de via
 /// HID/USB — não há hardware, a chave privada é local.
-const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
+pub(crate) const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
 
 // O lock das wallets (`crate::wallet_lock`, P117) cobre toda leitura e todo
 // "ler, decidir, gravar" da wallet local e da Arweave. Antes só o generate
@@ -20,7 +20,7 @@ const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
 // clique gerava duas chaves); as leituras, que migram o arquivo para o keyring
 // e o apagam, ficavam de fora.
 
-fn local_wallet_key_path() -> Result<std::path::PathBuf, String> {
+pub(crate) fn local_wallet_key_path() -> Result<std::path::PathBuf, String> {
     crate::config::truthid_file_path("local_wallet.key")
 }
 
