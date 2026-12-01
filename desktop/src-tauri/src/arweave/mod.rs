@@ -777,6 +777,7 @@ fn arweave_import_wallet_at_with(
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
     crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    drop(guard);
     after_check();
     let jwk = wallet::parse_jwk(jwk_json)?;
     let address = wallet::wallet_address(&jwk)?;
