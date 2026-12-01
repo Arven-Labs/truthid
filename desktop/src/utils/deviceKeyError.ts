@@ -8,7 +8,11 @@ export function isInvalidDeviceKeyError(message: string): boolean {
   return INVALID_DEVICE_KEY.test(message);
 }
 
-// ESQUELETO (P117, item 7): ainda não reconhece nada.
-export function isKeyringUnavailableError(_message: string): boolean {
-  return false;
+// Mensagem do Rust (`KEYRING_UNAVAILABLE_ERROR`, config.rs) quando o keyring
+// não respondeu e não há `device.key`. Só ela leva à saída "criar a chave em
+// arquivo" (P117, item 7); o erro de chave inválida e os demais não.
+const KEYRING_UNAVAILABLE = /keyring unavailable and no fallback file found/;
+
+export function isKeyringUnavailableError(message: string): boolean {
+  return KEYRING_UNAVAILABLE.test(message);
 }

@@ -646,22 +646,52 @@ fn reset_invalid_device_key_at_with(
 }
 
 /// Recusas fixas de `device_key_create_in_file_at_with` (P117, item 7); testes
-/// e UI as comparam por igualdade. ESQUELETO: ainda não usadas fora de teste.
-#[allow(dead_code)]
+/// e UI as comparam por igualdade.
 const CREATE_REFUSED_KEYRING_RESPONDED: &str = "device key creation refused: the OS keyring responded, so use the normal flow";
-#[allow(dead_code)]
 const CREATE_REFUSED_FILE_EXISTS: &str = "device key creation refused: a device key file already exists";
 
+/// Decide se a chave do device pode ser criada em arquivo (P117, item 7).
+/// Função pura. Só vale com o keyring SEM responder (`Unavailable`) e sem
+/// nenhum `device.key`, válido ou não: com o keyring respondendo, o caminho é
+/// o normal (`get_or_create_device_key`); com arquivo, criar por cima o
+/// destruiria (o arquivo inválido tem a saída do P112, o reset).
+fn plan_device_key_create_in_file(
+    keyring: &crate::config::KeyringRead,
+    file_exists: bool,
+) -> Result<(), String> {
+    if *keyring != crate::config::KeyringRead::Unavailable {
+        return Err(CREATE_REFUSED_KEYRING_RESPONDED.to_string());
+    }
+    if file_exists {
+        return Err(CREATE_REFUSED_FILE_EXISTS.to_string());
+    }
+    Ok(())
+}
+
 /// Gera a PRIMEIRA chave do device em arquivo (0600), para quem não tem
-/// keyring (P117, item 7). ESQUELETO: ainda não faz nada; a implementação vem
-/// depois dos testes.
+/// keyring (P117, item 7), e devolve o endereço dela.
+///
+/// Grava DIRETO em arquivo, sem `set_keyring_or_file`: aquela função tenta o
+/// keyring antes, e um keyring só bloqueado pode aceitar o `set_password` e
+/// guardar a chave nova por cima da antiga, sem a pessoa ter escolhido o
+/// arquivo. Segura `lock_device_key()` da leitura à gravação, como o
+/// `get_or_create`. `after_read` roda depois da decisão e antes de gerar, com o
+/// lock preso: é a costura dos testes; em produção é `|| {}`.
 fn device_key_create_in_file_at_with(
-    _service: &str,
-    _account: &str,
-    _path: &std::path::Path,
-    _after_read: impl FnOnce(),
+    service: &str,
+    account: &str,
+    path: &std::path::Path,
+    after_read: impl FnOnce(),
 ) -> Result<String, String> {
-    Err("not implemented".to_string())
+    let _guard = lock_device_key();
+    let keyring = crate::config::read_keyring(service, account);
+    plan_device_key_create_in_file(&keyring, path.exists())?;
+    after_read();
+
+    let signing_key = SigningKey::random(&mut OsRng);
+    let hex = hex::encode(signing_key.to_bytes());
+    crate::config::write_secret_file(path, hex.as_bytes())?;
+    device_address_from_priv_hex(&hex)
 }
 
 /// Cria a chave do device em arquivo, por escolha explícita da pessoa, quando o

@@ -17,5 +17,13 @@
   "resetCancel": "取消",
   "resetConfirm": "重置密钥",
   "resetting": "正在重置...",
-  "resetError": "无法重置设备密钥：{{error}}"
+  "resetError": "无法重置设备密钥：{{error}}",
+  "createButton": "在文件中创建密钥",
+  "createTitle": "在文件中创建设备密钥？",
+  "createBody": "系统密钥环没有响应，因此 TruthID 无法确定那里是否已有设备密钥。如果密钥环只是被锁定，请改为先解锁再重试：在此创建的密钥与那里已存的密钥地址不同，你需要用钱包重新注册此桌面端。新密钥以明文保存在 device.key 中，仅你本人可读，没有系统密钥环的保护。",
+  "createAck": "我了解密钥将存放在无保护的文件中",
+  "createCancel": "取消",
+  "createConfirm": "创建密钥",
+  "creating": "正在创建...",
+  "createError": "无法创建设备密钥：{{error}}"
 }

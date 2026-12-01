@@ -17,5 +17,13 @@
   "resetCancel": "Cancelar",
   "resetConfirm": "Redefinir chave",
   "resetting": "Redefinindo...",
-  "resetError": "Não foi possível redefinir a chave do dispositivo: {{error}}"
+  "resetError": "Não foi possível redefinir a chave do dispositivo: {{error}}",
+  "createButton": "Criar chave em arquivo",
+  "createTitle": "Criar a chave do dispositivo em arquivo?",
+  "createBody": "O keyring do sistema não respondeu, então o TruthID não sabe se já existe uma chave do dispositivo lá. Se o seu keyring está apenas bloqueado, desbloqueie e tente de novo em vez disso: uma chave criada aqui tem endereço diferente da que já está guardada lá, e você precisaria registrar este desktop de novo com a sua carteira. A chave nova fica em texto plano em device.key, legível só por você, sem a proteção do keyring do sistema.",
+  "createAck": "Entendo que a chave ficará num arquivo sem proteção",
+  "createCancel": "Cancelar",
+  "createConfirm": "Criar chave",
+  "creating": "Criando...",
+  "createError": "Não foi possível criar a chave do dispositivo: {{error}}"
 }

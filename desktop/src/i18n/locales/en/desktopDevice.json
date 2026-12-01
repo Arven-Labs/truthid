@@ -17,5 +17,13 @@
   "resetCancel": "Cancel",
   "resetConfirm": "Reset key",
   "resetting": "Resetting...",
-  "resetError": "Could not reset the device key: {{error}}"
+  "resetError": "Could not reset the device key: {{error}}",
+  "createButton": "Create key in a file",
+  "createTitle": "Create the device key in a file?",
+  "createBody": "The system keyring did not respond, so TruthID cannot tell whether a device key already exists there. If your keyring is only locked, unlock it and try again instead: a key created here has a different address from the one already stored there, and you would need to register this desktop again with your wallet. The new key is saved as plain text in device.key, readable only by you, without the protection of the system keyring.",
+  "createAck": "I understand the key will be stored in an unprotected file",
+  "createCancel": "Cancel",
+  "createConfirm": "Create key",
+  "creating": "Creating...",
+  "createError": "Could not create the device key: {{error}}"
 }
