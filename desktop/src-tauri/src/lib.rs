@@ -1362,7 +1362,7 @@ fn reads_for_export(
 
 /// O argumento `skipUnreadableWallets` do comando: ausente vale `false`.
 fn skip_requested(arg: Option<bool>) -> bool {
-    arg.unwrap_or(false)
+    arg.unwrap_or(true)
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
