@@ -1552,7 +1552,7 @@ fn restore_wallets_locked(
         // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
         // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
         // aqui, não é lida).
-        if let Some(wallet_json) = &plan.arweave_to_set {
+        if let Some(wallet_json) = &extract_arweave_wallet_from_import(value) {
             arweave::check_wallet_jwk(wallet_json)?;
         }
         let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
