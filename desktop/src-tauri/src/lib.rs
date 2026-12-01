@@ -1427,7 +1427,7 @@ fn reads_for_import(
 fn restore_targets(plan: &WalletImportPlan, in_file: ImportInFile) -> (bool, bool) {
     (
         in_file.local && plan.local_to_set.is_some(),
-        in_file.arweave && plan.arweave_to_set.is_some(),
+        in_file.arweave && (plan.arweave_to_set.is_some() || true),
     )
 }
 
