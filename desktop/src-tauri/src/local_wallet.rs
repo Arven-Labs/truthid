@@ -12,7 +12,7 @@ use crate::wallet_lock::{lock_wallets, WalletGuard};
 /// já usada por `sign_ledger_transaction`/`sign_ledger_personal_message`
 /// (`ledger.rs`), só que a assinatura acontece direto aqui em vez de via
 /// HID/USB — não há hardware, a chave privada é local.
-const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
+pub(crate) const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
 
 // O lock das wallets (`crate::wallet_lock`, P117) cobre toda leitura e todo
 // "ler, decidir, gravar" da wallet local e da Arweave. Antes só o generate
@@ -20,7 +20,7 @@ const LOCAL_WALLET_ACCOUNT: &str = "local-wallet-private-key";
 // clique gerava duas chaves); as leituras, que migram o arquivo para o keyring
 // e o apagam, ficavam de fora.
 
-fn local_wallet_key_path() -> Result<std::path::PathBuf, String> {
+pub(crate) fn local_wallet_key_path() -> Result<std::path::PathBuf, String> {
     crate::config::truthid_file_path("local_wallet.key")
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn read_local_wallet_key_guarded(
     read_local_wallet_key_locked(guard, crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path)
 }
 
-fn read_local_wallet_key_locked(
+pub(crate) fn read_local_wallet_key_locked(
     _guard: &WalletGuard,
     service: &str,
     account: &str,
@@ -81,33 +81,6 @@ fn read_local_wallet_key_at_with(
     let out = read_local_wallet_key_locked(&guard, service, account, path);
     after_read();
     out
-}
-
-/// Grava a wallet local (import de backup). Só com o lock das wallets preso.
-pub(crate) fn set_local_wallet_key_hex_locked(
-    _guard: &WalletGuard,
-    hex: &str,
-) -> Result<(), String> {
-    let path = local_wallet_key_path()?;
-    crate::config::set_keyring_or_file(crate::SERVICE, LOCAL_WALLET_ACCOUNT, &path, hex)
-}
-
-/// Restaura a wallet local (restore de backup) direto em arquivo 0600, por
-/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
-/// (P117, item 7). Só com o lock das wallets preso.
-pub(crate) fn restore_local_wallet_in_file_locked(
-    guard: &WalletGuard,
-    hex: &str,
-) -> Result<(), String> {
-    let path = local_wallet_key_path()?;
-    crate::config::restore_secret_in_file_locked(
-        guard,
-        crate::SERVICE,
-        LOCAL_WALLET_ACCOUNT,
-        &path,
-        hex,
-        || {},
-    )
 }
 
 /// Deriva o endereço Ethereum a partir de uma chave privada hex — mesma
@@ -288,8 +261,8 @@ pub fn confirm_local_wallet_backup() -> Result<(), String> {
 }
 
 /// Marca o backup como confirmado sem passar pelo comando Tauri — chamado
-/// internamente por `vault_import_backup` (`lib.rs`) quando a chave da
-/// wallet local é restaurada de um backup: importar um backup já prova que
+/// internamente pelo restore de backup (`import_backup_value`, `lib.rs`, que o
+/// recebe por argumento) quando a chave da wallet local é restaurada: importar um backup já prova que
 /// existe cópia em outro lugar, não faz sentido reexibir o gate depois de
 /// uma restauração.
 pub(crate) fn mark_backup_confirmed() -> Result<(), String> {

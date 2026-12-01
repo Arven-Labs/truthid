@@ -334,33 +334,6 @@ pub(crate) fn ensure_arweave_wallet_readable_locked(
     read_arweave_wallet_locked(guard, service, account, path).map(|_| ())
 }
 
-/// Grava a wallet Arweave (import de backup). Só com o lock das wallets preso.
-pub(crate) fn set_arweave_wallet_locked(
-    _guard: &wallet_lock::WalletGuard,
-    jwk_json: &str,
-) -> Result<(), String> {
-    let path = arweave_wallet_path()?;
-    crate::config::set_keyring_or_file(SERVICE, ARWEAVE_WALLET_ACCOUNT, &path, jwk_json)
-}
-
-/// Restaura a wallet Arweave (restore de backup) direto em arquivo 0600, por
-/// escolha explícita da pessoa, quando o keyring não respondeu e não há arquivo
-/// (P117, item 7). Só com o lock das wallets preso.
-pub(crate) fn restore_arweave_wallet_in_file_locked(
-    guard: &wallet_lock::WalletGuard,
-    jwk_json: &str,
-) -> Result<(), String> {
-    let path = arweave_wallet_path()?;
-    crate::config::restore_secret_in_file_locked(
-        guard,
-        SERVICE,
-        ARWEAVE_WALLET_ACCOUNT,
-        &path,
-        jwk_json,
-        || {},
-    )
-}
-
 /// Verifica se a chave do vault já foi derivada (existe no keyring).
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {
@@ -1436,6 +1409,132 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Onde uma wallet vive: serviço e conta do keyring e o arquivo de fallback.
+/// Injetável para o miolo do restore ser testável com `Sandbox` (P117, bb).
+struct WalletSlot {
+    service: String,
+    account: String,
+    path: std::path::PathBuf,
+}
+
+/// Os dois slots de produção, com campos nomeados (e não uma tupla), para a
+/// construção em `real_wallet_slots` não trocar um pelo outro. A CHAMADA de
+/// `import_backup_value` recebe os dois como argumentos do mesmo tipo: passá-los
+/// trocados compila e nenhum teste o pega (pendente do #241).
+struct RealSlots {
+    local: WalletSlot,
+    arweave: WalletSlot,
+}
+
+/// Os slots de produção.
+fn real_wallet_slots() -> Result<RealSlots, String> {
+    Ok(RealSlots {
+        local: WalletSlot {
+            service: SERVICE.to_string(),
+            account: local_wallet::LOCAL_WALLET_ACCOUNT.to_string(),
+            path: local_wallet::local_wallet_key_path()?,
+        },
+        arweave: WalletSlot {
+            service: SERVICE.to_string(),
+            account: ARWEAVE_WALLET_ACCOUNT.to_string(),
+            path: arweave_wallet_path()?,
+        },
+    })
+}
+
+/// Grava uma wallet restaurada do backup. Só com o lock das wallets preso
+/// (`&WalletGuard` é a prova). `in_file` (só depois da confirmação na tela, e só
+/// quando o keyring não respondeu) grava direto em arquivo 0600 sem substituir;
+/// senão é o caminho normal, keyring primeiro.
+fn write_restored_wallet(
+    guard: &wallet_lock::WalletGuard,
+    slot: &WalletSlot,
+    secret: &str,
+    in_file: bool,
+) -> Result<(), String> {
+    if in_file {
+        config::restore_secret_in_file_locked(
+            guard,
+            &slot.service,
+            &slot.account,
+            &slot.path,
+            secret,
+            || {},
+        )
+    } else {
+        config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, secret)
+    }
+}
+
+/// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
+/// `vault::save`. Os slots das wallets e as três costuras entram por argumento
+/// para o teste provar a ORDEM e o LOCK (P117, bb): `vault_ready` (em produção,
+/// `get_vault_key`), `mark_backup_confirmed` e `after_plan` (`|| {}`).
+///
+/// Ordem: (1) com `to_file`, a chave do vault é checada ANTES de gravar qualquer
+/// coisa, porque o `vault::save` do fim precisa dela e sem ela as wallets já
+/// estariam em texto plano com o restore falhando; fica FORA do lock das wallets
+/// de propósito (`get_vault_key` pode tomar o lock da chave do device, e a ordem
+/// documentada é nunca tomá-lo com o das wallets preso). (2) O vault do backup é
+/// desserializado ANTES de gravar qualquer wallet: um backup autêntico que esta
+/// versão não lê falharia depois das chaves já estarem em texto plano. (3) O lock
+/// das wallets vale da leitura (que decide) até a gravação: sem ele um
+/// `local_wallet_generate` podia rodar no meio e o import o sobrescrevia.
+///
+/// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
+/// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
+/// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
+/// que trata o keyring fora como erro e não como "wallet ausente" (P117).
+fn import_backup_value(
+    value: &serde_json::Value,
+    to_file: bool,
+    local: &WalletSlot,
+    arweave: &WalletSlot,
+    vault_ready: impl FnOnce() -> Result<(), String>,
+    mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
+    after_plan: impl FnOnce(),
+) -> Result<vault::Vault, String> {
+    if to_file {
+        vault_ready()?;
+    }
+    let mut imported: vault::Vault = serde_json::from_value(value.clone())
+        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
+    // save() — o backup carrega os campos já cifrados (ver
+    // vault_export_backup); sem isso, save() cifraria de novo em cima de
+    // um valor já cifrado.
+    vault::decrypt_card_fields_in_place(&mut imported);
+    {
+        let wallets = wallet_lock::lock_wallets();
+        let (existing_local, existing_arweave, in_file) = reads_for_import(
+            local_wallet::read_local_wallet_key_locked(
+                &wallets,
+                &local.service,
+                &local.account,
+                &local.path,
+            ),
+            read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
+            to_file,
+        );
+        let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
+        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
+        after_plan();
+
+        if let Some(wallet_json) = &plan.arweave_to_set {
+            write_restored_wallet(&wallets, arweave, wallet_json, arweave_to_file)?;
+        }
+
+        if let Some(priv_hex) = &plan.local_to_set {
+            write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            // Importar um backup já prova que existe cópia em outro lugar —
+            // não reexibir o gate de backup obrigatório depois de uma
+            // restauração.
+            mark_backup_confirmed()?;
+        }
+    }
+    Ok(imported)
+}
+
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
 /// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
 /// `KeyringRead`).
@@ -1570,73 +1669,21 @@ fn vault_import_backup(
     let value: serde_json::Value = serde_json::from_slice(&json)
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
 
-    // Detecta ANTES de mutar qualquer coisa: se este device já tem uma
-    // wallet local e o backup carrega uma diferente, aborta o import
-    // inteiro — continuar deixaria o vault (identidade nova) dessincronizado
-    // da chave de assinatura (ainda a identidade antiga), sem aviso nenhum
-    // (achado real, P84 #8). Também valida o formato da chave importada
-    // mesmo sem chave existente ainda, fechando o gap de zero-validação do
-    // import (P84 #7 — antes só panicava depois, na hora de assinar; agora
-    // `derive_address` retorna `Err` de forma limpa).
-    // (P117: a decisão está em `plan_wallet_import`, que trata o keyring fora
-    // como erro e não como "wallet ausente".)
-    //
-    // P117: o lock das wallets vale da leitura (que decide) até a gravação:
-    // sem ele um `local_wallet_generate` podia rodar no meio e o import o
-    // sobrescrevia. Solto ANTES do `vault::save` para ficar preso o mínimo
-    // (a ordem global, quando os dois são tomados, é `lock_vault` e depois o
-    // das wallets; nenhum caminho toma o `lock_device_key` com ele preso).
-    //
-    // P117 (item 7): com `restoreWalletsToFile` (só depois da confirmação na
-    // tela) a wallet que o keyring não respondeu vai direto para arquivo 0600.
-    // A chave do vault é checada ANTES de gravar qualquer coisa: o
-    // `vault::save` do fim precisa dela, e sem ela as wallets já estariam em
-    // texto plano com o restore falhando. Fica fora do lock das wallets de
-    // propósito: `get_vault_key` pode tomar o lock da chave do device, e a
-    // ordem documentada é nunca tomá-lo com o das wallets preso.
-    if to_file {
-        get_vault_key()?;
-    }
-    // O vault do backup é desserializado ANTES de gravar qualquer wallet: um
-    // backup autêntico que esta versão não lê falharia depois das chaves já
-    // estarem em texto plano (achado da auditoria do #223).
-    let mut imported: vault::Vault = serde_json::from_value(value.clone())
-        .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
-    vault::decrypt_card_fields_in_place(&mut imported);
-    {
-        let wallets = wallet_lock::lock_wallets();
-        let (existing_local, existing_arweave, in_file) = reads_for_import(
-            local_wallet::read_local_wallet_key_guarded(&wallets),
-            read_arweave_wallet_guarded(&wallets),
-            to_file,
-        );
-        let plan = plan_wallet_import(&value, existing_local, existing_arweave)?;
-        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
-
-        if let Some(wallet_json) = &plan.arweave_to_set {
-            if arweave_to_file {
-                restore_arweave_wallet_in_file_locked(&wallets, wallet_json)?;
-            } else {
-                crate::set_arweave_wallet_locked(&wallets, wallet_json)?;
-            }
-        }
-
-        if let Some(priv_hex) = &plan.local_to_set {
-            if local_to_file {
-                local_wallet::restore_local_wallet_in_file_locked(&wallets, priv_hex)?;
-            } else {
-                local_wallet::set_local_wallet_key_hex_locked(&wallets, priv_hex)?;
-            }
-            // Importar um backup já prova que existe cópia em outro lugar —
-            // não reexibir o gate de backup obrigatório depois de uma
-            // restauração.
-            local_wallet::mark_backup_confirmed()?;
-        }
-    }
+    // A decisão, a ordem e o lock das wallets estão em `import_backup_value`
+    // (testado com os slots injetados); aqui só entram os argumentos de
+    // produção. O lock das wallets é solto ANTES do `vault::save` para ficar
+    // preso o mínimo (a ordem global, quando os dois são tomados, é
+    // `lock_vault` e depois o das wallets).
+    let slots = real_wallet_slots()?;
+    let imported = import_backup_value(
+        &value,
+        to_file,
+        &slots.local,
+        &slots.arweave,
+        || get_vault_key().map(|_| ()),
+        local_wallet::mark_backup_confirmed,
+        || {},
+    )?;
 
     vault::save(&imported)
 }
@@ -2731,6 +2778,381 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(
             IMPORT_WALLET_UNREADABLE.contains("a wallet in this backup could not be restored"),
             "a UI (deviceKeyError.ts) procura este fragmento"
+        );
+    }
+
+    // P117 (bb): o miolo do restore (`import_backup_value`) com os dois slots
+    // injetados (um `Sandbox` por wallet: serviço único, leitura forçada, arquivo
+    // próprio). Os conteúdos (chave hex × JWK) são diferentes de propósito: um slot
+    // trocado não passa por coincidência.
+    use crate::config::test_keyring::Sandbox;
+    use std::cell::Cell;
+
+    const BB_LOCAL_KEY_FILL: &str = "11";
+    const BB_JWK: &str = "jwk-do-backup";
+
+    fn bb_key() -> String {
+        BB_LOCAL_KEY_FILL.repeat(32)
+    }
+
+    fn bb_vault(local: Option<&str>, arweave: Option<&str>) -> serde_json::Value {
+        let mut v = backup_with(local, arweave);
+        v["entries"] = serde_json::json!([]);
+        v["version"] = serde_json::json!(7);
+        v["profile_names"] = serde_json::json!(["Trabalho"]);
+        v
+    }
+
+    fn slot(sb: &Sandbox, account: &str) -> WalletSlot {
+        WalletSlot {
+            service: sb.service.clone(),
+            account: account.to_string(),
+            path: sb.path(),
+        }
+    }
+
+    fn ok() -> Result<(), String> {
+        Ok(())
+    }
+
+    #[test]
+    fn restore_in_file_writes_each_wallet_to_its_own_slot() {
+        let l = Sandbox::new("bb-slots-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-slots-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), bb_key());
+        assert_eq!(std::fs::read_to_string(a.path()).unwrap_or_default(), BB_JWK);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_in_file_writes_both_files_with_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = Sandbox::new("bb-0600-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-0600-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        let modes: Vec<Option<u32>> = [l.path(), a.path()]
+            .iter()
+            .map(|p| std::fs::metadata(p).ok().map(|m| m.permissions().mode() & 0o777))
+            .collect();
+        assert_eq!(modes, vec![Some(0o600), Some(0o600)]);
+    }
+
+    #[test]
+    fn restore_without_the_flag_refuses_with_the_fixed_text_and_writes_nothing() {
+        let l = Sandbox::new("bb-noflag-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-noflag-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_WALLET_UNREADABLE.to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou sem a flag");
+    }
+
+    // O keyring respondeu (`Absent`): a flag não muda a rota, que é a normal
+    // (`set_keyring_or_file`). A rota "em arquivo" recusaria aqui ("keyring
+    // respondeu"), então um `Ok` prova que não foi ela.
+    #[test]
+    fn restore_with_the_flag_takes_the_normal_route_when_the_keyring_answered() {
+        let l = Sandbox::new("bb-absent-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-absent-a", config::KeyringRead::Absent);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+    }
+
+    // No CI as duas rotas gravam o mesmo arquivo; só um arquivo criado entre o
+    // plano e a gravação as distingue (a normal o substitui, a "em arquivo"
+    // recusa). Vale para as duas wallets e nenhuma conclui o restore.
+    #[test]
+    fn restore_in_file_does_not_replace_a_file_created_after_the_plan() {
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let mut wrong = Vec::new();
+        for race_on_local in [true, false] {
+            let l = Sandbox::new("bb-race-l", config::KeyringRead::Unavailable);
+            let a = Sandbox::new("bb-race-a", config::KeyringRead::Unavailable);
+            let raced = if race_on_local { l.path() } else { a.path() };
+            let marked = Cell::new(false);
+
+            let out = import_backup_value(
+                &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+                true,
+                &slot(&l, "local"),
+                &slot(&a, "arweave"),
+                ok,
+                || {
+                    marked.set(true);
+                    Ok(())
+                },
+                || std::fs::write(&raced, "do-outro-processo").unwrap(),
+            );
+
+            let kept = std::fs::read_to_string(&raced).unwrap_or_default();
+            if out.err() != Some(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string())
+                || kept != "do-outro-processo"
+                || marked.get()
+            {
+                wrong.push(format!(
+                    "corrida na local={race_on_local}: arquivo {kept:?}, mark={}",
+                    marked.get()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Wallet local diferente já existe: aborta antes de gravar QUALQUER wallet
+    // (inclusive a Arweave, que viria antes da local na gravação).
+    #[test]
+    fn restore_aborts_on_a_different_local_wallet_before_writing_anything() {
+        let l = Sandbox::new("bb-conflict-l", config::KeyringRead::Found("22".repeat(32)));
+        let a = Sandbox::new("bb-conflict-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert!(
+            out.as_ref().err().is_some_and(|e| e.contains("import abortado")),
+            "veio {:?}",
+            out.err()
+        );
+        assert!(!a.path().exists() && !l.path().exists(), "gravou antes de abortar");
+    }
+
+    // A chave do vault é checada ANTES de gravar: se falta, nada vai para arquivo.
+    #[test]
+    fn restore_returns_the_vault_key_error_and_writes_nothing() {
+        let l = Sandbox::new("bb-vk-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-vk-a", config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || Err("no vault key".to_string()),
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some("no vault key".to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou sem a chave do vault");
+    }
+
+    #[test]
+    fn restore_does_not_check_the_vault_key_without_the_flag() {
+        let l = Sandbox::new("bb-novk-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-novk-a", config::KeyringRead::Absent);
+        let called = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                called.set(true);
+                Ok(())
+            },
+            ok,
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert!(!called.get(), "checou a chave do vault sem a flag");
+    }
+
+    // Ordem dos locks: a chave do vault é checada SEM o lock das wallets (o
+    // `get_vault_key` pode tomar o lock da chave do device, e a ordem documentada
+    // é nunca tomá-lo com o das wallets preso); o plano, a gravação e a marca do
+    // backup rodam COM ele. `None` se o gancho não rodar.
+    #[test]
+    fn restore_checks_the_vault_key_outside_the_wallet_lock_and_writes_inside_it() {
+        let l = Sandbox::new("bb-lock-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-lock-a", config::KeyringRead::Unavailable);
+        let ready_held = Cell::new(None);
+        let plan_held = Cell::new(None);
+        let mark_held = Cell::new(None);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            || {
+                ready_held.set(Some(crate::wallet_lock::held_by_this_thread()));
+                Ok(())
+            },
+            || {
+                mark_held.set(Some(crate::wallet_lock::held_by_this_thread()));
+                Ok(())
+            },
+            || plan_held.set(Some(crate::wallet_lock::held_by_this_thread())),
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(
+            (ready_held.get(), plan_held.get(), mark_held.get()),
+            (Some(false), Some(true), Some(true)),
+            "(chave do vault, depois do plano, marca do backup): preso ou solto"
+        );
+    }
+
+    // O vault do backup é lido ANTES de gravar qualquer wallet: um backup que esta
+    // versão não lê não pode deixar chave em texto plano (achado do #223).
+    #[test]
+    fn restore_refuses_an_unreadable_vault_before_writing_any_wallet() {
+        let l = Sandbox::new("bb-badvault-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-badvault-a", config::KeyringRead::Unavailable);
+        // Sem `entries`: não desserializa como `Vault`, mas traz as duas wallets.
+        let mut broken = backup_with(Some(&bb_key()), Some(BB_JWK));
+        broken["version"] = serde_json::json!(7);
+
+        let out = import_backup_value(
+            &broken,
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        assert_eq!(out.err(), Some("backup file has invalid vault contents".to_string()));
+        assert!(!l.path().exists() && !a.path().exists(), "gravou com o vault ilegível");
+    }
+
+    // O gate de backup só é dispensado quando a wallet LOCAL foi restaurada, e
+    // depois de gravá-la.
+    #[test]
+    fn restore_marks_the_backup_only_for_a_restored_local_wallet_and_after_writing_it() {
+        let l = Sandbox::new("bb-mark-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("bb-mark-a", config::KeyringRead::Unavailable);
+        let local_written_when_marked = Cell::new(None);
+        let local_path = l.path();
+
+        let both = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            true,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                local_written_when_marked.set(Some(local_path.exists()));
+                Ok(())
+            },
+            || {},
+        );
+        assert!(both.is_ok(), "esperava Ok, veio {:?}", both.err());
+        assert_eq!(local_written_when_marked.get(), Some(true), "marcou antes de gravar a local");
+
+        let l2 = Sandbox::new("bb-mark2-l", config::KeyringRead::Unavailable);
+        let a2 = Sandbox::new("bb-mark2-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+        let only_arweave = import_backup_value(
+            &bb_vault(None, Some(BB_JWK)),
+            true,
+            &slot(&l2, "local"),
+            &slot(&a2, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+        assert!(only_arweave.is_ok(), "esperava Ok, veio {:?}", only_arweave.err());
+        assert!(!marked.get(), "marcou o backup sem restaurar a wallet local");
+    }
+
+    #[test]
+    fn restore_returns_the_vault_of_the_backup() {
+        let l = Sandbox::new("bb-ret-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("bb-ret-a", config::KeyringRead::Absent);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(BB_JWK)),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+
+        let vault = out.expect("esperava o vault do backup");
+        assert_eq!((vault.version, vault.profile_names), (7, vec!["Trabalho".to_string()]));
+    }
+
+    // Os slots de PRODUÇÃO (valores lidos do código: `local_wallet.key` em
+    // `local_wallet.rs`, `arweave_wallet.json` em `lib.rs`): trocar a conta ou o
+    // arquivo de uma wallet pela da outra não derruba nenhum outro teste.
+    #[test]
+    fn real_wallet_slots_point_to_the_right_accounts_and_files() {
+        let s = real_wallet_slots().expect("slots de produção");
+
+        let shown = |w: &WalletSlot| (w.service.clone(), w.account.clone(), w.path.clone());
+        assert_eq!(
+            shown(&s.local),
+            (
+                SERVICE.to_string(),
+                "local-wallet-private-key".to_string(),
+                config::truthid_file_path("local_wallet.key").expect("caminho")
+            )
+        );
+        assert_eq!(
+            shown(&s.arweave),
+            (
+                SERVICE.to_string(),
+                "arweave-wallet".to_string(),
+                config::truthid_file_path("arweave_wallet.json").expect("caminho")
+            )
         );
     }
 
