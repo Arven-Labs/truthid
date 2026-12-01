@@ -1410,7 +1410,7 @@ fn reads_for_import(
     let convert = |read: Result<Option<String>, String>| match read {
         Err(e) if e == config::KEYRING_UNAVAILABLE_ERROR => {
             if to_file {
-                (Ok(None), true)
+                (Ok(None), false)
             } else {
                 (Err(IMPORT_WALLET_UNREADABLE.to_string()), false)
             }
