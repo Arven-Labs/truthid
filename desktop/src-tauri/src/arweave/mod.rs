@@ -748,11 +748,10 @@ fn arweave_create_wallet_in_file_at_with(
     generate: impl FnOnce() -> Result<(String, String), String>,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    {
-        let _guard = crate::wallet_lock::lock_wallets();
-        crate::config::check_create_in_file(service, account, path)?;
-    }
+    let guard = crate::wallet_lock::lock_wallets();
+    crate::config::check_create_in_file(service, account, path)?;
     let (json, address) = generate()?;
+    drop(guard);
     let _guard = crate::wallet_lock::lock_wallets();
     crate::config::check_create_in_file(service, account, path)?;
     after_check();
