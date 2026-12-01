@@ -37,7 +37,7 @@ export function RestoreWalletsConfirm({
         <button onClick={onCancel} disabled={busy}>
           {t("vaultBackup.restoreInFile.cancel")}
         </button>
-        <button onClick={onConfirm} disabled={busy || !acknowledged}>
+        <button onClick={onConfirm} disabled={!acknowledged}>
           {busy ? t("vaultBackup.restoreInFile.restoring") : t("vaultBackup.restoreInFile.confirm")}
         </button>
       </div>
