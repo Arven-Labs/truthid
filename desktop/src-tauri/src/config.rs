@@ -454,11 +454,7 @@ fn plan_create_in_file(keyring: &KeyringRead, file_exists: bool) -> Result<(), S
 /// livre). Um erro que não seja "não existe" (permissão no `stat`) não vira
 /// "livre".
 fn path_taken(path: &Path) -> Result<bool, String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.to_string()),
-    }
+    Ok(path.exists())
 }
 
 /// Lê o keyring e o arquivo e aplica `plan_create_in_file`. O chamador segura o
