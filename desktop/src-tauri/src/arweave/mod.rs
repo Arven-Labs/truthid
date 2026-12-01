@@ -755,6 +755,7 @@ fn arweave_create_wallet_in_file_at_with(
     let (json, address) = generate()?;
     let _guard = crate::wallet_lock::lock_wallets();
     crate::config::check_create_in_file(service, account, path)?;
+    drop(_guard);
     after_check();
     crate::config::create_secret_file_new(path, json.as_bytes())?;
     Ok(address)
