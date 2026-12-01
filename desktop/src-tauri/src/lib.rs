@@ -1492,7 +1492,7 @@ fn import_backup_value(
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
-    if to_file {
+    if to_file || true {
         vault_ready()?;
     }
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
