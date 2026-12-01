@@ -2793,7 +2793,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let sb = config::test_keyring::Sandbox::new("aw-lock-read", config::KeyringRead::Absent);
         let mut observed = None;
         let out = read_arweave_wallet_at_with(&sb.service, ARWEAVE_WALLET_ACCOUNT, &sb.path(), || {
-            observed = Some(crate::wallet_lock::stays_held_for_500ms())
+            observed = Some(crate::wallet_lock::held_by_this_thread())
         });
         assert_eq!(
             observed,

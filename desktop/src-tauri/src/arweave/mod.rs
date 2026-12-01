@@ -908,7 +908,7 @@ mod tests {
             crate::ARWEAVE_WALLET_ACCOUNT,
             &sb.path(),
             fake_generated_wallet,
-            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
         );
         assert_eq!(
             observed,
@@ -930,7 +930,7 @@ mod tests {
             crate::ARWEAVE_WALLET_ACCOUNT,
             &sb.path(),
             || {
-                observed = Some(crate::wallet_lock::becomes_free_within_500ms());
+                observed = Some(!crate::wallet_lock::held_by_this_thread());
                 fake_generated_wallet()
             },
             || {},
@@ -977,7 +977,7 @@ mod tests {
             crate::ARWEAVE_WALLET_ACCOUNT,
             &sb.path(),
             "{\"kty\":\"RSA\"}",
-            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
         );
         assert_eq!(
             observed,

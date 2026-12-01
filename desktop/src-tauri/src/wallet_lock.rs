@@ -9,46 +9,47 @@
 //
 // O `Mutex` não é reentrante: as funções `*_locked` recebem `&WalletGuard` como
 // prova de que o lock já está preso (não o tomam de novo), e só as públicas o
-// tomam. Ordem global: `vault::lock_vault` antes deste; nada que o segura toma
-// o `lock_device_key`.
+// tomam. Quando os dois são tomados, a ordem é `vault::lock_vault` e depois
+// este; nenhum caminho toma o `lock_device_key` com ele preso.
 
 use std::sync::{Mutex, MutexGuard};
 
 static WALLET_MUTEX: Mutex<()> = Mutex::new(());
 
+// Só em teste: quantos `WalletGuard` ESTA thread segura agora. Os testes de lock
+// perguntam "a minha thread segura o lock neste ponto?" em vez de espiar o
+// mutex de fora: `try_lock` não distingue quem o segura, e outro teste que
+// pegasse o lock no instante em que a mutação o solta faria a mutação passar
+// por coincidência.
+#[cfg(test)]
+thread_local! {
+    static HELD_BY_THIS_THREAD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Prova de que `WALLET_MUTEX` está preso. Solta o lock ao sair de escopo.
 pub(crate) struct WalletGuard(#[allow(dead_code)] MutexGuard<'static, ()>);
 
 pub(crate) fn lock_wallets() -> WalletGuard {
-    WalletGuard(
-        WALLET_MUTEX
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
+    let guard = WALLET_MUTEX
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    HELD_BY_THIS_THREAD.with(|held| held.set(held.get() + 1));
+    WalletGuard(guard)
 }
 
-/// Só em teste: o lock fica livre em algum momento dos próximos 500 ms? Outros
-/// testes seguram o lock por instantes, então tenta por até 500 ms; `try_lock`
-/// com o guard preso dá `WouldBlock`, conferido pelo valor (um mutex
-/// envenenado também dá `Err`, e não conta como preso).
 #[cfg(test)]
-pub(crate) fn becomes_free_within_500ms() -> bool {
-    (0..50).any(|_| {
-        let held = matches!(
-            WALLET_MUTEX.try_lock(),
-            Err(std::sync::TryLockError::WouldBlock)
-        );
-        if held {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        !held
-    })
+impl Drop for WalletGuard {
+    fn drop(&mut self) {
+        HELD_BY_THIS_THREAD.with(|held| held.set(held.get() - 1));
+    }
 }
 
-/// Só em teste: o lock está preso agora e continua assim por 500 ms? É o
-/// contrário de `becomes_free_within_500ms`: só diz "preso" se ele nunca ficou
-/// livre.
+/// Só em teste: esta thread segura o lock das wallets agora? É a pergunta das
+/// costuras `after_*`: depende só do guard desta thread (um `drop(guard)`
+/// antecipado, ou um guard que nunca existiu, dá `false`), não de outros
+/// testes que usem o lock em paralelo.
 #[cfg(test)]
-pub(crate) fn stays_held_for_500ms() -> bool {
-    !becomes_free_within_500ms()
+pub(crate) fn held_by_this_thread() -> bool {
+    HELD_BY_THIS_THREAD.with(|held| held.get() > 0)
 }

@@ -309,7 +309,7 @@ mod tests {
             &sb.service,
             LOCAL_WALLET_ACCOUNT,
             &sb.path(),
-            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
         );
         assert_eq!(
             observed,
@@ -329,7 +329,7 @@ mod tests {
             &sb.service,
             LOCAL_WALLET_ACCOUNT,
             &sb.path(),
-            || observed = Some(crate::wallet_lock::stays_held_for_500ms()),
+            || observed = Some(crate::wallet_lock::held_by_this_thread()),
         );
         assert_eq!(
             observed,
