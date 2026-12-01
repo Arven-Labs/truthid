@@ -1365,6 +1365,43 @@ fn skip_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
+/// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
+/// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
+#[allow(dead_code)]
+const IMPORT_WALLET_UNREADABLE: &str ="backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+
+/// Quais wallets o restore grava direto em arquivo (as que o keyring não
+/// respondeu), decidido por `reads_for_import`.
+#[allow(dead_code)] // esqueleto: sai com a implementação
+#[derive(Debug, Default, PartialEq, Clone, Copy)]
+struct ImportInFile {
+    local: bool,
+    arweave: bool,
+}
+
+/// ESQUELETO (testes primeiro): ainda não converte nada.
+#[allow(dead_code)]
+fn reads_for_import(
+    local: Result<Option<String>, String>,
+    arweave: Result<Option<String>, String>,
+    _to_file: bool,
+) -> (Result<Option<String>, String>, Result<Option<String>, String>, ImportInFile) {
+    (local, arweave, ImportInFile::default())
+}
+
+/// ESQUELETO (testes primeiro): (local em arquivo, Arweave em arquivo).
+#[allow(dead_code)]
+fn restore_targets(_plan: &WalletImportPlan, _in_file: ImportInFile) -> (bool, bool) {
+    (false, false)
+}
+
+/// O argumento `restoreWalletsToFile` do comando: ausente vale `false`.
+#[allow(dead_code)]
+fn restore_to_file_requested(arg: Option<bool>) -> bool {
+    arg.unwrap_or(false)
+}
+
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
 /// Carrega chave privada e JWK: `Debug` manual, sem os valores (como
 /// `KeyringRead`).
@@ -2383,6 +2420,250 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = plan_wallet_import(&backup_with(Some("not_hex"), None), down(), Ok(None));
         assert!(out.is_err());
         assert_ne!(out, Err(KEYRING_DOWN.to_string()), "deveria falhar pela chave, não pelo keyring");
+    }
+
+    // P117 (ap): restaurar o backup com o keyring fora. A decisão é pura: as
+    // leituras passam por `reads_for_import` (que consome a flag e a recusa de
+    // texto próprio) e depois por `plan_wallet_import`; `restore_targets` diz
+    // quais wallets vão direto para arquivo. O erro REAL de "keyring fora e sem
+    // arquivo" é `real_down()` (o `down()` das vizinhas é só um prefixo dele).
+    fn import_chain(
+        backup: &serde_json::Value,
+        local: Result<Option<String>, String>,
+        arweave: Result<Option<String>, String>,
+        to_file: bool,
+    ) -> (Result<WalletImportPlan, String>, (bool, bool)) {
+        let (local, arweave, in_file) = reads_for_import(local, arweave, to_file);
+        let plan = plan_wallet_import(backup, local, arweave);
+        let targets = match &plan {
+            Ok(p) => restore_targets(p, in_file),
+            Err(_) => (false, false),
+        };
+        (plan, targets)
+    }
+
+    fn plan_of(local: Option<&str>, arweave: Option<&str>) -> WalletImportPlan {
+        WalletImportPlan {
+            arweave_to_set: arweave.map(str::to_string),
+            local_to_set: local.map(str::to_string),
+        }
+    }
+
+    // Sem a flag, a wallet do backup cuja leitura deu "keyring fora e sem arquivo"
+    // recusa com o texto PRÓPRIO (é por ele que a UI abre a confirmação).
+    #[test]
+    fn restore_without_the_flag_refuses_with_the_fixed_text_when_the_keyring_is_down() {
+        let key = "11".repeat(32);
+        let cases = [
+            (
+                "local",
+                backup_with(Some(&key), None),
+                real_down(),
+                Ok(None),
+            ),
+            (
+                "arweave",
+                backup_with(None, Some("jwk")),
+                Ok(None),
+                real_down(),
+            ),
+            (
+                "as duas",
+                backup_with(Some(&key), Some("jwk")),
+                real_down(),
+                real_down(),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, backup, local, arweave) in cases {
+            let (plan, targets) = import_chain(&backup, local, arweave, false);
+            if plan != Err(IMPORT_WALLET_UNREADABLE.to_string()) || targets != (false, false) {
+                wrong.push(format!("{name}: {plan:?} {targets:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Com a flag, a wallet que o keyring não respondeu vira "gravar em arquivo";
+    // a decisão é POR wallet.
+    #[test]
+    fn restore_with_the_flag_writes_to_file_only_the_wallets_the_keyring_did_not_answer() {
+        let key = "11".repeat(32);
+        let both = backup_with(Some(&key), Some("jwk"));
+        let cases = [
+            (
+                "local fora, arweave Ok(None)",
+                backup_with(Some(&key), Some("jwk")),
+                real_down(),
+                Ok(None),
+                plan_of(Some(&key), Some("jwk")),
+                (true, false),
+            ),
+            (
+                "arweave fora, local Ok(None)",
+                both.clone(),
+                Ok(None),
+                real_down(),
+                plan_of(Some(&key), Some("jwk")),
+                (false, true),
+            ),
+            (
+                "as duas fora",
+                both.clone(),
+                real_down(),
+                real_down(),
+                plan_of(Some(&key), Some("jwk")),
+                (true, true),
+            ),
+            (
+                "só a local no backup, local fora",
+                backup_with(Some(&key), None),
+                real_down(),
+                real_down(),
+                plan_of(Some(&key), None),
+                (true, false),
+            ),
+            (
+                "só a arweave no backup, arweave fora",
+                backup_with(None, Some("jwk")),
+                real_down(),
+                real_down(),
+                plan_of(None, Some("jwk")),
+                (false, true),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, backup, local, arweave, want_plan, want_targets) in cases {
+            let (plan, targets) = import_chain(&backup, local, arweave, true);
+            if plan != Ok(want_plan) || targets != want_targets {
+                wrong.push(format!("{name}: {plan:?} {targets:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O keyring respondeu (`Ok(None)`): caminho normal, nada vai para arquivo
+    // por conta da flag.
+    #[test]
+    fn restore_with_the_flag_keeps_the_normal_route_when_the_keyring_answered() {
+        let key = "11".repeat(32);
+        let (plan, targets) = import_chain(
+            &backup_with(Some(&key), Some("jwk")),
+            Ok(None),
+            Ok(None),
+            true,
+        );
+        assert_eq!(plan, Ok(plan_of(Some(&key), Some("jwk"))));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Só o erro EXATO de "keyring fora e sem arquivo" é tratado: texto parecido
+    // (o prefixo, o texto com sobra) e erros de I/O seguem recusando como vieram,
+    // com a flag ligada ou não, e nunca com o texto próprio.
+    #[test]
+    fn restore_only_treats_the_exact_unavailable_error_and_passes_every_other_error_through() {
+        let key = "11".repeat(32);
+        let near = format!("{} (extra)", config::KEYRING_UNAVAILABLE_ERROR);
+        let errors = [
+            KEYRING_DOWN.to_string(),
+            near,
+            "Permission denied (os error 13)".to_string(),
+        ];
+        let mut wrong = Vec::new();
+        for to_file in [false, true] {
+            for e in &errors {
+                let (plan, targets) = import_chain(
+                    &backup_with(Some(&key), None),
+                    Err(e.clone()),
+                    Ok(None),
+                    to_file,
+                );
+                if plan != Err(e.clone()) || targets != (false, false) {
+                    wrong.push(format!("to_file={to_file} {e:?}: {plan:?} {targets:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // A flag não pula nada além da leitura: wallet local diferente ainda aborta
+    // (inclusive com a Arweave fora), e a que já existe e é igual não é regravada.
+    #[test]
+    fn restore_with_the_flag_still_aborts_on_a_different_local_wallet_and_never_rewrites_an_equal_one() {
+        let key = "11".repeat(32);
+        let (conflict, targets) = import_chain(
+            &backup_with(Some(&key), Some("jwk")),
+            Ok(Some("22".repeat(32))),
+            real_down(),
+            true,
+        );
+        assert!(
+            conflict.as_ref().is_err_and(|e| e.contains("import abortado")),
+            "veio {conflict:?}"
+        );
+        assert_eq!(targets, (false, false));
+
+        let (equal, targets) = import_chain(
+            &backup_with(Some(&key), None),
+            Ok(Some(key.clone())),
+            real_down(),
+            true,
+        );
+        assert_eq!(equal, Ok(plan_of(None, None)));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Backup sem wallet: a leitura que falhou não aborta nem grava nada, com ou
+    // sem a flag (o resto do vault segue o seu caminho).
+    #[test]
+    fn restore_ignores_unavailable_reads_when_the_backup_carries_no_wallet() {
+        for to_file in [false, true] {
+            let (plan, targets) =
+                import_chain(&backup_with(None, None), real_down(), real_down(), to_file);
+            assert_eq!(plan, Ok(plan_of(None, None)), "to_file={to_file}");
+            assert_eq!(targets, (false, false), "to_file={to_file}");
+        }
+    }
+
+    // A chave local malformada é recusada pela validação, não pelo keyring nem
+    // pela flag (a validação vem antes de qualquer leitura).
+    #[test]
+    fn restore_with_the_flag_still_rejects_a_malformed_local_key() {
+        let (plan, targets) =
+            import_chain(&backup_with(Some("not_hex"), None), real_down(), Ok(None), true);
+        assert!(plan.is_err(), "veio {plan:?}");
+        assert_ne!(plan, Err(IMPORT_WALLET_UNREADABLE.to_string()));
+        assert_eq!(targets, (false, false));
+    }
+
+    // Só quando o plano grava a wallet E o keyring não respondeu ela vai para
+    // arquivo: uma wallet que o plano não grava (já existe) nunca é tocada.
+    #[test]
+    fn restore_targets_need_both_the_plan_and_the_unanswered_keyring() {
+        let all = ImportInFile { local: true, arweave: true };
+        let none = ImportInFile::default();
+        let both = plan_of(Some("k"), Some("j"));
+        assert_eq!(restore_targets(&both, all), (true, true));
+        assert_eq!(restore_targets(&both, none), (false, false));
+        assert_eq!(restore_targets(&plan_of(None, None), all), (false, false));
+        assert_eq!(restore_targets(&plan_of(Some("k"), None), all), (true, false));
+        assert_eq!(restore_targets(&plan_of(None, Some("j")), all), (false, true));
+    }
+
+    #[test]
+    fn restore_to_file_is_off_unless_the_argument_says_so() {
+        assert!(!restore_to_file_requested(None));
+        assert!(!restore_to_file_requested(Some(false)));
+        assert!(restore_to_file_requested(Some(true)));
+    }
+
+    // A UI (deviceKeyError.ts) decide pelo fragmento deste texto.
+    #[test]
+    fn the_restore_refusal_contains_the_fragment_the_ui_matches() {
+        assert!(
+            IMPORT_WALLET_UNREADABLE.contains("a wallet in this backup could not be restored"),
+            "a UI (deviceKeyError.ts) procura este fragmento"
+        );
     }
 
     // P117: o export não pode omitir a wallet em silêncio.

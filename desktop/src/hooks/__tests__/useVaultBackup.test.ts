@@ -245,3 +245,173 @@ describe("useVaultBackup partial export", () => {
     expect(writeFileMock).toHaveBeenLastCalledWith("/tmp/second.truthid-backup", expect.anything());
   });
 });
+
+// A recusa do backend quando uma wallet do backup não pôde ser restaurada porque
+// o keyring não respondeu e não há arquivo: é por ELA que a UI oferece restaurar
+// as wallets em arquivo.
+const RESTORE_UNREADABLE =
+  "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+
+// P117 (ap): restore com o keyring fora. A recusa de texto próprio deixa uma
+// confirmação pendente (sem reler o arquivo); só depois dela o hook chama de
+// novo, com o mesmo blob e `restoreWalletsToFile: true`.
+describe("useVaultBackup restore to file", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    saveMock.mockReset();
+    openMock.mockReset();
+    writeFileMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+  });
+
+  it("leaves a confirmation pending, with no error shown, when the restore is refused for an unreadable wallet", async () => {
+    invokeMock.mockRejectedValue(RESTORE_UNREADABLE);
+    const { result } = renderHook(() => useVaultBackup());
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.importBackup("pw");
+    });
+
+    expect(outcome).toBe("pending");
+    expect(result.current.restorePending).toBe(true);
+    expect(result.current.importError).toBeNull();
+    expect(result.current.importState).toBe("idle");
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  // O erro de keyring comum (por exemplo o da chave do vault) tem outro texto: a
+  // saída "restaurar em arquivo" não resolveria e a UI não pode prometê-la.
+  it("does not leave a confirmation pending for any other error, including the plain keyring one and the export refusal", async () => {
+    const wrong: string[] = [];
+    for (const message of [
+      "wrong password",
+      KEYRING_DOWN,
+      "keyring unavailable",
+      "Permission denied (os error 13)",
+      ARWEAVE_UNREADABLE,
+    ]) {
+      invokeMock.mockReset();
+      invokeMock.mockRejectedValue(message);
+      const { result, unmount } = renderHook(() => useVaultBackup());
+
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.importBackup("pw");
+      });
+
+      if (outcome !== "error" || result.current.restorePending) wrong.push(message);
+      unmount();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("sends only the blob and the password on the first call", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useVaultBackup());
+
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("vault_import_backup", { blobB64: "AQID", password: "pw" });
+  });
+
+  it("calls again with the same blob and the flag after the confirmation, without reading the file again", async () => {
+    invokeMock.mockRejectedValueOnce(RESTORE_UNREADABLE).mockResolvedValueOnce(undefined);
+    const onImported = vi.fn();
+    const { result } = renderHook(() => useVaultBackup(onImported));
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.confirmRestoreToFile("pw");
+    });
+
+    expect(outcome).toBe("done");
+    expect(invokeMock).toHaveBeenLastCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "pw",
+      restoreWalletsToFile: true,
+    });
+    expect(openMock).toHaveBeenCalledTimes(1);
+    expect(readFileMock).toHaveBeenCalledTimes(1);
+    expect(result.current.restorePending).toBe(false);
+    expect(result.current.importState).toBe("done");
+    expect(onImported).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on confirm when no confirmation is pending", async () => {
+    const { result } = renderHook(() => useVaultBackup());
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.confirmRestoreToFile("pw");
+    });
+
+    expect(outcome).toBe("error");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("drops the pending confirmation on cancel, and a later confirm does not call", async () => {
+    invokeMock.mockRejectedValueOnce(RESTORE_UNREADABLE);
+    const { result } = renderHook(() => useVaultBackup());
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    act(() => result.current.cancelRestoreToFile());
+    expect(result.current.restorePending).toBe(false);
+
+    await act(async () => {
+      await result.current.confirmRestoreToFile("pw");
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Se o restore com a flag também falha, o erro aparece e a confirmação não
+  // reabre em laço (nem com o mesmo texto de recusa).
+  it("shows the error and does not reopen the confirmation when the restore with the flag fails", async () => {
+    invokeMock
+      .mockRejectedValueOnce(RESTORE_UNREADABLE)
+      .mockRejectedValueOnce(RESTORE_UNREADABLE);
+    const { result } = renderHook(() => useVaultBackup());
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.confirmRestoreToFile("pw");
+    });
+
+    expect(outcome).toBe("error");
+    expect(result.current.restorePending).toBe(false);
+    expect(result.current.importState).toBe("error");
+    expect(result.current.importError).not.toBeNull();
+  });
+
+  // Escolher outro arquivo depois de uma recusa pendente começa do zero.
+  it("starts over on a new import after a pending confirmation", async () => {
+    invokeMock.mockRejectedValueOnce(RESTORE_UNREADABLE).mockResolvedValueOnce(undefined);
+    openMock.mockResolvedValueOnce("/tmp/first.truthid-backup").mockResolvedValueOnce(null);
+    const { result } = renderHook(() => useVaultBackup());
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    expect(result.current.restorePending).toBe(false);
+    await act(async () => {
+      await result.current.confirmRestoreToFile("pw");
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+});

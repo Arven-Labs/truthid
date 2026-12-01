@@ -26,3 +26,13 @@ const EXPORT_ARWEAVE_UNREADABLE = /the Arweave wallet could not be read/;
 export function isArweaveExportUnreadableError(message: string): boolean {
   return EXPORT_ARWEAVE_UNREADABLE.test(message);
 }
+
+// Recusa do `vault_import_backup` (Rust, `IMPORT_WALLET_UNREADABLE`) quando uma
+// wallet que o backup traz não pôde ser restaurada porque o keyring não
+// respondeu e não há arquivo. Só ela abre "restaurar as wallets em arquivo"
+// (P117, item 7).
+//
+// ESQUELETO (testes primeiro): ainda não reconhece nada.
+export function isRestoreWalletUnreadableError(_message: string): boolean {
+  return false;
+}

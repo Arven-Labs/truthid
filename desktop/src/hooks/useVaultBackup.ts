@@ -15,6 +15,10 @@ import { isArweaveExportUnreadableError } from "../utils/deviceKeyError";
 // ficou uma confirmação pendente (P117); "cancelled" = a pessoa fechou o diálogo.
 export type ExportResult = "done" | "partial" | "error" | "cancelled";
 
+// Resultado de um restore: "pending" = recusou porque o keyring não respondeu e
+// ficou uma confirmação pendente para restaurar as wallets em arquivo (P117).
+export type ImportResult = "done" | "pending" | "error" | "cancelled";
+
 export function useVaultBackup(onImported?: () => void) {
   const [exportState, setExportState] = useState<"idle" | "exporting" | "done" | "error">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
@@ -94,7 +98,7 @@ export function useVaultBackup(onImported?: () => void) {
     setPartialPending(false);
   }
 
-  async function importBackup(password: string) {
+  async function importBackup(password: string): Promise<ImportResult> {
     setImportError(null);
     setImportState("importing");
     try {
@@ -104,17 +108,26 @@ export function useVaultBackup(onImported?: () => void) {
       });
       if (!path || Array.isArray(path)) {
         setImportState("idle");
-        return;
+        return "cancelled";
       }
       const bytes = await readFile(path);
       await invoke("vault_import_backup", { blobB64: bytesToBase64(bytes), password });
       setImportState("done");
       onImported?.();
+      return "done";
     } catch (e) {
       setImportError(describeSystemError(String(e)));
       setImportState("error");
+      return "error";
     }
   }
+
+  // ESQUELETO (testes primeiro): a confirmação do restore ainda não existe.
+  const restorePending = false;
+  async function confirmRestoreToFile(_password: string): Promise<ImportResult> {
+    return "error";
+  }
+  function cancelRestoreToFile() {}
 
   return {
     exportState,
@@ -126,5 +139,8 @@ export function useVaultBackup(onImported?: () => void) {
     importState,
     importError,
     importBackup,
+    restorePending,
+    confirmRestoreToFile,
+    cancelRestoreToFile,
   };
 }

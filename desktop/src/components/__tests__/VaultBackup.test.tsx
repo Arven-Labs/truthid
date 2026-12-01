@@ -9,15 +9,17 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 const saveMock = vi.fn();
+const openMock = vi.fn();
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: (...args: unknown[]) => saveMock(...args),
-  open: vi.fn(),
+  open: (...args: unknown[]) => openMock(...args),
 }));
 
 const writeFileMock = vi.fn();
+const readFileMock = vi.fn();
 vi.mock("@tauri-apps/plugin-fs", () => ({
   writeFile: (...args: unknown[]) => writeFileMock(...args),
-  readFile: vi.fn(),
+  readFile: (...args: unknown[]) => readFileMock(...args),
 }));
 
 // Só a recusa "a wallet Arweave não pôde ser lida" abre o export parcial; o erro
@@ -108,5 +110,99 @@ describe("VaultBackup partial export", () => {
       skipUnreadableWallets: true,
     });
     expect(writeFileMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// P117 (ap): restore com o keyring fora. Só a recusa de texto próprio abre a
+// confirmação; a senha do backup continua preenchida (a 2ª chamada precisa dela).
+const RESTORE_UNREADABLE =
+  "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists";
+
+function importPasswordInput(container: HTMLElement) {
+  // O 3º campo de senha é o do import (os dois primeiros são os do export).
+  return container.querySelectorAll<HTMLInputElement>('input[type="password"]')[2];
+}
+
+async function fillAndImport(container: HTMLElement) {
+  await userEvent.type(importPasswordInput(container), "backup-pw");
+  await userEvent.click(screen.getByRole("button", { name: "Choose file and import" }));
+}
+
+describe("VaultBackup restore to file", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("offers the restore into files when the restore is refused for an unreadable wallet, and keeps the password", async () => {
+    invokeMock.mockRejectedValue(RESTORE_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+
+    expect(await screen.findByText("Restore the wallets into files?")).toBeInTheDocument();
+    expect(importPasswordInput(container).value).toBe("backup-pw");
+  });
+
+  it("does not offer it for the plain keyring error nor for any other restore error", async () => {
+    for (const message of [KEYRING_DOWN, "wrong password"]) {
+      invokeMock.mockReset();
+      invokeMock.mockRejectedValue(message);
+      const { container, unmount } = render(<VaultBackup />);
+
+      await fillAndImport(container);
+
+      await screen.findByText(message === KEYRING_DOWN ? /The system keyring is not available/ : message);
+      expect(screen.queryByText("Restore the wallets into files?")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("restores after the confirmation, with the flag, and shows the imported message", async () => {
+    invokeMock.mockImplementation((cmd: string, args?: { restoreWalletsToFile?: boolean }) => {
+      if (cmd === "vault_import_backup") {
+        return args?.restoreWalletsToFile ? Promise.resolve() : Promise.reject(RESTORE_UNREADABLE);
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /stored unencrypted in files/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Restore anyway" }));
+
+    expect(await screen.findByText(/Backup imported/)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenLastCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "backup-pw",
+      restoreWalletsToFile: true,
+    });
+    expect(screen.queryByText("Restore the wallets into files?")).not.toBeInTheDocument();
+  });
+
+  it("closes the confirmation on cancel without calling again", async () => {
+    invokeMock.mockRejectedValue(RESTORE_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+    await fillAndImport(container);
+    await screen.findByText("Restore the wallets into files?");
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByText("Restore the wallets into files?")).not.toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks the import password field while the confirmation is open", async () => {
+    invokeMock.mockRejectedValue(RESTORE_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+    await screen.findByText("Restore the wallets into files?");
+
+    expect(importPasswordInput(container).disabled).toBe(true);
   });
 });
