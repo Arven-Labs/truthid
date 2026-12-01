@@ -141,8 +141,6 @@ export function useVaultBackup(onImported?: () => void) {
 
   async function importBackup(password: string): Promise<ImportResult> {
     setImportError(null);
-    pendingBlobRef.current = null;
-    setRestorePending(false);
     setImportState("importing");
     try {
       const path = await open({
