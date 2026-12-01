@@ -1357,6 +1357,7 @@ fn reads_for_export(
         }
         other => other,
     };
+    let local = match local { Err(e) if skip && e == config::KEYRING_UNAVAILABLE_ERROR => Ok(None), other => other };
     (local, arweave)
 }
 
