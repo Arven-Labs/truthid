@@ -1177,7 +1177,7 @@ fn splice_wallets_into_export(
     local_wallet_priv_hex: Result<Option<String>, String>,
     arweave_wallet: Result<Option<String>, String>,
 ) -> Result<serde_json::Value, String> {
-    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet?);
+    let value = splice_arweave_wallet_into_export(vault_value, arweave_wallet.ok().flatten());
     Ok(splice_local_wallet_into_export(value, local_wallet_priv_hex?))
 }
 
