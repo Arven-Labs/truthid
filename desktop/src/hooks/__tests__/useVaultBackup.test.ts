@@ -415,3 +415,68 @@ describe("useVaultBackup restore to file", () => {
     expect(invokeMock).toHaveBeenCalledTimes(1);
   });
 });
+
+// P117 (be): as duas recusas fixas de "criar em arquivo" (config.rs) também
+// aparecem no restore. `describeSystemError` mostraria a de "o keyring
+// respondeu" como "keyring indisponível" (o contrário) e a de "arquivo existe"
+// crua em inglês: no restore elas têm texto próprio, que diz que o restore pode
+// ter gravado uma das wallets e que repetir é seguro.
+const CREATE_REFUSED_KEYRING_RESPONDED =
+  "key creation in a file refused: the OS keyring responded, so use the normal flow";
+const CREATE_REFUSED_FILE_EXISTS = "key creation in a file refused: a key file already exists";
+
+describe("useVaultBackup restore refusals", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+  });
+
+  it("gives each creation-in-file refusal its own text on the restore, not the keyring one", async () => {
+    const wrong: string[] = [];
+    const cases: [string, RegExp][] = [
+      [CREATE_REFUSED_KEYRING_RESPONDED, /keyring came back/],
+      [CREATE_REFUSED_FILE_EXISTS, /already has a wallet file/],
+      [
+        "the Arweave wallet in this backup is not a valid key, so nothing was restored",
+        /damaged or is not a valid key/,
+      ],
+    ];
+    for (const [raw, expected] of cases) {
+      invokeMock.mockReset();
+      invokeMock.mockRejectedValue(raw);
+      const { result, unmount } = renderHook(() => useVaultBackup());
+
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.importBackup("pw");
+      });
+
+      const shown = result.current.importError ?? "";
+      if (
+        outcome !== "error" ||
+        result.current.restorePending ||
+        !expected.test(shown) ||
+        TRANSLATED.test(shown)
+      ) {
+        wrong.push(`${raw} -> ${outcome} / ${shown}`);
+      }
+      unmount();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // Controle: o mesmo fragmento dentro de outro texto não ganha o texto próprio.
+  it("keeps a different error that only mentions a file as it was", async () => {
+    invokeMock.mockRejectedValue("a key file already exists elsewhere");
+    const { result } = renderHook(() => useVaultBackup());
+
+    await act(async () => {
+      await result.current.importBackup("pw");
+    });
+
+    expect(result.current.importError).toBe("a key file already exists elsewhere");
+  });
+});

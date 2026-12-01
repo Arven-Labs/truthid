@@ -36,3 +36,25 @@ const RESTORE_WALLET_UNREADABLE = /a wallet in this backup could not be restored
 export function isRestoreWalletUnreadableError(message: string): boolean {
   return RESTORE_WALLET_UNREADABLE.test(message);
 }
+
+// As duas recusas fixas de "criar a chave em arquivo" (Rust, config.rs,
+// `CREATE_IN_FILE_REFUSED_*`) que o restore também devolve: "o keyring
+// respondeu" (voltou entre a confirmação e a gravação) e "já existe um arquivo".
+// A frase inteira de cada uma (P117, be).
+const RESTORE_REFUSED_KEYRING_RESPONDED =
+  /key creation in a file refused: the OS keyring responded, so use the normal flow/;
+const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file already exists/;
+
+// E a recusa da JWK da Arweave do backup que não é uma chave válida (Rust,
+// `INVALID_BACKUP_JWK`): texto fixo, sem eco da entrada.
+const RESTORE_REFUSED_INVALID_ARWEAVE =
+  /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
+
+export function restoreRefusalKey(
+  message: string,
+): "keyringResponded" | "fileExists" | "invalidArweaveWallet" | null {
+  if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
+  if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
+  if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
+  return null;
+}

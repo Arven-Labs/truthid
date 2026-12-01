@@ -31,5 +31,10 @@
     "confirm": "Restaurar mesmo assim",
     "cancel": "Cancelar",
     "restoring": "Restaurando..."
+  },
+  "restoreRefused": {
+    "keyringResponded": "O chaveiro do sistema voltou a responder durante a restauração do backup, então as wallets não foram gravadas em arquivo. Parte da restauração pode já ter sido feita: tente restaurar de novo. Se ele disser que a wallet local é diferente, o chaveiro guarda outra chave: não repita, confira antes qual wallet o chaveiro guarda.",
+    "invalidArweaveWallet": "A wallet Arweave que está dentro deste backup está danificada ou não é uma chave válida, então nada foi restaurado, nem o seu cofre. Este arquivo de backup não pode ser consertado por aqui.",
+    "fileExists": "Este dispositivo já tem um arquivo de wallet, então a restauração não o sobrescreveu. Parte da restauração pode já ter sido feita: tente restaurar de novo, repetir é seguro; se o erro voltar, confira os arquivos na sua pasta do TruthID."
   }
 }
