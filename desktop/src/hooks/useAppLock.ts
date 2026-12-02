@@ -21,7 +21,6 @@ export function useAppLock() {
   const check = useCallback(async () => {
     try {
       setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
-      setLockError(null);
     } catch (e) {
       setIsLocked(true);
       setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
