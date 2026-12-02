@@ -395,7 +395,7 @@ mod tests {
         enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
         assert!(marker.exists());
         let err = enable_at(&sb.service, &blob, &marker, "again").unwrap_err();
-        assert!(err.contains("já habilitado"), "{err}");
+        assert_eq!(err, "bloqueio do app já está habilitado");
     }
 
     #[test]
