@@ -54,7 +54,7 @@ export function AppLockGate({
   async function handleReset() {
     setResetting(true);
     try {
-      if ((await onReset()) === true) setResetNotConfirmed(true);
+      if ((await onReset()) === undefined) setResetNotConfirmed(true);
     } finally {
       setResetting(false);
       setConfirmingReset(false);
