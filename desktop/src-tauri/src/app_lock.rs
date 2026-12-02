@@ -19,7 +19,7 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// Erro de `lock_state_at` quando o keyring e o arquivo guardam blobs DIFERENTES
 /// (AL12). Texto próprio e fixo: a UI decide a tela pelo texto, e ele não pode
 /// conter o trecho que `isKeyringUnavailableError` procura.
-const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the OS \
+const APP_LOCK_CONFLICT_ERROR: &str = "keyring unavailable and no fallback file found: the app lock is stored in two places that disagree (the OS \
 keyring and the fallback file hold different values), so it cannot tell which password is current. \
 Use \"Forgot your password?\" to remove the app lock, then turn it on again";
 
