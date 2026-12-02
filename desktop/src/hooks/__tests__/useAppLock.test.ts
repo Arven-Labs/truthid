@@ -7,6 +7,11 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+// Texto de `KEYRING_UNAVAILABLE_ERROR` (config.rs); um teste Rust prende o trecho
+// que `isKeyringUnavailableError` procura.
+const KEYRING_DOWN =
+  "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
+
 describe("useAppLock", () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -20,11 +25,68 @@ describe("useAppLock", () => {
     await waitFor(() => expect(result.current.isLocked).toBe(true));
   });
 
-  it("treats app_lock_is_enabled errors as unlocked (fails open)", async () => {
-    invokeMock.mockRejectedValue("boom");
+  it("has no lockError while the lock is just enabled", async () => {
+    invokeMock.mockResolvedValue(true);
     const { result } = renderHook(() => useAppLock());
 
-    await waitFor(() => expect(result.current.isLocked).toBe(false));
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBeNull();
+  });
+
+  it("stays locked (fails closed) when app_lock_is_enabled says the keyring is unavailable", async () => {
+    invokeMock.mockRejectedValue(KEYRING_DOWN);
+    const { result } = renderHook(() => useAppLock());
+
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBe("keyringUnavailable");
+  });
+
+  it("stays locked with an unexpected error for any other app_lock_is_enabled failure", async () => {
+    invokeMock.mockRejectedValue("Permission denied (os error 13)");
+    const { result } = renderHook(() => useAppLock());
+
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBe("unexpected");
+  });
+
+  it("retry() unlocks when the lock turns out to be off and clears the error", async () => {
+    invokeMock.mockRejectedValueOnce(KEYRING_DOWN).mockResolvedValueOnce(false);
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("keyringUnavailable"));
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.isLocked).toBe(false);
+    expect(result.current.lockError).toBeNull();
+  });
+
+  it("retry() keeps the gate but drops the error when the lock is on and readable again", async () => {
+    invokeMock.mockRejectedValueOnce(KEYRING_DOWN).mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("keyringUnavailable"));
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.isLocked).toBe(true);
+    expect(result.current.lockError).toBeNull();
+  });
+
+  it("retry() keeps the keyring error when the keyring is still down", async () => {
+    invokeMock.mockRejectedValue(KEYRING_DOWN);
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("keyringUnavailable"));
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.isLocked).toBe(true);
+    expect(result.current.lockError).toBe("keyringUnavailable");
+    expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 
   it("unlock() sets isLocked false on a correct password", async () => {

@@ -582,6 +582,12 @@ pub(crate) mod test_keyring {
         pub(crate) fn path(&self) -> std::path::PathBuf {
             self.dir.join("secret.key")
         }
+
+        /// Outro caminho dentro do mesmo diretório temporário (ex.: o marcador
+        /// do app lock, que mora ao lado do arquivo do segredo).
+        pub(crate) fn path_named(&self, name: &str) -> std::path::PathBuf {
+            self.dir.join(name)
+        }
     }
 
     impl Drop for Sandbox {

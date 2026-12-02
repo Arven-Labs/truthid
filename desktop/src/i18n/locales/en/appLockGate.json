@@ -3,10 +3,12 @@
   "passwordLabel": "Password",
   "wrongPassword": "Wrong password.",
   "unexpectedError": "Something went wrong checking your password. You can try again, or remove the lock below.",
+  "keyringUnavailable": "TruthID can't check the app lock because the OS keyring did not respond. Unlock your keyring and try again. If this system has no keyring, remove the lock below.",
+  "retry": "Try again",
   "checking": "Checking...",
   "unlockButton": "Unlock",
   "forgotPassword": "Forgot your password?",
-  "resetExplanation": "This removes only the app-open password — it does not affect your Vault or identity data. You'll need to set a new password (or leave the lock disabled) afterward.",
+  "resetExplanation": "This removes only the app-open password — it does not affect your Vault or identity data. You'll need to set a new password (or leave the lock disabled) afterward. If your system keyring is not responding, the lock may come back once it responds.",
   "confirmResetButton": "Remove the app lock",
   "resetting": "Removing…",
   "cancel": "Cancel"

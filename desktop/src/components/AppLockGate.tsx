@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { AppLockError } from "../hooks/useAppLock";
 
 // Tela cheia bloqueante — mesma forma de `LocalWalletBackupGate.tsx`.
 // Deliberadamente sem botão de fechar/overlay clicável: se o bloqueio está
@@ -8,11 +9,16 @@ import { useTranslation } from "react-i18next";
 export function AppLockGate({
   onUnlock,
   onReset,
+  lockError = null,
+  onRetry,
 }: {
   onUnlock: (password: string) => Promise<boolean>;
   onReset: () => Promise<void>;
+  lockError?: AppLockError | null;
+  onRetry?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const keyringDown = lockError === "keyringUnavailable";
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(false);
   const [errorKind, setErrorKind] = useState<"none" | "wrongPassword" | "unexpectedError">("none");
@@ -55,24 +61,42 @@ export function AppLockGate({
     <div className="modal-overlay">
       <form className="modal-box" onSubmit={handleSubmit}>
         <h2 className="modal-title">{t("appLockGate.title")}</h2>
-        <div className="field" style={{ marginTop: "1rem" }}>
-          <label htmlFor="app-lock-password">{t("appLockGate.passwordLabel")}</label>
-          <input
-            id="app-lock-password"
-            type="password"
-            autoFocus
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={checking}
-          />
-        </div>
-        {errorKind === "wrongPassword" && <p className="error-text">{t("appLockGate.wrongPassword")}</p>}
-        {errorKind === "unexpectedError" && <p className="error-text">{t("appLockGate.unexpectedError")}</p>}
-        <div className="actions-row">
-          <button type="submit" disabled={!password || checking}>
-            {checking ? t("appLockGate.checking") : t("appLockGate.unlockButton")}
-          </button>
-        </div>
+        {keyringDown ? (
+          // Sem o keyring não há como conferir a senha: só o aviso, "Tentar de
+          // novo" e a saída do "Esqueceu sua senha?" abaixo (quem não tem
+          // Secret Service só sai por ela).
+          <>
+            <p className="error-text">{t("appLockGate.keyringUnavailable")}</p>
+            <div className="actions-row">
+              <button type="button" onClick={() => void onRetry?.()}>
+                {t("appLockGate.retry")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="field" style={{ marginTop: "1rem" }}>
+              <label htmlFor="app-lock-password">{t("appLockGate.passwordLabel")}</label>
+              <input
+                id="app-lock-password"
+                type="password"
+                autoFocus
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={checking}
+              />
+            </div>
+            {errorKind === "wrongPassword" && <p className="error-text">{t("appLockGate.wrongPassword")}</p>}
+            {(errorKind === "unexpectedError" || lockError === "unexpected") && (
+              <p className="error-text">{t("appLockGate.unexpectedError")}</p>
+            )}
+            <div className="actions-row">
+              <button type="submit" disabled={!password || checking}>
+                {checking ? t("appLockGate.checking") : t("appLockGate.unlockButton")}
+              </button>
+            </div>
+          </>
+        )}
 
         {!confirmingReset && (
           <button type="button" onClick={() => setConfirmingReset(true)}>

@@ -3,10 +3,12 @@
   "passwordLabel": "Senha",
   "wrongPassword": "Senha incorreta.",
   "unexpectedError": "Algo deu errado ao verificar sua senha. Você pode tentar de novo ou remover o bloqueio abaixo.",
+  "keyringUnavailable": "O TruthID não consegue conferir o bloqueio porque o keyring do sistema não respondeu. Desbloqueie o keyring e tente de novo. Se este sistema não tem keyring, remova o bloqueio abaixo.",
+  "retry": "Tentar de novo",
   "checking": "Verificando...",
   "unlockButton": "Desbloquear",
   "forgotPassword": "Esqueceu sua senha?",
-  "resetExplanation": "Isso remove só a senha de abertura do app — não afeta seu Vault nem os dados da identidade. Você vai precisar definir uma senha nova (ou deixar o bloqueio desativado) depois.",
+  "resetExplanation": "Isso remove só a senha de abertura do app — não afeta seu Vault nem os dados da identidade. Você vai precisar definir uma senha nova (ou deixar o bloqueio desativado) depois. Se o keyring do sistema não está respondendo, o bloqueio pode voltar quando ele responder.",
   "confirmResetButton": "Remover o bloqueio do app",
   "resetting": "Removendo…",
   "cancel": "Cancelar"

@@ -1,4 +1,5 @@
 use keyring::Entry;
+use std::path::{Path, PathBuf};
 
 /// Bloqueio opcional do app por senha própria do TruthID — pedido direto do
 /// dono do projeto (não integração com biometria/PIN do SO: pesquisado, não
@@ -15,8 +16,12 @@ use keyring::Entry;
 const APP_LOCK_ACCOUNT: &str = "app-lock-verifier";
 const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 
-fn app_lock_blob_path() -> Result<std::path::PathBuf, String> {
+fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
+}
+
+fn app_lock_enabled_marker_path() -> Result<PathBuf, String> {
+    crate::config::truthid_file_path("app_lock.enabled")
 }
 
 /// Núcleo puro testável — opera só sobre o blob recebido, sem tocar
@@ -33,58 +38,153 @@ fn verify_blob(blob: &[u8], password: &str) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum LockState {
+    /// Há um blob cifrado (hex).
+    Enabled(String),
+    Disabled,
+}
+
+/// Decide o estado do bloqueio (P117, item 5). Função pura.
+///
+/// `read` é o resultado de `config::get_keyring_or_file`: `Err` com
+/// `KEYRING_UNAVAILABLE_ERROR` quer dizer "o keyring não respondeu e não há
+/// arquivo", o que NÃO prova que o bloqueio está desligado. Sem Secret Service
+/// isso vale para todo mundo, inclusive quem nunca ligou o bloqueio; o
+/// marcador (`app_lock.enabled`, gravado no `enable`) separa os dois casos:
+/// com marcador o bloqueio foi ligado e não dá para conferi-lo (`Err`, falha
+/// fechado); sem marcador ele nunca foi ligado. Qualquer outro `Err` (arquivo
+/// ilegível) também vira `Err`: "não consegui olhar" não é "desligado".
+fn plan_state(
+    read: Result<Option<String>, String>,
+    marker_exists: Result<bool, String>,
+) -> Result<LockState, String> {
+    match read {
+        Ok(Some(hex)) => Ok(LockState::Enabled(hex)),
+        Ok(None) => Ok(LockState::Disabled),
+        Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
+            if marker_exists? {
+                Err(e)
+            } else {
+                Ok(LockState::Disabled)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// `try_exists` e não `exists`: um erro de permissão no `stat` não pode virar
+/// "sem marcador" (seria abrir o app sem olhar).
+fn marker_exists(marker: &Path) -> Result<bool, String> {
+    marker.try_exists().map_err(|e| e.to_string())
+}
+
+fn write_marker(marker: &Path) -> Result<(), String> {
+    crate::config::write_secret_file(marker, b"")
+}
+
+fn remove_marker(marker: &Path) -> Result<(), String> {
+    match std::fs::remove_file(marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Lê o blob cifrado (hex) do keyring do SO, com fallback em arquivo — via
 /// `config::get_keyring_or_file` (P84 #9: mesma extração usada por
 /// `local_wallet::get_local_wallet_key_hex`/`get_arweave_wallet`, dedup do
 /// padrão keyring→arquivo→trata vazio como ausente, achado real do P71).
-fn get_app_lock_blob_hex() -> Result<String, String> {
-    let path = app_lock_blob_path()?;
-    crate::config::get_keyring_or_file(crate::SERVICE, APP_LOCK_ACCOUNT, &path)?
-        .ok_or_else(|| "bloqueio do app não está habilitado".to_string())
-}
-
-fn set_app_lock_blob_hex(hex: &str) -> Result<(), String> {
-    let path = app_lock_blob_path()?;
-    crate::config::set_keyring_or_file(crate::SERVICE, APP_LOCK_ACCOUNT, &path, hex)
-}
-
-fn clear_app_lock_blob() -> Result<(), String> {
-    let _ = Entry::new(crate::SERVICE, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
-
-    let path = app_lock_blob_path()?;
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+/// Quando acha o blob e falta o marcador (bloqueio ligado antes do marcador
+/// existir), grava o marcador: a migração acontece na primeira leitura.
+fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState, String> {
+    let read = crate::config::get_keyring_or_file(service, APP_LOCK_ACCOUNT, blob);
+    let state = plan_state(read, marker_exists(marker))?;
+    if matches!(state, LockState::Enabled(_)) && !marker.exists() {
+        // Melhor esforço: sem o marcador o estado desta leitura continua certo.
+        let _ = write_marker(marker);
     }
-    Ok(())
+    Ok(state)
 }
 
-#[tauri::command]
-pub fn app_lock_is_enabled() -> Result<bool, String> {
-    Ok(get_app_lock_blob_hex().is_ok())
+fn is_enabled_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
+    Ok(matches!(
+        lock_state_at(service, blob, marker)?,
+        LockState::Enabled(_)
+    ))
 }
 
 /// Habilita o bloqueio com uma senha nova. Recusa se já houver um habilitado
 /// — mesmo princípio anti-overwrite-silencioso de `local_wallet_generate`
 /// (trocar a senha exige desabilitar com a senha atual primeiro).
-#[tauri::command]
-pub fn app_lock_enable(password: String) -> Result<(), String> {
-    if get_app_lock_blob_hex().is_ok() {
+fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
+    if let LockState::Enabled(_) = lock_state_at(service, blob, marker)? {
         return Err("bloqueio do app já está habilitado".to_string());
     }
-    let blob = create_blob(&password)?;
-    set_app_lock_blob_hex(&hex::encode(blob))
+    let encrypted = create_blob(password)?;
+    // Marcador primeiro: se o blob falhar, o marcador sai de novo; o contrário
+    // deixaria um bloqueio ligado sem marcador.
+    write_marker(marker)?;
+    if let Err(e) =
+        crate::config::set_keyring_or_file(service, APP_LOCK_ACCOUNT, blob, &hex::encode(encrypted))
+    {
+        let _ = remove_marker(marker);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Verifica uma senha contra o blob armazenado. Senha errada retorna
 /// `Ok(false)`, não `Err` — é uma resposta de UI esperada, não uma exceção.
+fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<bool, String> {
+    let hex_blob = match lock_state_at(service, blob, marker)? {
+        LockState::Enabled(h) => h,
+        LockState::Disabled => return Ok(false),
+    };
+    let decoded = hex::decode(hex_blob).map_err(|e| e.to_string())?;
+    Ok(verify_blob(&decoded, password))
+}
+
+/// Remove o blob e, por último, o marcador: se a remoção do arquivo do blob
+/// falhar, o marcador fica. **Não** garante que o blob saiu do keyring: o
+/// `delete_password` tem o erro ignorado (quem não tem Secret Service precisa
+/// poder resetar), então com o keyring fora o blob sobrevive lá, o reset devolve
+/// `Ok` e o bloqueio volta quando o keyring responder (pendência registrada).
+fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
+    let _ = Entry::new(service, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
+
+    if blob.exists() {
+        std::fs::remove_file(blob).map_err(|e| e.to_string())?;
+    }
+    remove_marker(marker)
+}
+
+fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
+    if !verify_at(service, blob, marker, password)? {
+        return Err("senha incorreta".to_string());
+    }
+    clear_at(service, blob, marker)
+}
+
+fn paths() -> Result<(PathBuf, PathBuf), String> {
+    Ok((app_lock_blob_path()?, app_lock_enabled_marker_path()?))
+}
+
+#[tauri::command]
+pub fn app_lock_is_enabled() -> Result<bool, String> {
+    let (blob, marker) = paths()?;
+    is_enabled_at(crate::SERVICE, &blob, &marker)
+}
+
+#[tauri::command]
+pub fn app_lock_enable(password: String) -> Result<(), String> {
+    let (blob, marker) = paths()?;
+    enable_at(crate::SERVICE, &blob, &marker, &password)
+}
+
 #[tauri::command]
 pub fn app_lock_verify(password: String) -> Result<bool, String> {
-    let hex_blob = match get_app_lock_blob_hex() {
-        Ok(h) => h,
-        Err(_) => return Ok(false),
-    };
-    let blob = hex::decode(hex_blob).map_err(|e| e.to_string())?;
-    Ok(verify_blob(&blob, &password))
+    let (blob, marker) = paths()?;
+    verify_at(crate::SERVICE, &blob, &marker, &password)
 }
 
 /// Desabilita o bloqueio — exige a senha atual: diferente do Mobile (onde o
@@ -93,10 +193,8 @@ pub fn app_lock_verify(password: String) -> Result<bool, String> {
 /// proteção sem nenhuma fricção.
 #[tauri::command]
 pub fn app_lock_disable(password: String) -> Result<(), String> {
-    if !app_lock_verify(password)? {
-        return Err("senha incorreta".to_string());
-    }
-    clear_app_lock_blob()
+    let (blob, marker) = paths()?;
+    disable_at(crate::SERVICE, &blob, &marker, &password)
 }
 
 /// Reseta o bloqueio sem exigir a senha atual — único jeito de recuperar
@@ -104,15 +202,20 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// corrompido (`app_lock_verify` rejeitando em vez de resolver `false`).
 /// Sem confirmação criptográfica por design: não há senha alternativa pra
 /// checar. Só remove o gate de abertura do app — não toca no Vault nem em
-/// nenhuma outra credencial.
+/// nenhuma outra credencial. Com o keyring do sistema fora, o blob guardado
+/// nele pode sobreviver e o bloqueio voltar quando o keyring responder (ver
+/// `clear_at`).
 #[tauri::command]
 pub fn app_lock_reset() -> Result<(), String> {
-    clear_app_lock_blob()
+    let (blob, marker) = paths()?;
+    clear_at(crate::SERVICE, &blob, &marker)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::test_keyring::{force, Sandbox};
+    use crate::config::{KeyringRead, KEYRING_UNAVAILABLE_ERROR};
 
     #[test]
     fn verify_blob_accepts_correct_password() {
@@ -135,5 +238,292 @@ mod tests {
     fn different_passwords_produce_non_interchangeable_blobs() {
         let blob_a = create_blob("password-a").unwrap();
         assert!(!verify_blob(&blob_a, "password-b"));
+    }
+
+    // ── plan_state (função pura) ────────────────────────────────────────────
+
+    fn unavailable() -> Result<Option<String>, String> {
+        Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+    }
+
+    #[test]
+    fn plan_state_keyring_unavailable_with_marker_is_an_error() {
+        assert_eq!(
+            plan_state(unavailable(), Ok(true)),
+            Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn plan_state_keyring_unavailable_without_marker_is_disabled() {
+        assert_eq!(
+            plan_state(unavailable(), Ok(false)),
+            Ok(LockState::Disabled)
+        );
+    }
+
+    #[test]
+    fn plan_state_any_other_read_error_is_an_error_even_without_marker() {
+        assert_eq!(
+            plan_state(
+                Err("Permission denied (os error 13)".to_string()),
+                Ok(false)
+            ),
+            Err("Permission denied (os error 13)".to_string())
+        );
+    }
+
+    #[test]
+    fn plan_state_a_found_blob_is_enabled_whatever_the_marker_says() {
+        // O marcador nem é consultado: um erro ao olhá-lo não muda o estado.
+        assert_eq!(
+            plan_state(Ok(Some("aa".to_string())), Err("stat failed".to_string())),
+            Ok(LockState::Enabled("aa".to_string()))
+        );
+    }
+
+    #[test]
+    fn plan_state_no_blob_is_disabled_even_with_a_stale_marker() {
+        assert_eq!(plan_state(Ok(None), Ok(true)), Ok(LockState::Disabled));
+    }
+
+    #[test]
+    fn plan_state_unavailable_and_the_marker_cannot_be_read_is_an_error() {
+        assert_eq!(
+            plan_state(unavailable(), Err("stat failed".to_string())),
+            Err("stat failed".to_string())
+        );
+    }
+
+    #[test]
+    fn keyring_unavailable_error_carries_the_fragment_the_ui_matches() {
+        // `isKeyringUnavailableError` (deviceKeyError.ts) procura este trecho.
+        assert!(
+            KEYRING_UNAVAILABLE_ERROR.contains("keyring unavailable and no fallback file found")
+        );
+    }
+
+    // ── comandos, com serviço, blob e marcador injetados ────────────────────
+
+    fn lock(label: &str, read: KeyringRead) -> (Sandbox, PathBuf, PathBuf) {
+        let sb = Sandbox::new(label, read);
+        let blob = sb.path();
+        let marker = sb.path_named("app_lock.enabled");
+        (sb, blob, marker)
+    }
+
+    /// O bloqueio foi ligado com o keyring respondendo; depois o blob some do
+    /// alcance (mora num keyring que não responde mais) e só o marcador resta.
+    fn enabled_then_keyring_goes_down(label: &str) -> (Sandbox, PathBuf, PathBuf) {
+        let (sb, blob, marker) = lock(label, KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists(), "o enable deve gravar o marcador");
+        // No CI não há Secret Service, então o blob cai em arquivo; se um dia
+        // houver, esta premissa falha alto em vez de o teste passar sem provar.
+        assert!(blob.exists(), "o blob deve ter caído em arquivo");
+        std::fs::remove_file(&blob).unwrap();
+        force(&sb.service, KeyringRead::Unavailable);
+        (sb, blob, marker)
+    }
+
+    #[test]
+    fn is_enabled_errors_when_the_keyring_is_down_and_the_lock_was_enabled() {
+        let (sb, blob, marker) = enabled_then_keyring_goes_down("is-enabled-down");
+        assert_eq!(
+            is_enabled_at(&sb.service, &blob, &marker),
+            Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn is_enabled_is_false_when_the_keyring_is_down_and_the_lock_was_never_enabled() {
+        let (sb, blob, marker) = lock("is-enabled-never", KeyringRead::Unavailable);
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    #[test]
+    fn is_enabled_is_false_when_the_keyring_answers_no_entry_even_with_a_stale_marker() {
+        let (sb, blob, marker) = lock("is-enabled-stale", KeyringRead::Absent);
+        std::fs::write(&marker, b"").unwrap();
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    #[test]
+    fn is_enabled_is_true_for_a_keyring_blob_and_writes_the_missing_marker() {
+        let (sb, blob, marker) = lock("is-enabled-found", KeyringRead::Found("aa".to_string()));
+        assert!(!marker.exists());
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
+        assert!(
+            marker.exists(),
+            "quem ligou antes do marcador migra na leitura"
+        );
+    }
+
+    #[test]
+    fn is_enabled_is_true_for_a_file_blob_and_writes_the_missing_marker() {
+        let (sb, blob, marker) = lock("is-enabled-file", KeyringRead::Unavailable);
+        std::fs::write(&blob, "aa").unwrap();
+        assert!(!marker.exists());
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn is_enabled_errors_when_the_blob_file_cannot_be_read() {
+        // Um diretório no lugar do arquivo: `exists()` é verdadeiro e a leitura falha.
+        let (sb, blob, marker) = lock("is-enabled-unreadable", KeyringRead::Absent);
+        std::fs::create_dir(&blob).unwrap();
+        let err = is_enabled_at(&sb.service, &blob, &marker).unwrap_err();
+        assert_ne!(err, KEYRING_UNAVAILABLE_ERROR);
+        assert!(
+            err.contains("directory"),
+            "causa esperada: EISDIR, veio {err}"
+        );
+    }
+
+    #[test]
+    fn an_empty_blob_file_counts_as_enabled_and_never_verifies() {
+        // `get_keyring_or_file` devolve `Some("")` para arquivo vazio: o estado
+        // é "ligado" (não abre sem senha) e nenhuma senha confere; só o reset sai.
+        let (sb, blob, marker) = lock("empty-blob", KeyringRead::Unavailable);
+        std::fs::write(&blob, "").unwrap();
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
+        assert_eq!(
+            verify_at(&sb.service, &blob, &marker, "anything"),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn enable_refuses_when_the_keyring_is_down_and_the_lock_was_enabled_before() {
+        let (sb, blob, marker) = enabled_then_keyring_goes_down("enable-down");
+        assert_eq!(
+            enable_at(&sb.service, &blob, &marker, "other-password"),
+            Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+        assert!(!blob.exists(), "a recusa não grava um blob novo");
+    }
+
+    #[test]
+    fn enable_without_a_marker_writes_blob_and_marker_when_the_keyring_is_down() {
+        let (sb, blob, marker) = lock("enable-no-secret-service", KeyringRead::Unavailable);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        assert!(blob.exists());
+        force(&sb.service, KeyringRead::Absent);
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+    }
+
+    #[test]
+    fn enable_twice_is_refused_as_already_enabled() {
+        let (sb, blob, marker) = lock("enable-twice", KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        let err = enable_at(&sb.service, &blob, &marker, "again").unwrap_err();
+        assert_eq!(err, "bloqueio do app já está habilitado");
+    }
+
+    #[test]
+    fn enable_removes_the_marker_when_the_blob_cannot_be_written() {
+        let (sb, _blob, marker) = lock("enable-write-fails", KeyringRead::Absent);
+        // O pai do blob é um arquivo comum: a gravação falha.
+        let file_as_parent = sb.path_named("not-a-dir");
+        std::fs::write(&file_as_parent, b"x").unwrap();
+        let blob = file_as_parent.join("app_lock.enc");
+        assert!(enable_at(&sb.service, &blob, &marker, "hunter2").is_err());
+        assert!(!marker.exists(), "sem blob não pode sobrar marcador");
+    }
+
+    #[test]
+    fn enable_fails_and_writes_no_blob_when_the_marker_cannot_be_written() {
+        // O pai do marcador é um arquivo comum: o marcador não grava e o blob,
+        // que seria gravável, não pode ter sido gravado antes (ordem marcador→blob).
+        let (sb, blob, _marker) = lock("enable-marker-fails", KeyringRead::Absent);
+        let file_as_parent = sb.path_named("not-a-dir");
+        std::fs::write(&file_as_parent, b"x").unwrap();
+        let marker = file_as_parent.join("app_lock.enabled");
+        assert!(enable_at(&sb.service, &blob, &marker, "hunter2").is_err());
+        assert!(!blob.exists(), "sem marcador não pode sobrar blob");
+    }
+
+    #[test]
+    fn verify_errors_instead_of_saying_wrong_password_when_the_keyring_is_down() {
+        let (sb, blob, marker) = enabled_then_keyring_goes_down("verify-down");
+        assert_eq!(
+            verify_at(&sb.service, &blob, &marker, "hunter2"),
+            Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn verify_separates_the_right_password_from_a_wrong_one() {
+        let (sb, blob, marker) = lock("verify-passwords", KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "wrong"), Ok(false));
+    }
+
+    #[test]
+    fn verify_is_false_when_the_lock_is_off() {
+        let (sb, blob, marker) = lock("verify-off", KeyringRead::Absent);
+        assert_eq!(
+            verify_at(&sb.service, &blob, &marker, "anything"),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn disable_with_the_right_password_removes_blob_and_marker() {
+        let (sb, blob, marker) = lock("disable-ok", KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        disable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(!blob.exists());
+        assert!(!marker.exists());
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    #[test]
+    fn disable_with_a_wrong_password_keeps_the_lock() {
+        let (sb, blob, marker) = lock("disable-wrong", KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        let err = disable_at(&sb.service, &blob, &marker, "wrong").unwrap_err();
+        assert!(err.contains("senha incorreta"), "{err}");
+        assert!(marker.exists());
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+    }
+
+    #[test]
+    fn disable_errors_when_the_keyring_is_down_and_leaves_the_marker() {
+        let (sb, blob, marker) = enabled_then_keyring_goes_down("disable-down");
+        assert_eq!(
+            disable_at(&sb.service, &blob, &marker, "hunter2"),
+            Err(KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn clear_keeps_the_marker_when_the_blob_cannot_be_removed() {
+        // Um diretório no lugar do blob: o `remove_file` falha. O marcador só
+        // sai depois do blob, então fica (estado coerente, o reset pode repetir).
+        let (sb, blob, marker) = lock("clear-blob-fails", KeyringRead::Absent);
+        std::fs::write(&marker, b"").unwrap();
+        std::fs::create_dir(&blob).unwrap();
+        assert!(clear_at(&sb.service, &blob, &marker).is_err());
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn reset_removes_blob_and_marker_without_a_password() {
+        let (sb, blob, marker) = lock("reset", KeyringRead::Absent);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(marker.exists());
+        clear_at(&sb.service, &blob, &marker).unwrap();
+        assert!(!blob.exists());
+        assert!(!marker.exists());
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
     }
 }
