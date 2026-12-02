@@ -8,6 +8,7 @@ import { VaultBackup } from "./VaultBackup";
 import { BitwardenImport } from "./BitwardenImport";
 import { GuardianManagement } from "./GuardianManagement";
 import { SecretStorageWarning } from "./SecretStorageWarning";
+import { describeSystemError } from "../utils/systemErrors";
 import type { CheckState } from "../hooks/useUpdateCheck";
 
 type LockPhase = "idle" | "enabling" | "disabling";
@@ -60,7 +61,7 @@ export function Settings({
   const checkLock = useCallback(() => {
     invoke<boolean>("app_lock_is_enabled")
       .then((enabled) => setLockCheck({ kind: enabled ? "on" : "off" }))
-      .catch(() => setLockCheck({ kind: "off" }));
+      .catch((e) => setLockCheck({ kind: "failed", reason: describeSystemError(String(e)) }));
   }, []);
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export function Settings({
       setLockCheck({ kind: "on" });
       resetLockForm();
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setBusy(false);
     }
@@ -96,7 +97,7 @@ export function Settings({
       setLockCheck({ kind: "off" });
       resetLockForm();
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setBusy(false);
     }
@@ -159,6 +160,23 @@ export function Settings({
         <p className="muted" style={{ lineHeight: "1.5" }}>{t("settings.appLock.explanation")}</p>
 
         {lockCheck.kind === "loading" && <p className="muted">{t("settings.appLock.loading")}</p>}
+
+        {lockCheck.kind === "failed" && (
+          // Não sei se está ligado: nenhum botão de ativar/desativar (a tela
+          // ofereceria uma ação sem saber qual), só reconferir. O reset mora no
+          // gate; aqui o app já foi aberto.
+          <>
+            <p className="error-text">{t("settings.appLock.checkFailed", { reason: lockCheck.reason })}</p>
+            <button
+              onClick={() => {
+                setLockCheck({ kind: "loading" });
+                checkLock();
+              }}
+            >
+              {t("settings.appLock.retry")}
+            </button>
+          </>
+        )}
 
         {lockCheck.kind === "off" && phase === "idle" && (
           <button onClick={() => setPhase("enabling")}>{t("settings.appLock.enableButton")}</button>
