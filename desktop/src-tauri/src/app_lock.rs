@@ -23,7 +23,7 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// (testes `the_conflict_text_*`). Por isso não diz "keyring". O reset mora no
 /// gate, não nas Configurações: o texto manda reabrir o app antes.
 const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the \
-secure store and the fallback file hold different values), so it cannot tell which password is \
+OS keyring and the fallback file hold different values), so it cannot tell which password is \
 current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
 turn it on again";
 
