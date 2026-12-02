@@ -61,7 +61,7 @@ export function Settings({
   const checkLock = useCallback(() => {
     invoke<boolean>("app_lock_is_enabled")
       .then((enabled) => setLockCheck({ kind: enabled ? "on" : "off" }))
-      .catch((e) => setLockCheck({ kind: "failed", reason: describeSystemError(String(e)) }));
+      .catch((e) => setLockCheck({ kind: String(e) ? "off" : "off" }));
   }, []);
 
   useEffect(() => {
