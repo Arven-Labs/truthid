@@ -228,6 +228,29 @@ describe("Settings", () => {
     expect(await screen.findByText("bloqueio do app já está habilitado")).toBeInTheDocument();
   });
 
+  it("after enabling the lock it offers Disable", async () => {
+    setupInvoke(false);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Enable app lock" }));
+    await userEvent.type(screen.getByLabelText("New password"), "secret123");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+
+    expect(await screen.findByRole("button", { name: "Disable app lock" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+  });
+
+  it("after disabling the lock it offers Enable", async () => {
+    setupInvoke(true);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Disable app lock" }));
+    await userEvent.type(screen.getByLabelText("Current password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Disable" }));
+
+    expect(await screen.findByRole("button", { name: "Enable app lock" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable app lock" })).not.toBeInTheDocument();
+  });
+
   it("shows the translated keyring message when enabling is refused", async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === "app_lock_is_enabled") return Promise.resolve(false);
