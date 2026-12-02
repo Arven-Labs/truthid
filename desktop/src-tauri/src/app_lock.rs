@@ -155,7 +155,8 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
     if blob.exists() {
         std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
-    remove_marker(marker)
+    let _ = marker;
+    Ok(())
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
