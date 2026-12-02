@@ -8,6 +8,16 @@ describe("describeSystemError", () => {
     expect(msg).toContain("os error 13");
   });
 
+  // AL9: o texto vale para leitura e para escrita (enable/disable do app lock) e
+  // para telas com "Tentar de novo", então não diz "ler" nem manda reabrir o app.
+  it("o texto de permissão não diz 'ler' nem manda reabrir o app, e manda tentar de novo", () => {
+    const msg = describeSystemError("Permission denied (os error 13)");
+    expect(msg).toContain("permission to access a file in ~/.truthid");
+    expect(msg).toContain("then try again");
+    expect(msg).not.toContain("can't read");
+    expect(msg).not.toContain("reopen the app");
+  });
+
   it("explica keyring indisponível", () => {
     expect(describeSystemError("Platform secure storage failure: DBus error")).toContain("system keyring");
   });

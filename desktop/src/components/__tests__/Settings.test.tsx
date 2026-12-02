@@ -159,7 +159,7 @@ describe("Settings", () => {
     expect(await screen.findByText(/Couldn't check the app lock/)).toBeInTheDocument();
     // Fragmento só da tradução: o texto cru ("Permission denied (os error 13)")
     // também casaria com /permission denied/.
-    expect(screen.getByText(/can't read a file in ~\/\.truthid/)).toBeInTheDocument();
+    expect(screen.getByText(/permission to access a file in ~\/\.truthid/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
   });
 
