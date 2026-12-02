@@ -178,6 +178,7 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 /// devolve o resultado, e `Unconfirmed` quer dizer que um blob pode ter
 /// sobrevivido no keyring e o bloqueio voltar quando ele responder.
 fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, String> {
+    lock_state_at(service, blob, marker)?;
     let deleted = delete_keyring(service, APP_LOCK_ACCOUNT);
 
     if blob.exists() {
