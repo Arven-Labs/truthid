@@ -68,7 +68,7 @@ export function AppLockGate({
       <div className="modal-overlay">
         <div className="modal-box">
           <h2 className="modal-title">{t("appLockGate.title")}</h2>
-          <p className="error-text">{t("appLockGate.resetKeyringUnconfirmed")}</p>
+          <p className="muted">{t("appLockGate.resetKeyringUnconfirmed")}</p>
           <div className="actions-row">
             <button type="button" onClick={() => onFinishReset?.()}>
               {t("appLockGate.continue")}
