@@ -113,7 +113,7 @@ fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState,
     let read = crate::config::get_keyring_or_file(service, APP_LOCK_ACCOUNT, blob);
     let state = plan_state(read, marker_exists(marker))?;
     if let LockState::Enabled(hex) = &state {
-        if file_holds_another_blob(blob, hex) {
+        if hex.is_empty() && file_holds_another_blob(blob, hex) {
             return Err(APP_LOCK_CONFLICT_ERROR.to_string());
         }
     }
