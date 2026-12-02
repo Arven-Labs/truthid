@@ -89,6 +89,32 @@ describe("useAppLock", () => {
     expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 
+  // AL5: duas conferências ao mesmo tempo abririam dois prompts de desbloqueio
+  // do keyring (o StrictMode duplica o efeito do mount em dev).
+  it("retry() while a check is still in flight shares it: one app_lock_is_enabled call, same result for every caller", async () => {
+    let finish: (enabled: boolean) => void = () => {};
+    invokeMock.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useAppLock());
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    const first = result.current.retry();
+    const second = result.current.retry();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finish(false);
+      await Promise.all([first, second]);
+    });
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(result.current.isLocked).toBe(false);
+    expect(result.current.lockError).toBeNull();
+  });
+
   it("unlock() sets isLocked false on a correct password", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
