@@ -178,7 +178,7 @@ export function Settings({
           </>
         )}
 
-        {lockCheck.kind === "off" && phase === "idle" && (
+        {(lockCheck.kind === "off" || lockCheck.kind === "failed") && phase === "idle" && (
           <button onClick={() => setPhase("enabling")}>{t("settings.appLock.enableButton")}</button>
         )}
 
