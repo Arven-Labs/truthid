@@ -18,7 +18,7 @@ export function AppLockGate({
   onRetry?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const keyringDown = lockError === "keyringUnavailable";
+  const keyringDown = lockError !== null;
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(false);
   const [errorKind, setErrorKind] = useState<"none" | "wrongPassword" | "unexpectedError">("none");
