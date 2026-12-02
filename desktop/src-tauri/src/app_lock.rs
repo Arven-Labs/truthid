@@ -127,7 +127,7 @@ fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
     if let Err(e) =
         crate::config::set_keyring_or_file(service, APP_LOCK_ACCOUNT, blob, &hex::encode(encrypted))
     {
-        let _ = remove_marker(marker);
+        let _ = marker;
         return Err(e);
     }
     Ok(())
