@@ -23,7 +23,7 @@ export function useAppLock() {
       setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
       setLockError(null);
     } catch (e) {
-      setIsLocked(true);
+      setIsLocked(false);
       setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
     }
   }, []);
