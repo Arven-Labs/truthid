@@ -683,9 +683,12 @@ mod tests {
     #[test]
     fn the_same_blob_in_the_keyring_and_the_file_is_not_a_conflict() {
         // A sobra do fallback com o mesmo valor (o keyring voltou e o arquivo
-        // ainda não foi limpo) continua abrindo normal, com a senha certa.
-        let (sb, blob, marker) = lock("conflict-same", KeyringRead::Found(blob_hex("hunter2")));
-        std::fs::write(&blob, blob_hex("hunter2")).unwrap();
+        // ainda não foi limpo) continua abrindo normal, com a senha certa. O blob
+        // é calculado uma vez: cada `create_blob` usa sal e nonce novos, e dois
+        // blobs da mesma senha já são diferentes.
+        let same = blob_hex("hunter2");
+        let (sb, blob, marker) = lock("conflict-same", KeyringRead::Found(same.clone()));
+        std::fs::write(&blob, &same).unwrap();
         std::fs::write(&marker, b"").unwrap();
         assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
         assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
