@@ -129,7 +129,6 @@ fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState,
 /// antes do AL12 (não é uma leitura nova que endurece, só o desacordo que recusa).
 fn file_holds_another_blob(blob: &Path, read_hex: &str) -> bool {
     std::fs::read_to_string(blob).is_ok_and(|file| {
-        let file = file.trim();
         !file.is_empty() && file != read_hex.trim()
     })
 }
