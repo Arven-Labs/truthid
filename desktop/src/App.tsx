@@ -168,7 +168,7 @@ function App() {
       <AppLockGate
         onUnlock={unlock}
         onReset={reset}
-        onFinishReset={finishReset}
+        onFinishReset={typeof finishReset === "string" ? finishReset : undefined}
         lockError={lockError}
         onRetry={retry}
       />
