@@ -145,18 +145,18 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 }
 
 /// Remove o blob e, por último, o marcador: se a remoção do arquivo do blob
-/// falhar, o marcador fica. **Não** garante que o blob saiu do keyring: o
-/// `delete_password` tem o erro ignorado (quem não tem Secret Service precisa
-/// poder resetar), então com o keyring fora o blob sobrevive lá, o reset devolve
-/// `Ok` e o bloqueio volta quando o keyring responder (pendência registrada).
+/// falhar, o marcador fica. O erro do `delete_password` NÃO aborta (quem não
+/// tem Secret Service precisa poder resetar, e nele o blob mora no arquivo):
+/// devolve o resultado, e `Unconfirmed` quer dizer que um blob pode ter
+/// sobrevivido no keyring e o bloqueio voltar quando ele responder.
 fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, String> {
-    let _ = delete_keyring(service, APP_LOCK_ACCOUNT);
+    let deleted = delete_keyring(service, APP_LOCK_ACCOUNT);
 
     if blob.exists() {
         std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
     remove_marker(marker)?;
-    Ok(KeyringDelete::Removed)
+    Ok(deleted)
 }
 
 /// `true` = o keyring não confirmou o delete: o bloqueio pode voltar.
@@ -208,9 +208,9 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// corrompido (`app_lock_verify` rejeitando em vez de resolver `false`).
 /// Sem confirmação criptográfica por design: não há senha alternativa pra
 /// checar. Só remove o gate de abertura do app — não toca no Vault nem em
-/// nenhuma outra credencial. Com o keyring do sistema fora, o blob guardado
-/// nele pode sobreviver e o bloqueio voltar quando o keyring responder (ver
-/// `clear_at`).
+/// nenhuma outra credencial. Devolve `true` quando o keyring não confirmou o
+/// delete: o blob guardado nele pode ter sobrevivido e o bloqueio voltar quando
+/// o keyring responder (ver `clear_at`); a UI avisa antes de destravar.
 #[tauri::command]
 pub fn app_lock_reset() -> Result<bool, String> {
     let (blob, marker) = paths()?;

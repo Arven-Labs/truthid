@@ -11,5 +11,7 @@
   "resetExplanation": "Esto solo quita la contraseña de apertura de la app — no afecta tu Vault ni los datos de identidad. Deberás definir una contraseña nueva (o dejar el bloqueo desactivado) después. Si el llavero del sistema no responde, el bloqueo puede volver cuando responda.",
   "confirmResetButton": "Quitar el bloqueo de la app",
   "resetting": "Quitando…",
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "resetKeyringUnconfirmed": "El bloqueo de la app se eliminó de este dispositivo, pero el llavero del sistema no lo confirmó. Si el llavero guardó una copia, el bloqueo puede volver cuando responda: desbloquea el llavero y usa \"¿Olvidaste tu contraseña?\" otra vez. Si este sistema no tiene llavero, no hay nada más que hacer.",
+  "continue": "Continuar"
 }

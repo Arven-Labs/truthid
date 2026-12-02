@@ -410,8 +410,6 @@ pub(crate) fn read_keyring(service: &str, account: &str) -> KeyringRead {
 }
 
 /// Resultado de apagar uma entrada do keyring do SO (P117, AL2).
-// Esqueleto: `Unconfirmed` ainda não é construída fora dos testes.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum KeyringDelete {
     /// O keyring apagou a entrada.
@@ -425,8 +423,11 @@ pub(crate) enum KeyringDelete {
 
 /// Só `Ok` e `NoEntry` confirmam; qualquer outro erro é "não confirmado".
 fn classify_keyring_delete(result: Result<(), keyring::Error>) -> KeyringDelete {
-    let _ = result;
-    KeyringDelete::Removed
+    match result {
+        Ok(()) => KeyringDelete::Removed,
+        Err(keyring::Error::NoEntry) => KeyringDelete::Absent,
+        Err(_) => KeyringDelete::Unconfirmed,
+    }
 }
 
 pub(crate) fn delete_keyring(service: &str, account: &str) -> KeyringDelete {
