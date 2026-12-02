@@ -7991,3 +7991,13 @@ Todas compilaram (o `tsc` passou antes do Vitest nas de front; nas de Rust não 
 | M12 | depois do `disable` o estado fica "ligado" | 46892720919 | "after disabling the lock it offers Enable"; 1 |
 
 **Previsão × resultado:** as 12 bateram com a tabela do plano, nome por nome; nenhuma sobreviveu. **Não verificado:** a tela real com o Secret Service (só Vitest); que o `describeSystemError` acerta o texto de um erro de escrita (a tradução de permissão diz "can't read a file" e "reopen the app", pendente AL9); nenhuma mutação sobre `useCallback`/`useEffect` (`checkLock`, StrictMode) nem sobre o `resetLockForm` (pendente AL10). Nada rodou na VM (ADR 0017). **Fica em aberto, do dono:** o merge do #303 e os pendentes AL2 a AL10 no P117 do `PENDING.md`. Este commit só mexe em `project/*.md`.
+
+### Sessão 192 — 2026-12-02: AL9, texto de permissão negada genérico (sessão individual)
+
+**Pedido**: `/equipe` e AL9. A tarefa era uma só, então recomendei individual (equipe paralelizaria 0 tarefas) e o dono aceitou; decisão do dono: texto genérico, sem chave nova.
+
+**Feito (#316)**: `permissionDenied` nos 4 `systemErrors.json` (en, pt-BR, es, zh-CN) deixa de dizer "ler" e "reabra o app" e diz "sem permissão para acessar" e "tente de novo". Testes primeiro: `systemErrors.test.ts` (teste novo) e `Settings.test.tsx` (fragmento do texto).
+
+**Prova**: no commit só de teste `28acd9f`, o `Desktop tests` falhou no Vitest por asserção, 2 testes (408 passaram): "o texto de permissão não diz 'ler' nem manda reabrir o app, e manda tentar de novo" e "translates any other read failure too (permission denied)". Com a implementação, `0d20c12`, `Desktop tests` e `CI Private Files` verdes. O dono mesclou o #316 em 2026-12-02 13:54Z, antes deste registro.
+
+**Não verificado**: sem mutação e sem revisão adversarial (só texto; o dono mesclou sem pedir). Tradução em es e zh-CN sem falante nativo. As outras telas que usam o texto (backup, Arweave, wallet local, reset da chave do device) não foram vistas. Nada rodou na VM (ADR 0017). **Fica em aberto**: `keyringUnavailable` com o mesmo defeito de redação (decisão do dono), AL2 a AL8 e AL10 do P117.
