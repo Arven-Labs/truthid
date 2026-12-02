@@ -8018,3 +8018,21 @@ Todas compilaram (o `tsc` passou antes do Vitest nas de front; nas de Rust não 
 | M6 | "Tentar de novo" sem o `disabled` | `while the reset runs on the keyring-down screen, Try again is disabled…` |
 
 **Não verificado**: a tela real com o Secret Service real (só Vitest e Rust no CI); o que `gnome-keyring`/KWallet/KeePassXC devolvem no `delete_password` (lido só no código do crate); Windows e macOS (só o mapeamento de erro); a mutação na fiação real de `delete_keyring` (sem `force_delete`; AL14); a fiação `App.tsx` → gate (AL13); tradução em es e zh-CN sem falante nativo. Nada rodou na VM (ADR 0017), exceto `cargo fmt --check` (o repo não está formatado em outros arquivos; só os trechos novos foram conferidos). **Fica em aberto, do dono**: o merge do #318; AL3 a AL8, AL10 e os novos AL11 a AL14 no P117 do `PENDING.md`.
+
+**AL7 e AL13 (PR #325, sessão individual; fatia escolhida pelo dono entre 4 e plano aprovado em 2026-12-02; só teste, sem mudar código de produção)**: `desktop/src/__tests__/App.test.tsx` (arquivo novo, 6 testes) prova que o `App` liga `lockError`, `onRetry`, `onUnlock`, `onReset` e `onFinishReset` ao `AppLockGate`. O `useAppLock` é falso e o gate é o real; as telas que o ramo bloqueado não renderiza ficam como stubs.
+
+**Prova**: não há rodada vermelha por asserção (os testes descrevem código que já existe); a prova é a mutação. Com o commit `4e68b7f`, `Desktop tests` e `CI Private Files` verdes, 47 arquivos de teste passaram.
+
+**5 mutações** (uma por PR rascunho sobre `4e68b7f`, fechados com `fechar-mutacoes.sh`; nomes lidos com `ci-falhas.sh`; em todas as que contam, o passo que falhou foi Vitest):
+
+| Mut. | PR | Mudança | Caiu |
+|---|---|---|---|
+| M1 | #326 | `lockError` sempre `undefined` | 3: o da mensagem do keyring fora, o da mensagem genérica e o do "Try again" (a previsão dizia 2; a tela de keyring fora só aparece com `lockError`) |
+| M2b | #331 | `onRetry` nunca chega ao gate | `Try again calls the hook's retry, once` |
+| M3b | #332 | `onFinishReset` nunca chega ao gate | `when the keyring did not confirm the reset, Continue calls the hook's finishReset, and only then` |
+| M4b | #333 | `onUnlock` recebe o `reset` | `submitting a password calls the hook's unlock with it, and nothing else` |
+| M5c | #335 | `onReset` chama o `unlock` | `confirming the reset calls the hook's reset, and nothing else` |
+
+**Mutações que não contam** (caíram no `tsc`, nenhum teste rodou): M2 a M5 (#327 a #330) com `x && undefined` e `x && y`, TS2774 ("função sempre definida"); M5b (#334) com `onReset={… : unlock}`, TS2322 (`unlock` recebe `password`, `onReset` não). Refeitas com `typeof x === "string" ? x : <outro>` (compila e mantém a variável em uso) e, na M5c, com `() => unlock("x")`.
+
+**Não verificado**: o ramo `isLocked === false` e `isLocked === null` do `App` (não são fiação do gate); a tela real com o Secret Service. `onFinishReset` continua opcional no gate (AL13 só pedia a fiação testada; torná-lo obrigatório muda o tipo e os testes do gate, e ficou fora). Nada rodou na VM (ADR 0017). **Fica em aberto, do dono**: o merge do #325; AL3 a AL6, AL8, AL10 a AL12 e AL14 no P117 do `PENDING.md`.
