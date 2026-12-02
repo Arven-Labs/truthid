@@ -1,0 +1,54 @@
+name: Site build
+
+# Roda em PR que toca o frontend do site (ou este workflow) e sob demanda.
+# Faz o mesmo build que o deploy-docs.yml (export estático sob /truthid, sem as
+# rotas que precisam do backend Rails), mas NÃO publica nada. Antes deste
+# workflow, uma quebra do `next build` só aparecia depois do merge, no deploy.
+# Se o deploy-docs.yml mudar os passos do build, mude aqui junto.
+on:
+  pull_request:
+    paths:
+      - 'site/frontend/**'
+      - '.github/workflows/site-build.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório; o github.token é usado só para ler os
+# releases públicos (scripts/gen-releases.mjs) e não há segredo.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: site/frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: site/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve installer URLs from GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gen-releases.mjs
+
+      - name: Remove routes that need the Rails backend (signin, dashboard)
+        run: rm -rf "app/[locale]/signin" "app/[locale]/dashboard"
+
+      - name: Build static export
+        env:
+          NEXT_BASE_PATH: /truthid
+        run: npm run build
