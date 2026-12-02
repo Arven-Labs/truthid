@@ -170,7 +170,7 @@ function App() {
         onReset={reset}
         onFinishReset={finishReset}
         lockError={lockError}
-        onRetry={retry}
+        onRetry={typeof retry === "string" ? retry : undefined}
       />
     );
   }
