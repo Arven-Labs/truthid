@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 
@@ -18,14 +18,28 @@ export function useAppLock() {
   const [isLocked, setIsLocked] = useState<boolean | null>(null);
   const [lockError, setLockError] = useState<AppLockError | null>(null);
 
-  const check = useCallback(async () => {
-    try {
-      setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
-      setLockError(null);
-    } catch (e) {
-      setIsLocked(true);
-      setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
-    }
+  // Uma conferência por vez (AL5): `app_lock_is_enabled` pode abrir um prompt
+  // de desbloqueio do keyring, e duas chamadas juntas (o StrictMode duplica o
+  // efeito do mount em dev; dois cliques em "Tentar de novo") abririam dois.
+  // Quem chama enquanto há uma em voo recebe a mesma promessa e o mesmo
+  // resultado; terminada, a próxima chamada lê o keyring de novo.
+  const inFlight = useRef<Promise<void> | null>(null);
+
+  const check = useCallback((): Promise<void> => {
+    if (inFlight.current) return inFlight.current;
+    const run = (async () => {
+      try {
+        setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
+        setLockError(null);
+      } catch (e) {
+        setIsLocked(true);
+        setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
+      }
+    })().finally(() => {
+      inFlight.current = null;
+    });
+    inFlight.current = run;
+    return run;
   }, []);
 
   useEffect(() => {

@@ -26,6 +26,8 @@ export function AppLockGate({
   const [errorKind, setErrorKind] = useState<"none" | "wrongPassword" | "unexpectedError">("none");
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
+  // "Tentar de novo" esperando o `onRetry` (o prompt do keyring pode demorar).
+  const [retrying, setRetrying] = useState(false);
   // O reset removeu arquivo e marcador, mas o keyring não confirmou o delete.
   const [resetNotConfirmed, setResetNotConfirmed] = useState(false);
 
@@ -48,6 +50,15 @@ export function AppLockGate({
       setErrorKind("unexpectedError");
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function handleRetry() {
+    setRetrying(true);
+    try {
+      await onRetry?.();
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -90,7 +101,7 @@ export function AppLockGate({
           <>
             <p className="error-text">{t("appLockGate.keyringUnavailable")}</p>
             <div className="actions-row">
-              <button type="button" onClick={() => void onRetry?.()} disabled={resetting}>
+              <button type="button" onClick={handleRetry} disabled={resetting || retrying}>
                 {t("appLockGate.retry")}
               </button>
             </div>
