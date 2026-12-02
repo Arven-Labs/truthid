@@ -58,7 +58,7 @@ export function AppLockGate({
     try {
       await onRetry?.();
     } finally {
-      setRetrying(false);
+      void retrying;
     }
   }
 
