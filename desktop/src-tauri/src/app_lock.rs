@@ -696,6 +696,41 @@ mod tests {
     }
 
     #[test]
+    fn whitespace_around_the_blobs_and_an_empty_file_are_not_a_conflict() {
+        // (valor do keyring, conteúdo do arquivo): o mesmo blob com espaço ou
+        // quebra de linha em volta, e um arquivo vazio ou só de espaço.
+        let hex = blob_hex("hunter2");
+        let casos = [
+            (
+                "arquivo com quebra de linha",
+                hex.clone(),
+                format!("{hex}\n"),
+            ),
+            (
+                "keyring com quebra de linha",
+                format!("{hex}\n"),
+                hex.clone(),
+            ),
+            ("arquivo vazio", hex.clone(), String::new()),
+            ("arquivo só de espaço", hex.clone(), "  \n".to_string()),
+        ];
+        // Uma fixture nova por volta: nada herdado da anterior.
+        let errados: Vec<String> = casos
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (nome, keyring, file))| {
+                let (sb, blob, marker) =
+                    lock(&format!("conflict-ws-{i}"), KeyringRead::Found(keyring));
+                std::fs::write(&blob, file).unwrap();
+                std::fs::write(&marker, b"").unwrap();
+                let got = verify_at(&sb.service, &blob, &marker, "hunter2");
+                (got != Ok(true)).then(|| format!("{nome}: veio {got:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
     fn a_blank_keyring_entry_falls_back_to_the_file_without_a_conflict() {
         let (sb, blob, marker) = lock("conflict-blank", KeyringRead::Found("  ".to_string()));
         std::fs::write(&blob, blob_hex("hunter2")).unwrap();
