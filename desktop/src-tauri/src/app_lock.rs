@@ -136,7 +136,7 @@ fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 /// Verifica uma senha contra o blob armazenado. Senha errada retorna
 /// `Ok(false)`, não `Err` — é uma resposta de UI esperada, não uma exceção.
 fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<bool, String> {
-    let hex_blob = match lock_state_at(service, blob, marker)? {
+    let hex_blob = match lock_state_at(service, blob, marker).unwrap_or(LockState::Disabled) {
         LockState::Enabled(h) => h,
         LockState::Disabled => return Ok(false),
     };
