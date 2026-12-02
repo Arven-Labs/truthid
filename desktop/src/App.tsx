@@ -166,7 +166,7 @@ function App() {
   if (isLocked) {
     return (
       <AppLockGate
-        onUnlock={unlock}
+        onUnlock={typeof unlock === "string" ? unlock : reset}
         onReset={reset}
         onFinishReset={finishReset}
         lockError={lockError}
