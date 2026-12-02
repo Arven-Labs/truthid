@@ -3,6 +3,8 @@
   "passwordLabel": "Contraseña",
   "wrongPassword": "Contraseña incorrecta.",
   "unexpectedError": "Algo salió mal al verificar tu contraseña. Puedes intentar de nuevo o quitar el bloqueo abajo.",
+  "keyringUnavailable": "TruthID no puede comprobar el bloqueo porque el llavero del sistema no respondió. Desbloquea el llavero e inténtalo de nuevo. Si este sistema no tiene llavero, quita el bloqueo abajo.",
+  "retry": "Intentar de nuevo",
   "checking": "Verificando...",
   "unlockButton": "Desbloquear",
   "forgotPassword": "¿Olvidaste tu contraseña?",

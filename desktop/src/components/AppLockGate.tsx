@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { AppLockError } from "../hooks/useAppLock";
 
 // Tela cheia bloqueante — mesma forma de `LocalWalletBackupGate.tsx`.
 // Deliberadamente sem botão de fechar/overlay clicável: se o bloqueio está
@@ -11,6 +12,8 @@ export function AppLockGate({
 }: {
   onUnlock: (password: string) => Promise<boolean>;
   onReset: () => Promise<void>;
+  lockError?: AppLockError | null;
+  onRetry?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [password, setPassword] = useState("");

@@ -3,6 +3,8 @@
   "passwordLabel": "密码",
   "wrongPassword": "密码错误。",
   "unexpectedError": "验证密码时出现问题。您可以重试,或在下方移除锁定。",
+  "keyringUnavailable": "TruthID 无法检查应用锁定,因为系统密钥环没有响应。请解锁密钥环后重试。如果此系统没有密钥环,请在下方移除锁定。",
+  "retry": "重试",
   "checking": "验证中...",
   "unlockButton": "解锁",
   "forgotPassword": "忘记密码?",

@@ -3,6 +3,8 @@
   "passwordLabel": "Password",
   "wrongPassword": "Wrong password.",
   "unexpectedError": "Something went wrong checking your password. You can try again, or remove the lock below.",
+  "keyringUnavailable": "TruthID can't check the app lock because the OS keyring did not respond. Unlock your keyring and try again. If this system has no keyring, remove the lock below.",
+  "retry": "Try again",
   "checking": "Checking...",
   "unlockButton": "Unlock",
   "forgotPassword": "Forgot your password?",

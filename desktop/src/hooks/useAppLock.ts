@@ -7,14 +7,19 @@ import { invoke } from "@tauri-apps/api/core";
 // assíncrono resolver. Uma vez desbloqueado nesta sessão, fica desbloqueado
 // até o app fechar — não persiste em lugar nenhum, é "senha pra ENTRAR no
 // app", não uma re-checagem constante.
+export type AppLockError = "keyringUnavailable" | "unexpected";
+
 export function useAppLock() {
   const [isLocked, setIsLocked] = useState<boolean | null>(null);
+  const [lockError] = useState<AppLockError | null>(null);
 
   useEffect(() => {
     invoke<boolean>("app_lock_is_enabled")
       .then(setIsLocked)
       .catch(() => setIsLocked(false));
   }, []);
+
+  const retry = useCallback(async () => {}, []);
 
   const unlock = useCallback(async (password: string) => {
     const correct = await invoke<boolean>("app_lock_verify", { password });
@@ -30,5 +35,5 @@ export function useAppLock() {
     setIsLocked(false);
   }, []);
 
-  return { isLocked, unlock, reset };
+  return { isLocked, lockError, retry, unlock, reset };
 }

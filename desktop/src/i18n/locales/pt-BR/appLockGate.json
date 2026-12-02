@@ -3,6 +3,8 @@
   "passwordLabel": "Senha",
   "wrongPassword": "Senha incorreta.",
   "unexpectedError": "Algo deu errado ao verificar sua senha. Você pode tentar de novo ou remover o bloqueio abaixo.",
+  "keyringUnavailable": "O TruthID não consegue conferir o bloqueio porque o keyring do sistema não respondeu. Desbloqueie o keyring e tente de novo. Se este sistema não tem keyring, remova o bloqueio abaixo.",
+  "retry": "Tentar de novo",
   "checking": "Verificando...",
   "unlockButton": "Desbloquear",
   "forgotPassword": "Esqueceu sua senha?",
