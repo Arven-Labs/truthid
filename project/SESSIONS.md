@@ -8054,3 +8054,28 @@ Todas compilaram (o `tsc` passou antes do Vitest nas de front; nas de Rust não 
 Nenhuma mutação foi descartada. O `ci-falhas.sh` disse "nenhum passo falhou" na M2 e na M4 (o run estava no fim); os nomes vêm do log (`×`).
 
 **Não verificado**: o prompt real do keyring (só Vitest com `invoke` falso); o StrictMode em dev (o teste prova a guarda com a conferência do mount pendente, não o StrictMode em si); `onRetry` que rejeita (o `check` nunca rejeita, e um `onRetry` que rejeitasse levantaria rejeição não tratada, como o `void` antigo). Nada rodou na VM (ADR 0017). **Fica em aberto, do dono**: o merge do #336; AL3, AL4, AL6, AL8, AL11, AL12 e AL14 no P117 do `PENDING.md`.
+
+**AL12 (PR #342, §4: autenticação; sessão individual, plano e opção A aprovados pelo dono em 2026-12-02; o #336 já mesclado às 18:30Z)**: `lock_state_at` (`app_lock.rs`) compara o arquivo com o blob lido (`file_holds_another_blob`) e, se o keyring e o arquivo guardam blobs diferentes, devolve `APP_LOCK_CONFLICT_ERROR` em vez de deixar o keyring vencer em silêncio (a senha antiga válida depois de um `enable` com o keyring fora). O reset (`clear_at`) não passa por essa leitura, então continua sendo a saída do gate. Arquivo ilegível, vazio ou ausente não conta como conflito (comportamento de antes). Só Rust.
+
+**Prova**: no esqueleto `2b916d4` (só a constante com `#[allow(dead_code)]` e os 6 testes), `Desktop Rust` falhou em `Testes unitários` por asserção, 1 teste (`every_read_refuses_when_the_keyring_and_the_file_hold_different_blobs`), os outros 5 caracterizam o que não muda. Na 1ª implementação, `48a1d09`, falhou 1 teste **meu** (`the_same_blob_in_the_keyring_and_the_file_is_not_a_conflict`: `create_blob` usa sal e nonce novos, dois `blob_hex` da mesma senha já diferem; corrigido no `a565dd8`, a previsão "passa no esqueleto" era do esqueleto sem comparação). O reforço `b383d24` (espaço, quebra de linha, arquivo vazio) falhou num caso que não era do conflito (`verify_at` decodifica o valor do keyring sem `trim`, **anterior ao AL12**; o teste passou a usar `is_enabled_at`, `f3c2eb6`). Achado A do auditor: o texto do conflito casava o `/keyring/i` do `describeSystemError` e cairia no diagnóstico errado das Configurações; teste vermelho em `6352c80` (1 falha) e texto reescrito sem "keyring" em `46d5402`, verde. **Mudança minha, fora do plano, reversível:** o texto do conflito (de "OS keyring" para "secure store", mandando reabrir o app antes de usar "Forgot your password?"); o auditor releu a versão final.
+
+**Revisão**: `security-auditor` (2 rodadas): sem achado crítico nem alto; sem caminho de falha aberta nem de bloqueio sem saída (só o par "keyring responde com valor + arquivo diferente" cai no conflito; sem Secret Service o conflito não existe; o reset sai em todos os casos). Achados de texto e UX (A, médio) tratados pelo texto novo; a tela dedicada virou o AL15. Leu só o código, não o keyring real nem Windows/macOS.
+
+**10 mutações** (PRs #343 a #352, base `f3c2eb6` as 8 primeiras e `46d5402` as 2 últimas; fechados com `fechar-mutacoes.sh`; nomes lidos por mim no log; o CI do `Desktop Rust` só roda `cargo test --lib`, sem fmt nem clippy, então M3 vale mesmo fora do `rustfmt`):
+
+| Mut. | PR | Mudança | Caiu |
+|---|---|---|---|
+| M1 | #343 | a checagem de conflito nunca dispara | `every_read_refuses_when_the_keyring_and_the_file_hold_different_blobs` |
+| M2 | #344 | tira `!file.is_empty()` | `whitespace_around_the_blobs_and_an_empty_file_are_not_a_conflict`, casos "arquivo vazio" e "só de espaço" |
+| M3 | #345 | tira `file.trim()` | o mesmo, casos "arquivo com quebra de linha" e "só de espaço" |
+| M4 | #346 | tira `read_hex.trim()` | o mesmo, caso "keyring com quebra de linha" |
+| M5 | #347 | `!=` vira `==` | 11 testes (os 3 novos e 8 antigos com o mesmo blob nos dois lugares; previ só os novos) |
+| M6 | #348 | arquivo ilegível conta como conflito | `an_unreadable_fallback_file_does_not_hide_the_keyring_blob` |
+| M7 | #349 | o reset passa por `lock_state_at` | `reset_works_during_a_conflict_and_removes_the_file_and_the_marker` |
+| M8 | #350 | o texto do conflito contém o trecho do keyring fora | `the_conflict_text_is_not_the_keyring_unavailable_text_the_ui_matches` |
+| M9 | #351 | o texto volta a dizer "OS keyring" | `the_conflict_text_avoids_the_words_describe_system_error_maps_to_other_causes` |
+| M10 | #352 | o texto troca "Forgot your password?" por "the reset button" | o mesmo teste (a 2ª asserção) |
+
+O `ci-falhas.sh` disse "nenhum passo falhou" na M3 (conclusão dos passos ainda não preenchida); os nomes vêm do log.
+
+**Não verificado**: o delete real do keyring e a migração real do arquivo (`keyring Absent`) passando por `lock_state_at` (o CI não tem Secret Service; AL17); o texto do conflito só em inglês, e o gate mostra o genérico (AL15); `hex::decode` sem `trim` e `Debug` do blob em `LockState` (AL16, anteriores). Nada rodou na VM (ADR 0017), exceto `rustfmt --check` no arquivo. **Fica em aberto, do dono**: o merge do #342; AL3, AL4, AL6, AL8, AL11, AL14 e os novos AL15 a AL17 no P117 do `PENDING.md`.
