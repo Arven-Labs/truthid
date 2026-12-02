@@ -164,7 +164,7 @@ function App() {
   // TUDO, inclusive o gate de backup abaixo — é a primeira porta de entrada
   // no app quando habilitado. `null` = ainda checando.
   if (isLocked) {
-    return <AppLockGate onUnlock={unlock} onReset={reset} lockError={lockError} onRetry={retry} />;
+    return <AppLockGate onUnlock={unlock} onReset={reset} lockError={isLocked ? null : lockError} onRetry={retry} />;
   }
   if (isLocked === null) return null;
 
