@@ -681,6 +681,35 @@ mod tests {
     }
 
     #[test]
+    fn the_conflict_text_avoids_the_words_describe_system_error_maps_to_other_causes() {
+        // `describeSystemError` (systemErrors.ts) troca o texto inteiro por um
+        // diagnóstico de keyring fora ou de permissão quando acha uma destas
+        // palavras: nas Configurações o conflito apareceria como "o keyring não
+        // está disponível", que é falso. A lista copia o regex de lá.
+        let texto = APP_LOCK_CONFLICT_ERROR.to_lowercase();
+        let proibidas = [
+            "permission denied",
+            "os error 13",
+            "eacces",
+            "secretservice",
+            "secret service",
+            "org.freedesktop",
+            "kwallet",
+            "keyring",
+            "dbus",
+            "platform secure storage",
+            "nostorageaccess",
+        ];
+        let presentes: Vec<&str> = proibidas
+            .into_iter()
+            .filter(|palavra| texto.contains(palavra))
+            .collect();
+        assert!(presentes.is_empty(), "{presentes:?}");
+        // E o texto continua dizendo a saída: o reset mora no gate.
+        assert!(APP_LOCK_CONFLICT_ERROR.contains("Forgot your password?"));
+    }
+
+    #[test]
     fn the_same_blob_in_the_keyring_and_the_file_is_not_a_conflict() {
         // A sobra do fallback com o mesmo valor (o keyring voltou e o arquivo
         // ainda não foi limpo) continua abrindo normal, com a senha certa. O blob
