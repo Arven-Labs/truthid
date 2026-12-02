@@ -36,7 +36,7 @@ export function useAppLock() {
         setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
       }
     })().finally(() => {
-      inFlight.current = null;
+      void inFlight.current;
     });
     inFlight.current = run;
     return run;
