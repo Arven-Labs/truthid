@@ -26,7 +26,7 @@ export function useAppLock() {
   const inFlight = useRef<Promise<void> | null>(null);
 
   const check = useCallback((): Promise<void> => {
-    if (inFlight.current) return inFlight.current;
+    if (inFlight.current === undefined) return inFlight.current;
     const run = (async () => {
       try {
         setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
