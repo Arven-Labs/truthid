@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppLockGate } from "../AppLockGate";
 
@@ -221,6 +221,33 @@ describe("AppLockGate", () => {
 
     await act(async () => finish(true));
     expect(await screen.findByText(/did not confirm/i)).toBeInTheDocument();
+  });
+
+  // AL5: enquanto o `onRetry` espera (o prompt do keyring pode demorar), o botão
+  // fica desabilitado: sem 2º clique, sem 2º prompt, e a tela mostra que espera.
+  it("while onRetry is pending, Try again is disabled and a second click does not call it again; it comes back after", async () => {
+    let finish: () => void = () => {};
+    const onRetry = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <AppLockGate onUnlock={vi.fn()} onReset={vi.fn()} onRetry={onRetry} lockError="keyringUnavailable" />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled());
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
   it("with an unexpected lock error: shows that message and keeps the password form", () => {

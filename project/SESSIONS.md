@@ -8036,3 +8036,21 @@ Todas compilaram (o `tsc` passou antes do Vitest nas de front; nas de Rust não 
 **Mutações que não contam** (caíram no `tsc`, nenhum teste rodou): M2 a M5 (#327 a #330) com `x && undefined` e `x && y`, TS2774 ("função sempre definida"); M5b (#334) com `onReset={… : unlock}`, TS2322 (`unlock` recebe `password`, `onReset` não). Refeitas com `typeof x === "string" ? x : <outro>` (compila e mantém a variável em uso) e, na M5c, com `() => unlock("x")`.
 
 **Não verificado**: o ramo `isLocked === false` e `isLocked === null` do `App` (não são fiação do gate); a tela real com o Secret Service. `onFinishReset` continua opcional no gate (AL13 só pedia a fiação testada; torná-lo obrigatório muda o tipo e os testes do gate, e ficou fora). Nada rodou na VM (ADR 0017). **Fica em aberto, do dono**: o merge do #325; AL3 a AL6, AL8, AL10 a AL12 e AL14 no P117 do `PENDING.md`.
+
+**AL5 e AL10 (PR #336, §4: autenticação, UI do gate; sessão individual, plano aprovado pelo dono em 2026-12-02; o #325 já mesclado às 17:17Z)**: `useAppLock.check` guarda a promessa em voo num `useRef` e quem chama durante uma conferência recebe a mesma promessa (um só `app_lock_is_enabled`, um só prompt do keyring; o StrictMode duplicado no mount também). O `AppLockGate` ganhou `retrying` e o "Tentar de novo" fica `disabled={resetting || retrying}`. **AL10 dispensado pelo dono em 2026-12-02**, sem código: `resetLockForm()` no retry (a invariante "`phase` é `idle` em `failed`" não tem como ser provada pela UI), a flag `cancelled` no `checkLock` do `Settings` (o retry já trava a tela em `loading` e `app_lock_is_enabled` é idempotente) e o `\b` no regex de `describeSystemError` (hipotético e anterior). Continuam valendo se algum cenário ficar real.
+
+**Prova**: no commit só de teste `a40a78e`, `Desktop tests` falhou no Vitest por asserção, nos 2 testes novos e só neles (`useAppLock.test.ts`: o `retry()` com conferência em voo; `AppLockGate.test.tsx`: o botão desabilitado enquanto o `onRetry` espera). O 1º push do PR não disparou o CI (10 min sem run); fechar e reabrir o #336 o disparou. Com a implementação, `4c0583a`, `Desktop tests` e `CI Private Files` verdes. Sem `security-auditor`: não toca segredo, só a ordem das conferências do gate; o fail-closed não mudou.
+
+**5 mutações** (PRs #337 a #341, uma por PR rascunho sobre `4c0583a`, fechados com `fechar-mutacoes.sh`; nomes lidos por mim no log; em todas o `tsc` passou e o passo que falhou foi o Vitest):
+
+| Mut. | PR | Mudança | Caiu |
+|---|---|---|---|
+| M1 | #337 | `check` sem a guarda da conferência em voo | `retry() while a check is still in flight shares it…` |
+| M2 | #338 | a conferência em voo nunca é zerada | 3 `retry()` antigos do hook (`unlocks when the lock turns out to be off…`, `keeps the gate but drops the error…`, `keeps the keyring error when the keyring is still down`); o teste novo não cai (concorrentes continuam compartilhando), como previsto |
+| M3 | #339 | `retrying` não desabilita o botão | `while onRetry is pending, Try again is disabled…` |
+| M4 | #340 | `retrying` nunca volta a `false` | o mesmo teste do gate |
+| M5 | #341 | o botão ignora o `resetting` | o antigo da AL2, `while the reset runs on the keyring-down screen, Try again is disabled…` |
+
+Nenhuma mutação foi descartada. O `ci-falhas.sh` disse "nenhum passo falhou" na M2 e na M4 (o run estava no fim); os nomes vêm do log (`×`).
+
+**Não verificado**: o prompt real do keyring (só Vitest com `invoke` falso); o StrictMode em dev (o teste prova a guarda com a conferência do mount pendente, não o StrictMode em si); `onRetry` que rejeita (o `check` nunca rejeita, e um `onRetry` que rejeitasse levantaria rejeição não tratada, como o `void` antigo). Nada rodou na VM (ADR 0017). **Fica em aberto, do dono**: o merge do #336; AL3, AL4, AL6, AL8, AL11, AL12 e AL14 no P117 do `PENDING.md`.
