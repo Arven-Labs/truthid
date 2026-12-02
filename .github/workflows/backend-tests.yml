@@ -1,0 +1,65 @@
+name: Backend tests
+
+# Roda em PR que toca o backend Rails do site (ou este workflow) e sob demanda.
+# Antes deste workflow, nada rodava os testes do Rails em CI. O backend ainda
+# não é publicado em lugar nenhum (o deploy-docs.yml só publica o frontend).
+on:
+  pull_request:
+    paths:
+      - 'site/backend/**'
+      - '.github/workflows/backend-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo. As credenciais do
+# Postgres abaixo são de um serviço descartável do runner (as mesmas do
+# docker-compose de desenvolvimento).
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: site/backend
+
+    env:
+      RAILS_ENV: test
+      DATABASE_HOST: localhost
+      DATABASE_USERNAME: truthid
+      DATABASE_PASSWORD: truthid
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: truthid
+          POSTGRES_PASSWORD: truthid
+          POSTGRES_DB: truthid_site_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U truthid"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Lê a versão do Ruby de site/backend/.ruby-version e o bundler do
+      # BUNDLED WITH do Gemfile.lock.
+      - name: Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          working-directory: site/backend
+          bundler-cache: true
+
+      - name: Prepare database
+        run: bin/rails db:prepare
+
+      - name: Rails tests
+        run: bin/rails test
