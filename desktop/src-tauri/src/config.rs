@@ -409,6 +409,34 @@ pub(crate) fn read_keyring(service: &str, account: &str) -> KeyringRead {
     ))
 }
 
+/// Resultado de apagar uma entrada do keyring do SO (P117, AL2).
+// Esqueleto: `Unconfirmed` ainda não é construída fora dos testes.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum KeyringDelete {
+    /// O keyring apagou a entrada.
+    Removed,
+    /// O keyring respondeu que a entrada não existe (`NoEntry`): nada a apagar.
+    Absent,
+    /// O keyring não respondeu (bloqueado, sem Secret Service): uma entrada
+    /// pode ter sobrevivido lá.
+    Unconfirmed,
+}
+
+/// Só `Ok` e `NoEntry` confirmam; qualquer outro erro é "não confirmado".
+fn classify_keyring_delete(result: Result<(), keyring::Error>) -> KeyringDelete {
+    let _ = result;
+    KeyringDelete::Removed
+}
+
+pub(crate) fn delete_keyring(service: &str, account: &str) -> KeyringDelete {
+    #[cfg(test)]
+    if let Some(forced) = test_keyring::forced_delete(service) {
+        return forced;
+    }
+    classify_keyring_delete(Entry::new(service, account).and_then(|e| e.delete_password()))
+}
+
 /// Em produção, a leitura real vale como veio.
 #[cfg(not(test))]
 fn adapt_real_read(read: KeyringRead) -> KeyringRead {
@@ -545,8 +573,34 @@ pub(crate) mod test_keyring {
             .cloned()
     }
 
+    fn forced_delete_map() -> &'static Mutex<HashMap<String, super::KeyringDelete>> {
+        static MAP: OnceLock<Mutex<HashMap<String, super::KeyringDelete>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    /// Força o que `delete_keyring` devolve para um serviço (sem isto o delete
+    /// usa o `Entry` real, que no CI não tem Secret Service).
+    pub(crate) fn force_delete(service: &str, result: super::KeyringDelete) {
+        forced_delete_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(service.to_string(), result);
+    }
+
+    pub(crate) fn forced_delete(service: &str) -> Option<super::KeyringDelete> {
+        forced_delete_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(service)
+            .copied()
+    }
+
     pub(crate) fn clear(service: &str) {
         forced_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
+        forced_delete_map()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
@@ -890,6 +944,48 @@ mod tests {
             classify_keyring_result(Err(keyring::Error::Invalid("a".into(), "b".into()))),
             KeyringRead::Unavailable
         );
+    }
+
+    // Só `Ok` e `NoEntry` confirmam o delete (AL2); qualquer outro erro é
+    // "não confirmado". Os casos são coletados para o log mostrar cada um.
+    #[test]
+    fn classify_keyring_delete_confirms_only_ok_and_no_entry() {
+        let casos: Vec<(&str, Result<(), keyring::Error>, KeyringDelete)> = vec![
+            ("ok", Ok(()), KeyringDelete::Removed),
+            (
+                "no_entry",
+                Err(keyring::Error::NoEntry),
+                KeyringDelete::Absent,
+            ),
+            (
+                "platform_failure",
+                Err(keyring::Error::PlatformFailure("dbus down".into())),
+                KeyringDelete::Unconfirmed,
+            ),
+            (
+                "no_storage_access",
+                Err(keyring::Error::NoStorageAccess("locked".into())),
+                KeyringDelete::Unconfirmed,
+            ),
+            (
+                "ambiguous",
+                Err(keyring::Error::Ambiguous(vec![])),
+                KeyringDelete::Unconfirmed,
+            ),
+            (
+                "invalid",
+                Err(keyring::Error::Invalid("a".into(), "b".into())),
+                KeyringDelete::Unconfirmed,
+            ),
+        ];
+        let errados: Vec<String> = casos
+            .into_iter()
+            .filter_map(|(nome, entrada, esperado)| {
+                let obtido = classify_keyring_delete(entrada);
+                (obtido != esperado).then(|| format!("{nome}: esperado {esperado:?}, veio {obtido:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]

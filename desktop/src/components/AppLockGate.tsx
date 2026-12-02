@@ -13,7 +13,8 @@ export function AppLockGate({
   onRetry,
 }: {
   onUnlock: (password: string) => Promise<boolean>;
-  onReset: () => Promise<void>;
+  onReset: () => Promise<boolean>;
+  onFinishReset?: () => void;
   lockError?: AppLockError | null;
   onRetry?: () => Promise<void>;
 }) {

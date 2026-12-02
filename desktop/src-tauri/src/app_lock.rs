@@ -1,4 +1,4 @@
-use keyring::Entry;
+use crate::config::{delete_keyring, KeyringDelete};
 use std::path::{Path, PathBuf};
 
 /// Bloqueio opcional do app por senha própria do TruthID — pedido direto do
@@ -149,20 +149,26 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 /// `delete_password` tem o erro ignorado (quem não tem Secret Service precisa
 /// poder resetar), então com o keyring fora o blob sobrevive lá, o reset devolve
 /// `Ok` e o bloqueio volta quando o keyring responder (pendência registrada).
-fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
-    let _ = Entry::new(service, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
+fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, String> {
+    let _ = delete_keyring(service, APP_LOCK_ACCOUNT);
 
     if blob.exists() {
         std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
-    remove_marker(marker)
+    remove_marker(marker)?;
+    Ok(KeyringDelete::Removed)
+}
+
+/// `true` = o keyring não confirmou o delete: o bloqueio pode voltar.
+fn reset_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
+    clear_at(service, blob, marker).map(|deleted| deleted == KeyringDelete::Unconfirmed)
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
     if !verify_at(service, blob, marker, password)? {
         return Err("senha incorreta".to_string());
     }
-    clear_at(service, blob, marker)
+    clear_at(service, blob, marker).map(|_| ())
 }
 
 fn paths() -> Result<(PathBuf, PathBuf), String> {
@@ -206,15 +212,15 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// nele pode sobreviver e o bloqueio voltar quando o keyring responder (ver
 /// `clear_at`).
 #[tauri::command]
-pub fn app_lock_reset() -> Result<(), String> {
+pub fn app_lock_reset() -> Result<bool, String> {
     let (blob, marker) = paths()?;
-    clear_at(crate::SERVICE, &blob, &marker)
+    reset_at(crate::SERVICE, &blob, &marker)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::test_keyring::{force, Sandbox};
+    use crate::config::test_keyring::{force, force_delete, Sandbox};
     use crate::config::{KeyringRead, KEYRING_UNAVAILABLE_ERROR};
 
     #[test]
@@ -525,5 +531,73 @@ mod tests {
         assert!(!blob.exists());
         assert!(!marker.exists());
         assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    // ── reset e o delete do keyring (AL2) ───────────────────────────────────
+
+    /// Liga o bloqueio (o blob cai em arquivo, como no CI) e devolve o ambiente
+    /// com o resultado do delete do keyring forçado.
+    fn enabled_with_forced_delete(
+        label: &str,
+        deleted: KeyringDelete,
+    ) -> (Sandbox, PathBuf, PathBuf) {
+        let (sb, blob, marker) = lock(label, KeyringRead::Absent);
+        force_delete(&sb.service, deleted);
+        enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
+        assert!(blob.exists(), "o blob deve ter caído em arquivo");
+        assert!(marker.exists(), "o enable deve gravar o marcador");
+        (sb, blob, marker)
+    }
+
+    #[test]
+    fn reset_reports_that_the_keyring_did_not_confirm_and_still_clears_the_files() {
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-unconfirmed", KeyringDelete::Unconfirmed);
+        assert_eq!(reset_at(&sb.service, &blob, &marker), Ok(true));
+        // Quem não tem keyring só sai do gate pelo reset: arquivo e marcador saem.
+        assert!(!blob.exists());
+        assert!(!marker.exists());
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    #[test]
+    fn reset_reports_nothing_when_the_keyring_confirmed_or_had_no_entry() {
+        let errados: Vec<String> = [
+            ("removed", KeyringDelete::Removed),
+            ("absent", KeyringDelete::Absent),
+        ]
+        .into_iter()
+        .filter_map(|(nome, deleted)| {
+            // Uma fixture nova por volta: nada herdado da anterior.
+            let (sb, blob, marker) = enabled_with_forced_delete(&format!("reset-{nome}"), deleted);
+            let reported = reset_at(&sb.service, &blob, &marker);
+            let clean = !blob.exists() && !marker.exists();
+            (reported != Ok(false) || !clean)
+                .then(|| format!("{nome}: veio {reported:?}, arquivos limpos: {clean}"))
+        })
+        .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn reset_still_errors_when_the_blob_cannot_be_removed_and_the_keyring_is_unconfirmed() {
+        // Um diretório no lugar do blob: o `remove_file` falha e o erro vence o
+        // sinal do keyring; o marcador fica (o reset pode repetir).
+        let (sb, blob, marker) = lock("reset-blob-fails", KeyringRead::Absent);
+        force_delete(&sb.service, KeyringDelete::Unconfirmed);
+        std::fs::write(&marker, b"").unwrap();
+        std::fs::create_dir(&blob).unwrap();
+        assert!(reset_at(&sb.service, &blob, &marker).is_err());
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn disable_ignores_an_unconfirmed_keyring_delete_for_now() {
+        // Fora do escopo do AL2: o `disable` continua devolvendo `Ok(())`.
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("disable-unconfirmed", KeyringDelete::Unconfirmed);
+        assert_eq!(disable_at(&sb.service, &blob, &marker, "hunter2"), Ok(()));
+        assert!(!blob.exists());
+        assert!(!marker.exists());
     }
 }

@@ -135,20 +135,57 @@ describe("useAppLock", () => {
     await expect(result.current.unlock("anything")).rejects.toBeTruthy();
   });
 
-  it("reset() calls app_lock_reset and unlocks", async () => {
+  it("reset() calls app_lock_reset and unlocks when the keyring confirmed (false)", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
-      if (cmd === "app_lock_reset") return Promise.resolve(undefined);
+      if (cmd === "app_lock_reset") return Promise.resolve(false);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+
+    let notConfirmed: boolean | undefined;
+    await act(async () => {
+      notConfirmed = await result.current.reset();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("app_lock_reset");
+    expect(notConfirmed).toBe(false);
+    expect(result.current.isLocked).toBe(false);
+  });
+
+  it("reset() with the keyring not confirming (true) reports it and stays locked until finishReset()", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
+      if (cmd === "app_lock_reset") return Promise.resolve(true);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+
+    let notConfirmed: boolean | undefined;
+    await act(async () => {
+      notConfirmed = await result.current.reset();
+    });
+    expect(notConfirmed).toBe(true);
+    expect(result.current.isLocked).toBe(true);
+
+    act(() => result.current.finishReset());
+    expect(result.current.isLocked).toBe(false);
+  });
+
+  it("reset() propagates a rejection and stays locked", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
+      if (cmd === "app_lock_reset") return Promise.reject("Permission denied (os error 13)");
       throw new Error(`unexpected invoke: ${cmd}`);
     });
     const { result } = renderHook(() => useAppLock());
     await waitFor(() => expect(result.current.isLocked).toBe(true));
 
     await act(async () => {
-      await result.current.reset();
+      await expect(result.current.reset()).rejects.toBeTruthy();
     });
-
-    expect(invokeMock).toHaveBeenCalledWith("app_lock_reset");
-    expect(result.current.isLocked).toBe(false);
+    expect(result.current.isLocked).toBe(true);
   });
 });

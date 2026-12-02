@@ -133,6 +133,72 @@ describe("AppLockGate", () => {
     expect(mockReset).toHaveBeenCalledTimes(1);
   });
 
+  // AL2: o reset pode não ter apagado a cópia do keyring. O comando devolve
+  // `true` nesse caso, e a tela avisa antes de destravar.
+  async function confirmReset() {
+    await userEvent.click(screen.getByText("Forgot your password?"));
+    await userEvent.click(screen.getByRole("button", { name: "Remove the app lock" }));
+  }
+
+  it("when the reset was not confirmed by the keyring: shows the notice and does not unlock until Continue", async () => {
+    const onFinishReset = vi.fn();
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={vi.fn().mockResolvedValue(true)}
+        onFinishReset={onFinishReset}
+      />,
+    );
+
+    await confirmReset();
+
+    expect(await screen.findByText(/did not confirm/i)).toBeInTheDocument();
+    expect(onFinishReset).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onFinishReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("the not-confirmed notice also shows when the reset starts from the keyring-down screen", async () => {
+    const onFinishReset = vi.fn();
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={vi.fn().mockResolvedValue(true)}
+        onFinishReset={onFinishReset}
+        onRetry={vi.fn()}
+        lockError="keyringUnavailable"
+      />,
+    );
+
+    await confirmReset();
+
+    expect(await screen.findByText(/did not confirm/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(onFinishReset).not.toHaveBeenCalled();
+  });
+
+  it("when the keyring confirmed (or had nothing to remove): no notice, no Continue", async () => {
+    const onFinishReset = vi.fn();
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={vi.fn().mockResolvedValue(false)}
+        onFinishReset={onFinishReset}
+      />,
+    );
+
+    await confirmReset();
+    // O reset terminou quando a confirmação fecha e o link volta: só então a
+    // ausência do aviso prova algo (antes, o teste passaria sem o reset acabar).
+    expect(await screen.findByText("Forgot your password?")).toBeInTheDocument();
+
+    expect(screen.queryByText(/did not confirm/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    expect(onFinishReset).not.toHaveBeenCalled();
+  });
+
   it("with an unexpected lock error: shows that message and keeps the password form", () => {
     render(
       <AppLockGate onUnlock={vi.fn()} onReset={vi.fn()} onRetry={vi.fn()} lockError="unexpected" />,
