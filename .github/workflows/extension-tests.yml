@@ -1,9 +1,11 @@
 name: Extension tests
 
 # Roda em PR que toca a extensão de navegador (ou este workflow) e sob demanda.
-# Não roda em push na main nem em tag: o empacotamento de release é do build.yml
-# (job build-extension, `npx wxt zip`). Antes deste workflow, nada testava a
-# extensão antes da tag.
+# Não roda em push na main nem em tag: a publicação do release é do build.yml
+# (job build-extension, `npx wxt zip` e upload). Aqui o último passo roda o mesmo
+# `npx wxt zip` do release, sem o upload, para um erro de manifest, de entrypoint
+# ou de bundling aparecer no PR e não só na tag. Só o alvo Chrome, que é o que o
+# release publica (o build do Firefox não é publicado em lugar nenhum).
 on:
   pull_request:
     paths:
@@ -48,3 +50,7 @@ jobs:
 
       - name: Vitest
         run: npm test
+
+      # Mesmo comando do build.yml (job build-extension); sem upload.
+      - name: Build extension zip
+        run: npx wxt zip
