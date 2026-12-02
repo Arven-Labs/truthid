@@ -38,6 +38,11 @@ jobs:
       - name: npm install
         run: npm ci
 
+      # O tsconfig.json estende ./.wxt/tsconfig.json, que o wxt gera e o git
+      # ignora (extension/.gitignore); sem isto o tsc cai em TS5083.
+      - name: Generate .wxt types
+        run: npx wxt prepare
+
       - name: Typecheck
         run: npm run compile
 
