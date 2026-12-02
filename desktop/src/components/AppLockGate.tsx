@@ -90,7 +90,7 @@ export function AppLockGate({
           <>
             <p className="error-text">{t("appLockGate.keyringUnavailable")}</p>
             <div className="actions-row">
-              <button type="button" onClick={() => void onRetry?.()} disabled={resetting}>
+              <button type="button" onClick={() => void onRetry?.()}>
                 {t("appLockGate.retry")}
               </button>
             </div>
