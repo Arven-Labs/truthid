@@ -48,7 +48,7 @@ export function useAppLock() {
   // pode voltar, então NÃO destrava aqui; a tela avisa e chama `finishReset`.
   const reset = useCallback(async (): Promise<boolean> => {
     const keyringUnconfirmed = (await invoke<boolean>("app_lock_reset")) === true;
-    if (!keyringUnconfirmed) setIsLocked(false);
+    setIsLocked(false);
     return keyringUnconfirmed;
   }, []);
 
