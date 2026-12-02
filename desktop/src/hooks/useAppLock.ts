@@ -43,10 +43,16 @@ export function useAppLock() {
   // Único jeito de sair do AppLockGate sem a senha — pra quem esqueceu a
   // senha ou tem o blob armazenado corrompido. Sem confirmação de senha (não
   // há uma pra checar); só remove o gate, não afeta Vault/identidade.
-  const reset = useCallback(async () => {
-    await invoke("app_lock_reset");
-    setIsLocked(false);
+  //
+  // Devolve `true` quando o keyring não confirmou o delete (AL2): o bloqueio
+  // pode voltar, então NÃO destrava aqui; a tela avisa e chama `finishReset`.
+  const reset = useCallback(async (): Promise<boolean> => {
+    const keyringUnconfirmed = (await invoke<boolean>("app_lock_reset")) === true;
+    if (!keyringUnconfirmed) setIsLocked(false);
+    return keyringUnconfirmed;
   }, []);
 
-  return { isLocked, lockError, retry, unlock, reset };
+  const finishReset = useCallback(() => setIsLocked(false), []);
+
+  return { isLocked, lockError, retry, unlock, reset, finishReset };
 }

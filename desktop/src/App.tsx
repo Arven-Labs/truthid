@@ -94,7 +94,7 @@ function App() {
   } = useUpdateCheck();
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const { needsBackup, markConfirmed } = useLocalWalletBackupGate();
-  const { isLocked, lockError, retry, unlock, reset } = useAppLock();
+  const { isLocked, lockError, retry, unlock, reset, finishReset } = useAppLock();
 
   const isWrongNetwork = isConnected && chainId !== base.id;
   const { switchChain, isPending: isSwitching } = useSwitchChain();
@@ -164,7 +164,15 @@ function App() {
   // TUDO, inclusive o gate de backup abaixo — é a primeira porta de entrada
   // no app quando habilitado. `null` = ainda checando.
   if (isLocked) {
-    return <AppLockGate onUnlock={unlock} onReset={reset} lockError={lockError} onRetry={retry} />;
+    return (
+      <AppLockGate
+        onUnlock={unlock}
+        onReset={reset}
+        onFinishReset={finishReset}
+        lockError={lockError}
+        onRetry={retry}
+      />
+    );
   }
   if (isLocked === null) return null;
 

@@ -9,11 +9,13 @@ import type { AppLockError } from "../hooks/useAppLock";
 export function AppLockGate({
   onUnlock,
   onReset,
+  onFinishReset,
   lockError = null,
   onRetry,
 }: {
   onUnlock: (password: string) => Promise<boolean>;
-  onReset: () => Promise<void>;
+  onReset: () => Promise<boolean>;
+  onFinishReset?: () => void;
   lockError?: AppLockError | null;
   onRetry?: () => Promise<void>;
 }) {
@@ -24,6 +26,8 @@ export function AppLockGate({
   const [errorKind, setErrorKind] = useState<"none" | "wrongPassword" | "unexpectedError">("none");
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
+  // O reset removeu arquivo e marcador, mas o keyring não confirmou o delete.
+  const [resetNotConfirmed, setResetNotConfirmed] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -50,11 +54,29 @@ export function AppLockGate({
   async function handleReset() {
     setResetting(true);
     try {
-      await onReset();
+      if ((await onReset()) === true) setResetNotConfirmed(true);
     } finally {
       setResetting(false);
       setConfirmingReset(false);
     }
+  }
+
+  if (resetNotConfirmed) {
+    // Só o aviso e "Continuar": o bloqueio já saiu desta máquina, mas pode
+    // voltar se o keyring tiver guardado uma cópia. O botão é o que o faz sumir.
+    return (
+      <div className="modal-overlay">
+        <div className="modal-box">
+          <h2 className="modal-title">{t("appLockGate.title")}</h2>
+          <p className="muted">{t("appLockGate.resetKeyringUnconfirmed")}</p>
+          <div className="actions-row">
+            <button type="button" onClick={() => onFinishReset?.()}>
+              {t("appLockGate.continue")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -68,7 +90,7 @@ export function AppLockGate({
           <>
             <p className="error-text">{t("appLockGate.keyringUnavailable")}</p>
             <div className="actions-row">
-              <button type="button" onClick={() => void onRetry?.()}>
+              <button type="button" onClick={() => void onRetry?.()} disabled={resetting}>
                 {t("appLockGate.retry")}
               </button>
             </div>

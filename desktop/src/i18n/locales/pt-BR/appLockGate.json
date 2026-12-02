@@ -11,5 +11,7 @@
   "resetExplanation": "Isso remove só a senha de abertura do app — não afeta seu Vault nem os dados da identidade. Você vai precisar definir uma senha nova (ou deixar o bloqueio desativado) depois. Se o keyring do sistema não está respondendo, o bloqueio pode voltar quando ele responder.",
   "confirmResetButton": "Remover o bloqueio do app",
   "resetting": "Removendo…",
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "resetKeyringUnconfirmed": "O bloqueio do app foi removido deste dispositivo, mas o keyring do sistema não confirmou. Se o keyring guardou uma cópia, o bloqueio pode voltar na próxima vez que você abrir o app: desbloqueie o keyring antes de abri-lo e, se o bloqueio aparecer, use \"Esqueceu sua senha?\" de novo. Se este sistema não tem keyring, não há mais nada a fazer.",
+  "continue": "Continuar"
 }
