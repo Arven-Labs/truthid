@@ -80,7 +80,7 @@ export function Settings({
     setError(null);
     try {
       await invoke("app_lock_enable", { password });
-      setLockCheck({ kind: "on" });
+      setLockCheck({ kind: "off" });
       resetLockForm();
     } catch (e) {
       setError(describeSystemError(String(e)));
