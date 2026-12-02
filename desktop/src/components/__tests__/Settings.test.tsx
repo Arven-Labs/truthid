@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Settings } from "../Settings";
 
@@ -21,6 +21,25 @@ function setupInvoke(isEnabled: boolean) {
     if (cmd === "app_lock_is_enabled") return Promise.resolve(isEnabled);
     return Promise.resolve(undefined);
   });
+}
+
+// Prefixo de `KEYRING_UNAVAILABLE_ERROR` (config.rs); o texto real continua depois.
+const KEYRING_DOWN =
+  "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
+
+// Respostas sucessivas de `app_lock_is_enabled`: boolean resolve, string rejeita;
+// a última repete. Os outros comandos resolvem `undefined`.
+function setupIsEnabled(results: Array<boolean | string>) {
+  let call = 0;
+  vi.mocked(invoke).mockImplementation((cmd: string) => {
+    if (cmd !== "app_lock_is_enabled") return Promise.resolve(undefined);
+    const result = results[Math.min(call++, results.length - 1)];
+    return typeof result === "string" ? Promise.reject(result) : Promise.resolve(result);
+  });
+}
+
+function isEnabledCalls() {
+  return vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "app_lock_is_enabled").length;
 }
 
 describe("Settings", () => {
@@ -118,5 +137,146 @@ describe("Settings", () => {
     render(<Settings onClose={vi.fn()} />);
     await screen.findByRole("button", { name: "Enable app lock" });
     expect(screen.queryByText("Updates")).not.toBeInTheDocument();
+  });
+
+  // ── Não consegui conferir o bloqueio (P117, AL1) ────────────────────────
+
+  it("when app_lock_is_enabled fails it says it could not check, with no Enable or Disable", async () => {
+    setupIsEnabled([KEYRING_DOWN]);
+    render(<Settings onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Couldn't check the app lock/)).toBeInTheDocument();
+    expect(screen.getByText(/The system keyring is not available/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable app lock" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+  });
+
+  it("translates any other read failure too (permission denied)", async () => {
+    setupIsEnabled(["Permission denied (os error 13)"]);
+    render(<Settings onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Couldn't check the app lock/)).toBeInTheDocument();
+    // Fragmento só da tradução: o texto cru ("Permission denied (os error 13)")
+    // também casaria com /permission denied/.
+    expect(screen.getByText(/can't read a file in ~\/\.truthid/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+  });
+
+  it("Try again reads the lock again and shows Enable when it turns out to be off", async () => {
+    setupIsEnabled([KEYRING_DOWN, false]);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("button", { name: "Enable app lock" })).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check the app lock/)).not.toBeInTheDocument();
+  });
+
+  it("Try again shows Disable when the lock turns out to be on", async () => {
+    setupIsEnabled([KEYRING_DOWN, true]);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("button", { name: "Disable app lock" })).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check the app lock/)).not.toBeInTheDocument();
+  });
+
+  it("Try again keeps the warning when the keyring is still down", async () => {
+    setupIsEnabled([KEYRING_DOWN]);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/Couldn't check the app lock/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(isEnabledCalls()).toBe(2);
+  });
+
+  it("Try again shows Loading... and drops the warning while it rechecks", async () => {
+    let release: (enabled: boolean) => void = () => {};
+    let call = 0;
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd !== "app_lock_is_enabled") return Promise.resolve(undefined);
+      if (call++ === 0) return Promise.reject(KEYRING_DOWN);
+      return new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
+    });
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check the app lock/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      release(false);
+    });
+    expect(await screen.findByRole("button", { name: "Enable app lock" })).toBeInTheDocument();
+  });
+
+  it("keeps an error that is not a system one as it came (enabling twice)", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(false);
+      if (cmd === "app_lock_enable") return Promise.reject("bloqueio do app já está habilitado");
+      return Promise.resolve(undefined);
+    });
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Enable app lock" }));
+    await userEvent.type(screen.getByLabelText("New password"), "secret123");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+
+    expect(await screen.findByText("bloqueio do app já está habilitado")).toBeInTheDocument();
+  });
+
+  it("after enabling the lock it offers Disable", async () => {
+    setupInvoke(false);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Enable app lock" }));
+    await userEvent.type(screen.getByLabelText("New password"), "secret123");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+
+    expect(await screen.findByRole("button", { name: "Disable app lock" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+  });
+
+  it("after disabling the lock it offers Enable", async () => {
+    setupInvoke(true);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Disable app lock" }));
+    await userEvent.type(screen.getByLabelText("Current password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Disable" }));
+
+    expect(await screen.findByRole("button", { name: "Enable app lock" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable app lock" })).not.toBeInTheDocument();
+  });
+
+  it("shows the translated keyring message when enabling is refused", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(false);
+      if (cmd === "app_lock_enable") return Promise.reject(KEYRING_DOWN);
+      return Promise.resolve(undefined);
+    });
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Enable app lock" }));
+    await userEvent.type(screen.getByLabelText("New password"), "secret123");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+
+    expect(await screen.findByText(/The system keyring is not available/)).toBeInTheDocument();
+  });
+
+  it("shows the translated keyring message when disabling is refused", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
+      if (cmd === "app_lock_disable") return Promise.reject(KEYRING_DOWN);
+      return Promise.resolve(undefined);
+    });
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Disable app lock" }));
+    await userEvent.type(screen.getByLabelText("Current password"), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: "Disable" }));
+
+    expect(await screen.findByText(/The system keyring is not available/)).toBeInTheDocument();
   });
 });

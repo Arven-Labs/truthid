@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { LanguageSelector } from "./LanguageSelector";
@@ -8,9 +8,18 @@ import { VaultBackup } from "./VaultBackup";
 import { BitwardenImport } from "./BitwardenImport";
 import { GuardianManagement } from "./GuardianManagement";
 import { SecretStorageWarning } from "./SecretStorageWarning";
+import { describeSystemError } from "../utils/systemErrors";
 import type { CheckState } from "../hooks/useUpdateCheck";
 
 type LockPhase = "idle" | "enabling" | "disabling";
+
+// O que a tela sabe do bloqueio: "não sei" (`failed`) é um estado próprio, não
+// "desligado" — senão um erro de leitura mostra "Ativar" com o bloqueio ligado.
+type LockCheck =
+  | { kind: "loading" }
+  | { kind: "on" }
+  | { kind: "off" }
+  | { kind: "failed"; reason: string };
 
 // Tela de Configurações (⚙) — reúne o que antes estava espalhado (idioma no
 // topbar, migrar wallet no dashboard) mais o bloqueio do app por senha,
@@ -38,7 +47,7 @@ export function Settings({
 }) {
   const { t } = useTranslation();
 
-  const [lockEnabled, setLockEnabled] = useState<boolean | null>(null);
+  const [lockCheck, setLockCheck] = useState<LockCheck>({ kind: "loading" });
   const [phase, setPhase] = useState<LockPhase>("idle");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
@@ -49,9 +58,15 @@ export function Settings({
   const [bitwardenOpen, setBitwardenOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
-  useEffect(() => {
-    invoke<boolean>("app_lock_is_enabled").then(setLockEnabled).catch(() => setLockEnabled(false));
+  const checkLock = useCallback(() => {
+    invoke<boolean>("app_lock_is_enabled")
+      .then((enabled) => setLockCheck({ kind: enabled ? "on" : "off" }))
+      .catch((e) => setLockCheck({ kind: "failed", reason: describeSystemError(String(e)) }));
   }, []);
+
+  useEffect(() => {
+    checkLock();
+  }, [checkLock]);
 
   function resetLockForm() {
     setPhase("idle");
@@ -65,10 +80,10 @@ export function Settings({
     setError(null);
     try {
       await invoke("app_lock_enable", { password });
-      setLockEnabled(true);
+      setLockCheck({ kind: "on" });
       resetLockForm();
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setBusy(false);
     }
@@ -79,10 +94,10 @@ export function Settings({
     setError(null);
     try {
       await invoke("app_lock_disable", { password });
-      setLockEnabled(false);
+      setLockCheck({ kind: "off" });
       resetLockForm();
     } catch (e) {
-      setError(String(e));
+      setError(describeSystemError(String(e)));
     } finally {
       setBusy(false);
     }
@@ -144,13 +159,30 @@ export function Settings({
         <h3 style={{ marginTop: 0 }}>{t("settings.appLock.title")}</h3>
         <p className="muted" style={{ lineHeight: "1.5" }}>{t("settings.appLock.explanation")}</p>
 
-        {lockEnabled === null && <p className="muted">{t("settings.appLock.loading")}</p>}
+        {lockCheck.kind === "loading" && <p className="muted">{t("settings.appLock.loading")}</p>}
 
-        {lockEnabled === false && phase === "idle" && (
+        {lockCheck.kind === "failed" && (
+          // Não sei se está ligado: nenhum botão de ativar/desativar (a tela
+          // ofereceria uma ação sem saber qual), só reconferir. O reset mora no
+          // gate; aqui o app já foi aberto.
+          <>
+            <p className="error-text">{t("settings.appLock.checkFailed", { reason: lockCheck.reason })}</p>
+            <button
+              onClick={() => {
+                setLockCheck({ kind: "loading" });
+                checkLock();
+              }}
+            >
+              {t("settings.appLock.retry")}
+            </button>
+          </>
+        )}
+
+        {lockCheck.kind === "off" && phase === "idle" && (
           <button onClick={() => setPhase("enabling")}>{t("settings.appLock.enableButton")}</button>
         )}
 
-        {lockEnabled === true && phase === "idle" && (
+        {lockCheck.kind === "on" && phase === "idle" && (
           <button onClick={() => setPhase("disabling")}>{t("settings.appLock.disableButton")}</button>
         )}
 
