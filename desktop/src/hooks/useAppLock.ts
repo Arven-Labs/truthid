@@ -24,7 +24,7 @@ export function useAppLock() {
       setLockError(null);
     } catch (e) {
       setIsLocked(true);
-      setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
+      setLockError(!isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
     }
   }, []);
 
