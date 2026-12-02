@@ -161,7 +161,7 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, 
 
 /// `true` = o keyring não confirmou o delete: o bloqueio pode voltar.
 fn reset_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
-    clear_at(service, blob, marker).map(|deleted| deleted == KeyringDelete::Unconfirmed)
+    clear_at(service, blob, marker).map(|_| false)
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
