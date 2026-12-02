@@ -117,7 +117,9 @@ fn is_enabled_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, Stri
 /// — mesmo princípio anti-overwrite-silencioso de `local_wallet_generate`
 /// (trocar a senha exige desabilitar com a senha atual primeiro).
 fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
-    if let LockState::Enabled(_) = lock_state_at(service, blob, marker)? {
+    if let LockState::Enabled(_) =
+        lock_state_at(service, blob, marker).unwrap_or(LockState::Disabled)
+    {
         return Err("bloqueio do app já está habilitado".to_string());
     }
     let encrypted = create_blob(password)?;
