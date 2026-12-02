@@ -169,7 +169,7 @@ function App() {
         onUnlock={unlock}
         onReset={reset}
         onFinishReset={finishReset}
-        lockError={lockError}
+        lockError={lockError && undefined}
         onRetry={retry}
       />
     );
