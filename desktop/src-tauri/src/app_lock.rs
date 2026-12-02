@@ -152,10 +152,11 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
     let _ = Entry::new(service, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
 
+    remove_marker(marker)?;
     if blob.exists() {
         std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
-    remove_marker(marker)
+    Ok(())
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
