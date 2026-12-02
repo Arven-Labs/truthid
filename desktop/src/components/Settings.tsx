@@ -159,7 +159,7 @@ export function Settings({
         <h3 style={{ marginTop: 0 }}>{t("settings.appLock.title")}</h3>
         <p className="muted" style={{ lineHeight: "1.5" }}>{t("settings.appLock.explanation")}</p>
 
-        {lockCheck.kind === "loading" && <p className="muted">{t("settings.appLock.loading")}</p>}
+        {(lockCheck.kind === "loading" || lockCheck.kind === "failed") && <p className="muted">{t("settings.appLock.loading")}</p>}
 
         {lockCheck.kind === "failed" && (
           // Não sei se está ligado: nenhum botão de ativar/desativar (a tela
