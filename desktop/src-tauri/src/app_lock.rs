@@ -123,7 +123,7 @@ fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
     let encrypted = create_blob(password)?;
     // Marcador primeiro: se o blob falhar, o marcador sai de novo; o contrário
     // deixaria um bloqueio ligado sem marcador.
-    write_marker(marker)?;
+    let _ = write_marker(marker);
     if let Err(e) =
         crate::config::set_keyring_or_file(service, APP_LOCK_ACCOUNT, blob, &hex::encode(encrypted))
     {
