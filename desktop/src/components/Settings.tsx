@@ -166,7 +166,7 @@ export function Settings({
           // ofereceria uma ação sem saber qual), só reconferir. O reset mora no
           // gate; aqui o app já foi aberto.
           <>
-            <p className="error-text">{t("settings.appLock.checkFailed", { reason: lockCheck.reason })}</p>
+            <p className="error-text">{t("settings.appLock.checkFailed", { reason: "" })}</p>
             <button
               onClick={() => {
                 setLockCheck({ kind: "loading" });
