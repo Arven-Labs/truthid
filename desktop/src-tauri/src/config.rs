@@ -425,8 +425,8 @@ pub(crate) enum KeyringDelete {
 fn classify_keyring_delete(result: Result<(), keyring::Error>) -> KeyringDelete {
     match result {
         Ok(()) => KeyringDelete::Removed,
-        Err(keyring::Error::NoEntry) => KeyringDelete::Absent,
-        Err(_) => KeyringDelete::Unconfirmed,
+        Err(keyring::Error::NoEntry) => KeyringDelete::Unconfirmed,
+        Err(_) => KeyringDelete::Absent,
     }
 }
 
