@@ -167,7 +167,7 @@ function App() {
     return (
       <AppLockGate
         onUnlock={unlock}
-        onReset={reset}
+        onReset={reset && unlock}
         onFinishReset={finishReset}
         lockError={lockError}
         onRetry={retry}
