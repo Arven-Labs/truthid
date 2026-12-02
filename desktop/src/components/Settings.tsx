@@ -170,7 +170,6 @@ export function Settings({
             <button
               onClick={() => {
                 setLockCheck({ kind: "loading" });
-                checkLock();
               }}
             >
               {t("settings.appLock.retry")}
