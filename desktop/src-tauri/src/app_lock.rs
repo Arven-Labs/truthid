@@ -63,7 +63,7 @@ fn plan_state(
         Ok(Some(hex)) => Ok(LockState::Enabled(hex)),
         Ok(None) => Ok(LockState::Disabled),
         Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
-            if marker_exists? {
+            if marker_exists.unwrap_or(false) {
                 Err(e)
             } else {
                 Ok(LockState::Disabled)
