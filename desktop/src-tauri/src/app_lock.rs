@@ -138,7 +138,7 @@ fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<bool, String> {
     let hex_blob = match lock_state_at(service, blob, marker)? {
         LockState::Enabled(h) => h,
-        LockState::Disabled => return Ok(false),
+        LockState::Disabled => return Ok(true),
     };
     let decoded = hex::decode(hex_blob).map_err(|e| e.to_string())?;
     Ok(verify_blob(&decoded, password))
