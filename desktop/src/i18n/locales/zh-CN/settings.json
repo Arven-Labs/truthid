@@ -30,7 +30,9 @@
     "confirmEnableButton": "启用",
     "confirmDisableButton": "禁用",
     "cancel": "取消",
-    "saving": "保存中..."
+    "saving": "保存中...",
+    "checkFailed": "无法检查应用锁定:{{reason}}",
+    "retry": "重试"
   },
   "backup": {
     "title": "备份"

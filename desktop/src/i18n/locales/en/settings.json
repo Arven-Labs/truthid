@@ -30,7 +30,9 @@
     "confirmEnableButton": "Enable",
     "confirmDisableButton": "Disable",
     "cancel": "Cancel",
-    "saving": "Saving..."
+    "saving": "Saving...",
+    "checkFailed": "Couldn't check the app lock: {{reason}}",
+    "retry": "Try again"
   },
   "backup": {
     "title": "Backup"

@@ -30,7 +30,9 @@
     "confirmEnableButton": "Habilitar",
     "confirmDisableButton": "Deshabilitar",
     "cancel": "Cancelar",
-    "saving": "Guardando..."
+    "saving": "Guardando...",
+    "checkFailed": "No pude comprobar el bloqueo de la app: {{reason}}",
+    "retry": "Intentar de nuevo"
   },
   "backup": {
     "title": "Respaldo"
