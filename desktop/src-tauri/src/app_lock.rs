@@ -19,7 +19,6 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// Erro de `lock_state_at` quando o keyring e o arquivo guardam blobs DIFERENTES
 /// (AL12). Texto próprio e fixo: a UI decide a tela pelo texto, e ele não pode
 /// conter o trecho que `isKeyringUnavailableError` procura.
-#[allow(dead_code)] // esqueleto: o uso entra na implementação
 const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the OS \
 keyring and the fallback file hold different values), so it cannot tell which password is current. \
 Use \"Forgot your password?\" to remove the app lock, then turn it on again";
@@ -104,14 +103,35 @@ fn remove_marker(marker: &Path) -> Result<(), String> {
 /// padrão keyring→arquivo→trata vazio como ausente, achado real do P71).
 /// Quando acha o blob e falta o marcador (bloqueio ligado antes do marcador
 /// existir), grava o marcador: a migração acontece na primeira leitura.
+///
+/// AL12: o blob lido vem do keyring quando ele responde, e o keyring vence o
+/// arquivo. Se o arquivo guarda OUTRO blob (um `enable` com o keyring fora gravou
+/// a senha nova em arquivo, e o keyring voltou com a antiga), não dá para saber
+/// qual senha vale: falha fechado (`APP_LOCK_CONFLICT_ERROR`), e o reset, que
+/// não passa por aqui, limpa os dois.
 fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState, String> {
     let read = crate::config::get_keyring_or_file(service, APP_LOCK_ACCOUNT, blob);
     let state = plan_state(read, marker_exists(marker))?;
+    if let LockState::Enabled(hex) = &state {
+        if file_holds_another_blob(blob, hex) {
+            return Err(APP_LOCK_CONFLICT_ERROR.to_string());
+        }
+    }
     if matches!(state, LockState::Enabled(_)) && !marker.exists() {
         // Melhor esforço: sem o marcador o estado desta leitura continua certo.
         let _ = write_marker(marker);
     }
     Ok(state)
+}
+
+/// `true` quando o arquivo existe, tem conteúdo e esse conteúdo difere do blob
+/// lido. Arquivo ilegível ou vazio não conta: o blob lido continua valendo, como
+/// antes do AL12 (não é uma leitura nova que endurece, só o desacordo que recusa).
+fn file_holds_another_blob(blob: &Path, read_hex: &str) -> bool {
+    std::fs::read_to_string(blob).is_ok_and(|file| {
+        let file = file.trim();
+        !file.is_empty() && file != read_hex.trim()
+    })
 }
 
 fn is_enabled_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
