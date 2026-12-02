@@ -99,7 +99,7 @@ fn remove_marker(marker: &Path) -> Result<(), String> {
 fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState, String> {
     let read = crate::config::get_keyring_or_file(service, APP_LOCK_ACCOUNT, blob);
     let state = plan_state(read, marker_exists(marker))?;
-    if matches!(state, LockState::Enabled(_)) && !marker.exists() {
+    if matches!(state, LockState::Enabled(_)) && marker.exists() {
         // Melhor esforço: sem o marcador o estado desta leitura continua certo.
         let _ = write_marker(marker);
     }
