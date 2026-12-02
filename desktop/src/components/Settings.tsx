@@ -169,7 +169,6 @@ export function Settings({
             <p className="error-text">{t("settings.appLock.checkFailed", { reason: lockCheck.reason })}</p>
             <button
               onClick={() => {
-                setLockCheck({ kind: "loading" });
                 checkLock();
               }}
             >
