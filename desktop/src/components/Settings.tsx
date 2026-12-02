@@ -83,7 +83,7 @@ export function Settings({
       setLockCheck({ kind: "on" });
       resetLockForm();
     } catch (e) {
-      setError(describeSystemError(String(e)));
+      setError(String(e));
     } finally {
       setBusy(false);
     }
