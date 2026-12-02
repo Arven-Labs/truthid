@@ -18,10 +18,14 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 
 /// Erro de `lock_state_at` quando o keyring e o arquivo guardam blobs DIFERENTES
 /// (AL12). Texto próprio e fixo: a UI decide a tela pelo texto, e ele não pode
-/// conter o trecho que `isKeyringUnavailableError` procura.
-const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the OS \
-keyring and the fallback file hold different values), so it cannot tell which password is current. \
-Use \"Forgot your password?\" to remove the app lock, then turn it on again";
+/// conter o trecho que `isKeyringUnavailableError` procura nem as palavras que o
+/// `describeSystemError` troca por um diagnóstico de keyring fora ou de permissão
+/// (testes `the_conflict_text_*`). Por isso não diz "keyring". O reset mora no
+/// gate, não nas Configurações: o texto manda reabrir o app antes.
+const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the \
+secure store and the fallback file hold different values), so it cannot tell which password is \
+current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
+turn it on again";
 
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
