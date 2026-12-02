@@ -94,7 +94,7 @@ export function Settings({
     setError(null);
     try {
       await invoke("app_lock_disable", { password });
-      setLockCheck({ kind: "off" });
+      setLockCheck({ kind: "on" });
       resetLockForm();
     } catch (e) {
       setError(describeSystemError(String(e)));
