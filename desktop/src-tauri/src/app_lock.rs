@@ -159,9 +159,7 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
-    if !verify_at(service, blob, marker, password)? {
-        return Err("senha incorreta".to_string());
-    }
+    verify_at(service, blob, marker, password)?;
     clear_at(service, blob, marker)
 }
 
