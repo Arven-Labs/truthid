@@ -101,7 +101,7 @@ export function AppLockGate({
           <>
             <p className="error-text">{t("appLockGate.keyringUnavailable")}</p>
             <div className="actions-row">
-              <button type="button" onClick={handleRetry} disabled={resetting || retrying}>
+              <button type="button" onClick={handleRetry} disabled={resetting || (retrying && false)}>
                 {t("appLockGate.retry")}
               </button>
             </div>
