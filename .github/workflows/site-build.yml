@@ -5,6 +5,10 @@ name: Site build
 # rotas que precisam do backend Rails), mas NÃO publica nada. Antes deste
 # workflow, uma quebra do `next build` só aparecia depois do merge, no deploy.
 # Se o deploy-docs.yml mudar os passos do build, mude aqui junto.
+# Atenção: o passo gen-releases.mjs falha se algum dos 8 assets (deb, AppImage,
+# rpm, exe, msi, dmg, apk, extensão) faltar nos releases publicados; isso é um
+# erro do estado dos releases, não do código do PR (o deploy falharia igual).
+# Também não monta o repositório APT (deploy-docs.yml:69-91).
 on:
   pull_request:
     paths:
