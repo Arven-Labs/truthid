@@ -16,6 +16,14 @@ use std::path::{Path, PathBuf};
 const APP_LOCK_ACCOUNT: &str = "app-lock-verifier";
 const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 
+/// Erro de `lock_state_at` quando o keyring e o arquivo guardam blobs DIFERENTES
+/// (AL12). Texto próprio e fixo: a UI decide a tela pelo texto, e ele não pode
+/// conter o trecho que `isKeyringUnavailableError` procura.
+#[allow(dead_code)] // esqueleto: o uso entra na implementação
+const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the OS \
+keyring and the fallback file hold different values), so it cannot tell which password is current. \
+Use \"Forgot your password?\" to remove the app lock, then turn it on again";
+
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
 }
@@ -599,5 +607,102 @@ mod tests {
         assert_eq!(disable_at(&sb.service, &blob, &marker, "hunter2"), Ok(()));
         assert!(!blob.exists());
         assert!(!marker.exists());
+    }
+
+    // ── keyring e arquivo com blobs diferentes (AL12) ───────────────────────
+
+    fn blob_hex(password: &str) -> String {
+        hex::encode(create_blob(password).unwrap())
+    }
+
+    /// O keyring guarda o blob da senha `keyring_password` e o arquivo, o da
+    /// `file_password` (o arquivo é o que um `enable` com o keyring fora gravou).
+    /// O marcador existe, como depois de qualquer `enable`.
+    fn two_places(
+        label: &str,
+        keyring_password: &str,
+        file_password: &str,
+    ) -> (Sandbox, PathBuf, PathBuf) {
+        let (sb, blob, marker) = lock(label, KeyringRead::Found(blob_hex(keyring_password)));
+        std::fs::write(&blob, blob_hex(file_password)).unwrap();
+        std::fs::write(&marker, b"").unwrap();
+        (sb, blob, marker)
+    }
+
+    #[test]
+    fn every_read_refuses_when_the_keyring_and_the_file_hold_different_blobs() {
+        let (sb, blob, marker) = two_places("conflict-refuses", "old-password", "new-password");
+        let conflict = Err(APP_LOCK_CONFLICT_ERROR.to_string());
+        let (s, b, m) = (&sb.service, &blob, &marker);
+        // Nenhuma das duas senhas pode abrir o app, nem o `enable` passar por cima.
+        let errados: Vec<String> = [
+            ("is_enabled", is_enabled_at(s, b, m).map(|_| ())),
+            (
+                "verify(old)",
+                verify_at(s, b, m, "old-password").map(|_| ()),
+            ),
+            (
+                "verify(new)",
+                verify_at(s, b, m, "new-password").map(|_| ()),
+            ),
+            ("enable", enable_at(s, b, m, "another")),
+        ]
+        .into_iter()
+        .filter(|(_, got)| *got != conflict)
+        .map(|(nome, got)| format!("{nome}: veio {got:?}"))
+        .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn the_conflict_text_is_not_the_keyring_unavailable_text_the_ui_matches() {
+        assert!(!APP_LOCK_CONFLICT_ERROR.contains("keyring unavailable and no fallback file found"));
+        assert_ne!(APP_LOCK_CONFLICT_ERROR, KEYRING_UNAVAILABLE_ERROR);
+    }
+
+    #[test]
+    fn the_same_blob_in_the_keyring_and_the_file_is_not_a_conflict() {
+        // A sobra do fallback com o mesmo valor (o keyring voltou e o arquivo
+        // ainda não foi limpo) continua abrindo normal, com a senha certa.
+        let (sb, blob, marker) = lock("conflict-same", KeyringRead::Found(blob_hex("hunter2")));
+        std::fs::write(&blob, blob_hex("hunter2")).unwrap();
+        std::fs::write(&marker, b"").unwrap();
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "wrong"), Ok(false));
+    }
+
+    #[test]
+    fn a_blank_keyring_entry_falls_back_to_the_file_without_a_conflict() {
+        let (sb, blob, marker) = lock("conflict-blank", KeyringRead::Found("  ".to_string()));
+        std::fs::write(&blob, blob_hex("hunter2")).unwrap();
+        std::fs::write(&marker, b"").unwrap();
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+    }
+
+    #[test]
+    fn an_unreadable_fallback_file_does_not_hide_the_keyring_blob() {
+        // Um diretório no lugar do arquivo: não dá para lê-lo, e o blob do
+        // keyring (que vence a leitura) continua valendo como antes do AL12.
+        let (sb, blob, marker) = lock(
+            "conflict-unreadable",
+            KeyringRead::Found(blob_hex("hunter2")),
+        );
+        std::fs::create_dir(&blob).unwrap();
+        std::fs::write(&marker, b"").unwrap();
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+    }
+
+    #[test]
+    fn reset_works_during_a_conflict_and_removes_the_file_and_the_marker() {
+        // É a saída do gate: o reset não passa pela leitura que recusa.
+        let (sb, blob, marker) = two_places("conflict-reset", "old-password", "new-password");
+        force_delete(&sb.service, KeyringDelete::Removed);
+        assert_eq!(reset_at(&sb.service, &blob, &marker), Ok(false));
+        assert!(!blob.exists());
+        assert!(!marker.exists());
+        // O delete real teria apagado a entrada do keyring; o teste força a leitura.
+        force(&sb.service, KeyringRead::Absent);
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
     }
 }
