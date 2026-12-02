@@ -12,6 +12,6 @@
   "confirmResetButton": "Quitar el bloqueo de la app",
   "resetting": "Quitando…",
   "cancel": "Cancelar",
-  "resetKeyringUnconfirmed": "El bloqueo de la app se eliminó de este dispositivo, pero el llavero del sistema no lo confirmó. Si el llavero guardó una copia, el bloqueo puede volver cuando responda: desbloquea el llavero y usa \"¿Olvidaste tu contraseña?\" otra vez. Si este sistema no tiene llavero, no hay nada más que hacer.",
+  "resetKeyringUnconfirmed": "El bloqueo de la app se eliminó de este dispositivo, pero el llavero del sistema no lo confirmó. Si el llavero guardó una copia, el bloqueo puede volver la próxima vez que abras la app: desbloquea el llavero antes de abrirla y, si aparece el bloqueo, usa \"¿Olvidaste tu contraseña?\" otra vez. Si este sistema no tiene llavero, no hay nada más que hacer.",
   "continue": "Continuar"
 }

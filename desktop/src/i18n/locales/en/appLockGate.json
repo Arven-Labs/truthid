@@ -12,6 +12,6 @@
   "confirmResetButton": "Remove the app lock",
   "resetting": "Removing…",
   "cancel": "Cancel",
-  "resetKeyringUnconfirmed": "The app lock was removed from this device, but the OS keyring did not confirm it. If your keyring kept a copy, the lock may come back once it responds: unlock your keyring and use \"Forgot your password?\" again. If this system has no keyring, there is nothing else to do.",
+  "resetKeyringUnconfirmed": "The app lock was removed from this device, but the OS keyring did not confirm it. If your keyring kept a copy, the lock may come back the next time you open the app: unlock your keyring before opening it, and if the lock appears, use \"Forgot your password?\" again. If this system has no keyring, there is nothing else to do.",
   "continue": "Continue"
 }

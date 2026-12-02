@@ -12,6 +12,6 @@
   "confirmResetButton": "Remover o bloqueio do app",
   "resetting": "Removendo…",
   "cancel": "Cancelar",
-  "resetKeyringUnconfirmed": "O bloqueio do app foi removido deste dispositivo, mas o keyring do sistema não confirmou. Se o keyring guardou uma cópia, o bloqueio pode voltar quando ele responder: desbloqueie o keyring e use \"Esqueceu sua senha?\" de novo. Se este sistema não tem keyring, não há mais nada a fazer.",
+  "resetKeyringUnconfirmed": "O bloqueio do app foi removido deste dispositivo, mas o keyring do sistema não confirmou. Se o keyring guardou uma cópia, o bloqueio pode voltar na próxima vez que você abrir o app: desbloqueie o keyring antes de abri-lo e, se o bloqueio aparecer, use \"Esqueceu sua senha?\" de novo. Se este sistema não tem keyring, não há mais nada a fazer.",
   "continue": "Continuar"
 }

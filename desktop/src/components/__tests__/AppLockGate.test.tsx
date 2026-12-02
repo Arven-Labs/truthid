@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppLockGate } from "../AppLockGate";
 
@@ -197,6 +197,30 @@ describe("AppLockGate", () => {
     expect(screen.queryByText(/did not confirm/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(onFinishReset).not.toHaveBeenCalled();
+  });
+
+  it("while the reset runs on the keyring-down screen, Try again is disabled (a concurrent check could unlock before the notice)", async () => {
+    let finish: (notConfirmed: boolean) => void = () => {};
+    const onReset = vi.fn().mockReturnValue(new Promise<boolean>((resolve) => {
+      finish = resolve;
+    }));
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={onReset}
+        onFinishReset={vi.fn()}
+        onRetry={vi.fn()}
+        lockError="keyringUnavailable"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    await confirmReset();
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+
+    await act(async () => finish(true));
+    expect(await screen.findByText(/did not confirm/i)).toBeInTheDocument();
   });
 
   it("with an unexpected lock error: shows that message and keeps the password form", () => {
