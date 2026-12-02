@@ -69,7 +69,7 @@ fn plan_state(
                 Ok(LockState::Disabled)
             }
         }
-        Err(e) => Err(e),
+        Err(_) => Ok(LockState::Disabled),
     }
 }
 
