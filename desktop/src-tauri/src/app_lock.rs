@@ -45,14 +45,48 @@ enum LockState {
     Disabled,
 }
 
-/// Decide o estado do bloqueio. Função pura.
+/// Decide o estado do bloqueio (P117, item 5). Função pura.
+///
+/// `read` é o resultado de `config::get_keyring_or_file`: `Err` com
+/// `KEYRING_UNAVAILABLE_ERROR` quer dizer "o keyring não respondeu e não há
+/// arquivo", o que NÃO prova que o bloqueio está desligado. Sem Secret Service
+/// isso vale para todo mundo, inclusive quem nunca ligou o bloqueio; o
+/// marcador (`app_lock.enabled`, gravado no `enable`) separa os dois casos:
+/// com marcador o bloqueio foi ligado e não dá para conferi-lo (`Err`, falha
+/// fechado); sem marcador ele nunca foi ligado. Qualquer outro `Err` (arquivo
+/// ilegível) também vira `Err`: "não consegui olhar" não é "desligado".
 fn plan_state(
     read: Result<Option<String>, String>,
-    _marker_exists: Result<bool, String>,
+    marker_exists: Result<bool, String>,
 ) -> Result<LockState, String> {
     match read {
         Ok(Some(hex)) => Ok(LockState::Enabled(hex)),
-        _ => Ok(LockState::Disabled),
+        Ok(None) => Ok(LockState::Disabled),
+        Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
+            if marker_exists? {
+                Err(e)
+            } else {
+                Ok(LockState::Disabled)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// `try_exists` e não `exists`: um erro de permissão no `stat` não pode virar
+/// "sem marcador" (seria abrir o app sem olhar).
+fn marker_exists(marker: &Path) -> Result<bool, String> {
+    marker.try_exists().map_err(|e| e.to_string())
+}
+
+fn write_marker(marker: &Path) -> Result<(), String> {
+    crate::config::write_secret_file(marker, b"")
+}
+
+fn remove_marker(marker: &Path) -> Result<(), String> {
+    match std::fs::remove_file(marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -60,9 +94,16 @@ fn plan_state(
 /// `config::get_keyring_or_file` (P84 #9: mesma extração usada por
 /// `local_wallet::get_local_wallet_key_hex`/`get_arweave_wallet`, dedup do
 /// padrão keyring→arquivo→trata vazio como ausente, achado real do P71).
-fn lock_state_at(service: &str, blob: &Path, _marker: &Path) -> Result<LockState, String> {
+/// Quando acha o blob e falta o marcador (bloqueio ligado antes do marcador
+/// existir), grava o marcador: a migração acontece na primeira leitura.
+fn lock_state_at(service: &str, blob: &Path, marker: &Path) -> Result<LockState, String> {
     let read = crate::config::get_keyring_or_file(service, APP_LOCK_ACCOUNT, blob);
-    plan_state(read, Ok(false))
+    let state = plan_state(read, marker_exists(marker))?;
+    if matches!(state, LockState::Enabled(_)) && !marker.exists() {
+        // Melhor esforço: sem o marcador o estado desta leitura continua certo.
+        let _ = write_marker(marker);
+    }
+    Ok(state)
 }
 
 fn is_enabled_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
@@ -80,7 +121,16 @@ fn enable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
         return Err("bloqueio do app já está habilitado".to_string());
     }
     let encrypted = create_blob(password)?;
-    crate::config::set_keyring_or_file(service, APP_LOCK_ACCOUNT, blob, &hex::encode(encrypted))
+    // Marcador primeiro: se o blob falhar, o marcador sai de novo; o contrário
+    // deixaria um bloqueio ligado sem marcador.
+    write_marker(marker)?;
+    if let Err(e) =
+        crate::config::set_keyring_or_file(service, APP_LOCK_ACCOUNT, blob, &hex::encode(encrypted))
+    {
+        let _ = remove_marker(marker);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Verifica uma senha contra o blob armazenado. Senha errada retorna
@@ -94,13 +144,15 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
     Ok(verify_blob(&decoded, password))
 }
 
-fn clear_at(service: &str, blob: &Path, _marker: &Path) -> Result<(), String> {
+/// Remove o blob e, por último, o marcador: se a remoção do blob falhar, o
+/// marcador fica e o estado continua coerente.
+fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
     let _ = Entry::new(service, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
 
     if blob.exists() {
         std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
-    Ok(())
+    remove_marker(marker)
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
