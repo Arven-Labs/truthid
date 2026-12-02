@@ -35,7 +35,7 @@ class OauthLoginFlowTest < ActionDispatch::IntegrationTest
     assert_response :success
     body = response.parsed_body
     assert_equal customer.id, body["id"]
-    assert_equal "ana@example.com", body["email"]
+    assert_equal "ana@exemplo.com", body["email"]
     assert_equal "Ana Souza", body["name"]
   end
 

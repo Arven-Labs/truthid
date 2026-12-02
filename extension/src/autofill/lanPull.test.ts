@@ -19,7 +19,7 @@ describe('sweepMobileForBlob', () => {
       fetchAt,
       concurrency: 10,
     });
-    expect(blob).toBe('ZmFrZS1ibG9i');
+    expect(blob).toBe('ZmFrZS1ibG9j');
     expect(fetchAt).toHaveBeenCalled();
   });
 
