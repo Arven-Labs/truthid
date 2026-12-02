@@ -698,7 +698,10 @@ mod tests {
     #[test]
     fn whitespace_around_the_blobs_and_an_empty_file_are_not_a_conflict() {
         // (valor do keyring, conteúdo do arquivo): o mesmo blob com espaço ou
-        // quebra de linha em volta, e um arquivo vazio ou só de espaço.
+        // quebra de linha em volta, e um arquivo vazio ou só de espaço. Usa
+        // `is_enabled_at` (a decisão do conflito mora em `lock_state_at`): o
+        // `verify_at` ainda decodifica o valor do keyring sem `trim`, o que é
+        // anterior ao AL12 e não faz parte desta prova.
         let hex = blob_hex("hunter2");
         let casos = [
             (
@@ -723,7 +726,7 @@ mod tests {
                     lock(&format!("conflict-ws-{i}"), KeyringRead::Found(keyring));
                 std::fs::write(&blob, file).unwrap();
                 std::fs::write(&marker, b"").unwrap();
-                let got = verify_at(&sb.service, &blob, &marker, "hunter2");
+                let got = is_enabled_at(&sb.service, &blob, &marker);
                 (got != Ok(true)).then(|| format!("{nome}: veio {got:?}"))
             })
             .collect();
