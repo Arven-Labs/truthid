@@ -8,7 +8,7 @@
   "checking": "Verificando...",
   "unlockButton": "Desbloquear",
   "forgotPassword": "Esqueceu sua senha?",
-  "resetExplanation": "Isso remove só a senha de abertura do app — não afeta seu Vault nem os dados da identidade. Você vai precisar definir uma senha nova (ou deixar o bloqueio desativado) depois.",
+  "resetExplanation": "Isso remove só a senha de abertura do app — não afeta seu Vault nem os dados da identidade. Você vai precisar definir uma senha nova (ou deixar o bloqueio desativado) depois. Se o keyring do sistema não está respondendo, o bloqueio pode voltar quando ele responder.",
   "confirmResetButton": "Remover o bloqueio do app",
   "resetting": "Removendo…",
   "cancel": "Cancelar"

@@ -144,8 +144,11 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
     Ok(verify_blob(&decoded, password))
 }
 
-/// Remove o blob e, por último, o marcador: se a remoção do blob falhar, o
-/// marcador fica e o estado continua coerente.
+/// Remove o blob e, por último, o marcador: se a remoção do arquivo do blob
+/// falhar, o marcador fica. **Não** garante que o blob saiu do keyring: o
+/// `delete_password` tem o erro ignorado (quem não tem Secret Service precisa
+/// poder resetar), então com o keyring fora o blob sobrevive lá, o reset devolve
+/// `Ok` e o bloqueio volta quando o keyring responder (pendência registrada).
 fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<(), String> {
     let _ = Entry::new(service, APP_LOCK_ACCOUNT).and_then(|e| e.delete_password());
 
@@ -199,7 +202,9 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// corrompido (`app_lock_verify` rejeitando em vez de resolver `false`).
 /// Sem confirmação criptográfica por design: não há senha alternativa pra
 /// checar. Só remove o gate de abertura do app — não toca no Vault nem em
-/// nenhuma outra credencial.
+/// nenhuma outra credencial. Com o keyring do sistema fora, o blob guardado
+/// nele pode sobreviver e o bloqueio voltar quando o keyring responder (ver
+/// `clear_at`).
 #[tauri::command]
 pub fn app_lock_reset() -> Result<(), String> {
     let (blob, marker) = paths()?;
@@ -313,7 +318,10 @@ mod tests {
         let (sb, blob, marker) = lock(label, KeyringRead::Absent);
         enable_at(&sb.service, &blob, &marker, "hunter2").unwrap();
         assert!(marker.exists(), "o enable deve gravar o marcador");
-        let _ = std::fs::remove_file(&blob);
+        // No CI não há Secret Service, então o blob cai em arquivo; se um dia
+        // houver, esta premissa falha alto em vez de o teste passar sem provar.
+        assert!(blob.exists(), "o blob deve ter caído em arquivo");
+        std::fs::remove_file(&blob).unwrap();
         force(&sb.service, KeyringRead::Unavailable);
         (sb, blob, marker)
     }
@@ -367,6 +375,23 @@ mod tests {
         std::fs::create_dir(&blob).unwrap();
         let err = is_enabled_at(&sb.service, &blob, &marker).unwrap_err();
         assert_ne!(err, KEYRING_UNAVAILABLE_ERROR);
+        assert!(
+            err.contains("directory"),
+            "causa esperada: EISDIR, veio {err}"
+        );
+    }
+
+    #[test]
+    fn an_empty_blob_file_counts_as_enabled_and_never_verifies() {
+        // `get_keyring_or_file` devolve `Some("")` para arquivo vazio: o estado
+        // é "ligado" (não abre sem senha) e nenhuma senha confere; só o reset sai.
+        let (sb, blob, marker) = lock("empty-blob", KeyringRead::Unavailable);
+        std::fs::write(&blob, "").unwrap();
+        assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(true));
+        assert_eq!(
+            verify_at(&sb.service, &blob, &marker, "anything"),
+            Ok(false)
+        );
     }
 
     #[test]
@@ -407,6 +432,18 @@ mod tests {
         let blob = file_as_parent.join("app_lock.enc");
         assert!(enable_at(&sb.service, &blob, &marker, "hunter2").is_err());
         assert!(!marker.exists(), "sem blob não pode sobrar marcador");
+    }
+
+    #[test]
+    fn enable_fails_and_writes_no_blob_when_the_marker_cannot_be_written() {
+        // O pai do marcador é um arquivo comum: o marcador não grava e o blob,
+        // que seria gravável, não pode ter sido gravado antes (ordem marcador→blob).
+        let (sb, blob, _marker) = lock("enable-marker-fails", KeyringRead::Absent);
+        let file_as_parent = sb.path_named("not-a-dir");
+        std::fs::write(&file_as_parent, b"x").unwrap();
+        let marker = file_as_parent.join("app_lock.enabled");
+        assert!(enable_at(&sb.service, &blob, &marker, "hunter2").is_err());
+        assert!(!blob.exists(), "sem marcador não pode sobrar blob");
     }
 
     #[test]
@@ -465,6 +502,17 @@ mod tests {
             disable_at(&sb.service, &blob, &marker, "hunter2"),
             Err(KEYRING_UNAVAILABLE_ERROR.to_string())
         );
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn clear_keeps_the_marker_when_the_blob_cannot_be_removed() {
+        // Um diretório no lugar do blob: o `remove_file` falha. O marcador só
+        // sai depois do blob, então fica (estado coerente, o reset pode repetir).
+        let (sb, blob, marker) = lock("clear-blob-fails", KeyringRead::Absent);
+        std::fs::write(&marker, b"").unwrap();
+        std::fs::create_dir(&blob).unwrap();
+        assert!(clear_at(&sb.service, &blob, &marker).is_err());
         assert!(marker.exists());
     }
 
