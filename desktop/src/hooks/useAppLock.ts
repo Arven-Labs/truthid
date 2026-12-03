@@ -59,9 +59,17 @@ export function useAppLock() {
   const retry = check;
 
   const unlock = useCallback(async (password: string) => {
-    const correct = await invoke<boolean>("app_lock_verify", { password });
-    if (correct) setIsLocked(false);
-    return correct;
+    try {
+      const correct = await invoke<boolean>("app_lock_verify", { password });
+      if (correct) setIsLocked(false);
+      return correct;
+    } catch (e) {
+      // O conflito (AL15) pode só aparecer aqui, ao verificar a senha: troca o
+      // `lockError` para o gate sair do formulário. Outros erros não mexem nele;
+      // todos continuam subindo para o gate.
+      if (isAppLockConflictError(String(e))) setLockError("conflict");
+      throw e;
+    }
   }, []);
 
   // Único jeito de sair do AppLockGate sem a senha — pra quem esqueceu a

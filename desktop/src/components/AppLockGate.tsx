@@ -39,6 +39,7 @@ export function AppLockGate({
     if (!password || checking) return;
     setChecking(true);
     setErrorKind("none");
+    setResetError(false);
     try {
       const correct = await onUnlock(password);
       if (!correct) {
@@ -58,6 +59,7 @@ export function AppLockGate({
 
   async function handleRetry() {
     setRetrying(true);
+    setResetError(false);
     try {
       await onRetry?.();
     } finally {
@@ -74,6 +76,14 @@ export function AppLockGate({
       // `app_lock_reset` rejeitou (AL6): nada foi confirmado, o gate continua
       // e o aviso fica até a próxima tentativa começar.
       setResetError(true);
+      // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
+      // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Uma
+      // falha da releitura não vira rejeição não tratada: o aviso já está na tela.
+      try {
+        await onRetry?.();
+      } catch {
+        // ignorado de propósito
+      }
     } finally {
       setResetting(false);
       setConfirmingReset(false);
