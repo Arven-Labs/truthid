@@ -559,14 +559,8 @@ describe("AppLockGate", () => {
         finish = resolve;
       }),
     );
-    render(
-      <AppLockGate
-        onUnlock={vi.fn()}
-        onReset={vi.fn().mockRejectedValue("boom")}
-        onRetry={onRetry}
-        lockError="keyringUnavailable"
-      />,
-    );
+    const onReset = vi.fn().mockRejectedValue("boom");
+    render(<AppLockGate onUnlock={vi.fn()} onReset={onReset} onRetry={onRetry} lockError="keyringUnavailable" />);
 
     await confirmReset();
 
@@ -576,12 +570,24 @@ describe("AppLockGate", () => {
     expect(screen.queryByRole("button", { name: "Remove the app lock" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
 
+    // Releitura ainda pendente (o prompt do keyring pode demorar sem teto): o
+    // reset, a unica saida desta tela, continua ao alcance.
+    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Forgot your password?" }));
+    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove the app lock" }));
+    expect(onReset).toHaveBeenCalledTimes(2);
+
     await act(async () => finish());
     await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
   });
 
-  it("while Try again is in flight, the button that starts the reset is disabled and comes back after", async () => {
+  // Decisao da rodada 4: o reset NUNCA fica desabilitado por `retrying`, so por
+  // `resetting`. Com o prompt do keyring aberto e sem teto, travar o reset
+  // durante "Tentar de novo" trancaria a unica saida de quem nao tem keyring.
+
+  it("while Try again is in flight, the button that starts the reset stays enabled", async () => {
     let finish: () => void = () => {};
     const onRetry = vi.fn().mockReturnValue(
       new Promise<void>((resolve) => {
@@ -590,16 +596,15 @@ describe("AppLockGate", () => {
     );
     render(<AppLockGate onUnlock={vi.fn()} onReset={vi.fn()} onRetry={onRetry} lockError="keyringUnavailable" />);
 
-    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
 
     await act(async () => finish());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled());
   });
 
-  it("while Try again is in flight, the reset confirmation button is disabled and onReset is not called", async () => {
+  it("while Try again is in flight, the reset confirmation button is enabled and onReset is called", async () => {
     let finish: () => void = () => {};
     const onRetry = vi.fn().mockReturnValue(
       new Promise<void>((resolve) => {
@@ -610,15 +615,13 @@ describe("AppLockGate", () => {
     render(<AppLockGate onUnlock={vi.fn()} onReset={onReset} onRetry={onRetry} lockError="keyringUnavailable" />);
 
     await userEvent.click(screen.getByText("Forgot your password?"));
-    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Remove the app lock" }));
-    expect(onReset).not.toHaveBeenCalled();
+    expect(onReset).toHaveBeenCalledTimes(1);
 
     await act(async () => finish());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled());
   });
 
   // O "algo deu errado" de uma tentativa de senha e de uma tentativa que ja
