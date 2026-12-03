@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { AppLockGate } from "../AppLockGate";
+import type { AppLockError } from "../../hooks/useAppLock";
+
+// Texto de `APP_LOCK_CONFLICT_ERROR` (app_lock.rs:25-30), copiado do literal
+// (a continuacao de linha `\` do Rust remove a indentacao; `\"` vira `"`).
+const APP_LOCK_CONFLICT =
+  'the app lock is stored in two places that disagree (the secure store and the fallback file hold different values), so it cannot tell which password is current. Close and reopen the app and use "Forgot your password?" to remove the app lock, then turn it on again';
 
 describe("AppLockGate", () => {
   beforeEach(() => {
@@ -271,8 +278,37 @@ describe("AppLockGate", () => {
     expect(screen.getByText(/stored in two places that disagree/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Something went wrong checking your password/)).not.toBeInTheDocument();
     expect(screen.queryByText(/OS keyring did not respond/)).not.toBeInTheDocument();
+    expect(screen.getByText("Forgot your password?")).toBeInTheDocument();
+  });
+
+  // O conflito pode aparecer so quando a senha e enviada (`app_lock_verify`
+  // rejeita com ele): o hook troca `lockError` e o gate cai na tela sem
+  // formulario, sem o texto generico "algo deu errado" ao lado.
+  it("when onUnlock rejects with the conflict and the parent switches lockError: shows only the conflict text, no form, no generic error", async () => {
+    function Parent() {
+      const [lockError, setLockError] = useState<AppLockError | null>(null);
+      return (
+        <AppLockGate
+          onUnlock={async () => {
+            setLockError("conflict");
+            throw new Error(APP_LOCK_CONFLICT);
+          }}
+          onReset={vi.fn()}
+          lockError={lockError}
+        />
+      );
+    }
+    render(<Parent />);
+
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
+
+    expect(await screen.findByText(/stored in two places that disagree/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong checking your password/)).not.toBeInTheDocument();
     expect(screen.getByText("Forgot your password?")).toBeInTheDocument();
   });
 
@@ -411,6 +447,105 @@ describe("AppLockGate", () => {
     expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
     expect(screen.getByText(/stored in two places that disagree/)).toBeInTheDocument();
     expect(screen.getByText("Forgot your password?")).toBeInTheDocument();
+  });
+
+  // Revisao do #355: depois de um reset que rejeita o estado real e desconhecido
+  // (o bloqueio pode ter saido ou nao), entao o gate pede uma releitura.
+
+  it("when onReset rejects: the gate asks the parent to read the lock again, once, and keeps the warning", async () => {
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    render(<AppLockGate onUnlock={vi.fn()} onReset={vi.fn().mockRejectedValue("boom")} onRetry={onRetry} />);
+
+    await confirmReset();
+
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("when onReset rejects and there is no onRetry: the warning shows and nothing breaks", async () => {
+    render(<AppLockGate onUnlock={vi.fn()} onReset={vi.fn().mockRejectedValue("boom")} />);
+
+    await confirmReset();
+
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+    expect(screen.getByText("Forgot your password?")).toBeInTheDocument();
+  });
+
+  it("when onReset rejects and onRetry rejects too: the warning shows, the button is free, and nothing is left unhandled", async () => {
+    const onRetry = vi.fn().mockRejectedValue(new Error("keyring prompt dismissed"));
+    const onReset = vi.fn().mockRejectedValue("boom");
+    render(<AppLockGate onUnlock={vi.fn()} onReset={onReset} onRetry={onRetry} />);
+
+    await confirmReset();
+
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByText("Forgot your password?"));
+    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled();
+  });
+
+  it("when onReset resolves (confirmed or not) the gate does not call onRetry", async () => {
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <AppLockGate onUnlock={vi.fn()} onReset={vi.fn().mockResolvedValue(false)} onFinishReset={vi.fn()} onRetry={onRetry} />,
+    );
+    await confirmReset();
+    expect(await screen.findByText("Forgot your password?")).toBeInTheDocument();
+    unmount();
+
+    render(
+      <AppLockGate onUnlock={vi.fn()} onReset={vi.fn().mockResolvedValue(true)} onFinishReset={vi.fn()} onRetry={onRetry} />,
+    );
+    await confirmReset();
+    expect(await screen.findByText(/did not confirm/i)).toBeInTheDocument();
+
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  // O aviso de "nao consegui remover" e de uma tentativa que ja passou: sai
+  // tambem quando o usuario faz outra coisa (enviar a senha, "Tentar de novo").
+
+  it("the reset-failed warning goes away when a password is submitted", async () => {
+    const onUnlock = vi.fn().mockResolvedValue(false);
+    render(<AppLockGate onUnlock={onUnlock} onReset={vi.fn().mockRejectedValue("boom")} />);
+
+    await confirmReset();
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
+
+    expect(onUnlock).toHaveBeenCalledWith("hunter2");
+    expect(await screen.findByText("Wrong password.")).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't remove the app lock/)).not.toBeInTheDocument();
+  });
+
+  it("the reset-failed warning goes away when Try again is clicked on the keyring-down screen", async () => {
+    let finish: () => void = () => {};
+    const onRetry = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={vi.fn().mockRejectedValue("boom")}
+        onRetry={onRetry}
+        lockError="keyringUnavailable"
+      />,
+    );
+
+    await confirmReset();
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.queryByText(/Couldn't remove the app lock/)).not.toBeInTheDocument();
+    await act(async () => finish());
   });
 
   it("a successful reset never shows the failure warning", async () => {

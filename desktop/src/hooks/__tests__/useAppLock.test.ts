@@ -204,6 +204,64 @@ describe("useAppLock", () => {
     expect(result.current.isLocked).toBe(true);
   });
 
+  // Revisao do #355: o conflito pode so aparecer ao enviar a senha
+  // (`app_lock_verify` rejeita com ele). O gate so some com o formulario se o
+  // hook trocar `lockError`; o erro continua subindo para quem chamou.
+  it("unlock() rejecting with the conflict text switches lockError to conflict, stays locked and still propagates the error", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
+      if (cmd === "app_lock_verify") return Promise.reject(APP_LOCK_CONFLICT);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBeNull();
+
+    await act(async () => {
+      await expect(result.current.unlock("anything")).rejects.toBe(APP_LOCK_CONFLICT);
+    });
+
+    expect(result.current.lockError).toBe("conflict");
+    expect(result.current.isLocked).toBe(true);
+  });
+
+  it.each([
+    ["a corrupted blob", "hex decode error"],
+    ["the keyring being down", KEYRING_DOWN],
+    ["a permission error", "Permission denied (os error 13)"],
+  ])("unlock() rejecting with %s propagates it and leaves lockError alone", async (_cause, message) => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
+      if (cmd === "app_lock_verify") return Promise.reject(message);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+
+    await act(async () => {
+      await expect(result.current.unlock("anything")).rejects.toBe(message);
+    });
+
+    expect(result.current.lockError).toBeNull();
+    expect(result.current.isLocked).toBe(true);
+  });
+
+  it("unlock() rejecting with a non-conflict error keeps a conflict that was already shown", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "app_lock_is_enabled") return Promise.reject(APP_LOCK_CONFLICT);
+      if (cmd === "app_lock_verify") return Promise.reject("hex decode error");
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("conflict"));
+
+    await act(async () => {
+      await expect(result.current.unlock("anything")).rejects.toBe("hex decode error");
+    });
+
+    expect(result.current.lockError).toBe("conflict");
+  });
+
   it("unlock() propagates a rejection when app_lock_verify rejects (corrupted blob)", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
