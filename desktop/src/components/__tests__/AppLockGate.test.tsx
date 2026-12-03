@@ -548,6 +548,116 @@ describe("AppLockGate", () => {
     await act(async () => finish());
   });
 
+  // Rodada 3 do #355: a releitura depois do reset que rejeita (`onRetry`) pode
+  // abrir o prompt do keyring e nao tem teto. Ela roda sob `retrying`, nao sob
+  // `resetting`: o reset ja acabou, o botao "Removendo..." nao pode ficar preso.
+
+  it("when onReset rejects and the re-read is still pending: the reset is no longer 'Removing…', and Try again stays disabled until the re-read ends", async () => {
+    let finish: () => void = () => {};
+    const onRetry = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <AppLockGate
+        onUnlock={vi.fn()}
+        onReset={vi.fn().mockRejectedValue("boom")}
+        onRetry={onRetry}
+        lockError="keyringUnavailable"
+      />,
+    );
+
+    await confirmReset();
+
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Removing…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove the app lock" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
+  });
+
+  it("while Try again is in flight, the button that starts the reset is disabled and comes back after", async () => {
+    let finish: () => void = () => {};
+    const onRetry = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<AppLockGate onUnlock={vi.fn()} onReset={vi.fn()} onRetry={onRetry} lockError="keyringUnavailable" />);
+
+    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeDisabled();
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Forgot your password?" })).toBeEnabled());
+  });
+
+  it("while Try again is in flight, the reset confirmation button is disabled and onReset is not called", async () => {
+    let finish: () => void = () => {};
+    const onRetry = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onReset = vi.fn().mockResolvedValue(false);
+    render(<AppLockGate onUnlock={vi.fn()} onReset={onReset} onRetry={onRetry} lockError="keyringUnavailable" />);
+
+    await userEvent.click(screen.getByText("Forgot your password?"));
+    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove the app lock" }));
+    expect(onReset).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove the app lock" })).toBeEnabled());
+  });
+
+  // O "algo deu errado" de uma tentativa de senha e de uma tentativa que ja
+  // passou: sai quando o usuario comeca outra acao (reset ou "Tentar de novo").
+
+  it("the generic error from a failed password check goes away when a reset starts, and does not come back", async () => {
+    const onUnlock = vi.fn().mockRejectedValue(new Error("corrupt blob"));
+    render(<AppLockGate onUnlock={onUnlock} onReset={vi.fn().mockRejectedValue("boom")} lockError={null} />);
+
+    await userEvent.type(screen.getByLabelText("Password"), "anything");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(await screen.findByText(/Something went wrong checking your password/)).toBeInTheDocument();
+
+    await confirmReset();
+
+    expect(await screen.findByText(/Couldn't remove the app lock/)).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong checking your password/)).not.toBeInTheDocument();
+  });
+
+  it("the generic error from a failed password check goes away when Try again is clicked, and is not there when the form comes back", async () => {
+    const onUnlock = vi.fn().mockRejectedValue(new Error("corrupt blob"));
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    const props = { onUnlock, onReset: vi.fn(), onRetry };
+    const { rerender } = render(<AppLockGate {...props} lockError={null} />);
+
+    await userEvent.type(screen.getByLabelText("Password"), "anything");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(await screen.findByText(/Something went wrong checking your password/)).toBeInTheDocument();
+
+    // O pai troca o erro para keyring fora; o usuario clica "Tentar de novo" e a
+    // releitura volta ao estado normal (sem lockError).
+    rerender(<AppLockGate {...props} lockError="keyringUnavailable" />);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    rerender(<AppLockGate {...props} lockError={null} />);
+
+    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong checking your password/)).not.toBeInTheDocument();
+  });
+
   it("a successful reset never shows the failure warning", async () => {
     render(<AppLockGate onUnlock={vi.fn()} onReset={vi.fn().mockResolvedValue(false)} onFinishReset={vi.fn()} />);
 
