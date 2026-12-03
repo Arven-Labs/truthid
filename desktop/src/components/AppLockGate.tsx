@@ -57,9 +57,11 @@ export function AppLockGate({
     }
   }
 
-  async function handleRetry() {
+  // Releitura do estado do bloqueio (`onRetry`): pode abrir o prompt do keyring
+  // e não tem teto, então roda sob `retrying` (que trava "Tentar de novo" e os
+  // botões do reset), nunca sob `resetting`.
+  async function reread() {
     setRetrying(true);
-    setResetError(false);
     try {
       await onRetry?.();
     } finally {
@@ -67,26 +69,38 @@ export function AppLockGate({
     }
   }
 
+  async function handleRetry() {
+    setResetError(false);
+    setErrorKind("none");
+    await reread();
+  }
+
   async function handleReset() {
     setResetting(true);
     setResetError(false);
+    setErrorKind("none");
+    let rejected = false;
     try {
       if ((await onReset()) === true) setResetNotConfirmed(true);
     } catch {
       // `app_lock_reset` rejeitou (AL6): nada foi confirmado, o gate continua
       // e o aviso fica até a próxima tentativa começar.
       setResetError(true);
-      // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
-      // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Uma
-      // falha da releitura não vira rejeição não tratada: o aviso já está na tela.
-      try {
-        await onRetry?.();
-      } catch {
-        // ignorado de propósito
-      }
+      rejected = true;
     } finally {
       setResetting(false);
       setConfirmingReset(false);
+    }
+    if (rejected) {
+      // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
+      // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Já
+      // com o reset liberado, para a releitura demorada não prender o botão. Uma
+      // falha dela não vira rejeição não tratada: o aviso já está na tela.
+      try {
+        await reread();
+      } catch {
+        // ignorado de propósito
+      }
     }
   }
 
@@ -157,7 +171,7 @@ export function AppLockGate({
         {resetError && <p className="error-text">{t("appLockGate.resetFailed")}</p>}
 
         {!confirmingReset && (
-          <button type="button" onClick={() => setConfirmingReset(true)}>
+          <button type="button" onClick={() => setConfirmingReset(true)} disabled={retrying}>
             {t("appLockGate.forgotPassword")}
           </button>
         )}
@@ -166,7 +180,7 @@ export function AppLockGate({
           <div className="card" style={{ marginTop: "1rem" }}>
             <p className="muted">{t("appLockGate.resetExplanation")}</p>
             <div className="actions-row">
-              <button type="button" onClick={handleReset} disabled={resetting}>
+              <button type="button" onClick={handleReset} disabled={resetting || retrying}>
                 {resetting ? t("appLockGate.resetting") : t("appLockGate.confirmResetButton")}
               </button>
               <button type="button" onClick={() => setConfirmingReset(false)} disabled={resetting}>
