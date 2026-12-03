@@ -21,14 +21,19 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// conter o trecho que `isKeyringUnavailableError` procura nem as palavras que o
 /// `describeSystemError` troca por um diagnóstico de keyring fora ou de permissão
 /// (testes `the_conflict_text_*`). Por isso não diz "keyring". O reset mora no
-/// gate, não nas Configurações: o texto manda reabrir o app antes.
+/// gate, não nas Configurações: o texto manda reabrir o app antes. O TS (AL15)
+/// reconhece o conflito pelo trecho `stored in two places that disagree`: o teste
+/// `the_conflict_text_keeps_the_fragment_the_ui_matches` o prende.
 const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the \
 secure store and the fallback file hold different values), so it cannot tell which password is \
 current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
 turn it on again";
 
-// Esqueleto do commit só de testes: o `verify_at` ainda não usa esta constante.
-#[allow(dead_code)]
+/// Erro de `verify_at` quando o valor guardado não é hex. Texto fixo, sem o valor:
+/// o erro do `hex::decode` cita o caractere ruim e a posição, e o valor vem do
+/// keyring ou do arquivo (AL16). Como o texto de `APP_LOCK_CONFLICT_ERROR`, não
+/// pode conter as palavras que o `describeSystemError` troca por outro
+/// diagnóstico (teste `the_not_hex_text_*`).
 const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex";
 
 fn app_lock_blob_path() -> Result<PathBuf, String> {
@@ -53,11 +58,22 @@ fn verify_blob(blob: &[u8], password: &str) -> bool {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(PartialEq)]
 enum LockState {
     /// Há um blob cifrado (hex).
     Enabled(String),
     Disabled,
+}
+
+/// `Debug` manual: o derivado imprimiria o blob inteiro (só o `assert_eq!` dos
+/// testes o usa hoje, mas qualquer `{:?}` novo o vazaria).
+impl std::fmt::Debug for LockState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LockState::Enabled(_) => f.write_str("Enabled(<redacted>)"),
+            LockState::Disabled => f.write_str("Disabled"),
+        }
+    }
 }
 
 /// Decide o estado do bloqueio (P117, item 5). Função pura.
@@ -176,7 +192,8 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
         LockState::Enabled(h) => h,
         LockState::Disabled => return Ok(false),
     };
-    let decoded = hex::decode(hex_blob).map_err(|e| e.to_string())?;
+    // Sem o erro do `hex`: ele cita o caractere ruim e a posição (AL16).
+    let decoded = hex::decode(hex_blob).map_err(|_| APP_LOCK_BLOB_NOT_HEX_ERROR.to_string())?;
     Ok(verify_blob(&decoded, password))
 }
 
