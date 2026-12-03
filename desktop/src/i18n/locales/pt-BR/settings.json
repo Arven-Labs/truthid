@@ -32,7 +32,8 @@
     "cancel": "Cancelar",
     "saving": "Salvando...",
     "checkFailed": "Não consegui conferir o bloqueio do app: {{reason}}",
-    "retry": "Tentar de novo"
+    "retry": "Tentar de novo",
+    "conflict": "O bloqueio do app está em conflito: ele está guardado em dois lugares que discordam, então o TruthID não sabe qual senha vale. Feche e reabra o TruthID e use \"Esqueceu sua senha?\" na tela de bloqueio para remover o bloqueio; depois é só ligá-lo de novo aqui."
   },
   "backup": {
     "title": "Backup"

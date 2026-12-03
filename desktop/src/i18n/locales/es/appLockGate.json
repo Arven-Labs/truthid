@@ -13,5 +13,7 @@
   "resetting": "Quitando…",
   "cancel": "Cancelar",
   "resetKeyringUnconfirmed": "El bloqueo de la app se eliminó de este dispositivo, pero el llavero del sistema no lo confirmó. Si el llavero guardó una copia, el bloqueo puede volver la próxima vez que abras la app: desbloquea el llavero antes de abrirla y, si aparece el bloqueo, usa \"¿Olvidaste tu contraseña?\" otra vez. Si este sistema no tiene llavero, no hay nada más que hacer.",
-  "continue": "Continuar"
+  "continue": "Continuar",
+  "conflict": "TruthID no sabe qué contraseña es la vigente porque el bloqueo de la app está guardado en dos lugares que no coinciden, y ninguna contraseña lo resuelve. Usa \"¿Olvidaste tu contraseña?\" abajo para quitar el bloqueo; después puedes volver a activarlo en Configuración.",
+  "resetFailed": "No se pudo quitar el bloqueo de la app. Inténtalo de nuevo."
 }

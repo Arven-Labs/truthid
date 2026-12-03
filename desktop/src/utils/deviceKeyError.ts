@@ -17,9 +17,14 @@ export function isKeyringUnavailableError(message: string): boolean {
   return KEYRING_UNAVAILABLE.test(message);
 }
 
-// ESQUELETO (so o commit dos testes): comportamento antigo, nunca reconhece.
+// Mensagem do Rust (`APP_LOCK_CONFLICT_ERROR`, app_lock.rs) quando o keyring e
+// o arquivo guardam blobs do bloqueio diferentes (AL12). Nenhuma senha resolve:
+// o gate (AL15) mostra só a explicação e a saída "Esqueceu sua senha?". O texto
+// é fixo e não contém o trecho de `KEYRING_UNAVAILABLE`.
+const APP_LOCK_CONFLICT = /stored in two places that disagree/;
+
 export function isAppLockConflictError(message: string): boolean {
-  return /(?!)/.test(message);
+  return APP_LOCK_CONFLICT.test(message);
 }
 
 // Recusa do `vault_export_backup` (Rust, `EXPORT_ARWEAVE_UNREADABLE`) quando a

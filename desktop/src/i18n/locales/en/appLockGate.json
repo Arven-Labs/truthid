@@ -13,5 +13,7 @@
   "resetting": "Removing…",
   "cancel": "Cancel",
   "resetKeyringUnconfirmed": "The app lock was removed from this device, but the OS keyring did not confirm it. If your keyring kept a copy, the lock may come back the next time you open the app: unlock your keyring before opening it, and if the lock appears, use \"Forgot your password?\" again. If this system has no keyring, there is nothing else to do.",
-  "continue": "Continue"
+  "continue": "Continue",
+  "conflict": "TruthID can't tell which password is current because the app lock is stored in two places that disagree, and no password can fix that. Use \"Forgot your password?\" below to remove the app lock, then turn it on again in Settings.",
+  "resetFailed": "Couldn't remove the app lock. Try again."
 }
