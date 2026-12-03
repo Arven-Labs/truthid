@@ -850,10 +850,28 @@ mod tests {
         ];
         let errados: Vec<String> = casos
             .into_iter()
-            .filter(|(_, texto)| texto.contains("deadbeef") || !texto.contains("<redacted>"))
+            .filter(|(_, texto)| texto.contains("deadbeef") || !texto.contains("redacted"))
             .map(|(nome, texto)| format!("{nome}: veio {texto}"))
             .collect();
         assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn debug_of_an_enabled_lock_state_tells_blobs_of_different_lengths_apart() {
+        // Com um texto fixo, o `assert_eq!` entre dois blobs diferentes imprimiria
+        // os dois lados iguais. O comprimento não vaza conteúdo: o blob cifrado
+        // tem estrutura de tamanho fixo (salt + nonce + marcador + tag).
+        let mut textos: Vec<String> = Vec::new();
+        let mut errados: Vec<String> = Vec::new();
+        for (blob, n) in [("deadbeef", 8), ("cafe0123456789abcdef", 20)] {
+            let texto = format!("{:?}", LockState::Enabled(blob.to_string()));
+            if texto != format!("Enabled(<redacted, {n} chars>)") || texto.contains(blob) {
+                errados.push(format!("blob de {n} chars: veio {texto}"));
+            }
+            textos.push(texto);
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_ne!(textos[0], textos[1]);
     }
 
     #[test]
@@ -905,5 +923,34 @@ mod tests {
         assert_eq!(words_in(APP_LOCK_BLOB_NOT_HEX_ERROR), Vec::<&str>::new());
         assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, KEYRING_UNAVAILABLE_ERROR);
         assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, APP_LOCK_CONFLICT_ERROR);
+    }
+
+    #[test]
+    fn the_not_hex_text_says_the_way_out_with_the_real_gate_label() {
+        // Quem vê este erro nas Configurações (`disable`) precisa de uma saída: o
+        // reset mora no gate. O rótulo é lido do locale en, não escrito de cabeça.
+        let locale: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/i18n/locales/en/appLockGate.json"))
+                .unwrap();
+        let label = locale["forgotPassword"].as_str().unwrap();
+        assert_eq!(label, "Forgot your password?");
+        assert!(
+            APP_LOCK_BLOB_NOT_HEX_ERROR.contains(label),
+            "{APP_LOCK_BLOB_NOT_HEX_ERROR}"
+        );
+    }
+
+    #[test]
+    fn the_not_hex_text_is_not_matched_as_the_conflict_or_the_keyring_down() {
+        // A UI reconhece o conflito (AL15) e o keyring fora por trechos; o texto de
+        // hex ruim, com a mesma saída do conflito, não pode casar nenhum.
+        let errados: Vec<&str> = [
+            "stored in two places that disagree",
+            "keyring unavailable and no fallback file found",
+        ]
+        .into_iter()
+        .filter(|trecho| APP_LOCK_BLOB_NOT_HEX_ERROR.contains(trecho))
+        .collect();
+        assert!(errados.is_empty(), "{errados:?}");
     }
 }
