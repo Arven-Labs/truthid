@@ -12,7 +12,7 @@ import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 // Falha fechado (P117, item 5): se `app_lock_is_enabled` não consegue dizer
 // (keyring fora com o bloqueio ligado, arquivo ilegível), o app continua
 // trancado e `lockError` diz por quê. "Desligado" só vem de um `Ok(false)`.
-export type AppLockError = "keyringUnavailable" | "unexpected";
+export type AppLockError = "keyringUnavailable" | "conflict" | "unexpected";
 
 export function useAppLock() {
   const [isLocked, setIsLocked] = useState<boolean | null>(null);

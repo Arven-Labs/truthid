@@ -17,6 +17,11 @@ export function isKeyringUnavailableError(message: string): boolean {
   return KEYRING_UNAVAILABLE.test(message);
 }
 
+// ESQUELETO (so o commit dos testes): comportamento antigo, nunca reconhece.
+export function isAppLockConflictError(message: string): boolean {
+  return /(?!)/.test(message);
+}
+
 // Recusa do `vault_export_backup` (Rust, `EXPORT_ARWEAVE_UNREADABLE`) quando a
 // wallet Arweave não pôde ser lida porque o keyring não respondeu. Só ela abre o
 // export parcial (P117): o erro de keyring do cofre ou da wallet local tem outro

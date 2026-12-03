@@ -27,6 +27,11 @@ function setupInvoke(isEnabled: boolean) {
 const KEYRING_DOWN =
   "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
 
+// Texto de `APP_LOCK_CONFLICT_ERROR` (app_lock.rs:25-30), copiado do literal
+// (a continuacao de linha `\` do Rust remove a indentacao; `\"` vira `"`).
+const APP_LOCK_CONFLICT =
+  'the app lock is stored in two places that disagree (the secure store and the fallback file hold different values), so it cannot tell which password is current. Close and reopen the app and use "Forgot your password?" to remove the app lock, then turn it on again';
+
 // Respostas sucessivas de `app_lock_is_enabled`: boolean resolve, string rejeita;
 // a última repete. Os outros comandos resolvem `undefined`.
 function setupIsEnabled(results: Array<boolean | string>) {
@@ -161,6 +166,42 @@ describe("Settings", () => {
     // também casaria com /permission denied/.
     expect(screen.getByText(/permission to access a file in ~\/\.truthid/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+  });
+
+  // AL15: keyring e arquivo guardam blobs diferentes. O texto cru do Rust nao
+  // diz onde esta o reset (ele mora no gate, ao reabrir o app): a tela traz o
+  // texto proprio, traduzido, no lugar dele.
+  it("when the lock is in conflict it shows its own text instead of the raw Rust error, with no Enable or Disable", async () => {
+    setupIsEnabled([APP_LOCK_CONFLICT]);
+    render(<Settings onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/The app lock is in conflict/)).toBeInTheDocument();
+    expect(screen.getByText(/on the lock screen/)).toBeInTheDocument();
+    // Fragmentos so do texto cru do Rust.
+    expect(screen.queryByText(/cannot tell which password is current/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Close and reopen the app/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check the app lock/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable app lock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable app lock" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+  });
+
+  it("the conflict text does not show for the other read failures, which keep their own message", async () => {
+    setupIsEnabled([KEYRING_DOWN]);
+    render(<Settings onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Couldn't check the app lock/)).toBeInTheDocument();
+    expect(screen.queryByText(/The app lock is in conflict/)).not.toBeInTheDocument();
+  });
+
+  it("with the conflict, Try again reads the lock again and shows Enable when it turns out to be off", async () => {
+    setupIsEnabled([APP_LOCK_CONFLICT, false]);
+    render(<Settings onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("button", { name: "Enable app lock" })).toBeInTheDocument();
+    expect(screen.queryByText(/The app lock is in conflict/)).not.toBeInTheDocument();
+    expect(isEnabledCalls()).toBe(2);
   });
 
   it("Try again reads the lock again and shows Enable when it turns out to be off", async () => {

@@ -12,9 +12,64 @@ vi.mock("@tauri-apps/api/core", () => ({
 const KEYRING_DOWN =
   "keyring unavailable and no fallback file found: the OS keyring did not respond. Unlock it and try again";
 
+// Texto de `APP_LOCK_CONFLICT_ERROR` (app_lock.rs:25-30), copiado do literal
+// (a continuacao de linha `\` do Rust remove a indentacao; `\"` vira `"`).
+const APP_LOCK_CONFLICT =
+  'the app lock is stored in two places that disagree (the secure store and the fallback file hold different values), so it cannot tell which password is current. Close and reopen the app and use "Forgot your password?" to remove the app lock, then turn it on again';
+
 describe("useAppLock", () => {
   beforeEach(() => {
     invokeMock.mockReset();
+  });
+
+  // AL15: keyring e arquivo guardam blobs diferentes. A senha nunca resolve,
+  // entao o hook tem de separar este caso de "unexpected" (que mostra o form).
+  it("stays locked with a conflict error when keyring and file disagree (not keyringUnavailable, not unexpected)", async () => {
+    invokeMock.mockRejectedValue(APP_LOCK_CONFLICT);
+    const { result } = renderHook(() => useAppLock());
+
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBe("conflict");
+  });
+
+  it("recognises the conflict when the rejection is an Error object, as the Tauri bridge may deliver it", async () => {
+    invokeMock.mockRejectedValue(new Error(APP_LOCK_CONFLICT));
+    const { result } = renderHook(() => useAppLock());
+
+    await waitFor(() => expect(result.current.isLocked).toBe(true));
+    expect(result.current.lockError).toBe("conflict");
+  });
+
+  it("retry() after a conflict keeps the conflict while it persists, and clears it once the lock reads fine", async () => {
+    invokeMock
+      .mockRejectedValueOnce(APP_LOCK_CONFLICT)
+      .mockRejectedValueOnce(APP_LOCK_CONFLICT)
+      .mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("conflict"));
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.isLocked).toBe(true);
+    expect(result.current.lockError).toBe("conflict");
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.isLocked).toBe(true);
+    expect(result.current.lockError).toBeNull();
+  });
+
+  it("a keyring failure after a conflict goes back to keyringUnavailable (each error maps by its own text)", async () => {
+    invokeMock.mockRejectedValueOnce(APP_LOCK_CONFLICT).mockRejectedValueOnce(KEYRING_DOWN);
+    const { result } = renderHook(() => useAppLock());
+    await waitFor(() => expect(result.current.lockError).toBe("conflict"));
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.lockError).toBe("keyringUnavailable");
   });
 
   it("starts as null (still checking), then resolves to the enabled state", async () => {
