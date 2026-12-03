@@ -27,6 +27,10 @@ secure store and the fallback file hold different values), so it cannot tell whi
 current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
 turn it on again";
 
+// Esqueleto do commit só de testes: o `verify_at` ainda não usa esta constante.
+#[allow(dead_code)]
+const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex";
+
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
 }
@@ -689,28 +693,42 @@ mod tests {
         // `describeSystemError` (systemErrors.ts) troca o texto inteiro por um
         // diagnóstico de keyring fora ou de permissão quando acha uma destas
         // palavras: nas Configurações o conflito apareceria como "o keyring não
-        // está disponível", que é falso. A lista copia o regex de lá.
-        let texto = APP_LOCK_CONFLICT_ERROR.to_lowercase();
-        let proibidas = [
-            "permission denied",
-            "os error 13",
-            "eacces",
-            "secretservice",
-            "secret service",
-            "org.freedesktop",
-            "kwallet",
-            "keyring",
-            "dbus",
-            "platform secure storage",
-            "nostorageaccess",
-        ];
-        let presentes: Vec<&str> = proibidas
-            .into_iter()
-            .filter(|palavra| texto.contains(palavra))
-            .collect();
-        assert!(presentes.is_empty(), "{presentes:?}");
+        // está disponível", que é falso.
+        assert_eq!(words_in(APP_LOCK_CONFLICT_ERROR), Vec::<&str>::new());
         // E o texto continua dizendo a saída: o reset mora no gate.
         assert!(APP_LOCK_CONFLICT_ERROR.contains("Forgot your password?"));
+    }
+
+    /// As palavras que `describeSystemError` (systemErrors.ts) troca por um
+    /// diagnóstico de keyring fora ou de permissão. A lista copia o regex de lá.
+    const DESCRIBE_SYSTEM_ERROR_WORDS: [&str; 11] = [
+        "permission denied",
+        "os error 13",
+        "eacces",
+        "secretservice",
+        "secret service",
+        "org.freedesktop",
+        "kwallet",
+        "keyring",
+        "dbus",
+        "platform secure storage",
+        "nostorageaccess",
+    ];
+
+    fn words_in(text: &str) -> Vec<&'static str> {
+        let text = text.to_lowercase();
+        DESCRIBE_SYSTEM_ERROR_WORDS
+            .into_iter()
+            .filter(|palavra| text.contains(palavra))
+            .collect()
+    }
+
+    #[test]
+    fn the_conflict_text_keeps_the_fragment_the_ui_matches() {
+        // A UI (AL15, TS) vai reconhecer o conflito, e só ele, por este trecho.
+        // Mudá-lo aqui, ou quebrá-lo entre as linhas com `\` da constante,
+        // quebra a tela em silêncio.
+        assert!(APP_LOCK_CONFLICT_ERROR.contains("stored in two places that disagree"));
     }
 
     #[test]
@@ -798,5 +816,77 @@ mod tests {
         // O delete real teria apagado a entrada do keyring; o teste força a leitura.
         force(&sb.service, KeyringRead::Absent);
         assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    // ── o que um valor ruim do keyring ou do arquivo não pode vazar (AL16) ──
+
+    #[test]
+    fn debug_of_an_enabled_lock_state_does_not_print_the_blob() {
+        // O `assert_eq!` dos testes e qualquer `{:?}` imprimiriam o blob inteiro.
+        let blob = "deadbeefcafe0123456789".to_string();
+        let casos = [
+            ("Enabled", format!("{:?}", LockState::Enabled(blob.clone()))),
+            (
+                "Ok(Enabled)",
+                format!("{:?}", Ok::<_, String>(LockState::Enabled(blob.clone()))),
+            ),
+        ];
+        let errados: Vec<String> = casos
+            .into_iter()
+            .filter(|(_, texto)| texto.contains("deadbeef") || !texto.contains("<redacted>"))
+            .map(|(nome, texto)| format!("{nome}: veio {texto}"))
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn debug_of_a_disabled_lock_state_is_its_name() {
+        assert_eq!(format!("{:?}", LockState::Disabled), "Disabled");
+    }
+
+    #[test]
+    fn a_stored_value_that_is_not_hex_is_refused_with_a_fixed_text() {
+        let good = blob_hex("hunter2");
+        // Premissa: o blob bom abre, então o caminho chega ao `hex::decode` e cada
+        // caso abaixo difere dele por um defeito só.
+        let (sb, blob, marker) = lock("not-hex-good", KeyringRead::Found(good.clone()));
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+
+        // Letras maiúsculas: o blob é hex minúsculo e o texto fixo não tem nenhuma.
+        let mut bad_in_the_middle = good.clone();
+        bad_in_the_middle.replace_range(10..11, "Q");
+        let mut bad_at_the_end = good.clone();
+        bad_at_the_end.replace_range(good.len() - 1.., "Z");
+        let odd_length = format!("{good}a");
+        let casos = [
+            ("caractere ruim no meio", bad_in_the_middle, Some('Q')),
+            ("caractere ruim no fim", bad_at_the_end, Some('Z')),
+            ("comprimento ímpar", odd_length, None),
+        ];
+        // Uma fixture nova por volta: nada herdado da anterior.
+        let errados: Vec<String> = casos
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (nome, valor, ruim))| {
+                let (sb, blob, marker) =
+                    lock(&format!("not-hex-{i}"), KeyringRead::Found(valor.clone()));
+                let got = verify_at(&sb.service, &blob, &marker, "hunter2");
+                let vazou = got
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| e.contains(&valor) || ruim.is_some_and(|c| e.contains(c)));
+                (got != Err(APP_LOCK_BLOB_NOT_HEX_ERROR.to_string()) || vazou)
+                    .then(|| format!("{nome}: veio {got:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn the_not_hex_text_avoids_the_words_describe_system_error_maps_to_other_causes() {
+        // Nas Configurações o erro do `disable` passa por `describeSystemError`.
+        assert_eq!(words_in(APP_LOCK_BLOB_NOT_HEX_ERROR), Vec::<&str>::new());
+        assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, KEYRING_UNAVAILABLE_ERROR);
+        assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, APP_LOCK_CONFLICT_ERROR);
     }
 }
