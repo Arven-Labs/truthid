@@ -21,9 +21,10 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// conter o trecho que `isKeyringUnavailableError` procura nem as palavras que o
 /// `describeSystemError` troca por um diagnóstico de keyring fora ou de permissão
 /// (testes `the_conflict_text_*`). Por isso não diz "keyring". O reset mora no
-/// gate, não nas Configurações: o texto manda reabrir o app antes. O TS (AL15)
-/// reconhece o conflito pelo trecho `stored in two places that disagree`: o teste
-/// `the_conflict_text_keeps_the_fragment_the_ui_matches` o prende.
+/// gate, não nas Configurações: o texto manda reabrir o app antes. O TS (AL15,
+/// PR #355) passa a reconhecer o conflito pelo trecho `stored in two places that
+/// disagree`; mudar o trecho exige mudar lá e o teste
+/// `the_conflict_text_keeps_the_fragment_the_ui_matches`.
 const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the \
 secure store and the fallback file hold different values), so it cannot tell which password is \
 current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
@@ -33,8 +34,10 @@ turn it on again";
 /// o erro do `hex::decode` cita o caractere ruim e a posição, e o valor vem do
 /// keyring ou do arquivo (AL16). Como o texto de `APP_LOCK_CONFLICT_ERROR`, não
 /// pode conter as palavras que o `describeSystemError` troca por outro
-/// diagnóstico (teste `the_not_hex_text_*`).
-const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex";
+/// diagnóstico (teste `the_not_hex_text_*`). Diz também a saída (o reset no gate,
+/// como o conflito), porque nas Configurações o `disable` mostra este texto.
+const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex; close and \
+reopen the app and use \"Forgot your password?\" to remove the app lock, then turn it on again";
 
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
@@ -66,11 +69,14 @@ enum LockState {
 }
 
 /// `Debug` manual: o derivado imprimiria o blob inteiro (só o `assert_eq!` dos
-/// testes o usa hoje, mas qualquer `{:?}` novo o vazaria).
+/// testes o usa hoje, mas qualquer `{:?}` novo o vazaria). Imprime o comprimento
+/// para que um `assert_eq!` entre blobs diferentes não mostre os dois lados
+/// iguais; o blob cifrado tem estrutura de tamanho fixo, então a contagem não
+/// vaza conteúdo.
 impl std::fmt::Debug for LockState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LockState::Enabled(_) => f.write_str("Enabled(<redacted>)"),
+            LockState::Enabled(hex) => write!(f, "Enabled(<redacted, {} chars>)", hex.len()),
             LockState::Disabled => f.write_str("Disabled"),
         }
     }
@@ -742,9 +748,9 @@ mod tests {
 
     #[test]
     fn the_conflict_text_keeps_the_fragment_the_ui_matches() {
-        // A UI (AL15, TS) vai reconhecer o conflito, e só ele, por este trecho.
-        // Mudá-lo aqui, ou quebrá-lo entre as linhas com `\` da constante,
-        // quebra a tela em silêncio.
+        // O TS (AL15, PR #355) passa a reconhecer o conflito, e só ele, por este
+        // trecho; mudar o trecho exige mudar lá e este teste. Quebrá-lo entre as
+        // linhas com `\` da constante também o quebra, em silêncio.
         assert!(APP_LOCK_CONFLICT_ERROR.contains("stored in two places that disagree"));
     }
 
