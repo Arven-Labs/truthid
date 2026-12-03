@@ -58,8 +58,9 @@ export function AppLockGate({
   }
 
   // Releitura do estado do bloqueio (`onRetry`): pode abrir o prompt do keyring
-  // e não tem teto, então roda sob `retrying` (que trava "Tentar de novo" e os
-  // botões do reset), nunca sob `resetting`.
+  // e não tem teto, então roda sob `retrying` (que trava só "Tentar de novo"),
+  // nunca sob `resetting`. O reset, a única saída de quem não tem keyring, nunca
+  // fica desabilitado por `retrying`: só por `resetting`.
   async function reread() {
     setRetrying(true);
     try {
@@ -171,7 +172,7 @@ export function AppLockGate({
         {resetError && <p className="error-text">{t("appLockGate.resetFailed")}</p>}
 
         {!confirmingReset && (
-          <button type="button" onClick={() => setConfirmingReset(true)} disabled={retrying}>
+          <button type="button" onClick={() => setConfirmingReset(true)}>
             {t("appLockGate.forgotPassword")}
           </button>
         )}
@@ -180,7 +181,7 @@ export function AppLockGate({
           <div className="card" style={{ marginTop: "1rem" }}>
             <p className="muted">{t("appLockGate.resetExplanation")}</p>
             <div className="actions-row">
-              <button type="button" onClick={handleReset} disabled={resetting || retrying}>
+              <button type="button" onClick={handleReset} disabled={resetting}>
                 {resetting ? t("appLockGate.resetting") : t("appLockGate.confirmResetButton")}
               </button>
               <button type="button" onClick={() => setConfirmingReset(false)} disabled={resetting}>
