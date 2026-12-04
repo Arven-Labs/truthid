@@ -181,7 +181,7 @@ export function AppLockGate({
           <div className="card" style={{ marginTop: "1rem" }}>
             <p className="muted">{t("appLockGate.resetExplanation")}</p>
             <div className="actions-row">
-              <button type="button" onClick={handleReset} disabled={resetting}>
+              <button type="button" onClick={handleReset} disabled={resetting || retrying}>
                 {resetting ? t("appLockGate.resetting") : t("appLockGate.confirmResetButton")}
               </button>
               <button type="button" onClick={() => setConfirmingReset(false)} disabled={resetting}>
