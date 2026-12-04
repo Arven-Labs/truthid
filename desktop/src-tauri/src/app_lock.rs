@@ -36,8 +36,7 @@ turn it on again";
 /// pode conter as palavras que o `describeSystemError` troca por outro
 /// diagnóstico (teste `the_not_hex_text_*`). Diz também a saída (o reset no gate,
 /// como o conflito), porque nas Configurações o `disable` mostra este texto.
-const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex; close and \
-reopen the app and use \"Forgot your password?\" to remove the app lock, then turn it on again";
+const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex";
 
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
