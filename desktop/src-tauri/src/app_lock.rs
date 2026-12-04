@@ -76,7 +76,9 @@ enum LockState {
 impl std::fmt::Debug for LockState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LockState::Enabled(hex) => write!(f, "Enabled(<redacted, {} chars>)", hex.len()),
+            LockState::Enabled(hex) => {
+                write!(f, "Enabled({hex} <redacted, {} chars>)", hex.len())
+            }
             LockState::Disabled => f.write_str("Disabled"),
         }
     }
