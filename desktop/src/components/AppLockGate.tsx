@@ -92,7 +92,7 @@ export function AppLockGate({
       setResetting(false);
       setConfirmingReset(false);
     }
-    if (rejected) {
+    if (!rejected) {
       // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
       // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Já
       // com o reset liberado, para a releitura demorada não prender o botão. Uma
