@@ -9,6 +9,7 @@ import { BitwardenImport } from "./BitwardenImport";
 import { GuardianManagement } from "./GuardianManagement";
 import { SecretStorageWarning } from "./SecretStorageWarning";
 import { describeSystemError } from "../utils/systemErrors";
+import { isAppLockConflictError } from "../utils/deviceKeyError";
 import type { CheckState } from "../hooks/useUpdateCheck";
 
 type LockPhase = "idle" | "enabling" | "disabling";
@@ -19,6 +20,9 @@ type LockCheck =
   | { kind: "loading" }
   | { kind: "on" }
   | { kind: "off" }
+  // Keyring e arquivo guardam blobs diferentes (AL15): texto próprio no lugar do
+  // erro cru. O reset mora no gate, ao reabrir o app.
+  | { kind: "conflict" }
   | { kind: "failed"; reason: string };
 
 // Tela de Configurações (⚙) — reúne o que antes estava espalhado (idioma no
@@ -61,7 +65,13 @@ export function Settings({
   const checkLock = useCallback(() => {
     invoke<boolean>("app_lock_is_enabled")
       .then((enabled) => setLockCheck({ kind: enabled ? "on" : "off" }))
-      .catch((e) => setLockCheck({ kind: "failed", reason: describeSystemError(String(e)) }));
+      .catch((e) =>
+        setLockCheck(
+          isAppLockConflictError(String(e))
+            ? { kind: "conflict" }
+            : { kind: "failed", reason: describeSystemError(String(e)) },
+        ),
+      );
   }, []);
 
   useEffect(() => {
@@ -161,12 +171,16 @@ export function Settings({
 
         {lockCheck.kind === "loading" && <p className="muted">{t("settings.appLock.loading")}</p>}
 
-        {lockCheck.kind === "failed" && (
+        {(lockCheck.kind === "failed" || lockCheck.kind === "conflict") && (
           // Não sei se está ligado: nenhum botão de ativar/desativar (a tela
           // ofereceria uma ação sem saber qual), só reconferir. O reset mora no
           // gate; aqui o app já foi aberto.
           <>
-            <p className="error-text">{t("settings.appLock.checkFailed", { reason: lockCheck.reason })}</p>
+            <p className="error-text">
+              {lockCheck.kind === "conflict"
+                ? t("settings.appLock.conflict")
+                : t("settings.appLock.checkFailed", { reason: lockCheck.reason })}
+            </p>
             <button
               onClick={() => {
                 setLockCheck({ kind: "loading" });

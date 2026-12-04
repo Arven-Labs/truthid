@@ -21,6 +21,7 @@ export function AppLockGate({
 }) {
   const { t } = useTranslation();
   const keyringDown = lockError === "keyringUnavailable";
+  const conflict = lockError === "conflict";
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(false);
   const [errorKind, setErrorKind] = useState<"none" | "wrongPassword" | "unexpectedError">("none");
@@ -30,12 +31,15 @@ export function AppLockGate({
   const [retrying, setRetrying] = useState(false);
   // O reset removeu arquivo e marcador, mas o keyring não confirmou o delete.
   const [resetNotConfirmed, setResetNotConfirmed] = useState(false);
+  // O `onReset` rejeitou (AL6): o aviso some quando a próxima tentativa começa.
+  const [resetError, setResetError] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!password || checking) return;
     setChecking(true);
     setErrorKind("none");
+    setResetError(false);
     try {
       const correct = await onUnlock(password);
       if (!correct) {
@@ -53,7 +57,11 @@ export function AppLockGate({
     }
   }
 
-  async function handleRetry() {
+  // Releitura do estado do bloqueio (`onRetry`): pode abrir o prompt do keyring
+  // e não tem teto, então roda sob `retrying` (que trava só "Tentar de novo"),
+  // nunca sob `resetting`. O reset, a única saída de quem não tem keyring, nunca
+  // fica desabilitado por `retrying`: só por `resetting`.
+  async function reread() {
     setRetrying(true);
     try {
       await onRetry?.();
@@ -62,13 +70,38 @@ export function AppLockGate({
     }
   }
 
+  async function handleRetry() {
+    setResetError(false);
+    setErrorKind("none");
+    await reread();
+  }
+
   async function handleReset() {
     setResetting(true);
+    setResetError(false);
+    setErrorKind("none");
+    let rejected = false;
     try {
       if ((await onReset()) === true) setResetNotConfirmed(true);
+    } catch {
+      // `app_lock_reset` rejeitou (AL6): nada foi confirmado, o gate continua
+      // e o aviso fica até a próxima tentativa começar.
+      setResetError(true);
+      rejected = true;
     } finally {
       setResetting(false);
       setConfirmingReset(false);
+    }
+    if (rejected) {
+      // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
+      // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Já
+      // com o reset liberado, para a releitura demorada não prender o botão. Uma
+      // falha dela não vira rejeição não tratada: o aviso já está na tela.
+      try {
+        await reread();
+      } catch {
+        // ignorado de propósito
+      }
     }
   }
 
@@ -94,7 +127,12 @@ export function AppLockGate({
     <div className="modal-overlay">
       <form className="modal-box" onSubmit={handleSubmit}>
         <h2 className="modal-title">{t("appLockGate.title")}</h2>
-        {keyringDown ? (
+        {conflict ? (
+          // Keyring e arquivo guardam blobs diferentes (AL15): nenhuma senha
+          // resolve, então sem formulário nem "Tentar de novo". A única saída é
+          // o "Esqueceu sua senha?" abaixo, que remove o bloqueio.
+          <p className="error-text">{t("appLockGate.conflict")}</p>
+        ) : keyringDown ? (
           // Sem o keyring não há como conferir a senha: só o aviso, "Tentar de
           // novo" e a saída do "Esqueceu sua senha?" abaixo (quem não tem
           // Secret Service só sai por ela).
@@ -130,6 +168,8 @@ export function AppLockGate({
             </div>
           </>
         )}
+
+        {resetError && <p className="error-text">{t("appLockGate.resetFailed")}</p>}
 
         {!confirmingReset && (
           <button type="button" onClick={() => setConfirmingReset(true)}>

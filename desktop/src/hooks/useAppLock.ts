@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { isAppLockConflictError, isKeyringUnavailableError } from "../utils/deviceKeyError";
 
 // Bloqueio opcional do app por senha própria do TruthID — espelha
 // `useLocalWalletBackupGate.ts`. `isLocked` começa `null` (ainda checando)
@@ -12,7 +12,17 @@ import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 // Falha fechado (P117, item 5): se `app_lock_is_enabled` não consegue dizer
 // (keyring fora com o bloqueio ligado, arquivo ilegível), o app continua
 // trancado e `lockError` diz por quê. "Desligado" só vem de um `Ok(false)`.
-export type AppLockError = "keyringUnavailable" | "unexpected";
+export type AppLockError = "keyringUnavailable" | "conflict" | "unexpected";
+
+// Cada erro tem texto fixo no Rust. O do conflito (AL15) não contém o trecho de
+// "keyring fora" (teste `the_conflict_text_is_not_the_keyring_unavailable_text_
+// the_ui_matches`, app_lock.rs), então a ordem aqui não troca um pelo outro; o
+// resto cai em "unexpected".
+function lockErrorOf(message: string): AppLockError {
+  if (isAppLockConflictError(message)) return "conflict";
+  if (isKeyringUnavailableError(message)) return "keyringUnavailable";
+  return "unexpected";
+}
 
 export function useAppLock() {
   const [isLocked, setIsLocked] = useState<boolean | null>(null);
@@ -33,7 +43,7 @@ export function useAppLock() {
         setLockError(null);
       } catch (e) {
         setIsLocked(true);
-        setLockError(isKeyringUnavailableError(String(e)) ? "keyringUnavailable" : "unexpected");
+        setLockError(lockErrorOf(String(e)));
       }
     })().finally(() => {
       inFlight.current = null;
@@ -49,9 +59,17 @@ export function useAppLock() {
   const retry = check;
 
   const unlock = useCallback(async (password: string) => {
-    const correct = await invoke<boolean>("app_lock_verify", { password });
-    if (correct) setIsLocked(false);
-    return correct;
+    try {
+      const correct = await invoke<boolean>("app_lock_verify", { password });
+      if (correct) setIsLocked(false);
+      return correct;
+    } catch (e) {
+      // O conflito (AL15) pode só aparecer aqui, ao verificar a senha: troca o
+      // `lockError` para o gate sair do formulário. Outros erros não mexem nele;
+      // todos continuam subindo para o gate.
+      if (isAppLockConflictError(String(e))) setLockError("conflict");
+      throw e;
+    }
   }, []);
 
   // Único jeito de sair do AppLockGate sem a senha — pra quem esqueceu a

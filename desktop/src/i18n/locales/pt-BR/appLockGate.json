@@ -13,5 +13,7 @@
   "resetting": "Removendo…",
   "cancel": "Cancelar",
   "resetKeyringUnconfirmed": "O bloqueio do app foi removido deste dispositivo, mas o keyring do sistema não confirmou. Se o keyring guardou uma cópia, o bloqueio pode voltar na próxima vez que você abrir o app: desbloqueie o keyring antes de abri-lo e, se o bloqueio aparecer, use \"Esqueceu sua senha?\" de novo. Se este sistema não tem keyring, não há mais nada a fazer.",
-  "continue": "Continuar"
+  "continue": "Continuar",
+  "conflict": "O TruthID não sabe qual senha vale porque o bloqueio do app está guardado em dois lugares que discordam, e nenhuma senha resolve isso. Use \"Esqueceu sua senha?\" abaixo para remover o bloqueio; depois dá para ligá-lo de novo nas Configurações.",
+  "resetFailed": "Não foi possível remover o bloqueio do app. Tente de novo."
 }

@@ -32,7 +32,8 @@
     "cancel": "Cancel",
     "saving": "Saving...",
     "checkFailed": "Couldn't check the app lock: {{reason}}",
-    "retry": "Try again"
+    "retry": "Try again",
+    "conflict": "The app lock is in conflict: it is stored in two places that disagree, so TruthID can't tell which password is current. Close and reopen TruthID and use \"Forgot your password?\" on the lock screen to remove the app lock, then turn it on again here."
   },
   "backup": {
     "title": "Backup"
