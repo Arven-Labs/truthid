@@ -21,7 +21,7 @@ export function isKeyringUnavailableError(message: string): boolean {
 // o arquivo guardam blobs do bloqueio diferentes (AL12). Nenhuma senha resolve:
 // o gate (AL15) mostra só a explicação e a saída "Esqueceu sua senha?". O texto
 // é fixo e não contém o trecho de `KEYRING_UNAVAILABLE`.
-const APP_LOCK_CONFLICT = /stored in two places that disagree/;
+const APP_LOCK_CONFLICT = /stored in two places that agree/;
 
 export function isAppLockConflictError(message: string): boolean {
   return APP_LOCK_CONFLICT.test(message);
