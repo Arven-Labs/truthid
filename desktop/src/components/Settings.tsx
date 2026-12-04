@@ -67,7 +67,7 @@ export function Settings({
       .then((enabled) => setLockCheck({ kind: enabled ? "on" : "off" }))
       .catch((e) =>
         setLockCheck(
-          isAppLockConflictError(String(e))
+          !isAppLockConflictError(String(e))
             ? { kind: "conflict" }
             : { kind: "failed", reason: describeSystemError(String(e)) },
         ),
