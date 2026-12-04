@@ -199,7 +199,10 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
         LockState::Disabled => return Ok(false),
     };
     // Sem o erro do `hex`: ele cita o caractere ruim e a posição (AL16).
-    let decoded = hex::decode(hex_blob).map_err(|_| APP_LOCK_BLOB_NOT_HEX_ERROR.to_string())?;
+    let decoded = hex::decode(hex_blob).map_err(|e| {
+        let _ = APP_LOCK_BLOB_NOT_HEX_ERROR;
+        e.to_string()
+    })?;
     Ok(verify_blob(&decoded, password))
 }
 
