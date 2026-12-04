@@ -21,11 +21,23 @@ const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 /// conter o trecho que `isKeyringUnavailableError` procura nem as palavras que o
 /// `describeSystemError` troca por um diagnóstico de keyring fora ou de permissão
 /// (testes `the_conflict_text_*`). Por isso não diz "keyring". O reset mora no
-/// gate, não nas Configurações: o texto manda reabrir o app antes.
+/// gate, não nas Configurações: o texto manda reabrir o app antes. O TS (AL15,
+/// PR #355) passa a reconhecer o conflito pelo trecho `stored in two places that
+/// disagree`; mudar o trecho exige mudar lá e o teste
+/// `the_conflict_text_keeps_the_fragment_the_ui_matches`.
 const APP_LOCK_CONFLICT_ERROR: &str = "the app lock is stored in two places that disagree (the \
 secure store and the fallback file hold different values), so it cannot tell which password is \
 current. Close and reopen the app and use \"Forgot your password?\" to remove the app lock, then \
 turn it on again";
+
+/// Erro de `verify_at` quando o valor guardado não é hex. Texto fixo, sem o valor:
+/// o erro do `hex::decode` cita o caractere ruim e a posição, e o valor vem do
+/// keyring ou do arquivo (AL16). Como o texto de `APP_LOCK_CONFLICT_ERROR`, não
+/// pode conter as palavras que o `describeSystemError` troca por outro
+/// diagnóstico (teste `the_not_hex_text_*`). Diz também a saída (o reset no gate,
+/// como o conflito), porque nas Configurações o `disable` mostra este texto.
+const APP_LOCK_BLOB_NOT_HEX_ERROR: &str = "the stored app lock value is not valid hex; close and \
+reopen the app and use \"Forgot your password?\" to remove the app lock, then turn it on again";
 
 fn app_lock_blob_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("app_lock.enc")
@@ -49,11 +61,25 @@ fn verify_blob(blob: &[u8], password: &str) -> bool {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(PartialEq)]
 enum LockState {
     /// Há um blob cifrado (hex).
     Enabled(String),
     Disabled,
+}
+
+/// `Debug` manual: o derivado imprimiria o blob inteiro (só o `assert_eq!` dos
+/// testes o usa hoje, mas qualquer `{:?}` novo o vazaria). Imprime o comprimento
+/// para que um `assert_eq!` entre blobs diferentes não mostre os dois lados
+/// iguais; o blob cifrado tem estrutura de tamanho fixo, então a contagem não
+/// vaza conteúdo.
+impl std::fmt::Debug for LockState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LockState::Enabled(hex) => write!(f, "Enabled(<redacted, {} chars>)", hex.len()),
+            LockState::Disabled => f.write_str("Disabled"),
+        }
+    }
 }
 
 /// Decide o estado do bloqueio (P117, item 5). Função pura.
@@ -172,7 +198,8 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
         LockState::Enabled(h) => h,
         LockState::Disabled => return Ok(false),
     };
-    let decoded = hex::decode(hex_blob).map_err(|e| e.to_string())?;
+    // Sem o erro do `hex`: ele cita o caractere ruim e a posição (AL16).
+    let decoded = hex::decode(hex_blob).map_err(|_| APP_LOCK_BLOB_NOT_HEX_ERROR.to_string())?;
     Ok(verify_blob(&decoded, password))
 }
 
@@ -689,28 +716,42 @@ mod tests {
         // `describeSystemError` (systemErrors.ts) troca o texto inteiro por um
         // diagnóstico de keyring fora ou de permissão quando acha uma destas
         // palavras: nas Configurações o conflito apareceria como "o keyring não
-        // está disponível", que é falso. A lista copia o regex de lá.
-        let texto = APP_LOCK_CONFLICT_ERROR.to_lowercase();
-        let proibidas = [
-            "permission denied",
-            "os error 13",
-            "eacces",
-            "secretservice",
-            "secret service",
-            "org.freedesktop",
-            "kwallet",
-            "keyring",
-            "dbus",
-            "platform secure storage",
-            "nostorageaccess",
-        ];
-        let presentes: Vec<&str> = proibidas
-            .into_iter()
-            .filter(|palavra| texto.contains(palavra))
-            .collect();
-        assert!(presentes.is_empty(), "{presentes:?}");
+        // está disponível", que é falso.
+        assert_eq!(words_in(APP_LOCK_CONFLICT_ERROR), Vec::<&str>::new());
         // E o texto continua dizendo a saída: o reset mora no gate.
         assert!(APP_LOCK_CONFLICT_ERROR.contains("Forgot your password?"));
+    }
+
+    /// As palavras que `describeSystemError` (systemErrors.ts) troca por um
+    /// diagnóstico de keyring fora ou de permissão. A lista copia o regex de lá.
+    const DESCRIBE_SYSTEM_ERROR_WORDS: [&str; 11] = [
+        "permission denied",
+        "os error 13",
+        "eacces",
+        "secretservice",
+        "secret service",
+        "org.freedesktop",
+        "kwallet",
+        "keyring",
+        "dbus",
+        "platform secure storage",
+        "nostorageaccess",
+    ];
+
+    fn words_in(text: &str) -> Vec<&'static str> {
+        let text = text.to_lowercase();
+        DESCRIBE_SYSTEM_ERROR_WORDS
+            .into_iter()
+            .filter(|palavra| text.contains(palavra))
+            .collect()
+    }
+
+    #[test]
+    fn the_conflict_text_keeps_the_fragment_the_ui_matches() {
+        // O TS (AL15, PR #355) passa a reconhecer o conflito, e só ele, por este
+        // trecho; mudar o trecho exige mudar lá e este teste. Quebrá-lo entre as
+        // linhas com `\` da constante também o quebra, em silêncio.
+        assert!(APP_LOCK_CONFLICT_ERROR.contains("stored in two places that disagree"));
     }
 
     #[test]
@@ -798,5 +839,124 @@ mod tests {
         // O delete real teria apagado a entrada do keyring; o teste força a leitura.
         force(&sb.service, KeyringRead::Absent);
         assert_eq!(is_enabled_at(&sb.service, &blob, &marker), Ok(false));
+    }
+
+    // ── o que um valor ruim do keyring ou do arquivo não pode vazar (AL16) ──
+
+    #[test]
+    fn debug_of_an_enabled_lock_state_does_not_print_the_blob() {
+        // O `assert_eq!` dos testes e qualquer `{:?}` imprimiriam o blob inteiro.
+        let blob = "deadbeefcafe0123456789".to_string();
+        let casos = [
+            ("Enabled", format!("{:?}", LockState::Enabled(blob.clone()))),
+            (
+                "Ok(Enabled)",
+                format!("{:?}", Ok::<_, String>(LockState::Enabled(blob.clone()))),
+            ),
+        ];
+        let errados: Vec<String> = casos
+            .into_iter()
+            .filter(|(_, texto)| texto.contains("deadbeef") || !texto.contains("redacted"))
+            .map(|(nome, texto)| format!("{nome}: veio {texto}"))
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn debug_of_an_enabled_lock_state_tells_blobs_of_different_lengths_apart() {
+        // Com um texto fixo, o `assert_eq!` entre dois blobs diferentes imprimiria
+        // os dois lados iguais. O comprimento não vaza conteúdo: o blob cifrado
+        // tem estrutura de tamanho fixo (salt + nonce + marcador + tag).
+        let mut textos: Vec<String> = Vec::new();
+        let mut errados: Vec<String> = Vec::new();
+        for (blob, n) in [("deadbeef", 8), ("cafe0123456789abcdef", 20)] {
+            let texto = format!("{:?}", LockState::Enabled(blob.to_string()));
+            if texto != format!("Enabled(<redacted, {n} chars>)") || texto.contains(blob) {
+                errados.push(format!("blob de {n} chars: veio {texto}"));
+            }
+            textos.push(texto);
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_ne!(textos[0], textos[1]);
+    }
+
+    #[test]
+    fn debug_of_a_disabled_lock_state_is_its_name() {
+        assert_eq!(format!("{:?}", LockState::Disabled), "Disabled");
+    }
+
+    #[test]
+    fn a_stored_value_that_is_not_hex_is_refused_with_a_fixed_text() {
+        let good = blob_hex("hunter2");
+        // Premissa: o blob bom abre, então o caminho chega ao `hex::decode` e cada
+        // caso abaixo difere dele por um defeito só.
+        let (sb, blob, marker) = lock("not-hex-good", KeyringRead::Found(good.clone()));
+        assert_eq!(verify_at(&sb.service, &blob, &marker, "hunter2"), Ok(true));
+
+        // Letras maiúsculas: o blob é hex minúsculo e o texto fixo não tem nenhuma.
+        let mut bad_in_the_middle = good.clone();
+        bad_in_the_middle.replace_range(10..11, "Q");
+        let mut bad_at_the_end = good.clone();
+        bad_at_the_end.replace_range(good.len() - 1.., "Z");
+        let odd_length = format!("{good}a");
+        let casos = [
+            ("caractere ruim no meio", bad_in_the_middle, Some('Q')),
+            ("caractere ruim no fim", bad_at_the_end, Some('Z')),
+            ("comprimento ímpar", odd_length, None),
+        ];
+        // Uma fixture nova por volta: nada herdado da anterior.
+        let errados: Vec<String> = casos
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (nome, valor, ruim))| {
+                let (sb, blob, marker) =
+                    lock(&format!("not-hex-{i}"), KeyringRead::Found(valor.clone()));
+                let got = verify_at(&sb.service, &blob, &marker, "hunter2");
+                let vazou = got
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| e.contains(&valor) || ruim.is_some_and(|c| e.contains(c)));
+                (got != Err(APP_LOCK_BLOB_NOT_HEX_ERROR.to_string()) || vazou)
+                    .then(|| format!("{nome}: veio {got:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn the_not_hex_text_avoids_the_words_describe_system_error_maps_to_other_causes() {
+        // Nas Configurações o erro do `disable` passa por `describeSystemError`.
+        assert_eq!(words_in(APP_LOCK_BLOB_NOT_HEX_ERROR), Vec::<&str>::new());
+        assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, KEYRING_UNAVAILABLE_ERROR);
+        assert_ne!(APP_LOCK_BLOB_NOT_HEX_ERROR, APP_LOCK_CONFLICT_ERROR);
+    }
+
+    #[test]
+    fn the_not_hex_text_says_the_way_out_with_the_real_gate_label() {
+        // Quem vê este erro nas Configurações (`disable`) precisa de uma saída: o
+        // reset mora no gate. O rótulo é lido do locale en, não escrito de cabeça.
+        let locale: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/i18n/locales/en/appLockGate.json"))
+                .unwrap();
+        let label = locale["forgotPassword"].as_str().unwrap();
+        assert_eq!(label, "Forgot your password?");
+        assert!(
+            APP_LOCK_BLOB_NOT_HEX_ERROR.contains(label),
+            "{APP_LOCK_BLOB_NOT_HEX_ERROR}"
+        );
+    }
+
+    #[test]
+    fn the_not_hex_text_is_not_matched_as_the_conflict_or_the_keyring_down() {
+        // A UI reconhece o conflito (AL15) e o keyring fora por trechos; o texto de
+        // hex ruim, com a mesma saída do conflito, não pode casar nenhum.
+        let errados: Vec<&str> = [
+            "stored in two places that disagree",
+            "keyring unavailable and no fallback file found",
+        ]
+        .into_iter()
+        .filter(|trecho| APP_LOCK_BLOB_NOT_HEX_ERROR.contains(trecho))
+        .collect();
+        assert!(errados.is_empty(), "{errados:?}");
     }
 }
