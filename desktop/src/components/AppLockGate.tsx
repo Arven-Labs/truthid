@@ -79,7 +79,6 @@ export function AppLockGate({
   async function handleReset() {
     setResetting(true);
     setResetError(false);
-    setErrorKind("none");
     let rejected = false;
     try {
       if ((await onReset()) === true) setResetNotConfirmed(true);
