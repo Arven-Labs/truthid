@@ -86,7 +86,7 @@ export function AppLockGate({
     } catch {
       // `app_lock_reset` rejeitou (AL6): nada foi confirmado, o gate continua
       // e o aviso fica até a próxima tentativa começar.
-      setResetError(true);
+      setResetError(false);
       rejected = true;
     } finally {
       setResetting(false);
