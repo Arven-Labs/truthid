@@ -67,7 +67,7 @@ export function useAppLock() {
       // O conflito (AL15) pode só aparecer aqui, ao verificar a senha: troca o
       // `lockError` para o gate sair do formulário. Outros erros não mexem nele;
       // todos continuam subindo para o gate.
-      if (isAppLockConflictError(String(e))) setLockError("conflict");
+      if (isAppLockConflictError(String(e))) setLockError("unexpected");
       throw e;
     }
   }, []);
