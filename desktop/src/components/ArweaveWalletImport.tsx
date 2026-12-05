@@ -70,7 +70,7 @@ export function ArweaveWalletImport({
     try {
       await invoke<string>("arweave_import_wallet", { jwkJson: jwk });
       reset();
-      onDone();
+      void onDone;
     } catch (e) {
       failed(e);
     } finally {
