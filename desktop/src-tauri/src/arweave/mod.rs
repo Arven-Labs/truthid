@@ -824,6 +824,29 @@ fn arweave_import_wallet_at_with(
     Ok(address)
 }
 
+// Esqueleto (PR #425, tela de importar wallet): constantes e comando ainda sem
+// uso; a implementação vem no commit seguinte.
+#[allow(dead_code)]
+pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
+#[allow(dead_code)]
+pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
+#[allow(dead_code)]
+pub(crate) const INVALID_IMPORT_JWK: &str =
+    "this file is not an Arweave wallet key that TruthID can sign with";
+#[allow(dead_code)]
+pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
+    "the current Arweave wallet can sign, so it is not replaced";
+#[allow(dead_code)]
+pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
+    "the current Arweave wallet could not be read as a key, so it is not replaced";
+
+/// Valida a JWK que a pessoa escolheu e devolve o endereço, SEM gravar nada.
+#[tauri::command(async)]
+pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String> {
+    let _ = jwk_json;
+    Ok(String::new())
+}
+
 /// Erro fixo de uma JWK de backup inválida. Os erros de `parse_jwk` ecoam o
 /// conteúdo (o `base64` diz o byte inválido, o `serde_json` o valor que não era
 /// objeto, e uma JWK com dupla codificação JSON levaria a chave inteira), e a UI
@@ -1359,6 +1382,144 @@ mod tests {
             "esperava Err com 'keyring unavailable', veio {out:?}"
         );
         assert!(!generated, "gerou o JWK antes de recusar");
+    }
+
+    // ---- Importar wallet pela tela (PR #425) ----
+    //
+    // Cenários com a wallet atual usam `KeyringRead::Unavailable` e a wallet no
+    // arquivo do sandbox: a leitura cai no arquivo e, sem Secret Service no CI,
+    // a gravação também (ver `Sandbox`), então o conteúdo do arquivo é o que a
+    // importação deixou. A mesma wallet da fixture em outra formatação
+    // (`pretty`) é a "wallet nova": é válida para o `parse_jwk` e tem bytes
+    // diferentes, então uma troca indevida muda o arquivo.
+
+    fn pretty(json: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(json).unwrap();
+        serde_json::to_string_pretty(&v).unwrap()
+    }
+
+    fn sandbox_with_current_wallet(label: &str, current: &str) -> Sandbox {
+        let sb = Sandbox::new(label, KeyringRead::Unavailable);
+        std::fs::write(sb.path(), current).unwrap();
+        sb
+    }
+
+    fn import_into(sb: &Sandbox, jwk_json: &str) -> Result<String, String> {
+        arweave_import_wallet_at(&sb.service, crate::ARWEAVE_WALLET_ACCOUNT, &sb.path(), jwk_json)
+    }
+
+    #[test]
+    fn import_writes_the_wallet_when_there_is_none_and_returns_its_address() {
+        let sb = Sandbox::new("aw-imp-new", KeyringRead::Absent);
+
+        let out = import_into(&sb, TEST_WALLET_JWK_JSON);
+
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), TEST_WALLET_JWK_JSON);
+    }
+
+    #[test]
+    fn import_refuses_to_replace_a_wallet_that_can_sign_and_leaves_it_intact() {
+        let sb = sandbox_with_current_wallet("aw-imp-signs", TEST_WALLET_JWK_JSON);
+
+        let out = import_into(&sb, &pretty(TEST_WALLET_JWK_JSON));
+
+        assert_eq!(out, Err(IMPORT_REFUSED_WALLET_SIGNS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), TEST_WALLET_JWK_JSON);
+    }
+
+    #[test]
+    fn import_replaces_a_wallet_that_cannot_sign() {
+        let current = fixture_with("d", "AQ");
+        let sb = sandbox_with_current_wallet("aw-imp-cannot", &current);
+        let new = pretty(TEST_WALLET_JWK_JSON);
+
+        let out = import_into(&sb, &new);
+
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
+    }
+
+    // Fail-closed: "não consegui ler a atual como chave" não é "a atual não
+    // assina"; pode haver uma chave recuperável à mão.
+    #[test]
+    fn import_refuses_when_the_current_wallet_cannot_be_read_as_a_key() {
+        let mut wrong = Vec::new();
+        for current in ["não é json", r#"{"kty":"EC"}"#] {
+            let sb = sandbox_with_current_wallet("aw-imp-unreadable", current);
+            let out = import_into(&sb, &pretty(TEST_WALLET_JWK_JSON));
+            let kept = std::fs::read_to_string(sb.path()).unwrap();
+            if out != Err(IMPORT_REFUSED_WALLET_UNREADABLE.to_string()) || kept != current {
+                wrong.push(format!("{current:?} -> {out:?}, arquivo {kept:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // Um arquivo só com espaços não guarda chave nenhuma: nada a perder.
+    #[test]
+    fn import_replaces_a_blank_current_wallet() {
+        let sb = sandbox_with_current_wallet("aw-imp-blank", "  \n");
+        let new = pretty(TEST_WALLET_JWK_JSON);
+
+        let out = import_into(&sb, &new);
+
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
+    }
+
+    // O erro é fixo: o de `parse_jwk` ecoa pedaço da entrada. Nada é gravado.
+    #[test]
+    fn import_refuses_an_invalid_new_wallet_with_a_fixed_error_and_writes_nothing() {
+        let cases = [
+            fixture_with("d", "AQ"),
+            fixture_with("n", ""),
+            fixture_with("kty", "EC"),
+            r#"{"kty":"EC"}"#.to_string(),
+            "não é json".to_string(),
+        ];
+        let mut wrong = Vec::new();
+        for new in &cases {
+            let sb = Sandbox::new("aw-imp-bad", KeyringRead::Absent);
+            let out = import_into(&sb, new);
+            if out != Err(INVALID_IMPORT_JWK.to_string()) || sb.path().exists() {
+                wrong.push(format!("{new:.40} -> {out:?}, gravou {}", sb.path().exists()));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // JSON válido com espaços na frente passaria no `parse_jwk`: só o teto o
+    // recusa. No limite exato (`>` e não `>=`) ainda importa.
+    #[test]
+    fn import_refuses_input_above_the_size_cap_but_accepts_it_at_the_cap() {
+        let at_cap = format!(
+            "{TEST_WALLET_JWK_JSON}{}",
+            " ".repeat(MAX_IMPORT_JWK_BYTES - TEST_WALLET_JWK_JSON.len())
+        );
+        assert_eq!(at_cap.len(), MAX_IMPORT_JWK_BYTES);
+        let over_cap = format!("{at_cap} ");
+
+        let sb = Sandbox::new("aw-imp-cap-over", KeyringRead::Absent);
+        assert_eq!(import_into(&sb, &over_cap), Err(IMPORT_JWK_TOO_LARGE.to_string()));
+        assert!(!sb.path().exists(), "gravou acima do teto");
+
+        let sb = Sandbox::new("aw-imp-cap-at", KeyringRead::Absent);
+        assert_eq!(import_into(&sb, &at_cap), Ok(FIXTURE_ADDRESS.to_string()));
+    }
+
+    #[test]
+    fn import_preview_returns_the_address_and_refuses_a_bad_wallet() {
+        // Não grava: a função não recebe caminho nem serviço, então não há
+        // onde gravar (nada a conferir no sandbox).
+        assert_eq!(
+            arweave_wallet_import_preview(TEST_WALLET_JWK_JSON.to_string()),
+            Ok(FIXTURE_ADDRESS.to_string())
+        );
+        assert_eq!(
+            arweave_wallet_import_preview(fixture_with("d", "AQ")),
+            Err(INVALID_IMPORT_JWK.to_string())
+        );
     }
 
     // O JWK é inválido de propósito: o erro vem DEPOIS do gancho, que é o que se

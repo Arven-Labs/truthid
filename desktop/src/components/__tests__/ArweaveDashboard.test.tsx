@@ -8,11 +8,23 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+const openMock = vi.fn();
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: (...args: unknown[]) => openMock(...args),
+}));
+
+const readFileMock = vi.fn();
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  readFile: (...args: unknown[]) => readFileMock(...args),
+}));
+
 const ADDRESS = "arweave-address-1";
 
 describe("ArweaveDashboard", () => {
   beforeEach(() => {
     invokeMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
   });
 
   it("shows the generate button when no wallet exists yet", async () => {
@@ -311,5 +323,165 @@ describe("ArweaveDashboard", () => {
         "This wallet's keys live only on this device — back it up now via Vault → Export Backup, or you will permanently lose access to any funds if you lose or reinstall this device.",
       ),
     ).toBeInTheDocument();
+  });
+
+  // ---- Importar / trocar a wallet pelo arquivo (PR #425) ----
+  //
+  // O estado da wallet vive no mock: `walletJwk` é o que o backend "guarda"
+  // (null = sem wallet), e `arweave_import_wallet` o troca. `canSign` diz se a
+  // wallet atual assina. A recarga depois do import lê o estado novo.
+  const JWK_TEXT = '{"kty":"RSA","n":"abc"}';
+  const NEW_ADDRESS = "arweave-address-NEW";
+  const IMPORT_BUTTON = "Import wallet from file";
+  const REPLACE_BUTTON = "Replace wallet from file";
+
+  function mockWalletBackend(initial: { exists: boolean; canSign: boolean }) {
+    const state = { ...initial };
+    invokeMock.mockImplementation((cmd: string, args?: { jwkJson?: string }) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(state.exists);
+      if (cmd === "arweave_wallet_address") {
+        return Promise.resolve(state.exists ? (state.canSign ? NEW_ADDRESS : ADDRESS) : "");
+      }
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(state.canSign);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_wallet_import_preview") return Promise.resolve(NEW_ADDRESS);
+      if (cmd === "arweave_import_wallet") {
+        state.exists = true;
+        state.canSign = true;
+        return Promise.resolve(NEW_ADDRESS);
+      }
+      throw new Error(`unexpected invoke: ${cmd} ${JSON.stringify(args)}`);
+    });
+    return state;
+  }
+
+  function pickFile(text = JWK_TEXT) {
+    openMock.mockResolvedValue("/home/user/wallet.json");
+    readFileMock.mockResolvedValue(new TextEncoder().encode(text));
+  }
+
+  it("imports a wallet from a file when there is none, showing the new address first", async () => {
+    mockWalletBackend({ exists: false, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    // O endereço novo aparece ANTES de gravar (preview), e nada foi importado.
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_import_wallet");
+    expect(invokeMock).toHaveBeenCalledWith("arweave_wallet_import_preview", { jwkJson: JWK_TEXT });
+
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+    );
+    // Recarregou: a wallet existe e a tela mostra o endereço dela.
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  it("offers to replace a wallet that cannot sign, only after the acknowledgement", async () => {
+    mockWalletBackend({ exists: true, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    expect(await screen.findByText(CANNOT_SIGN)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
+
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: "Replace wallet" });
+    expect(confirm).toBeDisabled();
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /current wallet will be erased from this device/,
+      }),
+    );
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+    );
+    // Depois de trocar a wallet assina: a faixa some.
+    await waitFor(() => expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: REPLACE_BUTTON })).not.toBeInTheDocument();
+  });
+
+  it("offers no import or replace button when the current wallet can sign", async () => {
+    mockWalletBackend({ exists: true, canSign: true });
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: REPLACE_BUTTON })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  it("keeps the panel open and shows the error when the import is refused", async () => {
+    const state = mockWalletBackend({ exists: true, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(state.exists);
+      if (cmd === "arweave_wallet_address") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(false);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_wallet_import_preview") return Promise.resolve(NEW_ADDRESS);
+      if (cmd === "arweave_import_wallet") return Promise.reject("the current wallet changed");
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: REPLACE_BUTTON }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Replace wallet" }));
+
+    expect(
+      await screen.findByText("Could not import the wallet: the current wallet changed"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace wallet" })).toBeInTheDocument();
+    expect(screen.getByText(CANNOT_SIGN)).toBeInTheDocument();
+  });
+
+  it("does nothing when the file dialog is cancelled", async () => {
+    mockWalletBackend({ exists: false, canSign: false });
+    openMock.mockResolvedValue(null);
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    await waitFor(() => expect(openMock).toHaveBeenCalled());
+    expect(invokedCommands()).not.toContain("arweave_wallet_import_preview");
+    expect(readFileMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the error and never imports when the preview refuses the file", async () => {
+    mockWalletBackend({ exists: false, canSign: false });
+    pickFile("not a wallet");
+    const user = userEvent.setup();
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_wallet_import_preview"
+        ? Promise.reject("this file is not an Arweave wallet key")
+        : base(cmd, args),
+    );
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    expect(
+      await screen.findByText("Could not import the wallet: this file is not an Arweave wallet key"),
+    ).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_import_wallet");
+    expect(screen.queryByRole("button", { name: "Import wallet" })).not.toBeInTheDocument();
   });
 });

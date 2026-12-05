@@ -2169,6 +2169,7 @@ pub fn run() {
             arweave::arweave_generate_wallet,
             arweave::arweave_create_wallet_in_file,
             arweave::arweave_import_wallet,
+            arweave::arweave_wallet_import_preview,
             arweave::arweave_wallet_exists,
             arweave::arweave_wallet_address,
             arweave::arweave_wallet_can_sign,
