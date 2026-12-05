@@ -222,10 +222,8 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, 
 /// `exists()` antes: o reset sem o lock pode correr com a migração de uma leitura
 /// tardia, que apaga esse mesmo arquivo entre o `exists()` e o `remove_file`.
 fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
-    if let Err(e) = std::fs::remove_file(blob) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            return Err(e.to_string());
-        }
+    if blob.exists() {
+        std::fs::remove_file(blob).map_err(|e| e.to_string())?;
     }
     remove_marker(marker)
 }
