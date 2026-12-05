@@ -1691,9 +1691,26 @@ mod tests {
     #[test]
     fn reset_with_the_lock_free_still_gives_up_on_a_blocked_delete_within_its_timeout() {
         // Caracterização: o ramo COM lock também usa o `delete_timeout` recebido.
+        // Distingue 200 ms de 10 s sem depender de relógio apertado: uma thread
+        // auxiliar solta o portão 2 s DEPOIS de o delete começar (a contagem parte
+        // do início do delete, então a espera do lock global não conta). Com o
+        // teto de 200 ms o reset estoura com o delete ainda parado (`Ok(true)`);
+        // com o teto de produção (10 s) o delete termina aos 2 s com `Removed` e o
+        // reset devolveria `Ok(false)`.
         let (sb, blob, marker) =
             enabled_with_forced_delete("reset-free-blocked", KeyringDelete::Removed);
         let gate = block_delete(&sb.service, KeyringDelete::Removed);
+        let service_h = sb.service.clone();
+        let helper = std::thread::spawn(move || {
+            // Espera o delete começar (até 60 s, só para não pendurar se ele nunca
+            // começar); só então conta os 2 s e solta o portão.
+            let deadline = Instant::now() + LONG_LOCK_WAIT;
+            while delete_in_flight_count(&service_h) != 1 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            drop(gate);
+        });
         let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
         let (tx, rx) = mpsc::channel();
         let b = std::thread::spawn(move || {
@@ -1711,12 +1728,14 @@ mod tests {
             );
             let _ = tx.send((out, held_inside, started.elapsed()));
         });
-        // Limite largo (30 s): o reset também espera o lock GLOBAL, que testes
-        // PBKDF2 seguram por vários segundos; só o delete sem teto passaria disso.
+        // Limite largo (30 s), só proteção contra pendurar: o reset também espera o
+        // lock GLOBAL, que testes PBKDF2 seguram por vários segundos. A prova é o
+        // `Ok(true)` abaixo, não o relógio.
         let got = rx.recv_timeout(Duration::from_secs(30));
         let files_gone = (!blob.exists(), !marker.exists());
-        // Solta o portão antes de qualquer asserção que possa falhar.
-        drop(gate);
+        // O auxiliar solta o portão (2 s depois de o delete começar) mesmo se
+        // `got` falhou: espera por ele antes de qualquer asserção que possa falhar.
+        helper.join().unwrap();
         b.join().unwrap();
 
         let (out, held_inside, elapsed) =
