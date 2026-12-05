@@ -53,7 +53,6 @@ export function useAppLock() {
         setIsLocked(enabled);
         setLockError(null);
       } catch (e) {
-        if (epoch.current !== startedAt) return;
         setIsLocked(true);
         setLockError(lockErrorOf(String(e)));
       }
