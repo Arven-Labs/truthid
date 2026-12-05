@@ -847,7 +847,7 @@ pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
 /// wallet importada nasceria sem poder assinar. Erros fixos, sem eco da entrada.
 fn check_import_jwk(jwk_json: &str) -> Result<String, String> {
-    if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
+    if jwk_json.len() >= MAX_IMPORT_JWK_BYTES {
         return Err(IMPORT_JWK_TOO_LARGE.to_string());
     }
     let jwk = wallet::parse_jwk(jwk_json).map_err(|_| INVALID_IMPORT_JWK.to_string())?;
