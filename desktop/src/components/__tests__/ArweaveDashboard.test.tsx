@@ -146,6 +146,70 @@ describe("ArweaveDashboard", () => {
     expect(await screen.findByText("application/octet-stream")).toBeInTheDocument();
   });
 
+  // Aviso de wallet que não assina (depois do `rsa` 0.10): o endereço e o saldo
+  // só leem `n`, então a wallet que a reconstrução da chave recusa aparece
+  // normal; `arweave_wallet_can_sign` é quem diz que publicar vai falhar.
+  const CANNOT_SIGN = /can't use this wallet to sign/;
+
+  function mockExistingWallet(canSign: () => Promise<boolean>) {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(true);
+      if (cmd === "arweave_wallet_address") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12)); // 2 AR
+      if (cmd === "arweave_wallet_can_sign") return canSign();
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+  }
+
+  const invokedCommands = () => invokeMock.mock.calls.map(([c]) => c);
+
+  it("warns that the wallet cannot sign, keeping the address and the balance on screen", async () => {
+    mockExistingWallet(() => Promise.resolve(false));
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(CANNOT_SIGN)).toBeInTheDocument();
+    expect(screen.getByText(ADDRESS)).toBeInTheDocument();
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_can_sign");
+  });
+
+  it("shows no warning when the wallet can sign", async () => {
+    mockExistingWallet(() => Promise.resolve(true));
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_can_sign");
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
+  });
+
+  // Se a checagem falha (keyring fora, entrada inválida), a tela não inventa um
+  // alarme que o código não provou: o endereço e o saldo seguem aparecendo.
+  it("shows no warning when the check itself fails, and still shows the address and the balance", async () => {
+    mockExistingWallet(() => Promise.reject("keyring unavailable"));
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(screen.getByText(ADDRESS)).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_can_sign");
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
+  });
+
+  it("does not check the signing when there is no wallet", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(false);
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByRole("button", { name: "Generate Arweave wallet" })).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_wallet_can_sign");
+  });
+
   it("shows a pending transaction (null block) without crashing", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "arweave_wallet_exists") return Promise.resolve(true);
