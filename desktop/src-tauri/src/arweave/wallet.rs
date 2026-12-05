@@ -153,7 +153,7 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
 pub(crate) fn key_fields_decode(jwk: &ArweaveJwk) -> bool {
     [&jwk.n, &jwk.e, &jwk.d, &jwk.p, &jwk.q]
         .iter()
-        .all(|s| !s.is_empty() && b64url_decode(s).is_ok())
+        .all(|s| b64url_decode(s).is_ok())
 }
 
 /// Endereço da wallet: SHA-256 do modulus `n` (bytes crus, não da string
