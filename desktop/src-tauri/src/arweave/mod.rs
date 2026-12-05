@@ -850,7 +850,7 @@ fn check_import_jwk(jwk_json: &str) -> Result<String, String> {
     if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
         return Err(IMPORT_JWK_TOO_LARGE.to_string());
     }
-    let jwk = wallet::parse_jwk(jwk_json).map_err(|_| INVALID_IMPORT_JWK.to_string())?;
+    let jwk = wallet::parse_jwk(jwk_json)?;
     wallet::wallet_address(&jwk).map_err(|_| INVALID_IMPORT_JWK.to_string())
 }
 
