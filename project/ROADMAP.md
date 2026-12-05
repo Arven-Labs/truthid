@@ -804,6 +804,8 @@ pinned e remoção do `PinningProvider`/Kubo/PSA).**
   sidechannel) sem correção disponível ainda na crate inteira ("No fixed upgrade is available").
   Uso aqui é só assinatura PSS (não decrypt), o que reduz a exposição descrita no advisory, mas é
   um risco em aberto, não resolvido — registrado, não ignorado.
+  **Atualização de 2026-12-05:** a migração para `rsa` 0.10.0 (que declara a correção) está no
+  PR #408; ver P116 no `PENDING.md`. Tempo constante confiado no CHANGELOG, não medido.
 - **Validação contra ArLocal NÃO rodou de fato nesta sessão** — o pacote `arlocal` depende
   transitivamente de um fork via git (`avsc`), bloqueado pela política de rede do sandbox usado
   pra implementar (`npm error code EALLOWGIT`). O teste de integração
