@@ -981,10 +981,10 @@ mod tests {
 
     // ── lock único dos comandos (AL20) ──────────────────────────────────────
 
-    fn probe(
+    fn probe<'a>(
         name: &'static str,
-        seen: &std::cell::RefCell<Vec<(&'static str, bool)>>,
-    ) -> impl FnOnce() + '_ {
+        seen: &'a std::cell::RefCell<Vec<(&'static str, bool)>>,
+    ) -> impl FnOnce() + 'a {
         move || seen.borrow_mut().push((name, held_by_this_thread()))
     }
 
