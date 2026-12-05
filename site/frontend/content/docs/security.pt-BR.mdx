@@ -44,7 +44,7 @@ O app desktop guarda suas chaves privadas (chave do dispositivo, chave do vault,
 
 Se o chaveiro do SO estiver indisponível (uma sessão restrita ou sem interface, um daemon do Secret Service quebrado), o app recorre a arquivos simples, sem criptografia, em `~/.truthid` (`%USERPROFILE%\.truthid` no Windows: `device.key`, `vault.key`, `local_wallet.key`, `arweave_wallet.json`). No Linux esses arquivos são criados com modo `0600`; no Windows o app não define uma ACL, então eles herdam as permissões da pasta em que estão. Quem puder ler essa pasta pode lê-los.
 
-O app não faz mais isso em silêncio: quando qualquer um desses arquivos existe, o Dashboard e as Configurações mostram um aviso. Conserte o chaveiro e reinicie o app para parar de depender do fallback. O bloqueio opcional do app (Configurações) adiciona um pedido de senha ao abrir o app, mas não criptografa os arquivos do fallback.
+O app não faz mais isso em silêncio: quando qualquer um desses arquivos existe, o Dashboard e as Configurações mostram um aviso. Conserte o chaveiro e reinicie o app para parar de depender do fallback. O bloqueio opcional do app (Configurações) adiciona um pedido de senha ao abrir o app, mas não criptografa os arquivos do fallback. É uma barreira na janela do app, não uma fronteira dentro dele: impede que quem está no teclado de uma sessão já desbloqueada entre no app, mas não impede código rodando como o seu usuário do SO, ou injetado na janela do app, de ler esses arquivos ou o chaveiro.
 
 ## Desktop: o serviço local de assinatura [#desktop-the-local-signer-service]
 

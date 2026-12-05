@@ -44,7 +44,7 @@ The desktop app keeps its private keys (device key, vault key, local wallet, Arw
 
 If the OS keyring is unavailable (a locked-down or headless session, a broken Secret Service daemon), the app falls back to plain, unencrypted files under `~/.truthid` (`%USERPROFILE%\.truthid` on Windows: `device.key`, `vault.key`, `local_wallet.key`, `arweave_wallet.json`). On Linux those files are created with mode `0600`; on Windows the app does not set an ACL, so they inherit the permissions of the folder they are in. Anyone who can read that folder can read them.
 
-The app no longer does this silently: when any of those files exist, the Dashboard and Settings show a warning. Fix the keyring and restart the app to stop relying on the fallback. The optional app lock (Settings) adds a password prompt to opening the app, but does not encrypt the fallback files.
+The app no longer does this silently: when any of those files exist, the Dashboard and Settings show a warning. Fix the keyring and restart the app to stop relying on the fallback. The optional app lock (Settings) adds a password prompt to opening the app, but does not encrypt the fallback files. It is a barrier in the app's window, not a boundary inside it: it keeps someone at the keyboard of an already-unlocked session out of the app, but it does not stop code running as your OS user, or injected into the app's window, from reading those files or the keyring.
 
 ## Desktop: the local signer service
 

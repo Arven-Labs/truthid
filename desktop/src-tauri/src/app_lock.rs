@@ -16,6 +16,17 @@ use std::time::{Duration, Instant};
 /// hash-and-compare novo: a senha cifra um marcador fixo conhecido;
 /// "verificar a senha" é só tentar decifrar — o tag de autenticação do GCM
 /// já rejeita senha errada sozinho.
+///
+/// LIMITE POR DESENHO (AL25, decisão do dono em 2026-12-05): é uma barreira na
+/// janela, não uma fronteira dentro do app. O estado "destravado" mora só no
+/// frontend (`useAppLock`); nenhum outro comando Tauri consulta o lock. Ele
+/// segura quem está no teclado de uma sessão do SO já aberta; NÃO segura código
+/// que rode como o usuário do SO (lê o keyring e os arquivos sem passar pelo
+/// app) nem código injetado no webview (chama `invoke` direto). Contra o
+/// segundo, a defesa é a CSP (`script-src 'self'`) e a ausência de devtools no
+/// release (lido em `tauri.conf.json` e `Cargo.toml`, não medido no binário).
+/// Um portão nos comandos sensíveis seria outra tarefa §4, e só ganharia contra
+/// o webview comprometido.
 const APP_LOCK_ACCOUNT: &str = "app-lock-verifier";
 const APP_LOCK_MARKER: &[u8] = b"TRUTHID_APP_LOCK_V1";
 
