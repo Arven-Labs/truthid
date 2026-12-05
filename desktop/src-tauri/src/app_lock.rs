@@ -425,9 +425,7 @@ fn lock_app_lock_within(wait: Duration) -> Option<AppLockGuard> {
     loop {
         match APP_LOCK_MUTEX.try_lock() {
             Ok(guard) => return Some(count_held(guard)),
-            Err(TryLockError::Poisoned(poisoned)) => {
-                return Some(count_held(poisoned.into_inner()))
-            }
+            Err(TryLockError::Poisoned(_)) => return None,
             Err(TryLockError::WouldBlock) => {}
         }
         let left = deadline.saturating_duration_since(Instant::now());
