@@ -218,9 +218,14 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, 
 }
 
 /// A parte de `clear_at` que mexe nos arquivos: o blob e, por último, o marcador.
+/// Um blob que já não existe (`NotFound`) é sucesso, como no marcador, e sem um
+/// `exists()` antes: o reset sem o lock pode correr com a migração de uma leitura
+/// tardia, que apaga esse mesmo arquivo entre o `exists()` e o `remove_file`.
 fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
-    if blob.exists() {
-        std::fs::remove_file(blob).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::remove_file(blob) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.to_string());
+        }
     }
     remove_marker(marker)
 }
@@ -355,8 +360,10 @@ fn reset_within(
     Ok(deleted == KeyringDelete::Unconfirmed)
 }
 
-/// `true` = o keyring não confirmou o delete (ou estourou o teto): o bloqueio
-/// pode voltar.
+/// Só em teste: `reset_within` com o teto de produção. Em produção o teto vem de
+/// `reset_exclusive` (o comando), que o passa a `reset_exclusive_within`.
+/// `true` = o keyring não confirmou o delete (ou estourou o teto).
+#[cfg(test)]
 fn reset_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
     reset_within(service, blob, marker, RESET_KEYRING_DELETE_TIMEOUT)
 }
@@ -527,31 +534,47 @@ fn reset_exclusive(
 /// reset é a saída do gate e não pode ficar preso atrás de uma leitura parada num
 /// prompt do keyring). Decisão do dono, 2026-12-05.
 ///
-/// - Pegou o lock: como os outros comandos (delete com teto, apaga blob e
-///   marcador), e devolve o que `reset_at` devolve.
+/// - Pegou o lock: como os outros comandos (delete com teto `delete_timeout`,
+///   apaga blob e marcador), e devolve o que o delete diz (`true` só se não
+///   confirmou).
 /// - Não pegou no prazo: roda `reset_within` (delete com teto + `clear_files`) sem
-///   o lock e devolve `Ok(true)` SEMPRE, mesmo que o delete confirme. Quem segura
-///   o lock (uma leitura ou um `enable` preso) pode terminar depois e regravar o
-///   marcador ou o blob (a migração do arquivo para o keyring em
-///   `config::get_keyring_or_file`): cai no mesmo caso do `Unconfirmed`, o bloqueio
-///   pode voltar, e a UI avisa antes de destravar. Por isso o `true` é obrigatório.
+///   o lock e devolve SEMPRE `Ok(true)` quando a limpeza não falha, mesmo que o
+///   delete confirme (se `clear_files` falha devolve `Err`, e o gate mostra
+///   `resetFailed`). Quem segura o lock (uma leitura ou um `enable` preso) pode
+///   terminar depois e regravar o marcador ou o blob (a migração do arquivo para o
+///   keyring em `config::get_keyring_or_file`): cai no mesmo caso do
+///   `Unconfirmed`, o bloqueio pode voltar, e a UI avisa antes de destravar. Por
+///   isso o `true` é obrigatório.
 ///
-/// Pior caso: `lock_wait` + `RESET_KEYRING_DELETE_TIMEOUT` = 20 s. `after` roda no
+/// Pior caso: `lock_wait` + `delete_timeout` = 20 s em produção. `after` roda no
 /// fim nos dois caminhos (sem o lock no segundo; é a costura dos testes).
+///
+/// LIMITES CONHECIDOS do ramo sem lock (achados do `security-auditor`, aceitos
+/// pelo dono em 2026-12-05; nenhum destrava alguém):
+/// - Um `enable` já preso num prompt do keyring pode gravar o blob DEPOIS do reset
+///   (o `true` cobre o "bloqueio volta"). E um reset sem lock iniciado DURANTE um
+///   `enable` preso pode fazer o delete tardio ou o `clear_files` apagar o blob
+///   novo: perde-se um bloqueio recém pedido (a pessoa liga de novo).
+/// - Um marcador pode ser regravado por uma leitura tardia
+///   (`lock_state_at`, migração). Com o keyring respondendo isso vira "desligado"
+///   (sem blob, o marcador não vale). Com o keyring indisponível depois, o gate
+///   trava em `keyringDown` (marcador sem blob legível) até outro reset.
+/// - O aviso "o keyring não confirmou" é impreciso no caso lock ocupado + delete
+///   confirmado; a orientação (o bloqueio pode voltar) serve igual.
 fn reset_exclusive_within(
     service: &str,
     blob: &Path,
     marker: &Path,
     lock_wait: Duration,
-    _delete_timeout: Duration, // ESQUELETO (AL20): ainda ignorado
+    delete_timeout: Duration,
     after: impl FnOnce(),
 ) -> Result<bool, String> {
     let Some(_guard) = lock_app_lock_within(lock_wait) else {
-        let out = reset_within(service, blob, marker, RESET_KEYRING_DELETE_TIMEOUT).map(|_| true);
+        let out = reset_within(service, blob, marker, delete_timeout).map(|_| true);
         after();
         return out;
     };
-    let out = reset_at(service, blob, marker);
+    let out = reset_within(service, blob, marker, delete_timeout);
     after();
     out
 }
@@ -607,8 +630,10 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// o keyring responder (ver `clear_at`); a UI avisa antes de destravar. O delete
 /// espera no máximo `RESET_KEYRING_DELETE_TIMEOUT`: no estouro também devolve
 /// `true` (ver `delete_keyring_within`). O lock dos comandos também tem prazo
-/// (`RESET_LOCK_WAIT`): sem ele o reset segue e devolve `true` (ver
-/// `reset_exclusive_within`). Pior caso: 20 s.
+/// (`RESET_LOCK_WAIT`): sem ele o reset segue e devolve `true` quando a limpeza
+/// não falha (ver `reset_exclusive_within`, com os limites conhecidos). Pior caso:
+/// 20 s. O comando passa `RESET_LOCK_WAIT` e `reset_exclusive` passa
+/// `RESET_KEYRING_DELETE_TIMEOUT`; esta ligação o CI não exercita.
 #[tauri::command(async)]
 pub fn app_lock_reset() -> Result<bool, String> {
     let (blob, marker) = paths()?;
