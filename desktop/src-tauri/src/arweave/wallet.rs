@@ -52,7 +52,13 @@ fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
 pub(crate) fn generate_jwk() -> Result<ArweaveJwk, String> {
     let mut rng = rand::thread_rng();
     let key = RsaPrivateKey::new(&mut rng, 4096).map_err(|e| e.to_string())?;
+    jwk_from_private_key(&key)
+}
 
+/// Serializa uma chave RSA de 2 primos no formato JWK (bytes big-endian
+/// mínimos, sem zero à esquerda: o endereço da wallet é o SHA-256 de `n`).
+/// Separada de `generate_jwk` pra poder ser testada sem gerar uma chave nova.
+pub(crate) fn jwk_from_private_key(key: &RsaPrivateKey) -> Result<ArweaveJwk, String> {
     let primes = key.primes();
     if primes.len() != 2 {
         return Err("chave RSA gerada sem exatamente 2 primos".to_string());
@@ -183,6 +189,42 @@ mod tests {
         let reparsed = parse_jwk(&serialized).unwrap();
         assert_eq!(jwk.n, reparsed.n);
         assert_eq!(jwk.d, reparsed.d);
+    }
+
+    // Endereço da fixture calculado FORA do código (SHA-256 dos bytes de `n`,
+    // base64url sem padding; python3 hashlib sobre o JWK versionado).
+    #[test]
+    fn fixture_wallet_address_is_fixed() {
+        let jwk = parse_jwk(TEST_WALLET_JWK_JSON).unwrap();
+        assert_eq!(
+            wallet_address(&jwk).unwrap(),
+            "zwYLZnytErQAb0-taJUwVav55JiiE1kVgPBsn2pcnHQ"
+        );
+    }
+
+    // Caracterização da serialização: JWK -> chave -> JWK devolve os 8 campos
+    // da fixture byte a byte (n, e, d, p, q, dp, dq, qi), sem zero à esquerda.
+    // Cobre o que `generate_jwk` (ignorado no CI) faz com a chave gerada.
+    #[test]
+    fn private_key_serializes_back_to_the_fixture_jwk() {
+        let original = parse_jwk(TEST_WALLET_JWK_JSON).unwrap();
+        let key = jwk_to_private_key(&original).unwrap();
+        let back = jwk_from_private_key(&key).unwrap();
+        let mismatched: Vec<&str> = [
+            ("n", &original.n, &back.n),
+            ("e", &original.e, &back.e),
+            ("d", &original.d, &back.d),
+            ("p", &original.p, &back.p),
+            ("q", &original.q, &back.q),
+            ("dp", &original.dp, &back.dp),
+            ("dq", &original.dq, &back.dq),
+            ("qi", &original.qi, &back.qi),
+        ]
+        .iter()
+        .filter(|(_, a, b)| a != b)
+        .map(|(nome, _, _)| *nome)
+        .collect();
+        assert!(mismatched.is_empty(), "campos diferentes: {mismatched:?}");
     }
 
     // Lento (segundos) e com tempo não-determinístico — não roda no

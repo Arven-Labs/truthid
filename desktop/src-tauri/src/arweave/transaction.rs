@@ -359,6 +359,44 @@ mod tests {
         assert_eq!(hex::encode(sig_data), CROSS_CHECKED_SIGDATA_HEX);
     }
 
+    // Assinatura feita FORA desta crate: OpenSSL 4.1.1, RSA-PSS, SHA-256, salt
+    // 32 bytes, com a chave da fixture, sobre os 48 bytes de
+    // `CROSS_CHECKED_SIGDATA_HEX` (`openssl pkeyutl -sign ... -pkeyopt
+    // rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:32`; o próprio OpenSSL a
+    // verificou). Prova que o verificador aceita assinatura real de terceiros,
+    // não só a que a própria crate produz. Teste de caracterização: passa na
+    // `rsa` 0.9 e tem de continuar passando na 0.10.
+    #[test]
+    fn verifies_signature_made_by_openssl_pss_salt_32() {
+        let (jwk, _key) = test_wallet();
+        let data = b"hello arweave vault".to_vec();
+        let mut tx = build_transaction(
+            &data,
+            &[
+                ("Content-Type".to_string(), "application/octet-stream".to_string()),
+                ("App-Name".to_string(), "TruthID".to_string()),
+            ],
+            "1234567",
+            TEST_ANCHOR,
+            &jwk.n,
+        );
+        assert_eq!(hex::encode(signature_data(&tx).unwrap()), CROSS_CHECKED_SIGDATA_HEX);
+
+        // sem assinatura válida a verificação recusa (o teste só vale se o
+        // caso positivo abaixo vier de uma assinatura real)
+        tx.signature = b64url_encode(&[0u8; 512]);
+        assert!(!verify_transaction_signature(&tx, &jwk.e).unwrap());
+
+        tx.signature = OPENSSL_PSS_SALT32_SIGNATURE_B64.to_string();
+        assert!(verify_transaction_signature(&tx, &jwk.e).unwrap());
+
+        // mesma assinatura, transação adulterada: recusa
+        tx.data_size = "20".to_string();
+        assert!(!verify_transaction_signature(&tx, &jwk.e).unwrap());
+    }
+
+    const OPENSSL_PSS_SALT32_SIGNATURE_B64: &str = "ARIKskLga8WMFUdlrESMkbLl4arcoodQMt-etrUiyyLPMkaHWcrLkRzdOXYbu6_ZcU8Ixsg2wQx2bzeJFpIMzGeC4cbvFWOiN2gpfA_3PKX53rAZmBRHgJUlB0YOij-GrgwETghKB-7kcw3yOaMp9Wo56ZWTL72gzW2Q--BJLTcUo7cykfSE2oicQSrNTz0udtl_T_igcdLULh2_qfrybLgBxDH2qdzEVu0nplxUPcYBCgCAYLkbDvsioYhj8a7FzS4DFx-v4F2DK2umh-R17t7LEIcrRseRPqXxIFjFVyI6OebzDdYzAFUaEj0MWoKPsCtuFjBWqSbnyp9j_nlDWz_Ph5YbcLz8bC2CI5oyX9QSz4hZ72NwQSJhk1DyYLDqv69loHnaKmCSNHpBYjnI44pD_DvhtWz_0yIiOQcW_NOPxAenpM3WZzGOTBKZHznYbwEekEclgyi_D9srlyJiKEOqExm4ITRrld9VWMeduAfgGwKxI9gX2mA31eFBW6MRw_ASXOhq2oGZvBRjaX3gokUcdqTSa3RK7xtJGPhFtTssWfYUk1DWj1UxoxtOJ1vvvWVZySE1tQcX1lMnOYl1QGrLRUbGughatXFXJJMDpEnLCuAYDvWORfNH3QZpgwoyDgPVouacA7Qa4FYOtEW_pOCXdkefNqszV5o_OzHQw78";
+
     // last_tx/anchor de teste: precisa ser base64url *válido* (canônico) —
     // um placeholder de texto arbitrário como "anchor123" falha ao decodificar
     // (comprimento/bits inválidos) já que `last_tx` é sempre um hash real de
