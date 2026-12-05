@@ -6,7 +6,7 @@
     "test": "tsx e2e.ts"
   },
   "dependencies": {
-    "viem": "^1.21.4"
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
