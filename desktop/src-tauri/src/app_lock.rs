@@ -524,7 +524,7 @@ fn reset_exclusive(
         service,
         blob,
         marker,
-        lock_wait,
+        Duration::ZERO,
         RESET_KEYRING_DELETE_TIMEOUT,
         after,
     )
