@@ -792,7 +792,10 @@ fn arweave_generate_wallet_at_with(
     Ok(address)
 }
 
-#[tauri::command]
+/// Importa a wallet escolhida na tela: grava só quando não há wallet ou a atual
+/// não assina (`check_current_wallet_replaceable`). `async`: a reconstrução de
+/// 4096 bits (a da JWK nova e a da atual) não roda na thread principal.
+#[tauri::command(async)]
 pub fn arweave_import_wallet(jwk_json: String) -> Result<String, String> {
     let path = crate::arweave_wallet_path()?;
     arweave_import_wallet_at(crate::SERVICE, crate::ARWEAVE_WALLET_ACCOUNT, &path, &jwk_json)
@@ -816,35 +819,61 @@ fn arweave_import_wallet_at_with(
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
-    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
     after_check();
-    let jwk = wallet::parse_jwk(jwk_json)?;
-    let address = wallet::wallet_address(&jwk)?;
+    let address = check_import_jwk(jwk_json)?;
+    // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
+    // mora: o comando é alcançável por qualquer `invoke` da webview.
+    check_current_wallet_replaceable(current.as_deref())?;
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
 
-// Esqueleto (PR #425, tela de importar wallet): constantes e comando ainda sem
-// uso; a implementação vem no commit seguinte.
-#[allow(dead_code)]
+/// Teto da JWK importada. Uma RSA-4096 em JWK tem ~3 KB; 64 KiB deixa folga
+/// para formatação e recusa um arquivo escolhido por engano antes de parsear.
 pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
-#[allow(dead_code)]
+
+// Erros fixos da importação: os de `parse_jwk` ecoam pedaço da entrada (ver
+// `INVALID_BACKUP_JWK`) e a tela mostra o texto cru.
 pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
-#[allow(dead_code)]
 pub(crate) const INVALID_IMPORT_JWK: &str =
     "this file is not an Arweave wallet key that TruthID can sign with";
-#[allow(dead_code)]
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
     "the current Arweave wallet can sign, so it is not replaced";
-#[allow(dead_code)]
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
 
-/// Valida a JWK que a pessoa escolheu e devolve o endereço, SEM gravar nada.
+/// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
+/// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
+/// wallet importada nasceria sem poder assinar. Erros fixos, sem eco da entrada.
+fn check_import_jwk(jwk_json: &str) -> Result<String, String> {
+    if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
+        return Err(IMPORT_JWK_TOO_LARGE.to_string());
+    }
+    let jwk = wallet::parse_jwk(jwk_json).map_err(|_| INVALID_IMPORT_JWK.to_string())?;
+    wallet::wallet_address(&jwk).map_err(|_| INVALID_IMPORT_JWK.to_string())
+}
+
+/// Mostra o endereço da wallet que a pessoa escolheu ANTES de gravar: na troca,
+/// a chave antiga some sem cópia. `async`: reconstruir 4096 bits fora da thread
+/// principal (convenção do `app_lock.rs`).
 #[tauri::command(async)]
 pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String> {
-    let _ = jwk_json;
-    Ok(String::new())
+    check_import_jwk(&jwk_json)
+}
+
+/// Só uma wallet ausente (ou em branco) ou uma JWK válida que NÃO reconstrói
+/// pode ser substituída. Ilegível ou corrompida recusa (fail-closed): "não li" não
+/// é "não assina", e pode haver chave recuperável à mão.
+fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
+    let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
+        return Ok(());
+    };
+    match wallet_can_sign_from_json(current) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(IMPORT_REFUSED_WALLET_SIGNS.to_string()),
+        Err(_) => Err(IMPORT_REFUSED_WALLET_UNREADABLE.to_string()),
+    }
 }
 
 /// Erro fixo de uma JWK de backup inválida. Os erros de `parse_jwk` ecoam o

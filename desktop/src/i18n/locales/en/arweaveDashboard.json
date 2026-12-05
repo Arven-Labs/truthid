@@ -9,7 +9,20 @@
     "balance": "Balance: {{balance}} AR",
     "balanceUnavailable": "Balance unavailable right now",
     "noBalanceWarning": "No balance yet — buy AR on an exchange and send it to the address above before clicking \"Send\".",
-    "cannotSignWarning": "TruthID can't use this wallet to sign, so new publications will fail. The address still shows. There is no screen to replace the wallet yet; don't delete this one, it may hold funds.",
+    "cannotSignWarning": "TruthID can't use this wallet to sign, so new publications will fail. The address still shows. You can import another wallet from a file below; that erases this wallet's key from this device, and TruthID can't export it, so don't do it if this wallet may hold funds.",
+    "import": {
+      "button": "Import wallet from file",
+      "replaceButton": "Replace wallet from file",
+      "title": "Wallet file chosen",
+      "newAddress": "New wallet address",
+      "replaceBody": "TruthID can't sign with the current wallet, so this replaces it. Its key will be erased from this device and TruthID has no way to export it: if it may hold funds, they stay out of reach once it is gone. Check that the address below is the wallet you mean.",
+      "ack": "I understand the current wallet will be erased from this device",
+      "cancel": "Cancel",
+      "confirm": "Import wallet",
+      "replaceConfirm": "Replace wallet",
+      "importing": "Importing...",
+      "error": "Could not import the wallet: {{error}}"
+    },
     "backupWarning": "This wallet's keys live only on this device — back it up now via Vault → Export Backup, or you will permanently lose access to any funds if you lose or reinstall this device.",
     "createInFile": {
       "button": "Generate wallet in a file",
