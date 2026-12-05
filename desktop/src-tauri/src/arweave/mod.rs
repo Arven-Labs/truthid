@@ -869,7 +869,7 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
 /// chave recuperável à mão. Limite: valor adulterado que continua em base64url
 /// é tratado como "não assina" (ver `wallet::key_fields_decode`).
 fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
-    let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
+    let Some(current) = current else {
         return Ok(());
     };
     let unreadable = || IMPORT_REFUSED_WALLET_UNREADABLE.to_string();
