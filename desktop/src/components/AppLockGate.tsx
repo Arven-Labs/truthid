@@ -93,10 +93,15 @@ export function AppLockGate({
       setConfirmingReset(false);
     }
     if (rejected) {
-      // Sem saber se o bloqueio saiu ou não, relê o estado: se saiu, o gate
-      // abre; se não, o `lockError` volta a refletir o que o Rust diz hoje. Já
-      // com o reset liberado, para a releitura demorada não prender o botão. Uma
-      // falha dela não vira rejeição não tratada: o aviso já está na tela.
+      // Sem saber se o bloqueio saiu ou não, pede a releitura: se saiu, o gate
+      // abre; se não, o `lockError` reflete o que o Rust respondeu a ela. Mas o
+      // hook junta chamadas simultâneas (AL5): se já havia uma conferência em
+      // voo (a do mount, um "Tentar de novo"), esta chamada recebe a resposta
+      // dela e NÃO lê o keyring de novo; só uma releitura começada depois que
+      // essa terminou lê de verdade. Um reset rejeitado também não sobe a época
+      // do hook (`useAppLock.ts`), então essa resposta ainda vale. Já com o reset
+      // liberado, para a releitura demorada não prender o botão. Uma falha dela
+      // não vira rejeição não tratada: o aviso já está na tela.
       try {
         await reread();
       } catch {

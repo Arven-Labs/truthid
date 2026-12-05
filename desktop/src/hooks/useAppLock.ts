@@ -35,13 +35,25 @@ export function useAppLock() {
   // resultado; terminada, a próxima chamada lê o keyring de novo.
   const inFlight = useRef<Promise<void> | null>(null);
 
+  // Época do destravamento (AL19): sobe quando um `unlock` acerta a senha, um
+  // `reset` destrava ou o `finishReset` roda. Uma conferência guarda a época em
+  // que começou; se ela mudou quando a resposta chega, a resposta é de antes do
+  // destravamento e é descartada, para não re-trancar o app que o usuário acabou
+  // de abrir (nem trocar o `lockError`). Quem decide é a época, não "há uma em
+  // voo": a `inFlight` só junta chamadas simultâneas (AL5) e não sabe disso.
+  const epoch = useRef(0);
+
   const check = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current;
+    const startedAt = epoch.current;
     const run = (async () => {
       try {
-        setIsLocked(await invoke<boolean>("app_lock_is_enabled"));
+        const enabled = await invoke<boolean>("app_lock_is_enabled");
+        if (epoch.current !== startedAt) return;
+        setIsLocked(enabled);
         setLockError(null);
       } catch (e) {
+        if (epoch.current !== startedAt) return;
         setIsLocked(true);
         setLockError(lockErrorOf(String(e)));
       }
@@ -61,7 +73,10 @@ export function useAppLock() {
   const unlock = useCallback(async (password: string) => {
     try {
       const correct = await invoke<boolean>("app_lock_verify", { password });
-      if (correct) setIsLocked(false);
+      if (correct) {
+        epoch.current += 1;
+        setIsLocked(false);
+      }
       return correct;
     } catch (e) {
       // O conflito (AL15) pode só aparecer aqui, ao verificar a senha: troca o
@@ -80,11 +95,17 @@ export function useAppLock() {
   // pode voltar, então NÃO destrava aqui; a tela avisa e chama `finishReset`.
   const reset = useCallback(async (): Promise<boolean> => {
     const keyringUnconfirmed = (await invoke<boolean>("app_lock_reset")) === true;
-    if (!keyringUnconfirmed) setIsLocked(false);
+    if (!keyringUnconfirmed) {
+      epoch.current += 1;
+      setIsLocked(false);
+    }
     return keyringUnconfirmed;
   }, []);
 
-  const finishReset = useCallback(() => setIsLocked(false), []);
+  const finishReset = useCallback(() => {
+    epoch.current += 1;
+    setIsLocked(false);
+  }, []);
 
   return { isLocked, lockError, retry, unlock, reset, finishReset };
 }
