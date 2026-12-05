@@ -74,7 +74,6 @@ export function useAppLock() {
     try {
       const correct = await invoke<boolean>("app_lock_verify", { password });
       if (correct) {
-        epoch.current += 1;
         setIsLocked(false);
       }
       return correct;
