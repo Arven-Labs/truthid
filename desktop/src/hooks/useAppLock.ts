@@ -94,7 +94,11 @@ export function useAppLock() {
   // Devolve `true` quando o keyring não confirmou o delete (AL2): o bloqueio
   // pode voltar, então NÃO destrava aqui; a tela avisa e chama `finishReset`.
   const reset = useCallback(async (): Promise<boolean> => {
-    const keyringUnconfirmed = (await invoke<boolean>("app_lock_reset")) === true;
+    const resetResult = await invoke<boolean>("app_lock_reset").catch((e) => {
+      epoch.current += 1;
+      throw e;
+    });
+    const keyringUnconfirmed = resetResult === true;
     if (!keyringUnconfirmed) {
       epoch.current += 1;
       setIsLocked(false);
