@@ -45,7 +45,7 @@ export function useAppLock() {
 
   const check = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current;
-    const startedAt = epoch.current;
+    const startedAt = 0;
     const run = (async () => {
       try {
         const enabled = await invoke<boolean>("app_lock_is_enabled");
