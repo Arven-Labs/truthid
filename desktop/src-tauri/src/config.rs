@@ -588,12 +588,50 @@ pub(crate) mod test_keyring {
             .insert(service.to_string(), result);
     }
 
+    /// Se há portão para o serviço (`block_delete`), espera aqui até o teste
+    /// soltá-lo, SEM segurar o mapa: o teste ainda precisa usar os outros
+    /// serviços (e `clear`) enquanto esta thread está parada.
     pub(crate) fn forced_delete(service: &str) -> Option<super::KeyringDelete> {
-        forced_delete_map()
+        let result = forced_delete_map()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(service)
-            .copied()
+            .copied()?;
+        let gate = delete_gates()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(service)
+            .cloned();
+        if let Some(gate) = gate {
+            // `Err` (o `Sender` foi largado) também solta: um teste que entra
+            // em pânico não deixa a thread presa.
+            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
+        Some(result)
+    }
+
+    type DeleteGate = std::sync::Arc<Mutex<std::sync::mpsc::Receiver<()>>>;
+
+    fn delete_gates() -> &'static Mutex<HashMap<String, DeleteGate>> {
+        static MAP: OnceLock<Mutex<HashMap<String, DeleteGate>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    /// Como `force_delete`, mas o delete só devolve `result` depois que o teste
+    /// solta o portão: enviar `()` no `Sender` devolvido ou largá-lo. Simula o
+    /// prompt do keyring que ninguém responde (AL20). Um `service` próprio por
+    /// teste: o mapa é global e os testes rodam em paralelo.
+    pub(crate) fn block_delete(
+        service: &str,
+        result: super::KeyringDelete,
+    ) -> std::sync::mpsc::Sender<()> {
+        force_delete(service, result);
+        let (release, gate) = std::sync::mpsc::channel();
+        delete_gates()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(service.to_string(), std::sync::Arc::new(Mutex::new(gate)));
+        release
     }
 
     pub(crate) fn clear(service: &str) {
@@ -602,6 +640,10 @@ pub(crate) mod test_keyring {
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
         forced_delete_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
+        delete_gates()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
