@@ -57,6 +57,7 @@ export function ArweaveDashboard() {
 
   function loadWallet() {
     setLoading(true);
+    setError(null);
     invoke<boolean>("arweave_wallet_exists")
       .then(async (walletExists) => {
         setExists(walletExists);
@@ -143,7 +144,7 @@ export function ArweaveDashboard() {
         {error && <p className="error-text">{error}</p>}
 
         {!exists ? (
-          <div className="actions-row">
+          <div className="actions-row" style={{ marginTop: "0.75rem" }}>
             <button onClick={handleGenerate} disabled={generating}>
               {generating
                 ? t("arweaveDashboard.arweaveWallet.generating")
@@ -166,7 +167,6 @@ export function ArweaveDashboard() {
                 }}
               />
             )}
-            <ArweaveWalletImport replacing={false} onDone={loadWallet} />
           </div>
         ) : (
           <div>
@@ -201,6 +201,8 @@ export function ArweaveDashboard() {
             </p>
           </div>
         )}
+
+        {!exists && <ArweaveWalletImport replacing={false} onDone={loadWallet} />}
       </div>
 
       {exists && address && (

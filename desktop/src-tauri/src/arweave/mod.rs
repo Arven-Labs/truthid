@@ -862,17 +862,24 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
     check_import_jwk(&jwk_json)
 }
 
-/// Só uma wallet ausente (ou em branco) ou uma JWK válida que NÃO reconstrói
-/// pode ser substituída. Ilegível ou corrompida recusa (fail-closed): "não li" não
-/// é "não assina", e pode haver chave recuperável à mão.
+/// Só uma wallet ausente (ou em branco) ou uma JWK inteira (JSON de RSA com os
+/// cinco campos da chave em base64url) que o `rsa` recusa reconstruir pode ser
+/// substituída. JSON que não desserializa ou campo corrompido recusa
+/// (fail-closed): "não li" não é "não assina", e pode haver chave recuperável à
+/// mão.
 fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
     let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
         return Ok(());
     };
-    match wallet_can_sign_from_json(current) {
-        Ok(false) => Ok(()),
-        Ok(true) => Err(IMPORT_REFUSED_WALLET_SIGNS.to_string()),
-        Err(_) => Err(IMPORT_REFUSED_WALLET_UNREADABLE.to_string()),
+    let unreadable = || IMPORT_REFUSED_WALLET_UNREADABLE.to_string();
+    let jwk = wallet::deserialize_jwk(current).map_err(|_| unreadable())?;
+    if !wallet::key_fields_decode(&jwk) {
+        return Err(unreadable());
+    }
+    if wallet::jwk_to_private_key(&jwk).is_ok() {
+        Err(IMPORT_REFUSED_WALLET_SIGNS.to_string())
+    } else {
+        Ok(())
     }
 }
 
@@ -1474,7 +1481,11 @@ mod tests {
     #[test]
     fn import_refuses_when_the_current_wallet_cannot_be_read_as_a_key() {
         let mut wrong = Vec::new();
-        for current in ["não é json", r#"{"kty":"EC"}"#] {
+        // Os dois últimos são JSON de RSA com campo corrompido: a reconstrução
+        // também dá `Err` neles, mas a chave pode estar recuperável à mão.
+        let corrupted_d = fixture_with("d", "!!!");
+        let empty_p = fixture_with("p", "");
+        for current in ["não é json", r#"{"kty":"EC"}"#, corrupted_d.as_str(), empty_p.as_str()] {
             let sb = sandbox_with_current_wallet("aw-imp-unreadable", current);
             let out = import_into(&sb, &pretty(TEST_WALLET_JWK_JSON));
             let kept = std::fs::read_to_string(sb.path()).unwrap();

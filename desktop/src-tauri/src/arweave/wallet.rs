@@ -144,6 +144,16 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
     Ok(key)
 }
 
+/// Os cinco campos que a reconstrução lê (`n`, `e`, `d`, `p`, `q`) estão todos
+/// presentes e são base64url válido? Distingue "a chave está inteira e o `rsa`
+/// a recusa" de "um campo está corrompido": `jwk_to_private_key` devolve `Err`
+/// nos dois casos, e quem decide apagar uma wallet precisa separá-los.
+pub(crate) fn key_fields_decode(jwk: &ArweaveJwk) -> bool {
+    [&jwk.n, &jwk.e, &jwk.d, &jwk.p, &jwk.q]
+        .iter()
+        .all(|s| !s.is_empty() && b64url_decode(s).is_ok())
+}
+
 /// Endereço da wallet: SHA-256 do modulus `n` (bytes crus, não da string
 /// base64url), codificado em base64url sem padding — mesma derivação usada
 /// por `arweave-js`.

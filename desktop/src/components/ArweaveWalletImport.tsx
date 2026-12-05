@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 
+// Mesmo teto do backend (`MAX_IMPORT_JWK_BYTES`, `arweave/mod.rs`).
+const MAX_WALLET_FILE_BYTES = 64 * 1024;
+
 // Importar (ou trocar) a wallet Arweave a partir de um arquivo .json. O pai só
 // o mostra quando não há wallet ou quando a atual não assina; a regra de
 // verdade ("nunca sobrescrever wallet que assina") é do backend
@@ -43,7 +46,14 @@ export function ArweaveWalletImport({
         filters: [{ name: "Arweave wallet", extensions: ["json"] }],
       });
       if (!path || Array.isArray(path)) return;
-      const text = new TextDecoder().decode(await readFile(path));
+      const bytes = await readFile(path);
+      // O teto de verdade é do backend; aqui só evita mandar um arquivo enorme
+      // (escolhido por engano) pelo IPC.
+      if (bytes.byteLength > MAX_WALLET_FILE_BYTES) {
+        failed(t("arweaveDashboard.arweaveWallet.import.tooLarge"));
+        return;
+      }
+      const text = new TextDecoder().decode(bytes);
       const address = await invoke<string>("arweave_wallet_import_preview", { jwkJson: text });
       setJwk(text);
       setNewAddress(address);
@@ -54,7 +64,7 @@ export function ArweaveWalletImport({
   }
 
   async function handleConfirm() {
-    if (jwk === null) return;
+    if (jwk === null || busy || (replacing && !acknowledged)) return;
     setBusy(true);
     setError(null);
     try {

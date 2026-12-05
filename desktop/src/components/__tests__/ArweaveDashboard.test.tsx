@@ -410,6 +410,75 @@ describe("ArweaveDashboard", () => {
     // Depois de trocar a wallet assina: a faixa some.
     await waitFor(() => expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: REPLACE_BUTTON })).not.toBeInTheDocument();
+    // O endereço da wallet nova é o que a tela mostra agora (o painel sumiu).
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(screen.queryByText(ADDRESS)).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  it("drops the chosen file and the panel when cancelled, without importing", async () => {
+    mockWalletBackend({ exists: true, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: REPLACE_BUTTON }));
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByText(NEW_ADDRESS)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: REPLACE_BUTTON })).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_import_wallet");
+  });
+
+  it("refuses a file above the size cap before sending it to the backend", async () => {
+    mockWalletBackend({ exists: false, canSign: false });
+    openMock.mockResolvedValue("/home/user/huge.json");
+    readFileMock.mockResolvedValue(new Uint8Array(64 * 1024 + 1));
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    expect(
+      await screen.findByText(
+        "Could not import the wallet: the file is too large to be an Arweave wallet key",
+      ),
+    ).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_wallet_import_preview");
+  });
+
+  it("accepts a file exactly at the size cap", async () => {
+    mockWalletBackend({ exists: false, canSign: false });
+    openMock.mockResolvedValue("/home/user/wallet.json");
+    readFileMock.mockResolvedValue(new Uint8Array(64 * 1024).fill(32));
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_import_preview");
+  });
+
+  it("clears a stale generate error once the import succeeds", async () => {
+    const state = mockWalletBackend({ exists: false, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_generate_wallet" ? Promise.reject("generation failed") : base(cmd, args),
+    );
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+    expect(await screen.findByText("generation failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("button", { name: "Import wallet" }));
+
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(state.exists).toBe(true);
+    expect(screen.queryByText("generation failed")).not.toBeInTheDocument();
   });
 
   it("offers no import or replace button when the current wallet can sign", async () => {
