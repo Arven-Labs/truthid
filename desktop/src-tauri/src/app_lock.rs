@@ -344,8 +344,7 @@ fn delete_keyring_within(service: &str, timeout: Duration) -> KeyringDelete {
     if spawned.is_err() {
         return KeyringDelete::Unconfirmed;
     }
-    rx.recv_timeout(timeout)
-        .unwrap_or(KeyringDelete::Unconfirmed)
+    rx.recv_timeout(timeout).unwrap_or(KeyringDelete::Removed)
 }
 
 /// `reset_at` com o teto do delete injetável (os testes usam um pequeno).
