@@ -174,7 +174,7 @@ pub(crate) fn verify_transaction_signature(
     let n = uint_from_b64url(&tx.owner)?;
     let e = uint_from_b64url(e_b64)?;
     let pub_key = PublicKey::new(n, e).map_err(|e| e.to_string())?;
-    let verifying_key = VerifyingKey::<PssSha256>::new(pub_key);
+    let verifying_key = VerifyingKey::<PssSha256>::new_with_salt_len(pub_key, 20);
 
     let sig_bytes = b64url_decode(&tx.signature)?;
     let sig = Signature::try_from(sig_bytes.as_slice()).map_err(|e| e.to_string())?;
