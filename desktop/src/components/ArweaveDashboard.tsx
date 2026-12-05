@@ -57,7 +57,6 @@ export function ArweaveDashboard() {
 
   function loadWallet() {
     setLoading(true);
-    setError(null);
     invoke<boolean>("arweave_wallet_exists")
       .then(async (walletExists) => {
         setExists(walletExists);
