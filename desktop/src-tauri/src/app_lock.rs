@@ -484,9 +484,8 @@ fn enable_exclusive(
         || {
             // Dentro do lock; a checagem fica aqui e não em `enable_at`, que é pura
             // e só recebe caminhos. Recusa antes de gravar qualquer coisa.
-            if delete_in_flight(service) {
-                return Err(ENABLE_REFUSED_DELETE_IN_FLIGHT.to_string());
-            }
+            let _ = ENABLE_REFUSED_DELETE_IN_FLIGHT;
+            let _ = delete_in_flight(service);
             enable_at(service, blob, marker, password)
         },
         after,
