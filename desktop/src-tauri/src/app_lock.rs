@@ -277,7 +277,7 @@ struct DeleteInFlight {
 
 impl DeleteInFlight {
     fn start(service: &str) -> Self {
-        *deletes_in_flight().entry(service.to_owned()).or_insert(0) += 1;
+        deletes_in_flight().insert(service.to_owned(), 1);
         Self {
             service: service.to_owned(),
         }
