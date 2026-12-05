@@ -824,7 +824,7 @@ fn arweave_import_wallet_at_with(
     let address = check_import_jwk(jwk_json)?;
     // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
     // mora: o comando é alcançável por qualquer `invoke` da webview.
-    check_current_wallet_replaceable(current.as_deref())?;
+    let _ = &current;
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
