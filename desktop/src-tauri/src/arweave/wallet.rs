@@ -76,14 +76,14 @@ pub(crate) fn generate_jwk() -> Result<ArweaveJwk, String> {
 pub(crate) fn jwk_from_private_key(key: &PrivateKey) -> Result<ArweaveJwk, String> {
     let primes = key.primes();
     if primes.len() != 2 {
-        return Err("chave RSA gerada sem exatamente 2 primos".to_string());
+        return Err("chave RSA sem exatamente 2 primos".to_string());
     }
     let p = primes[0].as_ref();
     let q = primes[1].as_ref();
-    let dp = key.dp().ok_or("dp ausente após keygen")?;
-    let dq = key.dq().ok_or("dq ausente após keygen")?;
+    let dp = key.dp().ok_or("dp ausente na chave")?;
+    let dq = key.dq().ok_or("dq ausente na chave")?;
     // `qinv` vem na forma de Montgomery; `retrieve()` devolve o valor comum.
-    let qi = key.qinv().ok_or("qinv ausente após keygen")?.retrieve();
+    let qi = key.qinv().ok_or("qinv ausente na chave")?.retrieve();
 
     Ok(ArweaveJwk {
         kty: "RSA".to_string(),
@@ -213,6 +213,12 @@ mod tests {
         let from_padded = uint_from_b64url("AAAB").unwrap();
         assert_eq!(uint_to_b64url(&from_padded), "AQ");
         assert_eq!(uint_to_b64url(&uint_from_b64url("AQ").unwrap()), "AQ");
+        // valor de mais de um limb (10 bytes, com zeros no meio): zero à
+        // esquerda sai, os do meio ficam. [0,0,1,0,0,0,0,0,0,0,0,7] -> [1,0,0,0,0,0,0,0,0,7]
+        let multi_limb = uint_from_b64url("AAABAAAAAAAAAAAH").unwrap();
+        assert_eq!(uint_to_b64url(&multi_limb), "AQAAAAAAAAAABw");
+        // 2^64: nove bytes [1,0,0,0,0,0,0,0,0]
+        assert_eq!(uint_to_b64url(&uint_from_b64url("AQAAAAAAAAAA").unwrap()), "AQAAAAAAAAAA");
     }
 
     // Endereço da fixture calculado FORA do código (SHA-256 dos bytes de `n`,
@@ -231,7 +237,30 @@ mod tests {
     // Cobre o que `generate_jwk` (ignorado no CI) faz com a chave gerada.
     #[test]
     fn private_key_serializes_back_to_the_fixture_jwk() {
-        let original = parse_jwk(TEST_WALLET_JWK_JSON).unwrap();
+        assert_jwk_round_trips(TEST_WALLET_JWK_JSON);
+    }
+
+    // JWK gerada por OUTRA ferramenta (OpenSSL 4.1.1, `genpkey -algorithm RSA
+    // -pkeyopt rsa_keygen_bits:4096`, campos extraídos do DER; `p*q == n` e
+    // `d < n` conferidos fora do código): o `rsa` 0.10 recusa primos
+    // desbalanceados e `d >= n`, então uma wallet que ele aceita de fora é o
+    // caso que importa. Endereço calculado fora do código (SHA-256 de `n`).
+    #[test]
+    fn wallet_generated_by_openssl_is_accepted_and_round_trips() {
+        assert_jwk_round_trips(OPENSSL_WALLET_JWK_JSON);
+        let jwk = parse_jwk(OPENSSL_WALLET_JWK_JSON).unwrap();
+        assert_eq!(
+            wallet_address(&jwk).unwrap(),
+            "MKlL2qeWeTLETIOggOO9sAiHXv2Fxw47suGVIkzM6pM"
+        );
+    }
+
+    const OPENSSL_WALLET_JWK_JSON: &str = include_str!("test_fixtures/test_wallet_openssl.json");
+
+    /// JWK -> chave -> JWK devolve os 8 campos iguais, e a lista de campos
+    /// diferentes aparece na mensagem de erro.
+    fn assert_jwk_round_trips(json: &str) {
+        let original = parse_jwk(json).unwrap();
         let key = jwk_to_private_key(&original).unwrap();
         let back = jwk_from_private_key(&key).unwrap();
         let mismatched: Vec<&str> = [

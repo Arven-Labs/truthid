@@ -135,7 +135,7 @@ fn signature_data(tx: &ArweaveTransaction) -> Result<[u8; 48], String> {
 
 /// Assina a tx: RSA-PSS/SHA-256 sobre o deep hash dos campos. Preenche
 /// `signature` e `id` (`id = SHA-256(signature)`, base64url). PSS usa salt
-/// aleatório por assinatura (via `SigningKey<Sha256>`, salt = tamanho do
+/// aleatório por assinatura (via `SigningKey<PssSha256>`, salt = tamanho do
 /// digest, 32 bytes) — duas assinaturas da mesma tx nunca são bit-a-bit
 /// iguais, só ambas válidas. A aceitação por um node Arweave real (que pode
 /// ter sido assinado historicamente com salt maior, ex. Node.js/OpenSSL
@@ -373,8 +373,8 @@ mod tests {
     // `CROSS_CHECKED_SIGDATA_HEX` (`openssl pkeyutl -sign ... -pkeyopt
     // rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:32`; o próprio OpenSSL a
     // verificou). Prova que o verificador aceita assinatura real de terceiros,
-    // não só a que a própria crate produz. Teste de caracterização: passa na
-    // `rsa` 0.9 e tem de continuar passando na 0.10.
+    // não só a que a própria crate produz. Teste de caracterização (nasceu
+    // verde na `rsa` 0.9 e continuou verde na 0.10).
     #[test]
     fn verifies_signature_made_by_openssl_pss_salt_32() {
         let (jwk, _key) = test_wallet();
