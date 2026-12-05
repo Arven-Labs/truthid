@@ -1,8 +1,8 @@
 use crate::config::{delete_keyring, KeyringDelete};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{mpsc, Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 /// Bloqueio opcional do app por senha própria do TruthID — pedido direto do
 /// dono do projeto (não integração com biometria/PIN do SO: pesquisado, não
@@ -230,10 +230,16 @@ fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
 /// responde. `is_enabled` e `verify` NÃO têm (decisão do dono, 2026-12-05): o
 /// prompt de desbloqueio do keyring espera a pessoa de verdade, e um teto o
 /// trataria como falha de quem só está demorando a responder.
+///
+/// O custo no reset: quem demora mais que o teto para responder o prompt do
+/// reset cai em `Unconfirmed` (o gate mostra o aviso "não confirmado" e deixa
+/// continuar), e o prompt do keyring segue aberto depois de o gate abrir.
 const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Quanto o reset espera o lock dos comandos antes de seguir sem ele (decisão do
-/// dono, 2026-12-05).
+/// dono, 2026-12-05). Com o teto do delete, o pior caso do reset é
+/// `RESET_LOCK_WAIT` + `RESET_KEYRING_DELETE_TIMEOUT` = 20 s. Ver
+/// `reset_exclusive_within`.
 const RESET_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// Recusa do `enable` enquanto um delete do keyring do reset (já estourado) ainda
@@ -242,7 +248,6 @@ const RESET_LOCK_WAIT: Duration = Duration::from_secs(10);
 /// por um diagnóstico de keyring fora ou de permissão quando acha certas palavras:
 /// por isso diz "armazenamento seguro" e não "keyring" (teste
 /// `the_delete_in_flight_text_*`). Diz também o que faz a recusa passar.
-#[allow(dead_code)]
 const ENABLE_REFUSED_DELETE_IN_FLIGHT: &str = "o bloqueio do app não pode ser ligado agora: a \
 remoção do bloqueio anterior ainda não terminou no armazenamento seguro do sistema. Responda ou \
 cancele o pedido que ele mostrou, ou feche e reabra o app, e tente de novo";
@@ -287,7 +292,6 @@ impl Drop for DeleteInFlight {
 }
 
 /// Há um delete do keyring em andamento para este serviço?
-#[allow(dead_code)]
 fn delete_in_flight(service: &str) -> bool {
     deletes_in_flight().contains_key(service)
 }
@@ -299,13 +303,19 @@ fn delete_in_flight(service: &str) -> bool {
 /// A thread do estouro NÃO é cancelada (nada aqui a cancela): ela fica
 /// abandonada e pode concluir o delete depois. Isso cai no mesmo caso do
 /// `Unconfirmed`: o bloqueio pode voltar (se o delete atrasado não concluir, o
-/// blob antigo continua no keyring) e a UI avisa antes de destravar. Há também o
-/// contrário, que o `Unconfirmed` não cobre: se a pessoa ligar o bloqueio de novo
-/// e o delete atrasado concluir DEPOIS, ele apaga o blob NOVO. O `enable` grava o
-/// blob só no keyring quando este aceita (`config::set_keyring_or_file`), então
-/// a leitura seguinte veria "sem entrada e sem arquivo" (desligado), com o
-/// marcador sobrando. Não medido: depende de o keyring aceitar o `enable` com o
-/// delete ainda pendente.
+/// blob antigo continua no keyring) e a UI avisa antes de destravar.
+///
+/// Há também o contrário, que o `Unconfirmed` não cobre: se a pessoa ligasse o
+/// bloqueio de novo e o delete atrasado concluísse DEPOIS, ele apagaria o blob
+/// NOVO (o `enable` grava o blob só no keyring quando este aceita,
+/// `config::set_keyring_or_file`, e a leitura seguinte veria "sem entrada e sem
+/// arquivo", desligado, com o marcador sobrando). Mitigação: enquanto o delete
+/// está em andamento a thread mantém a marca `DeleteInFlight` do serviço, e o
+/// `enable_exclusive` recusa (`ENABLE_REFUSED_DELETE_IN_FLIGHT`) até ela cair
+/// (a thread terminar, ou o app ser reaberto). Fica sem prova: que o keyring
+/// aceitaria o `enable` com o delete pendente (a recusa torna a pergunta
+/// desnecessária, e ninguém a mediu), e o delete de OUTRO processo ou do
+/// `disable` (`clear_at` não passa por aqui, não tem marca).
 fn delete_keyring_within(service: &str, timeout: Duration) -> KeyringDelete {
     let (tx, rx) = mpsc::channel();
     // Marca ANTES do `spawn`. A thread desmarca depois do delete e ANTES do
@@ -354,7 +364,9 @@ fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resu
 
 // Lock único dos 5 comandos (AL20). Os comandos são `#[tauri::command(async)]`:
 // o corpo roda numa thread do runtime (`tokio::spawn`, ver o comentário dos
-// comandos, abaixo) e dois comandos podem rodar ao mesmo tempo. Sem este lock,
+// comandos, abaixo) e dois comandos podem rodar ao mesmo tempo (lido na fonte:
+// tauri-macros 2.7.6 e tauri 2.12.7; não medido, o CI não exercita os comandos).
+// Sem este lock,
 // `enable`, `disable` e `reset` se intercalariam sobre o blob e o marcador (o
 // `enable` grava o marcador e depois o blob; um `reset` no meio deixaria o blob
 // sem o marcador), e uma leitura que migra o arquivo para o keyring
@@ -383,10 +395,38 @@ fn lock_app_lock() -> AppLockGuard {
     let guard = APP_LOCK_MUTEX
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    count_held(guard)
+}
+
+fn count_held(guard: MutexGuard<'static, ()>) -> AppLockGuard {
     #[cfg(test)]
     HELD_BY_THIS_THREAD.with(|held| held.set(held.get() + 1));
     AppLockGuard(guard)
 }
+
+/// Tenta o lock em laço (`try_lock` a cada `LOCK_POLL`) por até `wait`. `None` =
+/// não pegou no prazo. Só o reset usa: os outros quatro comandos esperam o lock
+/// sem prazo.
+fn lock_app_lock_within(wait: Duration) -> Option<AppLockGuard> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match APP_LOCK_MUTEX.try_lock() {
+            Ok(guard) => return Some(count_held(guard)),
+            Err(TryLockError::Poisoned(poisoned)) => {
+                return Some(count_held(poisoned.into_inner()))
+            }
+            Err(TryLockError::WouldBlock) => {}
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        std::thread::sleep(LOCK_POLL.min(left));
+    }
+}
+
+/// Intervalo entre as tentativas de `lock_app_lock_within`.
+const LOCK_POLL: Duration = Duration::from_millis(50);
 
 #[cfg(test)]
 impl Drop for AppLockGuard {
@@ -427,7 +467,17 @@ fn enable_exclusive(
     password: &str,
     after: impl FnOnce(),
 ) -> Result<(), String> {
-    exclusive(|| enable_at(service, blob, marker, password), after)
+    exclusive(
+        || {
+            // Dentro do lock; a checagem fica aqui e não em `enable_at`, que é pura
+            // e só recebe caminhos. Recusa antes de gravar qualquer coisa.
+            if delete_in_flight(service) {
+                return Err(ENABLE_REFUSED_DELETE_IN_FLIGHT.to_string());
+            }
+            enable_at(service, blob, marker, password)
+        },
+        after,
+    )
 }
 
 fn verify_exclusive(
@@ -459,16 +509,36 @@ fn reset_exclusive(
     reset_exclusive_within(service, blob, marker, RESET_LOCK_WAIT, after)
 }
 
-/// ESQUELETO (AL20, decisão B), substituído na implementação: ainda bloqueia no
-/// lock como antes e ignora o prazo.
+/// O reset tenta o lock por até `lock_wait` e, se não o pegar, segue SEM ele (o
+/// reset é a saída do gate e não pode ficar preso atrás de uma leitura parada num
+/// prompt do keyring). Decisão do dono, 2026-12-05.
+///
+/// - Pegou o lock: como os outros comandos (delete com teto, apaga blob e
+///   marcador), e devolve o que `reset_at` devolve.
+/// - Não pegou no prazo: roda `reset_within` (delete com teto + `clear_files`) sem
+///   o lock e devolve `Ok(true)` SEMPRE, mesmo que o delete confirme. Quem segura
+///   o lock (uma leitura ou um `enable` preso) pode terminar depois e regravar o
+///   marcador ou o blob (a migração do arquivo para o keyring em
+///   `config::get_keyring_or_file`): cai no mesmo caso do `Unconfirmed`, o bloqueio
+///   pode voltar, e a UI avisa antes de destravar. Por isso o `true` é obrigatório.
+///
+/// Pior caso: `lock_wait` + `RESET_KEYRING_DELETE_TIMEOUT` = 20 s. `after` roda no
+/// fim nos dois caminhos (sem o lock no segundo; é a costura dos testes).
 fn reset_exclusive_within(
     service: &str,
     blob: &Path,
     marker: &Path,
-    _lock_wait: Duration,
+    lock_wait: Duration,
     after: impl FnOnce(),
 ) -> Result<bool, String> {
-    exclusive(|| reset_at(service, blob, marker), after)
+    let Some(_guard) = lock_app_lock_within(lock_wait) else {
+        let out = reset_within(service, blob, marker, RESET_KEYRING_DELETE_TIMEOUT).map(|_| true);
+        after();
+        return out;
+    };
+    let out = reset_at(service, blob, marker);
+    after();
+    out
 }
 
 fn paths() -> Result<(PathBuf, PathBuf), String> {
@@ -521,7 +591,9 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// delete: o blob guardado nele pode ter sobrevivido e o bloqueio voltar quando
 /// o keyring responder (ver `clear_at`); a UI avisa antes de destravar. O delete
 /// espera no máximo `RESET_KEYRING_DELETE_TIMEOUT`: no estouro também devolve
-/// `true` (ver `delete_keyring_within`).
+/// `true` (ver `delete_keyring_within`). O lock dos comandos também tem prazo
+/// (`RESET_LOCK_WAIT`): sem ele o reset segue e devolve `true` (ver
+/// `reset_exclusive_within`). Pior caso: 20 s.
 #[tauri::command(async)]
 pub fn app_lock_reset() -> Result<bool, String> {
     let (blob, marker) = paths()?;
