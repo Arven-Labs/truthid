@@ -148,7 +148,7 @@ pub(crate) fn sign_transaction(
 ) -> Result<(), String> {
     let sig_data = signature_data(tx)?;
     // `Signer::try_sign` usa o RNG do sistema para o salt e para o blinding.
-    let signing_key = SigningKey::<PssSha256>::new(private_key.clone());
+    let signing_key = SigningKey::<PssSha256>::new_with_salt_len(private_key.clone(), 20);
     let signature = signing_key
         .try_sign(&sig_data)
         .map_err(|e| e.to_string())?;
