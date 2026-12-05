@@ -103,7 +103,6 @@ export function useAppLock() {
   }, []);
 
   const finishReset = useCallback(() => {
-    epoch.current += 1;
     setIsLocked(false);
   }, []);
 
