@@ -188,7 +188,7 @@ export function ArweaveDashboard() {
                 {t("arweaveDashboard.arweaveWallet.cannotSignWarning")}
               </p>
             )}
-            {!cannotSign && balanceAr !== null && Number(balanceAr) === 0 && (
+            {balanceAr !== null && Number(balanceAr) === 0 && (
               <p className="muted" style={{ fontSize: "0.85em", marginTop: "0.75rem", marginBottom: 0 }}>
                 {t("arweaveDashboard.arweaveWallet.noBalanceWarning")}
               </p>
