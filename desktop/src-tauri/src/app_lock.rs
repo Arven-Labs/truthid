@@ -223,9 +223,7 @@ fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, 
 /// tardia, que apaga esse mesmo arquivo entre o `exists()` e o `remove_file`.
 fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
     if let Err(e) = std::fs::remove_file(blob) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            return Err(e.to_string());
-        }
+        return Err(e.to_string());
     }
     remove_marker(marker)
 }
