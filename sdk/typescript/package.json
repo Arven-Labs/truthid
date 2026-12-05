@@ -36,7 +36,7 @@
     "url": "https://github.com/masterlxz/truthid/issues"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=18"
   },
   "dependencies": {
     "viem": "^2.58.10"
