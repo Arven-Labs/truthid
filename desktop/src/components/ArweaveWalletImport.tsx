@@ -93,7 +93,7 @@ export function ArweaveWalletImport({
           {replacing && <p>{t(`${prefix}.replaceBody`)}</p>}
           <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.newAddress`)}</p>
           <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
-            {newAddress}
+            {newAddress && ""}
           </code>
           {replacing && (
             <label style={{ display: "block", margin: "0.75rem 0" }}>
