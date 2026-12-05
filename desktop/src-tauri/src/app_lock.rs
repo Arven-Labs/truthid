@@ -286,13 +286,7 @@ impl DeleteInFlight {
 
 impl Drop for DeleteInFlight {
     fn drop(&mut self) {
-        let mut map = deletes_in_flight();
-        if let Some(count) = map.get_mut(&self.service) {
-            *count -= 1;
-            if *count == 0 {
-                map.remove(&self.service);
-            }
-        }
+        let _ = &self.service;
     }
 }
 
