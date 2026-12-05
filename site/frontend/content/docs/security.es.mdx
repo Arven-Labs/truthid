@@ -44,7 +44,7 @@ La app de escritorio guarda sus claves privadas (clave del dispositivo, clave de
 
 Si el llavero del SO no está disponible (una sesión restringida o sin interfaz, un daemon de Secret Service averiado), la app recurre a archivos simples, sin cifrar, en `~/.truthid` (`%USERPROFILE%\.truthid` en Windows: `device.key`, `vault.key`, `local_wallet.key`, `arweave_wallet.json`). En Linux esos archivos se crean con modo `0600`; en Windows la app no establece una ACL, así que heredan los permisos de la carpeta en la que están. Cualquiera que pueda leer esa carpeta puede leerlos.
 
-La app ya no hace esto en silencio: cuando existe alguno de esos archivos, el Dashboard y los Ajustes muestran una advertencia. Arregla el llavero y reinicia la app para dejar de depender del respaldo. El bloqueo opcional de la app (Ajustes) añade una petición de contraseña al abrirla, pero no cifra los archivos del respaldo.
+La app ya no hace esto en silencio: cuando existe alguno de esos archivos, el Dashboard y los Ajustes muestran una advertencia. Arregla el llavero y reinicia la app para dejar de depender del respaldo. El bloqueo opcional de la app (Ajustes) añade una petición de contraseña al abrirla, pero no cifra los archivos del respaldo. Es una barrera en la ventana de la app, no una frontera dentro de ella: impide que quien esté ante el teclado de una sesión ya desbloqueada entre en la app, pero no impide que código que se ejecute como tu usuario del SO, o inyectado en la ventana de la app, lea esos archivos o el llavero.
 
 ## Escritorio: el servicio local de firma [#desktop-the-local-signer-service]
 
