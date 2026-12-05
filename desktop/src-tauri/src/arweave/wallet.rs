@@ -139,7 +139,7 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
     let p = uint_from_b64url(&jwk.p)?;
     let q = uint_from_b64url(&jwk.q)?;
 
-    let key = PrivateKey::from_components(n, e, d, vec![p, q]).map_err(|e| e.to_string())?;
+    let key = PrivateKey::from_components(n, e, d, vec![q, p]).map_err(|e| e.to_string())?;
     key.validate().map_err(|e| e.to_string())?;
     Ok(key)
 }
