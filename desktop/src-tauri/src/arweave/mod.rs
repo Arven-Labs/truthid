@@ -853,9 +853,16 @@ pub fn arweave_wallet_exists() -> Result<bool, String> {
 /// depende de `n`. Assim uma wallet que a reconstrução recusa (o `rsa` 0.10 é
 /// mais estrito que o 0.9: primos desbalanceados, `d >= n`) ainda mostra o
 /// endereço e o saldo no dashboard, em vez de um erro cru da crate. Publicar
-/// continua recusado em `jwk_to_private_key`.
+/// continua recusado em `jwk_to_private_key`. Como `wallet_address` só faz
+/// SHA-256 de `n`, um `n` vazio ou truncado daria um "endereço" que não
+/// pertence a nenhuma chave: o módulo precisa ter entre 1024 e 8192 bits (os
+/// mesmos limites do `PublicKey::new` do `rsa`).
 fn wallet_address_from_json(json: &str) -> Result<String, String> {
     let jwk = wallet::deserialize_jwk(json)?;
+    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
+    if !(1024..=8192).contains(&n_bits) {
+        return Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string());
+    }
     wallet::wallet_address(&jwk)
 }
 
@@ -924,22 +931,38 @@ mod tests {
 
     const KEYRING_DOWN: &str = "keyring unavailable and no fallback file found";
 
+    const FIXTURE_ADDRESS: &str = "zwYLZnytErQAb0-taJUwVav55JiiE1kVgPBsn2pcnHQ";
+
+    fn fixture_with(campo: &str, valor: &str) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(TEST_WALLET_JWK_JSON).unwrap();
+        v[campo] = serde_json::Value::String(valor.to_string());
+        v.to_string()
+    }
+
     // O endereço só depende de `n`: uma JWK que a reconstrução da chave recusa
-    // ainda dá o endereço. `d = n` é recusado (`d >= n`) pelo `rsa` 0.10, e
-    // pelo 0.9 também (d*e != 1 mod φ); o teste não depende de qual deles.
+    // ainda dá o endereço. `d = "AQ"` (d = 1) é inconsistente com `n` e `e` e
+    // diferente de `n`, então uma função que lesse `d` no lugar de `n` erraria
+    // o endereço; a recusa vale no `rsa` 0.9 e no 0.10.
     #[test]
     fn wallet_address_does_not_need_a_reconstructable_key() {
-        let mut v: serde_json::Value = serde_json::from_str(TEST_WALLET_JWK_JSON).unwrap();
-        v["d"] = v["n"].clone();
-        let json = v.to_string();
+        let json = fixture_with("d", "AQ");
 
         assert!(wallet::parse_jwk(&json).is_err(), "a chave adulterada deve ser recusada");
-        assert_eq!(
-            wallet_address_from_json(&json).unwrap(),
-            "zwYLZnytErQAb0-taJUwVav55JiiE1kVgPBsn2pcnHQ"
-        );
-        // JWK que nem é uma wallet RSA continua dando erro
-        assert!(wallet_address_from_json(r#"{"kty":"EC"}"#).is_err());
+        assert_eq!(wallet_address_from_json(&json).unwrap(), FIXTURE_ADDRESS);
+    }
+
+    // Sem reconstruir a chave, o endereço ainda tem de recusar o que não é uma
+    // wallet: `n` vazio daria o SHA-256 da string vazia como "endereço".
+    #[test]
+    fn wallet_address_refuses_a_missing_or_truncated_modulus_and_a_wrong_kty() {
+        assert_eq!(wallet_address_from_json(TEST_WALLET_JWK_JSON).unwrap(), FIXTURE_ADDRESS);
+        for (campo, valor) in [("n", ""), ("n", "AQAB"), ("kty", "EC")] {
+            let json = fixture_with(campo, valor);
+            assert!(
+                wallet_address_from_json(&json).is_err(),
+                "{campo}={valor:?} devia ser recusado"
+            );
+        }
     }
 
     // P117: gerar ou importar com o keyring fora grava por cima da wallet que
