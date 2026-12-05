@@ -63,7 +63,7 @@ export function ArweaveDashboard() {
         const addr = await invoke<string>("arweave_wallet_address");
         setAddress(addr);
         try {
-          setCannotSign(!(await invoke<boolean>("arweave_wallet_can_sign")));
+          setCannotSign(await invoke<boolean>("arweave_wallet_can_sign"));
         } catch {
           setCannotSign(false);
         }
