@@ -68,7 +68,7 @@ export function ArweaveWalletImport({
     setBusy(true);
     setError(null);
     try {
-      await invoke<string>("arweave_import_wallet", { jwkJson: jwk });
+      await invoke<string>("arweave_import_wallet", { jwkJson: newAddress });
       reset();
       onDone();
     } catch (e) {
