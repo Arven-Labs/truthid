@@ -459,6 +459,7 @@ fn held_by_this_thread() -> bool {
 /// `|| {}`.
 fn exclusive<T>(op: impl FnOnce() -> T, after: impl FnOnce()) -> T {
     let _guard = lock_app_lock();
+    drop(_guard);
     let out = op();
     after();
     out
