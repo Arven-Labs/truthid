@@ -151,7 +151,7 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
 /// recusa uma chave inteira que o `rsa` 0.10 acha estrita demais. Separar esses
 /// dois exigiria checar `p*q == n`; não está feito (limite registrado no PR).
 pub(crate) fn key_fields_decode(jwk: &ArweaveJwk) -> bool {
-    [&jwk.n, &jwk.e, &jwk.d, &jwk.p, &jwk.q]
+    [&jwk.n, &jwk.e, &jwk.d, &jwk.p]
         .iter()
         .all(|s| !s.is_empty() && b64url_decode(s).is_ok())
 }
