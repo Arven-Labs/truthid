@@ -458,7 +458,7 @@ fn held_by_this_thread() -> bool {
 /// preso: é a costura que deixa um teste observá-lo por dentro. Em produção é
 /// `|| {}`.
 fn exclusive<T>(op: impl FnOnce() -> T, after: impl FnOnce()) -> T {
-    let _guard = lock_app_lock();
+    let _guard = lock_app_lock;
     let out = op();
     after();
     out
