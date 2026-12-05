@@ -346,6 +346,151 @@ describe("useAppLock", () => {
     expect(result.current.lockError).toBe("keyringUnavailable");
   });
 
+  // AL19, sobrecorrecao: uma acao que NAO destrava (senha errada, reset que
+  // rejeita, reset que devolve `true`) nao pode subir a epoca. Os testes de
+  // senha errada e de reset acima rodam depois de a conferencia do mount ja ter
+  // resolvido, entao nunca ha conferencia em voo e subir a epoca a mais passaria
+  // sem ser notado. Aqui ha uma em voo: ela resolve `false` DEPOIS da acao e o
+  // resultado dela tem de valer (`isLocked === false`).
+  // Estes testes caracterizam codigo que ja existe: passam sobre a correcao
+  // atual, sem rodada vermelha; a prova e a mutacao.
+  const NON_UNLOCKING_ACTIONS: {
+    name: string;
+    cmd: string;
+    outcome: () => Promise<boolean>;
+    run: (hook: ReturnType<typeof useAppLock>) => Promise<void>;
+  }[] = [
+    {
+      name: "unlock() with a wrong password",
+      cmd: "app_lock_verify",
+      outcome: () => Promise.resolve(false),
+      run: async (hook) => {
+        expect(await hook.unlock("wrong")).toBe(false);
+      },
+    },
+    {
+      name: "reset() rejecting",
+      cmd: "app_lock_reset",
+      outcome: () => Promise.reject("Permission denied (os error 13)"),
+      run: async (hook) => {
+        await expect(hook.reset()).rejects.toBe("Permission denied (os error 13)");
+      },
+    },
+    {
+      name: "reset() with the keyring not confirming (true)",
+      cmd: "app_lock_reset",
+      outcome: () => Promise.resolve(true),
+      run: async (hook) => {
+        expect(await hook.reset()).toBe(true);
+      },
+    },
+  ];
+  const IN_FLIGHT_STARTS: { name: string; stalledCall: number; isLockedBefore: boolean | null }[] = [
+    // A conferencia do mount ja disse "trancado"; a que fica em voo e a 2a.
+    { name: "already read as locked", stalledCall: 2, isLockedBefore: true },
+    // A conferencia do mount e a que fica em voo: `isLocked` segue `null`.
+    { name: "mount check still pending", stalledCall: 1, isLockedBefore: null },
+  ];
+
+  it.each(
+    NON_UNLOCKING_ACTIONS.flatMap((action) =>
+      IN_FLIGHT_STARTS.map((start) => [action.name, start.name, action, start] as const),
+    ),
+  )(
+    "%s while a check is in flight (%s): the old check's result still counts",
+    async (_actionName, _startName, action, start) => {
+      const stalled = stalledCheck();
+      let checkCalls = 0;
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "app_lock_is_enabled") {
+          checkCalls += 1;
+          return checkCalls === start.stalledCall ? stalled.promise : Promise.resolve(true);
+        }
+        if (cmd === action.cmd) return action.outcome();
+        throw new Error(`unexpected invoke: ${cmd}`);
+      });
+      const { result } = renderHook(() => useAppLock());
+      if (start.isLockedBefore === true) {
+        await waitFor(() => expect(result.current.isLocked).toBe(true));
+      }
+      // Em "mount check still pending" isto junta-se a conferencia do mount (AL5);
+      // em "already read as locked" abre a 2a.
+      const pending = result.current.retry();
+      let pendingDone = false;
+      void pending.then(() => {
+        pendingDone = true;
+      });
+      expect(checkCalls).toBe(start.stalledCall);
+
+      await act(async () => {
+        await action.run(result.current);
+      });
+      // Premissa: a acao ja resolveu, nao destravou e a conferencia segue em voo.
+      expect(result.current.isLocked).toBe(start.isLockedBefore);
+      expect(pendingDone).toBe(false);
+      expect(checkCalls).toBe(start.stalledCall);
+
+      await act(async () => {
+        stalled.resolve(false);
+        await pending;
+      });
+
+      expect(pendingDone).toBe(true);
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.lockError).toBeNull();
+      // As conferencias + a chamada da acao, nada a mais.
+      expect(invokeMock).toHaveBeenCalledTimes(start.stalledCall + 1);
+    },
+  );
+
+  // AL19: a guarda tambem cobre o ramo de sucesso da conferencia antiga: ela nao
+  // pode limpar nem trocar o `lockError` que ja estava na tela depois do
+  // destravamento (`setLockError(null)` seria o efeito visivel).
+  it.each([
+    ["unexpected", "Permission denied (os error 13)", false],
+    ["keyringUnavailable", KEYRING_DOWN, true],
+  ] as const)(
+    "unlock() ok keeps lockError %s when the old check resolves afterwards (does not clear it)",
+    async (expectedError, readError, staleEnabled) => {
+      const stalled = stalledCheck();
+      let checkCalls = 0;
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "app_lock_is_enabled") {
+          checkCalls += 1;
+          return checkCalls === 1 ? Promise.reject(readError) : stalled.promise;
+        }
+        if (cmd === "app_lock_verify") return Promise.resolve(true);
+        throw new Error(`unexpected invoke: ${cmd}`);
+      });
+      const { result } = renderHook(() => useAppLock());
+      await waitFor(() => expect(result.current.lockError).toBe(expectedError));
+      const stale = result.current.retry();
+      let staleDone = false;
+      void stale.then(() => {
+        staleDone = true;
+      });
+      expect(checkCalls).toBe(2);
+
+      await act(async () => {
+        expect(await result.current.unlock("hunter2")).toBe(true);
+      });
+      // Premissa: destravou, o erro segue na tela e a conferencia antiga esta em voo.
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.lockError).toBe(expectedError);
+      expect(staleDone).toBe(false);
+
+      await act(async () => {
+        stalled.resolve(staleEnabled);
+        await stale;
+      });
+
+      expect(staleDone).toBe(true);
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.lockError).toBe(expectedError);
+      expect(checkCalls).toBe(2);
+    },
+  );
+
   it("unlock() sets isLocked false on a correct password", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "app_lock_is_enabled") return Promise.resolve(true);
