@@ -1531,6 +1531,12 @@ mod tests {
     fn reset_takes_the_lock_even_after_a_panic_poisoned_it() {
         // Um comando que entra em pânico com o lock preso o envenena; o reset (e os
         // outros) seguem com `into_inner`, como `wallet_lock.rs`.
+        //
+        // ATENÇÃO: este teste envenena o `APP_LOCK_MUTEX` GLOBAL do binário de
+        // testes, para sempre. É inofensivo enquanto todo código usa `into_inner`;
+        // com a mutação "`Poisoned` = ocupado", os testes lentos que rodarem DEPOIS
+        // dele (ordem de execução) também ficariam esperando o prazo inteiro.
+        // Caracterização: passa sobre o código atual, a prova é a mutação.
         let poisoner = std::thread::spawn(|| {
             exclusive::<()>(|| panic!("envenena o lock do app lock de propósito"), || {})
         });
@@ -1541,8 +1547,9 @@ mod tests {
             enabled_with_forced_delete("reset-poisoned", KeyringDelete::Removed);
         let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
         let (tx, rx) = mpsc::channel();
-        // Numa thread e com limite de 10 s: se o `Poisoned` fosse tratado como
-        // "ocupado", o reset ficaria 60 s tentando.
+        // Numa thread e com o limite longo (o lock global também é disputado por
+        // testes PBKDF2 de vários segundos): se o `Poisoned` fosse tratado como
+        // "ocupado", o reset ficaria os 60 s tentando.
         std::thread::spawn(move || {
             let mut held_inside = None;
             let out = reset_exclusive_within(
@@ -1557,7 +1564,7 @@ mod tests {
             );
             let _ = tx.send((out, held_inside));
         });
-        let got = rx.recv_timeout(Duration::from_secs(10));
+        let got = rx.recv_timeout(LONG_LOCK_WAIT);
 
         let mut errados: Vec<String> = Vec::new();
         if !panicked || !poisoned {
@@ -1577,7 +1584,7 @@ mod tests {
                     errados.push("o reset não apagou o blob e o marcador".to_string());
                 }
             }
-            Err(e) => errados.push(format!("o reset não voltou em 10 s: {e:?}")),
+            Err(e) => errados.push(format!("o reset não voltou em 60 s: {e:?}")),
         }
         assert!(errados.is_empty(), "{errados:#?}");
     }
@@ -1586,7 +1593,9 @@ mod tests {
     fn clear_files_accepts_an_absent_blob_and_still_removes_the_marker() {
         // Caracterização: o blob pode já ter sumido (a migração de uma leitura
         // tardia o apaga, ou um reset anterior). Não é erro, e o marcador sai.
-        // A corrida em si (reset sem lock x migração) não é testável aqui.
+        // A corrida em si (reset sem lock x migração) não é testável; o que difere
+        // entre `exists()` + `remove_file` e `remove_file` com `NotFound` (o
+        // symlink pendente) é, no teste abaixo.
         let (_sb, blob, marker) = lock("clear-absent-blob", KeyringRead::Absent);
         std::fs::write(&marker, b"").unwrap();
         assert!(!blob.exists(), "premissa: o blob não existe");
@@ -1594,12 +1603,205 @@ mod tests {
         assert!(!marker.exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn clear_files_removes_a_dangling_symlink_where_the_blob_was() {
+        // Caracterização. Um symlink pendente no lugar do blob: `Path::exists()` dá
+        // `false` (segue o link e não acha o alvo), então um `if blob.exists()`
+        // antes do `remove_file` o deixaria para trás; `remove_file` apaga o link.
+        let (_sb, blob, marker) = lock("clear-dangling-link", KeyringRead::Absent);
+        std::fs::write(&marker, b"").unwrap();
+        std::os::unix::fs::symlink(blob.with_file_name("no-such-target"), &blob).unwrap();
+        assert!(
+            !blob.exists(),
+            "premissa: `exists()` não vê o link pendente"
+        );
+        assert!(
+            std::fs::symlink_metadata(&blob).is_ok(),
+            "premissa: o link existe"
+        );
+        assert_eq!(clear_files(&blob, &marker), Ok(()));
+        assert!(
+            std::fs::symlink_metadata(&blob).is_err(),
+            "o link pendente sobrou"
+        );
+        assert!(!marker.exists());
+    }
+
+    /// Segura o lock do app lock numa thread até o teste soltar (`send(())` ou
+    /// largar o `Sender`: largar também solta, e um teste que entra em pânico não
+    /// deixa a thread presa). Só volta depois de a thread estar dentro da seção.
+    fn hold_app_lock() -> (mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (inside_tx, inside_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || {
+            exclusive(
+                || (),
+                || {
+                    inside_tx.send(()).unwrap();
+                    let _ = release_rx.recv();
+                },
+            )
+        });
+        inside_rx
+            .recv_timeout(LONG_LOCK_WAIT)
+            .expect("o holder não chegou à seção crítica");
+        (release_tx, handle)
+    }
+
+    #[test]
+    fn reset_exclusive_does_not_stay_stuck_behind_a_busy_lock() {
+        // Caracterização, pelo caminho que o comando usa (`reset_exclusive`): é a
+        // regressão que o AL20 existe para impedir (a saída do gate presa atrás de
+        // uma leitura parada). O delete forçado é imediato.
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-cmd-busy", KeyringDelete::Removed);
+        let (release, holder) = hold_app_lock();
+        let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
+        let (tx, rx) = mpsc::channel();
+        let b = std::thread::spawn(move || {
+            let started = Instant::now();
+            let mut held_inside = None;
+            let out = reset_exclusive(&service, &blob_t, &marker_t, TEST_TIMEOUT, || {
+                held_inside = Some(held_by_this_thread());
+            });
+            let _ = tx.send((out, held_inside, started.elapsed()));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(10));
+        // Solta o holder antes de qualquer asserção que possa falhar.
+        drop(release);
+        holder.join().unwrap();
+        b.join().unwrap();
+
+        let (out, held_inside, elapsed) =
+            got.expect("o reset não voltou em 10 s: ficou preso atrás do lock");
+        let mut errados: Vec<String> = Vec::new();
+        if out != Ok(true) {
+            errados.push(format!("devolveu {out:?}, esperava Ok(true)"));
+        }
+        if held_inside != Some(false) {
+            errados.push(format!("segurava o lock dentro do reset: {held_inside:?}"));
+        }
+        if elapsed < TEST_TIMEOUT {
+            errados.push(format!("voltou em {elapsed:?}, antes do prazo do lock"));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn reset_with_the_lock_free_still_gives_up_on_a_blocked_delete_within_its_timeout() {
+        // Caracterização: o ramo COM lock também usa o `delete_timeout` recebido.
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-free-blocked", KeyringDelete::Removed);
+        let gate = block_delete(&sb.service, KeyringDelete::Removed);
+        let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
+        let (tx, rx) = mpsc::channel();
+        let b = std::thread::spawn(move || {
+            let started = Instant::now();
+            let mut held_inside = None;
+            let out = reset_exclusive_within(
+                &service,
+                &blob_t,
+                &marker_t,
+                LONG_LOCK_WAIT,
+                TEST_TIMEOUT,
+                || {
+                    held_inside = Some(held_by_this_thread());
+                },
+            );
+            let _ = tx.send((out, held_inside, started.elapsed()));
+        });
+        // Limite largo (30 s): o reset também espera o lock GLOBAL, que testes
+        // PBKDF2 seguram por vários segundos; só o delete sem teto passaria disso.
+        let got = rx.recv_timeout(Duration::from_secs(30));
+        let files_gone = (!blob.exists(), !marker.exists());
+        // Solta o portão antes de qualquer asserção que possa falhar.
+        drop(gate);
+        b.join().unwrap();
+
+        let (out, held_inside, elapsed) =
+            got.expect("o reset não voltou em 30 s: o delete travado o prendeu");
+        let mut errados: Vec<String> = Vec::new();
+        if out != Ok(true) {
+            errados.push(format!("devolveu {out:?}, esperava Ok(true)"));
+        }
+        if held_inside != Some(true) {
+            errados.push(format!("não foi o ramo com lock: {held_inside:?}"));
+        }
+        if elapsed < TEST_TIMEOUT {
+            errados.push(format!("voltou em {elapsed:?}, antes do teto do delete"));
+        }
+        if files_gone != (true, true) {
+            errados.push(format!(
+                "arquivos apagados (blob, marcador) com o delete ainda parado: {files_gone:?}"
+            ));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn reset_without_the_lock_reports_a_failed_cleanup_as_an_error() {
+        // Caracterização: o ramo sem lock não engole o erro de `clear_files`.
+        // Um diretório no lugar do blob: o `remove_file` falha, e o marcador (que só
+        // sai depois do blob) fica.
+        let (sb, blob, marker) = lock("reset-busy-clear-fails", KeyringRead::Absent);
+        force_delete(&sb.service, KeyringDelete::Removed);
+        std::fs::write(&marker, b"").unwrap();
+        std::fs::create_dir(&blob).unwrap();
+        // O erro esperado vem do próprio `remove_file`, não de um texto de memória.
+        let expected = std::fs::remove_file(&blob)
+            .map_err(|e| e.to_string())
+            .expect_err("premissa: remove_file num diretório falha");
+        let (release, holder) = hold_app_lock();
+        let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
+        let (tx, rx) = mpsc::channel();
+        let b = std::thread::spawn(move || {
+            let mut held_inside = None;
+            let out = reset_exclusive_within(
+                &service,
+                &blob_t,
+                &marker_t,
+                TEST_TIMEOUT,
+                TEST_TIMEOUT,
+                || {
+                    held_inside = Some(held_by_this_thread());
+                },
+            );
+            let _ = tx.send((out, held_inside));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(10));
+        drop(release);
+        holder.join().unwrap();
+        b.join().unwrap();
+
+        let (out, held_inside) =
+            got.expect("o reset não voltou em 10 s: ficou preso atrás do lock");
+        let mut errados: Vec<String> = Vec::new();
+        if out != Err(expected.clone()) {
+            errados.push(format!("devolveu {out:?}, esperava Err({expected:?})"));
+        }
+        if held_inside != Some(false) {
+            errados.push(format!(
+                "premissa: devia ser o ramo sem lock: {held_inside:?}"
+            ));
+        }
+        if !marker.exists() {
+            errados.push("o marcador saiu apesar de o blob não sair".to_string());
+        }
+        if !blob.is_dir() {
+            errados.push("o diretório no lugar do blob sumiu".to_string());
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
     #[test]
     fn the_reset_waits_keep_the_values_the_owner_decided() {
         // Só prende o valor (10 s e 10 s, pior caso 20 s). NÃO prova que o comando
         // `app_lock_reset` passe `RESET_LOCK_WAIT` a `reset_exclusive` (o corpo do
-        // comando o CI não exercita); `reset_exclusive` usar
-        // `RESET_KEYRING_DELETE_TIMEOUT` é exercitado pelos testes que o chamam.
+        // comando o CI não exercita), nem que `reset_exclusive` passe
+        // `RESET_KEYRING_DELETE_TIMEOUT` ao delete: os testes que o chamam só
+        // mostram que o delete tem ALGUM teto, não o valor. A ligação dos valores
+        // de produção o CI não exercita.
         assert_eq!(RESET_KEYRING_DELETE_TIMEOUT, Duration::from_secs(10));
         assert_eq!(RESET_LOCK_WAIT, Duration::from_secs(10));
     }
