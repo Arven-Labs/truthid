@@ -298,7 +298,8 @@ impl Drop for DeleteInFlight {
 
 /// Há um delete do keyring em andamento para este serviço?
 fn delete_in_flight(service: &str) -> bool {
-    deletes_in_flight().contains_key(service)
+    let _ = service;
+    !deletes_in_flight().is_empty()
 }
 
 /// Só em teste: quantos deletes em voo para o serviço (a marca é um contador).
