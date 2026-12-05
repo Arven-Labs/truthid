@@ -50,7 +50,7 @@ fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
 /// zeros à esquerda: o endereço da wallet é o SHA-256 dos bytes de `n`, então
 /// um zero a mais mudaria o endereço.
 pub(crate) fn uint_to_b64url(n: &BoxedUint) -> String {
-    b64url_encode(&n.to_be_bytes_trimmed_vartime())
+    b64url_encode(&n.to_be_bytes())
 }
 
 /// base64url -> `BoxedUint` (entrada pública, por isso a variante `vartime`).
