@@ -49,7 +49,11 @@ reqwest = { version = "0.12", features = ["json"] }
 axum = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
 tokio = { version = "1", features = ["macros", "sync", "time", "net", "rt"] }
-rsa = "0.9.10"
+rsa = "0.10.0"
+# RNG do sistema para gerar a chave RSA da wallet Arweave: o `rsa` 0.10 pede
+# `rand_core` 0.10 (o `rand` 0.8 do app usa a 0.6). Já estava no Cargo.lock
+# (0.4.x, via rsa/tauri); aqui só liga a feature `sys_rng` (`getrandom::SysRng`).
+getrandom = { version = "0.4", features = ["sys_rng"] }
 
 # Só pra registrar o handler do sinal `permission-request` do WebKitGTK e
 # aprovar getUserMedia (scan de QR via webcam) — sem isso, todo pedido de

@@ -1,8 +1,12 @@
 use crate::arweave::deep_hash::{deep_hash, DeepHashChunk};
 use crate::arweave::merkle::{chunk_data, compute_data_root};
+use crate::arweave::wallet::uint_from_b64url;
 use rsa::pss::{Signature, SigningKey, VerifyingKey};
-use rsa::signature::{RandomizedSigner, SignatureEncoding, Verifier};
-use rsa::{BigUint, RsaPrivateKey, RsaPublicKey};
+// O `rsa` 0.10 usa `digest` 0.11: o hash dos genéricos do PSS é o `Sha256` que
+// ele reexporta (sha2 0.11). O resto do app continua no `sha2` 0.10 (abaixo).
+use rsa::sha2::Sha256 as PssSha256;
+use rsa::signature::{SignatureEncoding, Signer, Verifier};
+use rsa::{PrivateKey, PublicKey};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn b64url_encode(bytes: &[u8]) -> String {
@@ -140,12 +144,14 @@ fn signature_data(tx: &ArweaveTransaction) -> Result<[u8; 48], String> {
 /// fato só contra ArLocal/mainnet, não é garantido só por este código.
 pub(crate) fn sign_transaction(
     tx: &mut ArweaveTransaction,
-    private_key: &RsaPrivateKey,
+    private_key: &PrivateKey,
 ) -> Result<(), String> {
     let sig_data = signature_data(tx)?;
-    let mut rng = rand::thread_rng();
-    let signing_key = SigningKey::<Sha256>::new(private_key.clone());
-    let signature = signing_key.sign_with_rng(&mut rng, &sig_data);
+    // `Signer::try_sign` usa o RNG do sistema para o salt e para o blinding.
+    let signing_key = SigningKey::<PssSha256>::new(private_key.clone());
+    let signature = signing_key
+        .try_sign(&sig_data)
+        .map_err(|e| e.to_string())?;
     let sig_bytes = signature.to_bytes().to_vec();
     let id_digest = Sha256::digest(&sig_bytes);
 
@@ -165,10 +171,10 @@ pub(crate) fn verify_transaction_signature(
     e_b64: &str,
 ) -> Result<bool, String> {
     let sig_data = signature_data(tx)?;
-    let n = BigUint::from_bytes_be(&b64url_decode(&tx.owner)?);
-    let e = BigUint::from_bytes_be(&b64url_decode(e_b64)?);
-    let pub_key = RsaPublicKey::new(n, e).map_err(|e| e.to_string())?;
-    let verifying_key = VerifyingKey::<Sha256>::new(pub_key);
+    let n = uint_from_b64url(&tx.owner)?;
+    let e = uint_from_b64url(e_b64)?;
+    let pub_key = PublicKey::new(n, e).map_err(|e| e.to_string())?;
+    let verifying_key = VerifyingKey::<PssSha256>::new(pub_key);
 
     let sig_bytes = b64url_decode(&tx.signature)?;
     let sig = Signature::try_from(sig_bytes.as_slice()).map_err(|e| e.to_string())?;
@@ -228,10 +234,13 @@ impl ArweaveTransaction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arweave::wallet::{jwk_to_private_key, parse_jwk, TEST_WALLET_JWK_JSON};
+    use crate::arweave::wallet::{
+        jwk_to_private_key, parse_jwk, uint_to_b64url, TEST_WALLET_JWK_JSON,
+    };
     use rsa::traits::PublicKeyParts;
+    use rsa::BoxedUint;
 
-    fn test_wallet() -> (crate::arweave::wallet::ArweaveJwk, RsaPrivateKey) {
+    fn test_wallet() -> (crate::arweave::wallet::ArweaveJwk, PrivateKey) {
         let jwk = parse_jwk(TEST_WALLET_JWK_JSON).unwrap();
         let key = jwk_to_private_key(&jwk).unwrap();
         (jwk, key)
@@ -323,11 +332,11 @@ mod tests {
     // verificação de fato lê `e` da wallet, não assume um valor fixo.
     #[test]
     fn verify_with_non_standard_public_exponent() {
-        let mut rng = rand::thread_rng();
-        let exp = BigUint::from(17u32);
-        let key = RsaPrivateKey::new_with_exp(&mut rng, 1024, &exp).unwrap();
-        let e_b64 = b64url_encode(&key.e().to_bytes_be());
-        let n_b64 = b64url_encode(&key.n().to_bytes_be());
+        let mut rng = getrandom::SysRng;
+        let exp = BoxedUint::from(17u64);
+        let key = PrivateKey::new_with_exp(&mut rng, 1024, exp).unwrap();
+        let e_b64 = uint_to_b64url(key.e());
+        let n_b64 = uint_to_b64url(key.n().as_ref());
 
         let mut tx = build_transaction(b"vault blob", &[], "1000", TEST_ANCHOR, &n_b64);
         sign_transaction(&mut tx, &key).unwrap();

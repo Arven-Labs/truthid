@@ -16,7 +16,6 @@ mod merkle;
 mod transaction;
 mod wallet;
 
-use rsa::BigUint;
 use serde::{Deserialize, Serialize};
 use transaction::ArweaveTransaction;
 use wallet::ArweaveJwk;
@@ -427,11 +426,12 @@ pub(crate) async fn publish(
     // checagem existe pra evitar (ver doc de `get_wallet_balance`).
     let wallet_addr = wallet::wallet_address(jwk)?;
     let balance = get_wallet_balance(client, node_url, &wallet_addr).await?;
-    let balance_n: BigUint = balance
+    // winston cabe em u128 (o supply total do Arweave é ~6,6e19; u128 vai a ~3,4e38)
+    let balance_n: u128 = balance
         .trim()
         .parse()
         .map_err(|_| format!("saldo retornado pelo node não é um inteiro válido: {balance}"))?;
-    let reward_n: BigUint = reward
+    let reward_n: u128 = reward
         .trim()
         .parse()
         .map_err(|_| format!("reward retornado pelo node não é um inteiro válido: {reward}"))?;
