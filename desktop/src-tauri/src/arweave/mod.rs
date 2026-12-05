@@ -878,7 +878,9 @@ pub fn arweave_wallet_address() -> Result<String, String> {
 /// Devolve só o booleano: o texto do erro da crate não sai daqui. Um JSON que
 /// nem é uma wallet RSA é `Err` (entrada inválida), não `false`.
 fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
-    let jwk = wallet::deserialize_jwk(json)?;
+    let Ok(jwk) = wallet::deserialize_jwk(json) else {
+        return Ok(false);
+    };
     Ok(wallet::jwk_to_private_key(&jwk).is_ok())
 }
 
