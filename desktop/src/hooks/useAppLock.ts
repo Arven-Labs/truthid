@@ -49,8 +49,7 @@ export function useAppLock() {
     const run = (async () => {
       try {
         const enabled = await invoke<boolean>("app_lock_is_enabled");
-        if (epoch.current !== startedAt) return;
-        setIsLocked(enabled);
+        if (epoch.current === startedAt) setIsLocked(enabled);
         setLockError(null);
       } catch (e) {
         if (epoch.current !== startedAt) return;
