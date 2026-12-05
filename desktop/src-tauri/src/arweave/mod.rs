@@ -871,6 +871,24 @@ pub fn arweave_wallet_address() -> Result<String, String> {
     wallet_address_from_json(&crate::get_arweave_wallet()?)
 }
 
+/// `true` se a wallet reconstrói a chave privada, que é o que `publish` exige
+/// (`jwk_to_private_key`). O endereço e o saldo não exigem (ver
+/// `wallet_address_from_json`), então uma wallet que o `rsa` recusa aparece
+/// normal no dashboard e só falha ao publicar; a tela usa isto para avisar.
+/// Devolve só o booleano: o texto do erro da crate não sai daqui. Um JSON que
+/// nem é uma wallet RSA é `Err` (entrada inválida), não `false`.
+fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
+    let jwk = wallet::deserialize_jwk(json)?;
+    Ok(wallet::jwk_to_private_key(&jwk).is_ok())
+}
+
+// `async`: a reconstrução (4096 bits, com `validate()`) não roda na thread
+// principal (mesma convenção do `app_lock.rs`). Custo não medido.
+#[tauri::command(async)]
+pub fn arweave_wallet_can_sign() -> Result<bool, String> {
+    wallet_can_sign_from_json(&crate::get_arweave_wallet()?)
+}
+
 /// Saldo em winston da wallet local, contra `ARWEAVE_DEFAULT_NODE`. Usado
 /// pela UI (Etapa 2) pra mostrar se dá pra publicar antes do usuário tentar.
 #[tauri::command]
@@ -949,6 +967,29 @@ mod tests {
 
         assert!(wallet::parse_jwk(&json).is_err(), "a chave adulterada deve ser recusada");
         assert_eq!(wallet_address_from_json(&json).unwrap(), FIXTURE_ADDRESS);
+    }
+
+    // O aviso do dashboard: uma wallet que o endereço aceita mas a reconstrução
+    // da chave recusa (`d = 1`) não assina, e o comando diz isso. `d` diferente
+    // de `n` prova que a decisão vem da reconstrução e não do endereço.
+    #[test]
+    fn wallet_can_sign_is_true_for_a_good_wallet_and_false_when_the_key_cannot_be_rebuilt() {
+        assert_eq!(wallet_can_sign_from_json(TEST_WALLET_JWK_JSON), Ok(true));
+
+        let json = fixture_with("d", "AQ");
+        assert!(wallet::parse_jwk(&json).is_err(), "a chave adulterada deve ser recusada");
+        assert_eq!(wallet_address_from_json(&json).unwrap(), FIXTURE_ADDRESS);
+        assert_eq!(wallet_can_sign_from_json(&json), Ok(false));
+    }
+
+    // JSON que não é uma wallet RSA não é "wallet que não assina": é entrada
+    // inválida, e o comando devolve erro (a tela não mostra aviso nesse caso).
+    #[test]
+    fn wallet_can_sign_is_an_error_for_input_that_is_not_a_wallet() {
+        assert!(wallet_can_sign_from_json(r#"{"kty":"EC"}"#).is_err());
+        assert!(wallet_can_sign_from_json("não é json").is_err());
+        let json = fixture_with("kty", "EC");
+        assert!(wallet_can_sign_from_json(&json).is_err());
     }
 
     // Sem reconstruir a chave, o endereço ainda tem de recusar o que não é uma
