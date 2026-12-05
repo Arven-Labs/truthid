@@ -65,7 +65,7 @@ export function ArweaveDashboard() {
         try {
           setCannotSign(!(await invoke<boolean>("arweave_wallet_can_sign")));
         } catch {
-          setCannotSign(false);
+          setCannotSign(true);
         }
         // Saldo é best-effort — uma wallet nova sem tráfego ainda deve
         // aparecer com endereço mesmo se a consulta de saldo falhar.
