@@ -16,7 +16,6 @@ mod merkle;
 mod transaction;
 mod wallet;
 
-use rsa::BigUint;
 use serde::{Deserialize, Serialize};
 use transaction::ArweaveTransaction;
 use wallet::ArweaveJwk;
@@ -427,11 +426,12 @@ pub(crate) async fn publish(
     // checagem existe pra evitar (ver doc de `get_wallet_balance`).
     let wallet_addr = wallet::wallet_address(jwk)?;
     let balance = get_wallet_balance(client, node_url, &wallet_addr).await?;
-    let balance_n: BigUint = balance
+    // winston cabe em u128 (o supply total do Arweave é ~6,6e19; u128 vai a ~3,4e38)
+    let balance_n: u128 = balance
         .trim()
         .parse()
         .map_err(|_| format!("saldo retornado pelo node não é um inteiro válido: {balance}"))?;
-    let reward_n: BigUint = reward
+    let reward_n: u128 = reward
         .trim()
         .parse()
         .map_err(|_| format!("reward retornado pelo node não é um inteiro válido: {reward}"))?;
@@ -849,20 +849,33 @@ pub fn arweave_wallet_exists() -> Result<bool, String> {
     Ok(crate::get_arweave_wallet().is_ok())
 }
 
+/// Endereço da wallet a partir do JWK, SEM reconstruir a chave privada: ele só
+/// depende de `n`. Assim uma wallet que a reconstrução recusa (o `rsa` 0.10 é
+/// mais estrito que o 0.9: primos desbalanceados, `d >= n`) ainda mostra o
+/// endereço e o saldo no dashboard, em vez de um erro cru da crate. Publicar
+/// continua recusado em `jwk_to_private_key`. Como `wallet_address` só faz
+/// SHA-256 de `n`, um `n` vazio ou truncado daria um "endereço" que não
+/// pertence a nenhuma chave: o módulo precisa ter entre 1024 e 8192 bits (os
+/// mesmos limites do `PublicKey::new` do `rsa`).
+fn wallet_address_from_json(json: &str) -> Result<String, String> {
+    let jwk = wallet::deserialize_jwk(json)?;
+    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
+    if !(1024..=8192).contains(&n_bits) {
+        return Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string());
+    }
+    wallet::wallet_address(&jwk)
+}
+
 #[tauri::command]
 pub fn arweave_wallet_address() -> Result<String, String> {
-    let json = crate::get_arweave_wallet()?;
-    let jwk = wallet::parse_jwk(&json)?;
-    wallet::wallet_address(&jwk)
+    wallet_address_from_json(&crate::get_arweave_wallet()?)
 }
 
 /// Saldo em winston da wallet local, contra `ARWEAVE_DEFAULT_NODE`. Usado
 /// pela UI (Etapa 2) pra mostrar se dá pra publicar antes do usuário tentar.
 #[tauri::command]
 pub async fn arweave_wallet_balance() -> Result<String, String> {
-    let json = crate::get_arweave_wallet()?;
-    let jwk = wallet::parse_jwk(&json)?;
-    let address = wallet::wallet_address(&jwk)?;
+    let address = wallet_address_from_json(&crate::get_arweave_wallet()?)?;
     get_wallet_balance(&http_client(), ARWEAVE_DEFAULT_NODE, &address).await
 }
 
@@ -917,6 +930,40 @@ mod tests {
     use crate::config::{test_keyring::Sandbox, KeyringRead};
 
     const KEYRING_DOWN: &str = "keyring unavailable and no fallback file found";
+
+    const FIXTURE_ADDRESS: &str = "zwYLZnytErQAb0-taJUwVav55JiiE1kVgPBsn2pcnHQ";
+
+    fn fixture_with(campo: &str, valor: &str) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(TEST_WALLET_JWK_JSON).unwrap();
+        v[campo] = serde_json::Value::String(valor.to_string());
+        v.to_string()
+    }
+
+    // O endereço só depende de `n`: uma JWK que a reconstrução da chave recusa
+    // ainda dá o endereço. `d = "AQ"` (d = 1) é inconsistente com `n` e `e` e
+    // diferente de `n`, então uma função que lesse `d` no lugar de `n` erraria
+    // o endereço; a recusa vale no `rsa` 0.9 e no 0.10.
+    #[test]
+    fn wallet_address_does_not_need_a_reconstructable_key() {
+        let json = fixture_with("d", "AQ");
+
+        assert!(wallet::parse_jwk(&json).is_err(), "a chave adulterada deve ser recusada");
+        assert_eq!(wallet_address_from_json(&json).unwrap(), FIXTURE_ADDRESS);
+    }
+
+    // Sem reconstruir a chave, o endereço ainda tem de recusar o que não é uma
+    // wallet: `n` vazio daria o SHA-256 da string vazia como "endereço".
+    #[test]
+    fn wallet_address_refuses_a_missing_or_truncated_modulus_and_a_wrong_kty() {
+        assert_eq!(wallet_address_from_json(TEST_WALLET_JWK_JSON).unwrap(), FIXTURE_ADDRESS);
+        for (campo, valor) in [("n", ""), ("n", "AQAB"), ("kty", "EC")] {
+            let json = fixture_with(campo, valor);
+            assert!(
+                wallet_address_from_json(&json).is_err(),
+                "{campo}={valor:?} devia ser recusado"
+            );
+        }
+    }
 
     // P117: gerar ou importar com o keyring fora grava por cima da wallet que
     // pode estar nele (e que paga as publicações).
@@ -1338,6 +1385,9 @@ mod publish_resume_tests {
         // — todos os outros testes desta suíte deixam em `false` (saldo
         // sempre suficiente, não é o que estão testando).
         low_balance: AtomicBool,
+        // Saldo acima de `u64::MAX` (1,8e19 winston) e abaixo do supply do
+        // Arweave: prova que a checagem de saldo (u128) não o recusa.
+        huge_balance: AtomicBool,
     }
 
     async fn mock_price(State(state): State<Arc<MockNodeState>>) -> String {
@@ -1352,6 +1402,8 @@ mod publish_resume_tests {
         state.balance_hits.fetch_add(1, Ordering::SeqCst);
         if state.low_balance.load(Ordering::SeqCst) {
             "0".to_string()
+        } else if state.huge_balance.load(Ordering::SeqCst) {
+            "30000000000000000000".to_string()
         } else {
             "999999999999".to_string()
         }
@@ -1506,6 +1558,27 @@ mod publish_resume_tests {
         assert_ne!(cp.tx_id, "tx-de-uma-tentativa-antiga", "checkpoint velho não pode ter sido reaproveitado");
 
         checkpoint::clear(&content_hash).unwrap();
+        server_handle.abort();
+    }
+
+    // 30.000.000.000.000.000.000 winston (3e19) passa de `u64::MAX`: a checagem
+    // de saldo usa `u128`, então publica. Também é o caminho feliz single-shot
+    // inteiro (assina com o `rsa`, confere a assinatura e posta a tx).
+    #[tokio::test]
+    async fn balance_above_u64_max_still_publishes() {
+        let (node_url, state, server_handle) = start_mock_node().await;
+        state.huge_balance.store(true, Ordering::SeqCst);
+        let client = http_client();
+        let jwk = parse_jwk(TEST_WALLET_JWK_JSON).expect("wallet de teste deve parsear");
+
+        let tx_id = publish(&client, &node_url, &jwk, b"vault blob pequeno", &[])
+            .await
+            .expect("saldo enorme mas suficiente deve publicar");
+
+        assert!(!tx_id.is_empty());
+        assert_eq!(state.balance_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(state.tx_hits.load(Ordering::SeqCst), 1, "POST /tx deve ter sido feito");
+
         server_handle.abort();
     }
 
