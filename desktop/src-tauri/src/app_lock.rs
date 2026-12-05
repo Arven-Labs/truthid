@@ -520,14 +520,7 @@ fn reset_exclusive(
     lock_wait: Duration,
     after: impl FnOnce(),
 ) -> Result<bool, String> {
-    reset_exclusive_within(
-        service,
-        blob,
-        marker,
-        lock_wait,
-        RESET_KEYRING_DELETE_TIMEOUT,
-        after,
-    )
+    reset_exclusive_within(service, blob, marker, lock_wait, Duration::ZERO, after)
 }
 
 /// O reset tenta o lock por até `lock_wait` e, se não o pegar, segue SEM ele (o
