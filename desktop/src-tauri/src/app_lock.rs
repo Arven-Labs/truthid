@@ -570,7 +570,7 @@ fn reset_exclusive_within(
     after: impl FnOnce(),
 ) -> Result<bool, String> {
     let Some(_guard) = lock_app_lock_within(lock_wait) else {
-        let out = reset_within(service, blob, marker, delete_timeout).map(|_| true);
+        let out = reset_within(service, blob, marker, delete_timeout);
         after();
         return out;
     };
