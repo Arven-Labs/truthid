@@ -1,4 +1,5 @@
 use crate::config::{delete_keyring, KeyringDelete};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -231,6 +232,66 @@ fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
 /// trataria como falha de quem só está demorando a responder.
 const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Quanto o reset espera o lock dos comandos antes de seguir sem ele (decisão do
+/// dono, 2026-12-05).
+const RESET_LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// Recusa do `enable` enquanto um delete do keyring do reset (já estourado) ainda
+/// está em andamento para o mesmo serviço. Texto fixo e sem valores. A UI
+/// (Configurações) o mostra por `describeSystemError`, que troca o texto inteiro
+/// por um diagnóstico de keyring fora ou de permissão quando acha certas palavras:
+/// por isso diz "armazenamento seguro" e não "keyring" (teste
+/// `the_delete_in_flight_text_*`). Diz também o que faz a recusa passar.
+#[allow(dead_code)]
+const ENABLE_REFUSED_DELETE_IN_FLIGHT: &str = "o bloqueio do app não pode ser ligado agora: a \
+remoção do bloqueio anterior ainda não terminou no armazenamento seguro do sistema. Responda ou \
+cancele o pedido que ele mostrou, ou feche e reabra o app, e tente de novo";
+
+/// Deletes do keyring em andamento, por serviço (AL20). Um contador por serviço e
+/// não um booleano global: os testes rodam em paralelo no mesmo processo, e o
+/// delete bloqueado de um não pode fazer o `enable` de outro recusar.
+static DELETES_IN_FLIGHT: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+
+fn deletes_in_flight() -> MutexGuard<'static, BTreeMap<String, usize>> {
+    DELETES_IN_FLIGHT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Marca um delete em andamento para um serviço; o `Drop` desmarca (também se a
+/// thread do delete entrar em pânico, ou se o `spawn` falhar e o fechamento que
+/// carrega a marca for descartado sem rodar).
+struct DeleteInFlight {
+    service: String,
+}
+
+impl DeleteInFlight {
+    fn start(service: &str) -> Self {
+        *deletes_in_flight().entry(service.to_owned()).or_insert(0) += 1;
+        Self {
+            service: service.to_owned(),
+        }
+    }
+}
+
+impl Drop for DeleteInFlight {
+    fn drop(&mut self) {
+        let mut map = deletes_in_flight();
+        if let Some(count) = map.get_mut(&self.service) {
+            *count -= 1;
+            if *count == 0 {
+                map.remove(&self.service);
+            }
+        }
+    }
+}
+
+/// Há um delete do keyring em andamento para este serviço?
+#[allow(dead_code)]
+fn delete_in_flight(service: &str) -> bool {
+    deletes_in_flight().contains_key(service)
+}
+
 /// `delete_keyring` com teto de espera: roda numa thread e espera o resultado por
 /// `timeout`. No estouro (ou se a thread morrer, ou não puder ser criada)
 /// devolve `Unconfirmed`, o mesmo resultado de um keyring que não respondeu.
@@ -247,12 +308,17 @@ const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 /// delete ainda pendente.
 fn delete_keyring_within(service: &str, timeout: Duration) -> KeyringDelete {
     let (tx, rx) = mpsc::channel();
+    // Marca ANTES do `spawn`. A thread desmarca depois do delete e ANTES do
+    // `send`: um `enable` logo depois de um reset normal não pode ver a marca.
+    let in_flight = DeleteInFlight::start(service);
     let service = service.to_owned();
     let spawned = std::thread::Builder::new()
         .name("app-lock-keyring-delete".to_string())
         .spawn(move || {
+            let deleted = delete_keyring(&service, APP_LOCK_ACCOUNT);
+            drop(in_flight);
             // O receptor já pode ter ido embora (estouro): sem ninguém para avisar.
-            let _ = tx.send(delete_keyring(&service, APP_LOCK_ACCOUNT));
+            let _ = tx.send(deleted);
         });
     if spawned.is_err() {
         return KeyringDelete::Unconfirmed;
@@ -388,6 +454,18 @@ fn reset_exclusive(
     service: &str,
     blob: &Path,
     marker: &Path,
+    after: impl FnOnce(),
+) -> Result<bool, String> {
+    reset_exclusive_within(service, blob, marker, RESET_LOCK_WAIT, after)
+}
+
+/// ESQUELETO (AL20, decisão B), substituído na implementação: ainda bloqueia no
+/// lock como antes e ignora o prazo.
+fn reset_exclusive_within(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    _lock_wait: Duration,
     after: impl FnOnce(),
 ) -> Result<bool, String> {
     exclusive(|| reset_at(service, blob, marker), after)
@@ -903,10 +981,10 @@ mod tests {
 
     // ── lock único dos comandos (AL20) ──────────────────────────────────────
 
-    fn probe<'a>(
+    fn probe(
         name: &'static str,
-        seen: &'a std::cell::RefCell<Vec<(&'static str, bool)>>,
-    ) -> impl FnOnce() + 'a {
+        seen: &std::cell::RefCell<Vec<(&'static str, bool)>>,
+    ) -> impl FnOnce() + '_ {
         move || seen.borrow_mut().push((name, held_by_this_thread()))
     }
 
@@ -1041,6 +1119,215 @@ mod tests {
         // O reset veio depois do enable: não sobra nada.
         assert!(!blob.exists());
         assert!(!marker.exists());
+    }
+
+    // ── reset com o lock ocupado e `enable` com delete em voo (AL20) ────────
+
+    /// Espera `done` ficar verdadeiro por até 5 s, sem depender de um `sleep` fixo.
+    fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        done()
+    }
+
+    #[test]
+    fn reset_runs_without_the_lock_and_reports_unconfirmed_when_the_lock_stays_busy() {
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-lock-busy", KeyringDelete::Removed);
+        let lock_wait = TEST_TIMEOUT;
+        let (inside_tx, inside_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        // A segura o lock dentro da costura até o teste soltá-la.
+        let a = std::thread::spawn(move || {
+            exclusive(
+                || (),
+                || {
+                    inside_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                },
+            )
+        });
+        inside_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("A não chegou à seção crítica");
+
+        // O delete forçado confirmaria (`Removed`): um `Ok(true)` só pode vir do
+        // prazo do lock, e não do que o delete devolve.
+        let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
+        let (tx, rx) = mpsc::channel();
+        let b = std::thread::spawn(move || {
+            let started = Instant::now();
+            let mut held_inside = None;
+            let out = reset_exclusive_within(&service, &blob_t, &marker_t, lock_wait, || {
+                held_inside = Some(held_by_this_thread());
+            });
+            let _ = tx.send((out, held_inside, started.elapsed()));
+        });
+        let got = rx.recv_timeout(lock_wait * 5);
+        // Lido com A ainda dentro: o reset apagou os arquivos sem o lock.
+        let files_gone_while_busy = (!blob.exists(), !marker.exists());
+        // Solta A antes de qualquer asserção que possa falhar.
+        release_tx.send(()).unwrap();
+        a.join().unwrap();
+        b.join().unwrap();
+        let files_gone_after = (!blob.exists(), !marker.exists());
+
+        let (out, held_inside, elapsed) =
+            got.expect("o reset não voltou em 5x o prazo do lock: continua esperando por ele");
+        let mut errados: Vec<String> = Vec::new();
+        if out != Ok(true) {
+            errados.push(format!("devolveu {out:?}, esperava Ok(true)"));
+        }
+        if held_inside != Some(false) {
+            errados.push(format!("segurava o lock dentro do reset: {held_inside:?}"));
+        }
+        if elapsed < lock_wait {
+            errados.push(format!("voltou em {elapsed:?}, antes do prazo do lock"));
+        }
+        if files_gone_while_busy != (true, true) || files_gone_after != (true, true) {
+            errados.push(format!(
+                "arquivos apagados (blob, marcador): com A dentro {files_gone_while_busy:?}, depois {files_gone_after:?}"
+            ));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn reset_with_the_lock_free_takes_it_and_reports_a_confirmed_delete() {
+        // Controle: sem disputa, o reset segura o lock e o `Removed` continua
+        // valendo como `Ok(false)`.
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-lock-free", KeyringDelete::Removed);
+        let mut held_inside = None;
+        let out = reset_exclusive_within(&sb.service, &blob, &marker, TEST_TIMEOUT, || {
+            held_inside = Some(held_by_this_thread());
+        });
+        let mut errados: Vec<String> = Vec::new();
+        if out != Ok(false) {
+            errados.push(format!("devolveu {out:?}, esperava Ok(false)"));
+        }
+        if held_inside != Some(true) {
+            errados.push(format!("segurava o lock dentro do reset: {held_inside:?}"));
+        }
+        if blob.exists() || marker.exists() {
+            errados.push("o reset não apagou o blob e o marcador".to_string());
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn enable_is_refused_while_a_timed_out_reset_delete_is_still_in_flight() {
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("enable-in-flight", KeyringDelete::Removed);
+        let release = block_delete(&sb.service, KeyringDelete::Removed);
+        // O reset estoura (o delete está parado no portão) e limpa os arquivos.
+        let reset = reset_within(&sb.service, &blob, &marker, TEST_TIMEOUT);
+        let refused = enable_exclusive(&sb.service, &blob, &marker, "again", || {});
+        let written_by_the_refused = (blob.exists(), marker.exists());
+        // Solta o delete e espera a thread terminar: a marca cai antes de ela avisar.
+        drop(release);
+        let drained = wait_until(|| !delete_in_flight(&sb.service));
+        let enabled_after = enable_exclusive(&sb.service, &blob, &marker, "again", || {});
+
+        let mut errados: Vec<String> = Vec::new();
+        if reset != Ok(true) {
+            errados.push(format!("o reset devolveu {reset:?}, esperava Ok(true)"));
+        }
+        if refused != Err(ENABLE_REFUSED_DELETE_IN_FLIGHT.to_string()) {
+            errados.push(format!("o enable com delete em voo devolveu {refused:?}"));
+        }
+        if written_by_the_refused != (false, false) {
+            errados.push(format!(
+                "o enable recusado gravou (blob, marcador): {written_by_the_refused:?}"
+            ));
+        }
+        if !drained {
+            errados.push("a marca de delete em voo não caiu depois de soltar o delete".to_string());
+        }
+        if enabled_after != Ok(()) {
+            errados.push(format!(
+                "o enable depois do delete devolveu {enabled_after:?}"
+            ));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn a_delete_in_flight_for_one_service_does_not_refuse_the_enable_of_another() {
+        let (a, blob_a, marker_a) = enabled_with_forced_delete("flight-a", KeyringDelete::Removed);
+        let (b, blob_b, marker_b) = lock("flight-b", KeyringRead::Absent);
+        let release = block_delete(&a.service, KeyringDelete::Removed);
+        let reset_a = reset_within(&a.service, &blob_a, &marker_a, TEST_TIMEOUT);
+        // Premissa: o delete de A está em voo.
+        let a_in_flight = delete_in_flight(&a.service);
+        let refused_a = enable_exclusive(&a.service, &blob_a, &marker_a, "pw", || {});
+        let enabled_b = enable_exclusive(&b.service, &blob_b, &marker_b, "pw", || {});
+        drop(release);
+        let drained = wait_until(|| !delete_in_flight(&a.service));
+
+        let mut errados: Vec<String> = Vec::new();
+        if reset_a != Ok(true) || !a_in_flight {
+            errados.push(format!(
+                "premissa: reset de A {reset_a:?}, em voo {a_in_flight}"
+            ));
+        }
+        if refused_a != Err(ENABLE_REFUSED_DELETE_IN_FLIGHT.to_string()) {
+            errados.push(format!("o enable de A devolveu {refused_a:?}"));
+        }
+        if enabled_b != Ok(()) {
+            errados.push(format!("o enable de B devolveu {enabled_b:?}"));
+        }
+        if !drained {
+            errados.push("a marca de A não caiu".to_string());
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn the_reset_waits_keep_the_values_the_owner_decided() {
+        // Só prende o valor (10 s e 10 s, pior caso 20 s). NÃO prova que
+        // `reset_at` use `RESET_KEYRING_DELETE_TIMEOUT` nem que `reset_exclusive`
+        // use `RESET_LOCK_WAIT`: essa ligação o CI não exercita.
+        assert_eq!(RESET_KEYRING_DELETE_TIMEOUT, Duration::from_secs(10));
+        assert_eq!(RESET_LOCK_WAIT, Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_delete_in_flight_text_avoids_what_the_ui_maps_to_other_causes() {
+        // Nas Configurações o erro do `enable` passa por `describeSystemError`:
+        // as palavras abaixo trocariam o texto por "keyring fora" ou "permissão".
+        // E os trechos que `deviceKeyError.ts` reconhece não podem aparecer.
+        let ui_fragments = [
+            "keyring unavailable and no fallback file found",
+            "stored in two places that disagree",
+            "device key must be 32 bytes",
+            "the Arweave wallet could not be read",
+            "a wallet in this backup could not be restored",
+            "key creation in a file refused",
+            "the Arweave wallet in this backup is not a valid key",
+        ];
+        let mut errados: Vec<String> = words_in(ENABLE_REFUSED_DELETE_IN_FLIGHT)
+            .into_iter()
+            .map(|palavra| format!("palavra de describeSystemError: {palavra}"))
+            .collect();
+        errados.extend(
+            ui_fragments
+                .into_iter()
+                .filter(|trecho| ENABLE_REFUSED_DELETE_IN_FLIGHT.contains(trecho))
+                .map(|trecho| format!("trecho que a UI reconhece: {trecho}")),
+        );
+        // E o texto continua dizendo o que faz a recusa passar.
+        for parte in ["Responda ou cancele", "reabra o app"] {
+            if !ENABLE_REFUSED_DELETE_IN_FLIGHT.contains(parte) {
+                errados.push(format!("faltou dizer: {parte}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // ── keyring e arquivo com blobs diferentes (AL12) ───────────────────────
