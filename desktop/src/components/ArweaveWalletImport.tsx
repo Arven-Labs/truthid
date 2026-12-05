@@ -49,7 +49,7 @@ export function ArweaveWalletImport({
       const bytes = await readFile(path);
       // O teto de verdade é do backend; aqui só evita mandar um arquivo enorme
       // (escolhido por engano) pelo IPC.
-      if (bytes.byteLength > MAX_WALLET_FILE_BYTES) {
+      if (bytes.byteLength >= MAX_WALLET_FILE_BYTES) {
         failed(t("arweaveDashboard.arweaveWallet.import.tooLarge"));
         return;
       }
