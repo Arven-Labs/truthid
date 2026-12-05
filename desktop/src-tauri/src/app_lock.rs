@@ -1,6 +1,6 @@
 use crate::config::{delete_keyring, KeyringDelete};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// Bloqueio opcional do app por senha própria do TruthID — pedido direto do
@@ -212,17 +212,71 @@ fn verify_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resul
 /// sobrevivido no keyring e o bloqueio voltar quando ele responder.
 fn clear_at(service: &str, blob: &Path, marker: &Path) -> Result<KeyringDelete, String> {
     let deleted = delete_keyring(service, APP_LOCK_ACCOUNT);
-
-    if blob.exists() {
-        std::fs::remove_file(blob).map_err(|e| e.to_string())?;
-    }
-    remove_marker(marker)?;
+    clear_files(blob, marker)?;
     Ok(deleted)
 }
 
-/// `true` = o keyring não confirmou o delete: o bloqueio pode voltar.
+/// A parte de `clear_at` que mexe nos arquivos: o blob e, por último, o marcador.
+fn clear_files(blob: &Path, marker: &Path) -> Result<(), String> {
+    if blob.exists() {
+        std::fs::remove_file(blob).map_err(|e| e.to_string())?;
+    }
+    remove_marker(marker)
+}
+
+/// Quanto o reset espera o `delete_keyring` (AL20). Só o reset tem teto: ele é a
+/// saída do gate e não pode ficar preso num prompt do keyring que ninguém
+/// responde. `is_enabled` e `verify` NÃO têm (decisão do dono, 2026-12-05): o
+/// prompt de desbloqueio do keyring espera a pessoa de verdade, e um teto o
+/// trataria como falha de quem só está demorando a responder.
+const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `delete_keyring` com teto de espera: roda numa thread e espera o resultado por
+/// `timeout`. No estouro (ou se a thread morrer, ou não puder ser criada)
+/// devolve `Unconfirmed`, o mesmo resultado de um keyring que não respondeu.
+///
+/// A thread do estouro NÃO é cancelada (nada aqui a cancela): ela fica
+/// abandonada e pode concluir o delete depois. Isso cai no mesmo caso do
+/// `Unconfirmed`: o bloqueio pode voltar (se o delete atrasado não concluir, o
+/// blob antigo continua no keyring) e a UI avisa antes de destravar. Há também o
+/// contrário, que o `Unconfirmed` não cobre: se a pessoa ligar o bloqueio de novo
+/// e o delete atrasado concluir DEPOIS, ele apaga o blob NOVO. O `enable` grava o
+/// blob só no keyring quando este aceita (`config::set_keyring_or_file`), então
+/// a leitura seguinte veria "sem entrada e sem arquivo" (desligado), com o
+/// marcador sobrando. Não medido: depende de o keyring aceitar o `enable` com o
+/// delete ainda pendente.
+fn delete_keyring_within(service: &str, timeout: Duration) -> KeyringDelete {
+    let (tx, rx) = mpsc::channel();
+    let service = service.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("app-lock-keyring-delete".to_string())
+        .spawn(move || {
+            // O receptor já pode ter ido embora (estouro): sem ninguém para avisar.
+            let _ = tx.send(delete_keyring(&service, APP_LOCK_ACCOUNT));
+        });
+    if spawned.is_err() {
+        return KeyringDelete::Unconfirmed;
+    }
+    rx.recv_timeout(timeout)
+        .unwrap_or(KeyringDelete::Unconfirmed)
+}
+
+/// `reset_at` com o teto do delete injetável (os testes usam um pequeno).
+fn reset_within(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let deleted = delete_keyring_within(service, timeout);
+    clear_files(blob, marker)?;
+    Ok(deleted == KeyringDelete::Unconfirmed)
+}
+
+/// `true` = o keyring não confirmou o delete (ou estourou o teto): o bloqueio
+/// pode voltar.
 fn reset_at(service: &str, blob: &Path, marker: &Path) -> Result<bool, String> {
-    clear_at(service, blob, marker).map(|deleted| deleted == KeyringDelete::Unconfirmed)
+    reset_within(service, blob, marker, RESET_KEYRING_DELETE_TIMEOUT)
 }
 
 fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Result<(), String> {
@@ -232,36 +286,33 @@ fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resu
     clear_at(service, blob, marker).map(|_| ())
 }
 
-// ESQUELETO (AL20), removido na implementação: o teto, o lock e as funções
-// `*_exclusive` existem para os testes compilarem, mas ainda não valem (o delete
-// do reset não tem teto e as `*_exclusive` não tomam o lock).
-
-#[allow(dead_code)]
-const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// ESQUELETO: ainda sem teto, igual ao `reset_at` de antes.
-#[allow(dead_code)]
-fn reset_within(
-    service: &str,
-    blob: &Path,
-    marker: &Path,
-    _timeout: Duration,
-) -> Result<bool, String> {
-    clear_at(service, blob, marker).map(|deleted| deleted == KeyringDelete::Unconfirmed)
-}
-
-#[allow(dead_code)]
+// Lock único dos 5 comandos (AL20). Os comandos são `#[tauri::command(async)]`:
+// o corpo roda numa thread do runtime (`tokio::spawn`, ver o comentário dos
+// comandos, abaixo) e dois comandos podem rodar ao mesmo tempo. Sem este lock,
+// `enable`, `disable` e `reset` se intercalariam sobre o blob e o marcador (o
+// `enable` grava o marcador e depois o blob; um `reset` no meio deixaria o blob
+// sem o marcador), e uma leitura que migra o arquivo para o keyring
+// (`config::get_keyring_or_file` apaga o arquivo) correria com a decisão de outra
+// chamada. Mesmo padrão de `wallet_lock.rs`.
+//
+// O `Mutex` não é reentrante: `exclusive` o toma uma vez e as `*_at`, que não o
+// tomam, rodam por dentro. Nenhum outro lock é tomado com este preso, e nenhum
+// outro lock chama o app lock (conferido por `grep` no AL20: `lock_vault`,
+// `lock_device_key` e `lock_wallets` não tocam `app_lock`).
 static APP_LOCK_MUTEX: Mutex<()> = Mutex::new(());
 
+// Só em teste: quantos `AppLockGuard` ESTA thread segura agora. Os testes
+// perguntam "a minha thread segura o lock neste ponto?" em vez de espiar o mutex
+// de fora: `try_lock` não distingue quem o segura, e outro teste em paralelo que
+// o pegasse faria uma mutação passar por coincidência.
 #[cfg(test)]
 thread_local! {
     static HELD_BY_THIS_THREAD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-#[allow(dead_code)]
+/// Prova de que `APP_LOCK_MUTEX` está preso. Solta o lock ao sair de escopo.
 struct AppLockGuard(#[allow(dead_code)] MutexGuard<'static, ()>);
 
-#[allow(dead_code)]
 fn lock_app_lock() -> AppLockGuard {
     let guard = APP_LOCK_MUTEX
         .lock()
@@ -278,20 +329,22 @@ impl Drop for AppLockGuard {
     }
 }
 
+/// Só em teste: esta thread segura o lock do app lock agora?
 #[cfg(test)]
 fn held_by_this_thread() -> bool {
     HELD_BY_THIS_THREAD.with(|held| held.get() > 0)
 }
 
-/// ESQUELETO: ainda NÃO toma o lock.
-#[allow(dead_code)]
+/// Roda `op` com o lock preso. `after` roda depois de `op` e ainda com o lock
+/// preso: é a costura que deixa um teste observá-lo por dentro. Em produção é
+/// `|| {}`.
 fn exclusive<T>(op: impl FnOnce() -> T, after: impl FnOnce()) -> T {
+    let _guard = lock_app_lock();
     let out = op();
     after();
     out
 }
 
-#[allow(dead_code)]
 fn is_enabled_exclusive(
     service: &str,
     blob: &Path,
@@ -301,7 +354,6 @@ fn is_enabled_exclusive(
     exclusive(|| is_enabled_at(service, blob, marker), after)
 }
 
-#[allow(dead_code)]
 fn enable_exclusive(
     service: &str,
     blob: &Path,
@@ -312,7 +364,6 @@ fn enable_exclusive(
     exclusive(|| enable_at(service, blob, marker, password), after)
 }
 
-#[allow(dead_code)]
 fn verify_exclusive(
     service: &str,
     blob: &Path,
@@ -323,7 +374,6 @@ fn verify_exclusive(
     exclusive(|| verify_at(service, blob, marker, password), after)
 }
 
-#[allow(dead_code)]
 fn disable_exclusive(
     service: &str,
     blob: &Path,
@@ -334,7 +384,6 @@ fn disable_exclusive(
     exclusive(|| disable_at(service, blob, marker, password), after)
 }
 
-#[allow(dead_code)]
 fn reset_exclusive(
     service: &str,
     blob: &Path,
@@ -348,32 +397,41 @@ fn paths() -> Result<(PathBuf, PathBuf), String> {
     Ok((app_lock_blob_path()?, app_lock_enabled_marker_path()?))
 }
 
-#[tauri::command]
+// Os 5 comandos são `#[tauri::command(async)]` (AL20): o corpo não roda inline no
+// tratador do IPC. Lido em tauri-macros 2.7.6 (`command/wrapper.rs`, `body_async`,
+// linhas 355-390) e tauri 2.12.7 (`ipc/mod.rs`, `respond_async_serialized_inner`,
+// linhas 371-388): a macro embrulha a chamada em `async move { ... }` e o
+// `async_runtime::spawn` (`tokio::spawn`) a roda numa thread do runtime; o
+// `body_blocking` (comando síncrono comum, linha 398) chama a função direto. Que o
+// tratador do IPC rode na thread principal (e que um prompt do keyring congele a
+// janela) NÃO foi lido nem medido: é o que a doc do Tauri diz, e o CI não o
+// exercita. Cada comando toma o lock (`*_exclusive`) e só então chama a `*_at`.
+#[tauri::command(async)]
 pub fn app_lock_is_enabled() -> Result<bool, String> {
     let (blob, marker) = paths()?;
-    is_enabled_at(crate::SERVICE, &blob, &marker)
+    is_enabled_exclusive(crate::SERVICE, &blob, &marker, || {})
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_lock_enable(password: String) -> Result<(), String> {
     let (blob, marker) = paths()?;
-    enable_at(crate::SERVICE, &blob, &marker, &password)
+    enable_exclusive(crate::SERVICE, &blob, &marker, &password, || {})
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_lock_verify(password: String) -> Result<bool, String> {
     let (blob, marker) = paths()?;
-    verify_at(crate::SERVICE, &blob, &marker, &password)
+    verify_exclusive(crate::SERVICE, &blob, &marker, &password, || {})
 }
 
 /// Desabilita o bloqueio — exige a senha atual: diferente do Mobile (onde o
 /// próprio SO já barrou a entrada no app antes de chegar nas Configurações),
 /// aqui a senha é o único gate, então desabilitar sem confirmá-la anularia a
 /// proteção sem nenhuma fricção.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_lock_disable(password: String) -> Result<(), String> {
     let (blob, marker) = paths()?;
-    disable_at(crate::SERVICE, &blob, &marker, &password)
+    disable_exclusive(crate::SERVICE, &blob, &marker, &password, || {})
 }
 
 /// Reseta o bloqueio sem exigir a senha atual — único jeito de recuperar
@@ -383,11 +441,13 @@ pub fn app_lock_disable(password: String) -> Result<(), String> {
 /// checar. Só remove o gate de abertura do app — não toca no Vault nem em
 /// nenhuma outra credencial. Devolve `true` quando o keyring não confirmou o
 /// delete: o blob guardado nele pode ter sobrevivido e o bloqueio voltar quando
-/// o keyring responder (ver `clear_at`); a UI avisa antes de destravar.
-#[tauri::command]
+/// o keyring responder (ver `clear_at`); a UI avisa antes de destravar. O delete
+/// espera no máximo `RESET_KEYRING_DELETE_TIMEOUT`: no estouro também devolve
+/// `true` (ver `delete_keyring_within`).
+#[tauri::command(async)]
 pub fn app_lock_reset() -> Result<bool, String> {
     let (blob, marker) = paths()?;
-    reset_at(crate::SERVICE, &blob, &marker)
+    reset_exclusive(crate::SERVICE, &blob, &marker, || {})
 }
 
 #[cfg(test)]
