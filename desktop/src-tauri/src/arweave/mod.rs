@@ -1362,6 +1362,9 @@ mod publish_resume_tests {
         // — todos os outros testes desta suíte deixam em `false` (saldo
         // sempre suficiente, não é o que estão testando).
         low_balance: AtomicBool,
+        // Saldo acima de `u64::MAX` (1,8e19 winston) e abaixo do supply do
+        // Arweave: prova que a checagem de saldo (u128) não o recusa.
+        huge_balance: AtomicBool,
     }
 
     async fn mock_price(State(state): State<Arc<MockNodeState>>) -> String {
@@ -1376,6 +1379,8 @@ mod publish_resume_tests {
         state.balance_hits.fetch_add(1, Ordering::SeqCst);
         if state.low_balance.load(Ordering::SeqCst) {
             "0".to_string()
+        } else if state.huge_balance.load(Ordering::SeqCst) {
+            "30000000000000000000".to_string()
         } else {
             "999999999999".to_string()
         }
@@ -1530,6 +1535,27 @@ mod publish_resume_tests {
         assert_ne!(cp.tx_id, "tx-de-uma-tentativa-antiga", "checkpoint velho não pode ter sido reaproveitado");
 
         checkpoint::clear(&content_hash).unwrap();
+        server_handle.abort();
+    }
+
+    // 30.000.000.000.000.000.000 winston (3e19) passa de `u64::MAX`: a checagem
+    // de saldo usa `u128`, então publica. Também é o caminho feliz single-shot
+    // inteiro (assina com o `rsa`, confere a assinatura e posta a tx).
+    #[tokio::test]
+    async fn balance_above_u64_max_still_publishes() {
+        let (node_url, state, server_handle) = start_mock_node().await;
+        state.huge_balance.store(true, Ordering::SeqCst);
+        let client = http_client();
+        let jwk = parse_jwk(TEST_WALLET_JWK_JSON).expect("wallet de teste deve parsear");
+
+        let tx_id = publish(&client, &node_url, &jwk, b"vault blob pequeno", &[])
+            .await
+            .expect("saldo enorme mas suficiente deve publicar");
+
+        assert!(!tx_id.is_empty());
+        assert_eq!(state.balance_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(state.tx_hits.load(Ordering::SeqCst), 1, "POST /tx deve ter sido feito");
+
         server_handle.abort();
     }
 
