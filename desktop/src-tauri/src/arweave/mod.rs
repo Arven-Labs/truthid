@@ -862,11 +862,12 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
     check_import_jwk(&jwk_json)
 }
 
-/// Só uma wallet ausente (ou em branco) ou uma JWK inteira (JSON de RSA com os
-/// cinco campos da chave em base64url) que o `rsa` recusa reconstruir pode ser
-/// substituída. JSON que não desserializa ou campo corrompido recusa
-/// (fail-closed): "não li" não é "não assina", e pode haver chave recuperável à
-/// mão.
+/// Só uma wallet ausente (ou em branco) ou uma JWK de RSA com os cinco campos
+/// da chave presentes e em base64url que o `rsa` recusa reconstruir pode ser
+/// substituída. JSON que não desserializa, ou campo ausente, vazio ou que não
+/// decodifica, recusa (fail-closed): "não li" não é "não assina", e pode haver
+/// chave recuperável à mão. Limite: valor adulterado que continua em base64url
+/// é tratado como "não assina" (ver `wallet::key_fields_decode`).
 fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
     let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
         return Ok(());
@@ -1483,9 +1484,14 @@ mod tests {
         let mut wrong = Vec::new();
         // Os dois últimos são JSON de RSA com campo corrompido: a reconstrução
         // também dá `Err` neles, mas a chave pode estar recuperável à mão.
-        let corrupted_d = fixture_with("d", "!!!");
-        let empty_p = fixture_with("p", "");
-        for current in ["não é json", r#"{"kty":"EC"}"#, corrupted_d.as_str(), empty_p.as_str()] {
+        let broken: Vec<String> = ["n", "e", "d", "q"]
+            .iter()
+            .map(|campo| fixture_with(campo, "!!!"))
+            .chain([fixture_with("p", "")])
+            .collect();
+        let mut cases = vec!["não é json", r#"{"kty":"EC"}"#];
+        cases.extend(broken.iter().map(String::as_str));
+        for current in cases {
             let sb = sandbox_with_current_wallet("aw-imp-unreadable", current);
             let out = import_into(&sb, &pretty(TEST_WALLET_JWK_JSON));
             let kept = std::fs::read_to_string(sb.path()).unwrap();
@@ -1494,6 +1500,21 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // Limite conhecido, fixado de propósito: um valor adulterado que continua
+    // em base64url (aqui `d = "AA"`) é indistinguível, por sintaxe, de uma chave
+    // inteira que o `rsa` recusa; só `p*q == n` os separaria. Se alguém passar a
+    // recusá-lo, este teste muda junto com o PR.
+    #[test]
+    fn import_replaces_a_wallet_whose_fields_decode_even_if_the_values_look_tampered() {
+        let sb = sandbox_with_current_wallet("aw-imp-tampered", &fixture_with("d", "AA"));
+        let new = pretty(TEST_WALLET_JWK_JSON);
+
+        let out = import_into(&sb, &new);
+
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
     }
 
     // Um arquivo só com espaços não guarda chave nenhuma: nada a perder.

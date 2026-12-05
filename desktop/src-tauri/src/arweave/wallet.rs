@@ -145,9 +145,11 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
 }
 
 /// Os cinco campos que a reconstrução lê (`n`, `e`, `d`, `p`, `q`) estão todos
-/// presentes e são base64url válido? Distingue "a chave está inteira e o `rsa`
-/// a recusa" de "um campo está corrompido": `jwk_to_private_key` devolve `Err`
-/// nos dois casos, e quem decide apagar uma wallet precisa separá-los.
+/// presentes e são base64url válido? Só pega erro de SINTAXE (campo ausente,
+/// vazio ou que não decodifica): um valor adulterado que continue em base64url
+/// (um caractere trocado em `d`) passa, e `jwk_to_private_key` o recusa como
+/// recusa uma chave inteira que o `rsa` 0.10 acha estrita demais. Separar esses
+/// dois exigiria checar `p*q == n`; não está feito (limite registrado no PR).
 pub(crate) fn key_fields_decode(jwk: &ArweaveJwk) -> bool {
     [&jwk.n, &jwk.e, &jwk.d, &jwk.p, &jwk.q]
         .iter()

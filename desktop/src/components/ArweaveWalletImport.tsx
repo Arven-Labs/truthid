@@ -64,7 +64,7 @@ export function ArweaveWalletImport({
   }
 
   async function handleConfirm() {
-    if (jwk === null || busy || (replacing && !acknowledged)) return;
+    if (jwk === null) return;
     setBusy(true);
     setError(null);
     try {
