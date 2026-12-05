@@ -110,7 +110,7 @@ export function ArweaveWalletImport({
             <button onClick={reset} disabled={busy}>
               {t(`${prefix}.cancel`)}
             </button>
-            <button onClick={handleConfirm} disabled={busy || (replacing && !acknowledged)}>
+            <button onClick={handleConfirm} disabled={busy}>
               {busy
                 ? t(`${prefix}.importing`)
                 : replacing
