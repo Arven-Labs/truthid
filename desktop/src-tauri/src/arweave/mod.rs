@@ -819,7 +819,7 @@ fn arweave_import_wallet_at_with(
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
-    let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
+    let current = crate::read_arweave_wallet_locked(&guard, service, account, path).unwrap_or(None);
     after_check();
     let address = check_import_jwk(jwk_json)?;
     // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
