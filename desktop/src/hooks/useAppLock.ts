@@ -96,7 +96,6 @@ export function useAppLock() {
   const reset = useCallback(async (): Promise<boolean> => {
     const keyringUnconfirmed = (await invoke<boolean>("app_lock_reset")) === true;
     if (!keyringUnconfirmed) {
-      epoch.current += 1;
       setIsLocked(false);
     }
     return keyringUnconfirmed;
