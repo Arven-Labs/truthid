@@ -5,6 +5,7 @@ import { formatDateTime } from "../i18n/formatDate";
 import { describeSystemError } from "../utils/systemErrors";
 import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 import { CreateKeyInFile } from "./CreateKeyInFile";
+import { ArweaveWalletImport } from "./ArweaveWalletImport";
 
 type ArweaveTxSummary = {
   id: string;
@@ -56,6 +57,7 @@ export function ArweaveDashboard() {
 
   function loadWallet() {
     setLoading(true);
+    setError(null);
     invoke<boolean>("arweave_wallet_exists")
       .then(async (walletExists) => {
         setExists(walletExists);
@@ -142,7 +144,7 @@ export function ArweaveDashboard() {
         {error && <p className="error-text">{error}</p>}
 
         {!exists ? (
-          <div className="actions-row">
+          <div className="actions-row" style={{ marginTop: "0.75rem" }}>
             <button onClick={handleGenerate} disabled={generating}>
               {generating
                 ? t("arweaveDashboard.arweaveWallet.generating")
@@ -188,6 +190,7 @@ export function ArweaveDashboard() {
                 {t("arweaveDashboard.arweaveWallet.cannotSignWarning")}
               </p>
             )}
+            {cannotSign && <ArweaveWalletImport replacing onDone={loadWallet} />}
             {!cannotSign && balanceAr !== null && Number(balanceAr) === 0 && (
               <p className="muted" style={{ fontSize: "0.85em", marginTop: "0.75rem", marginBottom: 0 }}>
                 {t("arweaveDashboard.arweaveWallet.noBalanceWarning")}
@@ -198,6 +201,8 @@ export function ArweaveDashboard() {
             </p>
           </div>
         )}
+
+        {!exists && <ArweaveWalletImport replacing={false} onDone={loadWallet} />}
       </div>
 
       {exists && address && (

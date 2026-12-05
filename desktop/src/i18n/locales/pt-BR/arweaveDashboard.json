@@ -9,7 +9,21 @@
     "balance": "Saldo: {{balance}} AR",
     "balanceUnavailable": "Saldo indisponível no momento",
     "noBalanceWarning": "Ainda sem saldo — compre AR em uma exchange e envie para o endereço acima antes de clicar em \"Enviar\".",
-    "cannotSignWarning": "O TruthID não consegue usar esta carteira para assinar, então novas publicações vão falhar. O endereço continua aparecendo. Ainda não há tela para trocar a carteira; não apague esta, ela pode ter saldo.",
+    "cannotSignWarning": "O TruthID não consegue usar esta carteira para assinar, então novas publicações vão falhar. O endereço continua aparecendo. Você pode importar outra carteira de um arquivo abaixo; isso apaga a chave desta carteira deste dispositivo. Um backup feito antes disso (Vault → Exportar backup) guarda uma cópia da chave, mas o TruthID não consegue restaurá-lo hoje (em um dispositivo novo o backup inteiro é recusado), então não faça isso se a carteira puder ter saldo.",
+    "import": {
+      "button": "Importar carteira de um arquivo",
+      "replaceButton": "Trocar carteira por um arquivo",
+      "title": "Arquivo de carteira escolhido",
+      "newAddress": "Endereço da nova carteira",
+      "replaceBody": "O TruthID não consegue assinar com a carteira atual, então isto a substitui. A chave dela será apagada deste dispositivo. Um backup feito antes disso (Vault → Exportar backup) guarda uma cópia da chave, mas o TruthID não consegue restaurá-lo hoje (em um dispositivo novo o backup inteiro é recusado): se a carteira puder ter saldo, ele fica fora de alcance. Confira se o endereço abaixo é a carteira que você quer.",
+      "tooLarge": "o arquivo é grande demais para ser uma chave de carteira Arweave",
+      "ack": "Entendo que a carteira atual será apagada deste dispositivo",
+      "cancel": "Cancelar",
+      "confirm": "Importar carteira",
+      "replaceConfirm": "Trocar carteira",
+      "importing": "Importando...",
+      "error": "Não foi possível importar a carteira: {{error}}"
+    },
     "backupWarning": "As chaves desta carteira só existem neste dispositivo — faça backup agora em Vault → Exportar backup, ou você perderá o acesso a qualquer saldo de forma permanente se perder ou reinstalar este dispositivo.",
     "createInFile": {
       "button": "Gerar wallet em arquivo",

@@ -144,6 +144,18 @@ pub(crate) fn jwk_to_private_key(jwk: &ArweaveJwk) -> Result<PrivateKey, String>
     Ok(key)
 }
 
+/// Os cinco campos que a reconstrução lê (`n`, `e`, `d`, `p`, `q`) estão todos
+/// presentes e são base64url válido? Só pega erro de SINTAXE (campo ausente,
+/// vazio ou que não decodifica): um valor adulterado que continue em base64url
+/// (um caractere trocado em `d`) passa, e `jwk_to_private_key` o recusa como
+/// recusa uma chave inteira que o `rsa` 0.10 acha estrita demais. Separar esses
+/// dois exigiria checar `p*q == n`; não está feito (limite registrado no PR).
+pub(crate) fn key_fields_decode(jwk: &ArweaveJwk) -> bool {
+    [&jwk.n, &jwk.e, &jwk.d, &jwk.p, &jwk.q]
+        .iter()
+        .all(|s| !s.is_empty() && b64url_decode(s).is_ok())
+}
+
 /// Endereço da wallet: SHA-256 do modulus `n` (bytes crus, não da string
 /// base64url), codificado em base64url sem padding — mesma derivação usada
 /// por `arweave-js`.

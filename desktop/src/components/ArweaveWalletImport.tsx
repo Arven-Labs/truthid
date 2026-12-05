@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { readFile } from "@tauri-apps/plugin-fs";
+
+// Mesmo teto do backend (`MAX_IMPORT_JWK_BYTES`, `arweave/mod.rs`).
+const MAX_WALLET_FILE_BYTES = 64 * 1024;
+
+// Importar (ou trocar) a wallet Arweave a partir de um arquivo .json. O pai só
+// o mostra quando não há wallet ou quando a atual não assina; a regra de
+// verdade ("nunca sobrescrever wallet que assina") é do backend
+// (`arweave_import_wallet`), não deste botão. A chave privada passa pelo
+// arquivo e por este estado, nunca por um campo de texto, e é descartada ao
+// cancelar ou concluir. O endereço da wallet nova vem do backend ANTES de
+// gravar: na troca, a chave antiga some sem cópia.
+export function ArweaveWalletImport({
+  replacing,
+  onDone,
+}: {
+  replacing: boolean;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [jwk, setJwk] = useState<string | null>(null);
+  const [newAddress, setNewAddress] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const failed = (e: unknown) =>
+    setError(t("arweaveDashboard.arweaveWallet.import.error", { error: String(e) }));
+
+  function reset() {
+    setJwk(null);
+    setNewAddress(null);
+    setAcknowledged(false);
+    setError(null);
+  }
+
+  async function handlePick() {
+    setError(null);
+    try {
+      const path = await open({
+        multiple: false,
+        filters: [{ name: "Arweave wallet", extensions: ["json"] }],
+      });
+      if (!path || Array.isArray(path)) return;
+      const bytes = await readFile(path);
+      // O teto de verdade é do backend; aqui só evita mandar um arquivo enorme
+      // (escolhido por engano) pelo IPC.
+      if (bytes.byteLength > MAX_WALLET_FILE_BYTES) {
+        failed(t("arweaveDashboard.arweaveWallet.import.tooLarge"));
+        return;
+      }
+      const text = new TextDecoder().decode(bytes);
+      const address = await invoke<string>("arweave_wallet_import_preview", { jwkJson: text });
+      setJwk(text);
+      setNewAddress(address);
+      setAcknowledged(false);
+    } catch (e) {
+      failed(e);
+    }
+  }
+
+  async function handleConfirm() {
+    if (jwk === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke<string>("arweave_import_wallet", { jwkJson: jwk });
+      reset();
+      onDone();
+    } catch (e) {
+      failed(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const prefix = "arweaveDashboard.arweaveWallet.import";
+
+  return (
+    <div style={{ marginTop: "0.75rem" }}>
+      {error && <p className="error-text">{error}</p>}
+      {jwk === null ? (
+        <button onClick={handlePick}>
+          {replacing ? t(`${prefix}.replaceButton`) : t(`${prefix}.button`)}
+        </button>
+      ) : (
+        <div className="card" role="group" aria-label={t(`${prefix}.title`)}>
+          <h4 style={{ marginTop: 0 }}>{t(`${prefix}.title`)}</h4>
+          {replacing && <p>{t(`${prefix}.replaceBody`)}</p>}
+          <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.newAddress`)}</p>
+          <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
+            {newAddress}
+          </code>
+          {replacing && (
+            <label style={{ display: "block", margin: "0.75rem 0" }}>
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(e) => setAcknowledged(e.target.checked)}
+                disabled={busy}
+              />{" "}
+              {t(`${prefix}.ack`)}
+            </label>
+          )}
+          <div className="actions-row">
+            <button onClick={reset} disabled={busy}>
+              {t(`${prefix}.cancel`)}
+            </button>
+            <button onClick={handleConfirm} disabled={busy || (replacing && !acknowledged)}>
+              {busy
+                ? t(`${prefix}.importing`)
+                : replacing
+                  ? t(`${prefix}.replaceConfirm`)
+                  : t(`${prefix}.confirm`)}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
