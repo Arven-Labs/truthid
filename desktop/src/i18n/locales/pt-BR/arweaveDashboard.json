@@ -9,8 +9,8 @@
     "balance": "Saldo: {{balance}} AR",
     "balanceUnavailable": "Saldo indisponível no momento",
     "noBalanceWarning": "Ainda sem saldo — compre AR em uma exchange e envie para o endereço acima antes de clicar em \"Enviar\".",
-    "cannotSignWarning": "O TruthID não consegue usar esta carteira para assinar, então publicar vai falhar. O endereço, o saldo e o histórico continuam aparecendo. A troca da carteira ainda é manual (arweave_wallet.json ou o keyring); não há tela para isso.",
-    "backupWarning":"As chaves desta carteira só existem neste dispositivo — faça backup agora em Vault → Exportar backup, ou você perderá o acesso a qualquer saldo de forma permanente se perder ou reinstalar este dispositivo.",
+    "cannotSignWarning": "O TruthID não consegue usar esta carteira para assinar, então novas publicações vão falhar. O endereço continua aparecendo. Ainda não há tela para trocar a carteira; não apague esta, ela pode ter saldo.",
+    "backupWarning": "As chaves desta carteira só existem neste dispositivo — faça backup agora em Vault → Exportar backup, ou você perderá o acesso a qualquer saldo de forma permanente se perder ou reinstalar este dispositivo.",
     "createInFile": {
       "button": "Gerar wallet em arquivo",
       "title": "Gerar a wallet Arweave em arquivo?",

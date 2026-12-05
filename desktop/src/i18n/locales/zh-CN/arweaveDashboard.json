@@ -9,8 +9,8 @@
     "balance": "余额：{{balance}} AR",
     "balanceUnavailable": "暂时无法获取余额",
     "noBalanceWarning": "尚无余额 — 请先在交易所购买 AR 并发送到上方地址，然后再点击\"发送\"。",
-    "cannotSignWarning": "TruthID 无法使用此钱包签名，因此发布会失败。地址、余额和历史记录仍会显示。目前只能手动更换钱包（arweave_wallet.json 或 keyring），尚无对应界面。",
-    "backupWarning":"此钱包的密钥只保存在本设备上 — 请立即通过 密码库 → 导出备份 进行备份，否则一旦丢失或重装本设备，任何资金都将永久无法找回。",
+    "cannotSignWarning": "TruthID 无法使用此钱包签名，因此新的发布会失败。地址仍会显示。目前尚无更换钱包的界面；请勿删除此钱包，其中可能有余额。",
+    "backupWarning": "此钱包的密钥只保存在本设备上 — 请立即通过 密码库 → 导出备份 进行备份，否则一旦丢失或重装本设备，任何资金都将永久无法找回。",
     "createInFile": {
       "button": "在文件中生成钱包",
       "title": "在文件中生成 Arweave 钱包？",
