@@ -849,20 +849,26 @@ pub fn arweave_wallet_exists() -> Result<bool, String> {
     Ok(crate::get_arweave_wallet().is_ok())
 }
 
+/// Endereço da wallet a partir do JWK, SEM reconstruir a chave privada: ele só
+/// depende de `n`. Assim uma wallet que a reconstrução recusa (o `rsa` 0.10 é
+/// mais estrito que o 0.9: primos desbalanceados, `d >= n`) ainda mostra o
+/// endereço e o saldo no dashboard, em vez de um erro cru da crate. Publicar
+/// continua recusado em `jwk_to_private_key`.
+fn wallet_address_from_json(json: &str) -> Result<String, String> {
+    let jwk = wallet::deserialize_jwk(json)?;
+    wallet::wallet_address(&jwk)
+}
+
 #[tauri::command]
 pub fn arweave_wallet_address() -> Result<String, String> {
-    let json = crate::get_arweave_wallet()?;
-    let jwk = wallet::parse_jwk(&json)?;
-    wallet::wallet_address(&jwk)
+    wallet_address_from_json(&crate::get_arweave_wallet()?)
 }
 
 /// Saldo em winston da wallet local, contra `ARWEAVE_DEFAULT_NODE`. Usado
 /// pela UI (Etapa 2) pra mostrar se dá pra publicar antes do usuário tentar.
 #[tauri::command]
 pub async fn arweave_wallet_balance() -> Result<String, String> {
-    let json = crate::get_arweave_wallet()?;
-    let jwk = wallet::parse_jwk(&json)?;
-    let address = wallet::wallet_address(&jwk)?;
+    let address = wallet_address_from_json(&crate::get_arweave_wallet()?)?;
     get_wallet_balance(&http_client(), ARWEAVE_DEFAULT_NODE, &address).await
 }
 
@@ -917,6 +923,24 @@ mod tests {
     use crate::config::{test_keyring::Sandbox, KeyringRead};
 
     const KEYRING_DOWN: &str = "keyring unavailable and no fallback file found";
+
+    // O endereço só depende de `n`: uma JWK que a reconstrução da chave recusa
+    // ainda dá o endereço. `d = n` é recusado (`d >= n`) pelo `rsa` 0.10, e
+    // pelo 0.9 também (d*e != 1 mod φ); o teste não depende de qual deles.
+    #[test]
+    fn wallet_address_does_not_need_a_reconstructable_key() {
+        let mut v: serde_json::Value = serde_json::from_str(TEST_WALLET_JWK_JSON).unwrap();
+        v["d"] = v["n"].clone();
+        let json = v.to_string();
+
+        assert!(wallet::parse_jwk(&json).is_err(), "a chave adulterada deve ser recusada");
+        assert_eq!(
+            wallet_address_from_json(&json).unwrap(),
+            "zwYLZnytErQAb0-taJUwVav55JiiE1kVgPBsn2pcnHQ"
+        );
+        // JWK que nem é uma wallet RSA continua dando erro
+        assert!(wallet_address_from_json(r#"{"kty":"EC"}"#).is_err());
+    }
 
     // P117: gerar ou importar com o keyring fora grava por cima da wallet que
     // pode estar nele (e que paga as publicações).
