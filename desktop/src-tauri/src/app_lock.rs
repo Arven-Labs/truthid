@@ -574,7 +574,7 @@ fn reset_exclusive_within(
         after();
         return out;
     };
-    let out = reset_within(service, blob, marker, delete_timeout);
+    let out = reset_within(service, blob, marker, RESET_KEYRING_DELETE_TIMEOUT);
     after();
     out
 }
