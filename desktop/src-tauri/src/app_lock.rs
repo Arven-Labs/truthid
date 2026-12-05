@@ -1,5 +1,7 @@
 use crate::config::{delete_keyring, KeyringDelete};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Bloqueio opcional do app por senha própria do TruthID — pedido direto do
 /// dono do projeto (não integração com biometria/PIN do SO: pesquisado, não
@@ -230,6 +232,118 @@ fn disable_at(service: &str, blob: &Path, marker: &Path, password: &str) -> Resu
     clear_at(service, blob, marker).map(|_| ())
 }
 
+// ESQUELETO (AL20), removido na implementação: o teto, o lock e as funções
+// `*_exclusive` existem para os testes compilarem, mas ainda não valem (o delete
+// do reset não tem teto e as `*_exclusive` não tomam o lock).
+
+#[allow(dead_code)]
+const RESET_KEYRING_DELETE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// ESQUELETO: ainda sem teto, igual ao `reset_at` de antes.
+#[allow(dead_code)]
+fn reset_within(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    _timeout: Duration,
+) -> Result<bool, String> {
+    clear_at(service, blob, marker).map(|deleted| deleted == KeyringDelete::Unconfirmed)
+}
+
+#[allow(dead_code)]
+static APP_LOCK_MUTEX: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+thread_local! {
+    static HELD_BY_THIS_THREAD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[allow(dead_code)]
+struct AppLockGuard(#[allow(dead_code)] MutexGuard<'static, ()>);
+
+#[allow(dead_code)]
+fn lock_app_lock() -> AppLockGuard {
+    let guard = APP_LOCK_MUTEX
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    HELD_BY_THIS_THREAD.with(|held| held.set(held.get() + 1));
+    AppLockGuard(guard)
+}
+
+#[cfg(test)]
+impl Drop for AppLockGuard {
+    fn drop(&mut self) {
+        HELD_BY_THIS_THREAD.with(|held| held.set(held.get() - 1));
+    }
+}
+
+#[cfg(test)]
+fn held_by_this_thread() -> bool {
+    HELD_BY_THIS_THREAD.with(|held| held.get() > 0)
+}
+
+/// ESQUELETO: ainda NÃO toma o lock.
+#[allow(dead_code)]
+fn exclusive<T>(op: impl FnOnce() -> T, after: impl FnOnce()) -> T {
+    let out = op();
+    after();
+    out
+}
+
+#[allow(dead_code)]
+fn is_enabled_exclusive(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    after: impl FnOnce(),
+) -> Result<bool, String> {
+    exclusive(|| is_enabled_at(service, blob, marker), after)
+}
+
+#[allow(dead_code)]
+fn enable_exclusive(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    password: &str,
+    after: impl FnOnce(),
+) -> Result<(), String> {
+    exclusive(|| enable_at(service, blob, marker, password), after)
+}
+
+#[allow(dead_code)]
+fn verify_exclusive(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    password: &str,
+    after: impl FnOnce(),
+) -> Result<bool, String> {
+    exclusive(|| verify_at(service, blob, marker, password), after)
+}
+
+#[allow(dead_code)]
+fn disable_exclusive(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    password: &str,
+    after: impl FnOnce(),
+) -> Result<(), String> {
+    exclusive(|| disable_at(service, blob, marker, password), after)
+}
+
+#[allow(dead_code)]
+fn reset_exclusive(
+    service: &str,
+    blob: &Path,
+    marker: &Path,
+    after: impl FnOnce(),
+) -> Result<bool, String> {
+    exclusive(|| reset_at(service, blob, marker), after)
+}
+
 fn paths() -> Result<(PathBuf, PathBuf), String> {
     Ok((app_lock_blob_path()?, app_lock_enabled_marker_path()?))
 }
@@ -279,8 +393,10 @@ pub fn app_lock_reset() -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::test_keyring::{force, force_delete, Sandbox};
+    use crate::config::test_keyring::{block_delete, force, force_delete, Sandbox};
     use crate::config::{KeyringRead, KEYRING_UNAVAILABLE_ERROR};
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn verify_blob_accepts_correct_password() {
@@ -656,6 +772,213 @@ mod tests {
         let (sb, blob, marker) =
             enabled_with_forced_delete("disable-unconfirmed", KeyringDelete::Unconfirmed);
         assert_eq!(disable_at(&sb.service, &blob, &marker, "hunter2"), Ok(()));
+        assert!(!blob.exists());
+        assert!(!marker.exists());
+    }
+
+    // ── teto do delete do keyring no reset (AL20) ───────────────────────────
+
+    /// Teto dos testes; o de produção é `RESET_KEYRING_DELETE_TIMEOUT` (10 s).
+    const TEST_TIMEOUT: Duration = Duration::from_millis(200);
+
+    #[test]
+    fn reset_gives_up_on_a_blocked_keyring_delete_within_the_timeout_and_clears_the_files() {
+        let (sb, blob, marker) =
+            enabled_with_forced_delete("reset-blocked", KeyringDelete::Removed);
+        // O delete bloqueado, se concluísse, diria `Removed` (confirmado): um
+        // `Ok(true)` só pode vir do teto, e não do que o delete devolve.
+        let release = block_delete(&sb.service, KeyringDelete::Removed);
+        let (service, blob_t, marker_t) = (sb.service.clone(), blob.clone(), marker.clone());
+        let (tx, rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let started = Instant::now();
+            let out = reset_within(&service, &blob_t, &marker_t, TEST_TIMEOUT);
+            let _ = tx.send((out, started.elapsed()));
+        });
+        let got = rx.recv_timeout(TEST_TIMEOUT * 5);
+        // Lido antes de soltar o delete: a limpeza não pode ter esperado por ele.
+        let files_gone = (!blob.exists(), !marker.exists());
+        // Solta a thread bloqueada antes de qualquer asserção que possa falhar.
+        drop(release);
+        handle.join().unwrap();
+
+        let (out, elapsed) =
+            got.expect("o reset não voltou em 5x o teto: o delete bloqueado o prendeu");
+        assert_eq!(out, Ok(true));
+        // Veio do teto, não de uma thread que morreu (isso desconectaria o canal
+        // na hora e também daria `Unconfirmed`).
+        assert!(
+            elapsed >= TEST_TIMEOUT,
+            "voltou em {elapsed:?}, antes do teto"
+        );
+        assert_eq!(files_gone, (true, true));
+    }
+
+    #[test]
+    fn reset_with_a_timeout_still_reports_a_delete_that_answers_in_time() {
+        // Controle: um delete que responde dentro do teto continua valendo como
+        // hoje (confirmado = `false`, não confirmado = `true`), sem esperar o teto.
+        let teto = Duration::from_secs(5);
+        let errados: Vec<String> = [
+            ("removed", KeyringDelete::Removed, Ok(false)),
+            ("absent", KeyringDelete::Absent, Ok(false)),
+            ("unconfirmed", KeyringDelete::Unconfirmed, Ok(true)),
+        ]
+        .into_iter()
+        .filter_map(|(nome, deleted, esperado)| {
+            // Uma fixture nova por volta: nada herdado da anterior.
+            let (sb, blob, marker) =
+                enabled_with_forced_delete(&format!("reset-in-time-{nome}"), deleted);
+            let started = Instant::now();
+            let reported = reset_within(&sb.service, &blob, &marker, teto);
+            let elapsed = started.elapsed();
+            let clean = !blob.exists() && !marker.exists();
+            (reported != esperado || elapsed >= teto / 2 || !clean).then(|| {
+                format!("{nome}: veio {reported:?} em {elapsed:?}, arquivos limpos: {clean}")
+            })
+        })
+        .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // ── lock único dos comandos (AL20) ──────────────────────────────────────
+
+    fn probe<'a>(
+        name: &'static str,
+        seen: &'a std::cell::RefCell<Vec<(&'static str, bool)>>,
+    ) -> impl FnOnce() + 'a {
+        move || seen.borrow_mut().push((name, held_by_this_thread()))
+    }
+
+    #[test]
+    fn every_command_runs_with_the_app_lock_held_by_its_own_thread() {
+        let (sb, blob, marker) = lock("lock-held", KeyringRead::Absent);
+        force_delete(&sb.service, KeyringDelete::Removed);
+        let (s, b, m) = (&sb.service, &blob, &marker);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let before = held_by_this_thread();
+        // Em sequência no mesmo ambiente: cada comando acha o estado que o
+        // anterior deixou, e o resultado esperado confere que o caminho chegou
+        // até a operação (não só até a recusa).
+        let outcomes = [
+            (
+                "is_enabled",
+                format!(
+                    "{:?}",
+                    is_enabled_exclusive(s, b, m, probe("is_enabled", &seen))
+                ),
+                "Ok(false)",
+            ),
+            (
+                "enable",
+                format!(
+                    "{:?}",
+                    enable_exclusive(s, b, m, "hunter2", probe("enable", &seen))
+                ),
+                "Ok(())",
+            ),
+            (
+                "verify",
+                format!(
+                    "{:?}",
+                    verify_exclusive(s, b, m, "hunter2", probe("verify", &seen))
+                ),
+                "Ok(true)",
+            ),
+            (
+                "disable",
+                format!(
+                    "{:?}",
+                    disable_exclusive(s, b, m, "hunter2", probe("disable", &seen))
+                ),
+                "Ok(())",
+            ),
+            (
+                "reset",
+                format!("{:?}", reset_exclusive(s, b, m, probe("reset", &seen))),
+                "Ok(false)",
+            ),
+        ];
+        let after = held_by_this_thread();
+
+        let mut errados: Vec<String> = outcomes
+            .iter()
+            .filter(|(_, got, want)| got != want)
+            .map(|(nome, got, want)| format!("{nome}: veio {got}, esperava {want}"))
+            .collect();
+        let seen = seen.borrow();
+        if seen.len() != 5 {
+            errados.push(format!("a costura rodou {} vezes, esperava 5", seen.len()));
+        }
+        errados.extend(
+            seen.iter()
+                .filter(|(_, held)| !held)
+                .map(|(nome, _)| format!("{nome}: a thread não segurava o lock dentro do comando")),
+        );
+        if before || after {
+            errados.push(format!("fora dos comandos: antes {before}, depois {after}"));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn a_command_waits_while_another_one_holds_the_app_lock() {
+        let (sb, blob, marker) = lock("lock-order", KeyringRead::Absent);
+        force_delete(&sb.service, KeyringDelete::Removed);
+        let log: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let (inside_tx, inside_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (b_in_tx, b_in_rx) = mpsc::channel::<()>();
+
+        // A (`enable`) segura o lock dentro da costura até o teste soltá-la.
+        let a = {
+            let (s, b, m, log) = (
+                sb.service.clone(),
+                blob.clone(),
+                marker.clone(),
+                log.clone(),
+            );
+            std::thread::spawn(move || {
+                enable_exclusive(&s, &b, &m, "hunter2", || {
+                    log.lock().unwrap().push("a-in");
+                    inside_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    log.lock().unwrap().push("a-out");
+                })
+            })
+        };
+        inside_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("A não chegou à seção crítica");
+
+        // B (`reset`) começa com A dentro: tem de esperar.
+        let b = {
+            let (s, b, m, log) = (
+                sb.service.clone(),
+                blob.clone(),
+                marker.clone(),
+                log.clone(),
+            );
+            std::thread::spawn(move || {
+                reset_exclusive(&s, &b, &m, || {
+                    log.lock().unwrap().push("b-in");
+                    let _ = b_in_tx.send(());
+                })
+            })
+        };
+        let b_entered_while_a_was_inside = b_in_rx.recv_timeout(Duration::from_millis(300)).is_ok();
+        release_tx.send(()).unwrap();
+        let a_out = a.join().unwrap();
+        let b_out = b.join().unwrap();
+
+        assert!(
+            !b_entered_while_a_was_inside,
+            "B entrou na seção crítica com A ainda dentro"
+        );
+        assert_eq!(*log.lock().unwrap(), ["a-in", "a-out", "b-in"]);
+        assert_eq!(a_out, Ok(()));
+        assert_eq!(b_out, Ok(false));
+        // O reset veio depois do enable: não sobra nada.
         assert!(!blob.exists());
         assert!(!marker.exists());
     }
