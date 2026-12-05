@@ -427,11 +427,11 @@ pub(crate) async fn publish(
     let wallet_addr = wallet::wallet_address(jwk)?;
     let balance = get_wallet_balance(client, node_url, &wallet_addr).await?;
     // winston cabe em u128 (o supply total do Arweave é ~6,6e19; u128 vai a ~3,4e38)
-    let balance_n: u128 = balance
+    let balance_n: u64 = balance
         .trim()
         .parse()
         .map_err(|_| format!("saldo retornado pelo node não é um inteiro válido: {balance}"))?;
-    let reward_n: u128 = reward
+    let reward_n: u64 = reward
         .trim()
         .parse()
         .map_err(|_| format!("reward retornado pelo node não é um inteiro válido: {reward}"))?;
