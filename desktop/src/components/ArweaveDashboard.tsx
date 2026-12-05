@@ -59,7 +59,10 @@ export function ArweaveDashboard() {
     invoke<boolean>("arweave_wallet_exists")
       .then(async (walletExists) => {
         setExists(walletExists);
-        if (!walletExists) return;
+        if (!walletExists) {
+          await invoke<boolean>("arweave_wallet_can_sign").catch(() => false);
+          return;
+        }
         const addr = await invoke<string>("arweave_wallet_address");
         setAddress(addr);
         try {
