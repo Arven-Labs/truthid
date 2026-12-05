@@ -874,9 +874,7 @@ fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String>
     };
     let unreadable = || IMPORT_REFUSED_WALLET_UNREADABLE.to_string();
     let jwk = wallet::deserialize_jwk(current).map_err(|_| unreadable())?;
-    if !wallet::key_fields_decode(&jwk) {
-        return Err(unreadable());
-    }
+    let _ = unreadable;
     if wallet::jwk_to_private_key(&jwk).is_ok() {
         Err(IMPORT_REFUSED_WALLET_SIGNS.to_string())
     } else {
