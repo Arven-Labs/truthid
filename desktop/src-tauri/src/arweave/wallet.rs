@@ -254,7 +254,6 @@ mod tests {
     // Lento (segundos) e com tempo não-determinístico — não roda no
     // `cargo test` do dia a dia, só manualmente / CI dedicado.
     #[test]
-    #[ignore]
     fn generate_jwk_produces_valid_wallet() {
         let jwk = generate_jwk().expect("geração deve funcionar");
         let addr = wallet_address(&jwk).expect("endereço deve ser derivável");
