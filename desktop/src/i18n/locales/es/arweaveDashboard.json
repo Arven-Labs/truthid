@@ -9,7 +9,8 @@
     "balance": "Saldo: {{balance}} AR",
     "balanceUnavailable": "Saldo no disponible en este momento",
     "noBalanceWarning": "Aún no hay saldo — compra AR en un exchange y envíalo a la dirección de arriba antes de hacer clic en \"Enviar\".",
-    "backupWarning": "Las claves de esta wallet solo existen en este dispositivo — hazle una copia de seguridad ahora en Vault → Exportar respaldo, o perderás el acceso a cualquier fondo de forma permanente si pierdes o reinstalas este dispositivo.",
+    "cannotSignWarning": "TruthID no puede usar esta wallet para firmar, por lo que publicar fallará. La dirección, el saldo y el historial se siguen mostrando. Cambiar la wallet es manual por ahora (arweave_wallet.json o el keyring); no hay una pantalla para ello.",
+    "backupWarning":"Las claves de esta wallet solo existen en este dispositivo — hazle una copia de seguridad ahora en Vault → Exportar respaldo, o perderás el acceso a cualquier fondo de forma permanente si pierdes o reinstalas este dispositivo.",
     "createInFile": {
       "button": "Generar wallet en un archivo",
       "title": "¿Generar la wallet de Arweave en un archivo?",

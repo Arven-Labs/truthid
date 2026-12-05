@@ -33,6 +33,9 @@ export function ArweaveDashboard() {
   const [exists, setExists] = useState(false);
   const [address, setAddress] = useState<string | null>(null);
   const [balanceWinston, setBalanceWinston] = useState<string | null>(null);
+  // A wallet que o `rsa` recusa reconstruir mostra endereço e saldo normais e só
+  // falha ao publicar; `arweave_wallet_can_sign` diz isso. Falha ao checar = sem aviso.
+  const [cannotSign, setCannotSign] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [keyringDown, setKeyringDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +62,11 @@ export function ArweaveDashboard() {
         if (!walletExists) return;
         const addr = await invoke<string>("arweave_wallet_address");
         setAddress(addr);
+        try {
+          setCannotSign(!(await invoke<boolean>("arweave_wallet_can_sign")));
+        } catch {
+          setCannotSign(false);
+        }
         // Saldo é best-effort — uma wallet nova sem tráfego ainda deve
         // aparecer com endereço mesmo se a consulta de saldo falhar.
         try {
@@ -175,6 +183,11 @@ export function ArweaveDashboard() {
                   : t("arweaveDashboard.arweaveWallet.balanceUnavailable")}
               </span>
             </div>
+            {cannotSign && (
+              <p className="error-text" style={{ fontSize: "0.85em", marginTop: "0.75rem", marginBottom: 0 }}>
+                {t("arweaveDashboard.arweaveWallet.cannotSignWarning")}
+              </p>
+            )}
             {balanceAr !== null && Number(balanceAr) === 0 && (
               <p className="muted" style={{ fontSize: "0.85em", marginTop: "0.75rem", marginBottom: 0 }}>
                 {t("arweaveDashboard.arweaveWallet.noBalanceWarning")}

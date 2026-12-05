@@ -9,7 +9,8 @@
     "balance": "Balance: {{balance}} AR",
     "balanceUnavailable": "Balance unavailable right now",
     "noBalanceWarning": "No balance yet — buy AR on an exchange and send it to the address above before clicking \"Send\".",
-    "backupWarning": "This wallet's keys live only on this device — back it up now via Vault → Export Backup, or you will permanently lose access to any funds if you lose or reinstall this device.",
+    "cannotSignWarning": "TruthID can't use this wallet to sign, so publishing will fail. The address, balance and history still show. Replacing the wallet is manual for now (arweave_wallet.json or the keyring); there is no screen for it.",
+    "backupWarning":"This wallet's keys live only on this device — back it up now via Vault → Export Backup, or you will permanently lose access to any funds if you lose or reinstall this device.",
     "createInFile": {
       "button": "Generate wallet in a file",
       "title": "Generate the Arweave wallet in a file?",
