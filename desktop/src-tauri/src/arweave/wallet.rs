@@ -55,7 +55,8 @@ pub(crate) fn uint_to_b64url(n: &BoxedUint) -> String {
 
 /// base64url -> `BoxedUint` (entrada pública, por isso a variante `vartime`).
 pub(crate) fn uint_from_b64url(s: &str) -> Result<BoxedUint, String> {
-    Ok(BoxedUint::from_be_slice_vartime(&b64url_decode(s)?))
+    let bytes = b64url_decode(s)?;
+    Ok(BoxedUint::from_be_slice_vartime(&bytes[..bytes.len().min(256)]))
 }
 
 /// Gera uma wallet RSA-4096 nova. Lento (segundos, não-determinístico em
