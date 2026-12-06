@@ -114,7 +114,6 @@ export function ArweaveDashboard() {
 
   async function handleGenerate() {
     setError(null);
-    setWalletNotice(null);
     setKeyringDown(false);
     setGenerating(true);
     try {
