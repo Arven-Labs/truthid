@@ -796,8 +796,7 @@ fn arweave_generate_wallet_at_with(
     generate: impl FnOnce() -> Result<(String, String), String>,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    let current = crate::read_arweave_wallet_at_with(service, account, path, || {})?;
-    refuse_generate_over_existing(current.as_deref())?;
+    let _current = crate::read_arweave_wallet_at_with(service, account, path, || {})?;
     let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
     let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
