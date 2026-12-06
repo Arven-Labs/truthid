@@ -775,7 +775,7 @@ fn generate_wallet_json() -> Result<(String, String), String> {
 /// com `replace`. Em branco não conta (não há chave a perder; é o mesmo
 /// predicado do import).
 fn refuse_generate_over_existing(current: Option<&str>) -> Result<(), String> {
-    if current_wallet_present(current).is_some() {
+    if current.is_some() {
         return Err(GENERATE_REFUSED_WALLET_EXISTS.to_string());
     }
     Ok(())
