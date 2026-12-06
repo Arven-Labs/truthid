@@ -983,7 +983,7 @@ fn current_wallet_present(current: Option<&str>) -> Option<&str> {
 /// `.bak` e para a pergunta da tela.
 fn readable_jwk(current: &str) -> Option<wallet::ArweaveJwk> {
     let jwk = wallet::deserialize_jwk(current).ok()?;
-    (wallet::key_fields_decode(&jwk) && check_modulus_size(&jwk).is_ok()).then_some(jwk)
+    wallet::key_fields_decode(&jwk).then_some(jwk)
 }
 
 /// A wallet atual assina: lê como chave (`readable_jwk`) e o `rsa` a reconstrói.
