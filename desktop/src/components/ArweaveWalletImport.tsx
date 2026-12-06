@@ -89,7 +89,7 @@ export function ArweaveWalletImport({
         // fluxo certo (com o aviso e a ciência, se a atual não assina), e o pai
         // diz que o arquivo NÃO foi importado.
         reset();
-        onDone(true);
+        onDone();
       } else {
         failed(e);
       }
