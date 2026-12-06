@@ -827,10 +827,13 @@ fn arweave_import_wallet_at(
     jwk_json: &str,
     replace: bool,
 ) -> Result<String, String> {
-    arweave_import_wallet_at_with(service, account, path, jwk_json, replace, || {})
+    arweave_import_wallet_at_with(service, account, path, jwk_json, replace, || {}, || {})
 }
 
 /// Miolo de `arweave_import_wallet_at`; ver `arweave_generate_wallet_at_with`.
+/// `after_backup` é outra costura de teste: roda depois do `.bak` (se houve) e
+/// antes da gravação da wallet nova, com o lock preso, para o teste fazer a
+/// gravação falhar. Em produção é `|| {}`.
 fn arweave_import_wallet_at_with(
     service: &str,
     account: &str,
@@ -838,6 +841,7 @@ fn arweave_import_wallet_at_with(
     jwk_json: &str,
     replace: bool,
     after_check: impl FnOnce(),
+    after_backup: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
     let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
@@ -871,6 +875,7 @@ fn arweave_import_wallet_at_with(
     if back_up_file {
         back_up_unreadable_wallet_file(path)?;
     }
+    after_backup();
     if let Err(e) = crate::config::set_keyring_or_file(service, account, path, jwk_json) {
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
@@ -2293,6 +2298,7 @@ mod tests {
             "{\"kty\":\"RSA\"}",
             false,
             || observed = Some(crate::wallet_lock::held_by_this_thread()),
+            || {},
         );
         assert_eq!(
             observed,
