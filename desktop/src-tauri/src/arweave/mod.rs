@@ -800,8 +800,7 @@ fn arweave_generate_wallet_at_with(
     refuse_generate_over_existing(current.as_deref())?;
     let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
-    let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
-    refuse_generate_over_existing(current.as_deref())?;
+    let _current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
     after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
