@@ -125,7 +125,6 @@ export function ArweaveDashboard() {
       if (raw.includes(WALLET_CHANGED_MARKER)) {
         // Já havia wallet (a tela não a mostrava): relê e avisa que nada foi
         // gerado, em vez de mostrar o texto cru do backend.
-        setWalletNotice("generate");
         loadWallet();
       } else {
         setError(describeSystemError(raw));
