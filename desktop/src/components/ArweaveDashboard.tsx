@@ -40,6 +40,11 @@ export function ArweaveDashboard() {
   const [generating, setGenerating] = useState(false);
   const [keyringDown, setKeyringDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // O import foi recusado porque a wallet atual não era a que esta tela mostrava
+  // (item (a) do P116): o arquivo NÃO foi importado. Some no próximo import que
+  // termina (com sucesso) e ao reabrir a aba; `loadWallet` não o zera de
+  // propósito, senão o aviso sumiria no recarregamento que ele acompanha.
+  const [walletChanged, setWalletChanged] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const [history, setHistory] = useState<ArweaveTxSummary[]>([]);
@@ -83,6 +88,13 @@ export function ArweaveDashboard() {
   }
 
   useEffect(loadWallet, []);
+
+  // Depois de uma tentativa de importar: relê a wallet e guarda se o arquivo foi
+  // recusado por a wallet ter mudado.
+  function handleImportDone(changed?: boolean) {
+    setWalletChanged(changed === true);
+    loadWallet();
+  }
 
   // Depois de gerar (pelo keyring ou em arquivo): mostra o endereço e o saldo.
   async function showGeneratedWallet(addr: string) {
@@ -142,6 +154,9 @@ export function ArweaveDashboard() {
         </p>
 
         {error && <p className="error-text">{error}</p>}
+        {walletChanged && (
+          <p className="error-text">{t("arweaveDashboard.arweaveWallet.import.walletChanged")}</p>
+        )}
 
         {!exists ? (
           <div className="actions-row" style={{ marginTop: "0.75rem" }}>
@@ -190,7 +205,7 @@ export function ArweaveDashboard() {
                 {t("arweaveDashboard.arweaveWallet.cannotSignWarning")}
               </p>
             )}
-            {cannotSign && <ArweaveWalletImport replacing onDone={loadWallet} />}
+            {cannotSign && <ArweaveWalletImport replacing onDone={handleImportDone} />}
             {!cannotSign && balanceAr !== null && Number(balanceAr) === 0 && (
               <p className="muted" style={{ fontSize: "0.85em", marginTop: "0.75rem", marginBottom: 0 }}>
                 {t("arweaveDashboard.arweaveWallet.noBalanceWarning")}
@@ -202,7 +217,7 @@ export function ArweaveDashboard() {
           </div>
         )}
 
-        {!exists && <ArweaveWalletImport replacing={false} onDone={loadWallet} />}
+        {!exists && <ArweaveWalletImport replacing={false} onDone={handleImportDone} />}
       </div>
 
       {exists && address && (

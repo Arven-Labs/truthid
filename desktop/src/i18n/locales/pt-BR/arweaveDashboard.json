@@ -17,6 +17,7 @@
       "newAddress": "Endereço da nova carteira",
       "replaceBody": "O TruthID não consegue assinar com a carteira atual, então isto a substitui. A chave dela será apagada deste dispositivo. Antes de confirmar, exporte um backup (Configurações → Backup → Exportar backup): ele guarda uma cópia da chave, e restaurá-lo em um dispositivo novo que ainda não tem carteira Arweave nem uma carteira local diferente traz a chave de volta como está (o TruthID continua sem conseguir assinar com ela). Sem esse backup, o saldo desta carteira pode ser perdido. Confira se o endereço abaixo é a carteira que você quer.",
       "tooLarge": "o arquivo é grande demais para ser uma chave de carteira Arweave",
+      "walletChanged": "A carteira deste dispositivo mudou depois que esta tela abriu, então seu arquivo não foi importado. Confira a carteira mostrada aqui antes de tentar de novo.",
       "ack": "Entendo que a carteira atual será apagada deste dispositivo",
       "cancel": "Cancelar",
       "confirm": "Importar carteira",

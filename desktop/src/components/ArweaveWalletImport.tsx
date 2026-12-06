@@ -7,25 +7,28 @@ import { readFile } from "@tauri-apps/plugin-fs";
 // Mesmo teto do backend (`MAX_IMPORT_JWK_BYTES`, `arweave/mod.rs`).
 const MAX_WALLET_FILE_BYTES = 64 * 1024;
 
-// Começo da recusa "já existe uma wallet" do backend (`IMPORT_REFUSED_WALLET_EXISTS`,
-// preso por um teste Rust): a tela estava velha, então recarrega em vez de deixar
-// o painel aberto repetindo o mesmo erro.
-const EXISTS_REFUSAL_FRAGMENT = "a wallet already exists on this device";
+// Marcador das recusas do backend que dizem "a wallet atual não é a que esta tela
+// mostrou" (`IMPORT_REFUSED_WALLET_EXISTS` e `_SIGNS`, preso por um teste Rust):
+// a tela estava velha, então descarta a chave, recarrega e AVISA, em vez de
+// deixar o painel aberto repetindo o mesmo erro.
+const WALLET_CHANGED_MARKER = "[wallet-changed]";
 
 // Importar (ou trocar) a wallet Arweave a partir de um arquivo .json. O pai só
 // o mostra quando não há wallet ou quando a atual não assina; a regra de
 // verdade ("nunca sobrescrever wallet que assina") é do backend
 // (`arweave_import_wallet`), não deste botão. `replacing` vai ao backend como
-// `replace`: "Importar" não troca uma wallet que apareceu depois de a tela abrir. A chave privada passa pelo
-// arquivo e por este estado, nunca por um campo de texto, e é descartada ao
-// cancelar ou concluir. O endereço da wallet nova vem do backend ANTES de
+// `replace`: "Importar" não troca uma wallet que apareceu depois de a tela
+// abrir. A chave privada passa pelo arquivo e por este estado, nunca por um
+// campo de texto, e é descartada ao cancelar ou concluir. O endereço da wallet nova vem do backend ANTES de
 // gravar: na troca, a chave antiga some sem cópia.
 export function ArweaveWalletImport({
   replacing,
   onDone,
 }: {
   replacing: boolean;
-  onDone: () => void;
+  // `walletChanged` = o backend recusou porque a wallet atual não é a que a tela
+  // mostrou; o arquivo NÃO foi importado.
+  onDone: (walletChanged?: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [jwk, setJwk] = useState<string | null>(null);
@@ -81,11 +84,12 @@ export function ArweaveWalletImport({
       reset();
       onDone();
     } catch (e) {
-      if (String(e).includes(EXISTS_REFUSAL_FRAGMENT)) {
+      if (String(e).includes(WALLET_CHANGED_MARKER)) {
         // Descarta a chave escolhida e relê a wallet: a tela passa a mostrar o
-        // fluxo certo (com o aviso e a ciência, se a atual não assina).
+        // fluxo certo (com o aviso e a ciência, se a atual não assina), e o pai
+        // diz que o arquivo NÃO foi importado.
         reset();
-        onDone();
+        onDone(true);
       } else {
         failed(e);
       }

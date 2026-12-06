@@ -854,15 +854,18 @@ pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
 pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
 pub(crate) const INVALID_IMPORT_JWK: &str =
     "this file is not an Arweave wallet key that TruthID can sign with";
+// As duas recusas abaixo que começam por `[wallet-changed]` dizem que a wallet
+// atual NÃO é a que a tela mostrou (ficou velha): a tela (`ArweaveWalletImport.tsx`,
+// `WALLET_CHANGED_MARKER`) casa só esse marcador, descarta a chave escolhida,
+// recarrega e avisa. `UNREADABLE` fica de fora de propósito: a tela de "Trocar"
+// também o dispara quando NÃO ficou velha (wallet ilegível), e o aviso de "mudou"
+// seria falso. Um teste prende o marcador nas duas.
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
-    "the current Arweave wallet can sign, so it is not replaced";
+    "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
-/// A tela procura o começo deste texto (`EXISTS_REFUSAL_FRAGMENT` em
-/// `ArweaveWalletImport.tsx`) para recarregar a wallet em vez de deixar o
-/// painel aberto; um teste do lado Rust o prende.
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
-    "a wallet already exists on this device, so it was not replaced; the screen was reloaded";
+    "[wallet-changed] a wallet already exists on this device, so it was not replaced";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
@@ -1571,14 +1574,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), current);
     }
 
-    // A tela (`ArweaveWalletImport.tsx`) procura o começo deste texto para
-    // recarregar a wallet: se a constante mudar, o painel volta a ficar preso.
+    // A tela (`ArweaveWalletImport.tsx`) casa o marcador `[wallet-changed]` para
+    // recarregar a wallet e avisar: se uma constante o perder, o painel volta a
+    // ficar preso. `UNREADABLE` NÃO o leva (a tela pode não estar velha).
     #[test]
-    fn the_exists_refusal_keeps_the_fragment_the_import_screen_looks_for() {
-        assert!(
-            IMPORT_REFUSED_WALLET_EXISTS.starts_with("a wallet already exists on this device"),
-            "{IMPORT_REFUSED_WALLET_EXISTS}"
-        );
+    fn the_stale_screen_refusals_keep_the_marker_the_import_screen_looks_for() {
+        let mut wrong = Vec::new();
+        for (name, text, has_marker) in [
+            ("EXISTS", IMPORT_REFUSED_WALLET_EXISTS, true),
+            ("SIGNS", IMPORT_REFUSED_WALLET_SIGNS, true),
+            ("UNREADABLE", IMPORT_REFUSED_WALLET_UNREADABLE, false),
+        ] {
+            if text.starts_with("[wallet-changed]") != has_marker {
+                wrong.push(format!("{name}: {text}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
