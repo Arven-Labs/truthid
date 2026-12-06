@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ArweaveDashboard } from "../ArweaveDashboard";
 
@@ -399,11 +399,29 @@ describe("ArweaveDashboard", () => {
     await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
 
     expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    // O texto vale para os dois lugares onde a wallet pode morar, sem prometer
+    // `.bak` onde não há: no keyring a chave é apagada; em arquivo, o arquivo antigo
+    // fica ao lado como `.bak` (cópia em texto plano), e um `.bak` já existente
+    // impede a troca. O nome do arquivo é o de `arweave_wallet_path`.
+    const replaceBody = screen.getByText(/TruthID can't sign with the current wallet/);
+    expect(replaceBody.textContent).toMatch(
+      /If its key is in the system keyring, the key is erased from this device/,
+    );
+    expect(replaceBody.textContent).toMatch(
+      /If it is in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
+    );
+    expect(replaceBody.textContent).toMatch(
+      /plain-text copy without the protection of the system keyring/,
+    );
+    expect(replaceBody.textContent).toMatch(/if that \.bak already exists, nothing is changed/);
+    expect(screen.getByText(CANNOT_SIGN).textContent).toMatch(
+      /if it is stored in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
+    );
     const confirm = screen.getByRole("button", { name: "Replace wallet" });
     expect(confirm).toBeDisabled();
     await user.click(
       screen.getByRole("checkbox", {
-        name: /current wallet will be erased from this device/,
+        name: /current wallet will be replaced on this device/,
       }),
     );
     expect(confirm).toBeEnabled();
@@ -545,7 +563,7 @@ describe("ArweaveDashboard", () => {
     // Um import que termina (agora pelo fluxo "Trocar", com a ciência) apaga o aviso.
     await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
     await user.click(
-      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+      await screen.findByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
     );
     await user.click(screen.getByRole("button", { name: "Replace wallet" }));
     // Sinal POSITIVO de que recarregou (durante a recarga o dashboard devolve
@@ -678,7 +696,7 @@ describe("ArweaveDashboard", () => {
     render(<ArweaveDashboard />);
     await user.click(await screen.findByRole("button", { name: REPLACE_BUTTON }));
     await user.click(
-      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+      await screen.findByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
     );
     await user.click(screen.getByRole("button", { name: "Replace wallet" }));
 
@@ -733,7 +751,11 @@ describe("ArweaveDashboard", () => {
   const UNREADABLE_NOTE = /could not read the Arweave wallet saved on this device/;
   const RAW_ADDRESS_ERROR = "JWK inválido: expected value at line 1 column 1";
 
-  function mockUnreadableWallet(backup: string | null) {
+  // Endereço que o backend ainda consegue calcular da wallet ilegível (o `n` está
+  // inteiro); `null` = o cálculo falha (`RAW_ADDRESS_ERROR`).
+  const OLD_ADDRESS = "arweave-address-OLD";
+
+  function mockUnreadableWallet(backup: string | null, oldAddress: string | null = null) {
     const state = { unreadable: true };
     invokeMock.mockImplementation((cmd: string, args?: unknown) => {
       if (cmd === "arweave_wallet_exists") return Promise.resolve(true);
@@ -741,7 +763,8 @@ describe("ArweaveDashboard", () => {
         return Promise.resolve(state.unreadable ? backup : null);
       }
       if (cmd === "arweave_wallet_address") {
-        return state.unreadable ? Promise.reject(RAW_ADDRESS_ERROR) : Promise.resolve(NEW_ADDRESS);
+        if (!state.unreadable) return Promise.resolve(NEW_ADDRESS);
+        return oldAddress === null ? Promise.reject(RAW_ADDRESS_ERROR) : Promise.resolve(oldAddress);
       }
       if (cmd === "arweave_wallet_can_sign") return Promise.resolve(true);
       if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
@@ -780,6 +803,32 @@ describe("ArweaveDashboard", () => {
     expect(screen.queryByText(RAW_ADDRESS_ERROR)).not.toBeInTheDocument();
     expect(invokedCommands()).not.toContain("arweave_wallet_balance");
     expect(invokedCommands()).not.toContain("arweave_wallet_transactions");
+    // O endereço falhou: nenhuma linha de endereço antigo (comporta-se como antes).
+    expect(screen.queryByText(/Address calculated from the unreadable wallet file/)).not.toBeInTheDocument();
+  });
+
+  // Quando o endereço ainda se calcula (o `n` está inteiro), a faixa mostra qual
+  // wallet é, sem esconder o resto, e o painel diz qual endereço vai para o `.bak`.
+  // Saldo e histórico NÃO são mostrados (a wallet não é lida como chave).
+  it("shows the address of the unreadable wallet in the notice and in the confirmation panel", async () => {
+    mockUnreadableWallet(BAK_PATH, OLD_ADDRESS);
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(UNREADABLE_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(OLD_ADDRESS)).toBeInTheDocument();
+    expect(screen.getByText(/Address calculated from the unreadable wallet file/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: IMPORT_BUTTON })).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_wallet_balance");
+    expect(invokedCommands()).not.toContain("arweave_wallet_transactions");
+
+    await user.click(screen.getByRole("button", { name: IMPORT_BUTTON }));
+    const panel = await screen.findByRole("group");
+    expect(within(panel).getByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(within(panel).getByText(OLD_ADDRESS)).toBeInTheDocument();
+    expect(within(panel).getByText(/Old wallet address, calculated from the file that goes to the backup/)).toBeInTheDocument();
   });
 
   it("imports over the unreadable wallet only after the acknowledgement, telling where the old file stays", async () => {
@@ -798,6 +847,8 @@ describe("ArweaveDashboard", () => {
     expect(body.textContent).toMatch(/as a plain-text copy without the protection of the system keyring/);
     expect(body.textContent).toMatch(/permission 0600/);
     expect(body.textContent).toMatch(/you can delete it/);
+    // Sem endereço antigo calculável, o painel não tem a linha do endereço antigo.
+    expect(screen.queryByText(/Old wallet address/)).not.toBeInTheDocument();
     expect(invokedCommands()).not.toContain("arweave_import_wallet");
     const confirm = screen.getByRole("button", { name: "Import wallet" });
     expect(confirm).toBeDisabled();
@@ -824,8 +875,9 @@ describe("ArweaveDashboard", () => {
   });
 
   // Wallet ilegível que NÃO está em arquivo (o backend devolve null): sem `.bak`
-  // para prometer, a tela fica como era (erro cru, sem importar). Decisão
-  // pendente, não escolha de produto: ver o PR.
+  // para prometer, a tela fica como era (erro cru, sem importar). Não ter saída
+  // para a ilegível no KEYRING é DECISÃO DO DONO (gravar o conteúdo do keyring em
+  // texto plano, num `.bak`, foi recusado), não esquecimento.
   it("keeps the raw error and offers no import when the backend has no backup path to give", async () => {
     mockUnreadableWallet(null);
 
@@ -835,5 +887,59 @@ describe("ArweaveDashboard", () => {
     expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
     expect(screen.queryByText(UNREADABLE_NOTE)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  // O comando falhar (e não só devolver `null`) também deixa a tela como era.
+  it("keeps the raw error and offers no import when asking for the backup path fails", async () => {
+    mockUnreadableWallet(BAK_PATH);
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_wallet_unreadable_backup" ? Promise.reject("boom") : base(cmd, args),
+    );
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(RAW_ADDRESS_ERROR)).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
+    expect(screen.queryByText(UNREADABLE_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  // Recusa do import (aqui, `.bak` já existente) no painel da ilegível: não é
+  // `[wallet-changed]`, então o painel fica aberto com o erro e a chave escolhida
+  // continua lá (confirmar de novo manda a mesma JWK), e a faixa não some.
+  it("keeps the panel, the chosen file and the notice when the import is refused", async () => {
+    mockUnreadableWallet(BAK_PATH, OLD_ADDRESS);
+    const base = invokeMock.getMockImplementation()!;
+    const REFUSAL =
+      "a backup of the current wallet already exists next to it (same name plus .bak), so it is not replaced; move that backup away first";
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_import_wallet" ? Promise.reject(REFUSAL) : base(cmd, args),
+    );
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("checkbox", { name: /current wallet file will be replaced/ }));
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+
+    expect(await screen.findByText(`Could not import the wallet: ${REFUSAL}`)).toBeInTheDocument();
+    const panel = screen.getByRole("group");
+    expect(within(panel).getByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(screen.getByText(UNREADABLE_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(WALLET_CHANGED_NOTE)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(
+          ([c, a]) =>
+            c === "arweave_import_wallet" &&
+            (a as { jwkJson: string; replace: boolean }).jwkJson === JWK_TEXT &&
+            (a as { replace: boolean }).replace === true,
+        ),
+      ).toHaveLength(2),
+    );
   });
 });

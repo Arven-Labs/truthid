@@ -2070,6 +2070,124 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    // `n` com exatamente `bits` bits significativos: o byte de cima só tem o bit
+    // `(bits - 1) % 8` ligado, e os outros bytes são 0xFF.
+    fn modulus_of_bits(bits: usize) -> String {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let mut bytes = vec![0xFFu8; bits.div_ceil(8)];
+        bytes[0] = 1u8 << ((bits - 1) % 8);
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+
+    // A fronteira do módulo (`check_modulus_size`, 1024 a 8192 bits) que decide
+    // "ilegível": os dois limites dentro e o vizinho de cada um fora. O resto da
+    // JWK é a da fixture, então só `n` decide.
+    #[test]
+    fn readable_jwk_accepts_a_modulus_from_1024_to_8192_bits_and_refuses_the_neighbours() {
+        let mut wrong = Vec::new();
+        for (bits, readable) in [(1023usize, false), (1024, true), (8192, true), (8193, false)] {
+            let json = fixture_with("n", &modulus_of_bits(bits));
+            if readable_jwk(&json).is_some() != readable {
+                wrong.push(format!("n de {bits} bits: esperava legível = {readable}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // Entrada do keyring em BRANCO (`Found("  ")`) não conta como "no keyring": a
+    // leitura cai no arquivo, e a wallet ilegível mora nele. A tela pergunta, e o
+    // import troca guardando o `.bak`.
+    #[test]
+    fn an_unreadable_file_next_to_a_blank_keyring_entry_lives_in_the_file_and_gets_the_bak() {
+        let current = "não é json";
+        let new = pretty(TEST_WALLET_JWK_JSON);
+        let sb = Sandbox::new("aw-blank-keyring", KeyringRead::Found("  ".to_string()));
+        std::fs::write(sb.path(), current).unwrap();
+
+        let asked = arweave_wallet_unreadable_backup_at(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+        );
+        assert_eq!(asked, Ok(Some(bak_of(&sb).display().to_string())));
+
+        let out = import_into(&sb, &new);
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), current);
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
+    }
+
+    // Wallets que a tela lê (os campos decodificam, o módulo é válido) e que o
+    // `rsa` recusa reconstruir: `d = 1` e `d` adulterado em base64url, a 3ª com
+    // espaço e quebra de linha em volta (o `.bak` guarda os bytes do arquivo).
+    fn non_signing_wallets() -> Vec<String> {
+        vec![
+            fixture_with("d", "AQ"),
+            fixture_with("d", "AA"),
+            format!(" {}\n", fixture_with("d", "AQ")),
+        ]
+    }
+
+    // Regra "o arquivo antigo nunca some": a wallet legível que NÃO assina, e que
+    // mora em arquivo, também vai para o `.bak` antes de a nova ser gravada.
+    #[test]
+    fn import_over_a_readable_wallet_that_cannot_sign_keeps_the_old_file_as_bak() {
+        let new = pretty(TEST_WALLET_JWK_JSON);
+        let mut wrong = Vec::new();
+        for current in non_signing_wallets() {
+            let sb = sandbox_with_current_wallet("aw-imp-nosign-bak", &current);
+            let out = import_into(&sb, &new);
+            let bak = std::fs::read_to_string(bak_of(&sb)).ok();
+            let main = std::fs::read_to_string(sb.path()).ok();
+            if out != Ok(FIXTURE_ADDRESS.to_string())
+                || bak.as_deref() != Some(current.as_str())
+                || main.as_deref() != Some(new.as_str())
+            {
+                wrong.push(format!(
+                    "{current:.40} -> {out:?}, bak existe {}, arquivo é o novo {}",
+                    bak.is_some(),
+                    main.as_deref() == Some(new.as_str())
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // `.bak` que já existe nunca é sobrescrito, também para a que não assina. A 1ª
+    // troca (válida) faz o `.bak` existir.
+    #[test]
+    fn import_over_a_wallet_that_cannot_sign_refuses_when_the_bak_already_exists_and_changes_nothing() {
+        let first = fixture_with("d", "AQ");
+        let second = fixture_with("d", "AA");
+        let new = pretty(TEST_WALLET_JWK_JSON);
+        let sb = sandbox_with_current_wallet("aw-imp-nosign-bak-exists", &first);
+        assert_eq!(import_into(&sb, &new), Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), first);
+        std::fs::write(sb.path(), &second).unwrap();
+
+        let out = import_into(&sb, &new);
+
+        assert_eq!(out, Err(IMPORT_REFUSED_BACKUP_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), second);
+        assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), first);
+    }
+
+    // No KEYRING não há arquivo a guardar: a que não assina é trocada como sempre
+    // (a chave antiga some), sem `.bak`. É o que o texto da tela diz para esse caso.
+    #[test]
+    fn import_over_a_wallet_that_cannot_sign_in_the_keyring_makes_no_bak() {
+        let sb = Sandbox::new(
+            "aw-imp-nosign-keyring",
+            KeyringRead::Found(fixture_with("d", "AQ")),
+        );
+        let new = pretty(TEST_WALLET_JWK_JSON);
+
+        let out = import_into(&sb, &new);
+
+        assert_eq!(out, Ok(FIXTURE_ADDRESS.to_string()));
+        assert!(!bak_of(&sb).exists(), "wallet no keyring não gera `.bak`");
+    }
+
     // Limite conhecido, fixado de propósito: um valor adulterado que continua
     // em base64url (aqui `d = "AA"`) é indistinguível, por sintaxe, de uma chave
     // inteira que o `rsa` recusa; só `p*q == n` os separaria. Se alguém passar a
