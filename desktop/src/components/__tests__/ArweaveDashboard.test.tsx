@@ -392,6 +392,47 @@ describe("ArweaveDashboard", () => {
     expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
   });
 
+  // Cada afirmação do texto da troca tem o seu teste: o vitest para na primeira
+  // asserção que falha, então duas no mesmo teste só provariam a primeira.
+  async function openReplacePanelForWalletThatCannotSign() {
+    mockWalletBackend({ exists: true, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+    render(<ArweaveDashboard />);
+    expect(await screen.findByText(CANNOT_SIGN)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+  }
+
+  it("tells what to do when the .bak already exists: move it elsewhere, delete only if no longer needed", async () => {
+    // O `.bak` que já existe pode guardar a única cópia de uma chave com saldo, então
+    // o texto não manda apagá-lo sem condição.
+    await openReplacePanelForWalletThatCannotSign();
+
+    const replaceBody = screen.getByText(/TruthID can't sign with the current wallet/);
+    expect(replaceBody.textContent).toMatch(
+      /move that \.bak somewhere else \(delete it only if you no longer need it\) and try again/,
+    );
+  });
+
+  it("acknowledgement says that a key in the keyring is erased and only an exported backup is a copy", async () => {
+    await openReplacePanelForWalletThatCannotSign();
+
+    expect(
+      screen.getByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
+    ).toHaveAccessibleName(
+      /if its key is in the system keyring, it is erased and TruthID keeps no copy of it \(only the exported backup, if you made one\)/,
+    );
+  });
+
+  it("acknowledgement says that a wallet in a file is kept as a .bak", async () => {
+    await openReplacePanelForWalletThatCannotSign();
+
+    expect(
+      screen.getByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
+    ).toHaveAccessibleName(/if it is in a file, the old file is kept as a \.bak/);
+  });
+
   it("offers to replace a wallet that cannot sign, only after the acknowledgement", async () => {
     mockWalletBackend({ exists: true, canSign: false });
     pickFile();
@@ -417,8 +458,6 @@ describe("ArweaveDashboard", () => {
       /plain-text copy without the protection of the system keyring/,
     );
     expect(replaceBody.textContent).toMatch(/if that \.bak already exists, nothing is changed/);
-    // Diz o que fazer: a recusa vem antes de qualquer gravação e o app não usa o `.bak`.
-    expect(replaceBody.textContent).toMatch(/move or delete that \.bak first and try again/);
     expect(screen.getByText(CANNOT_SIGN).textContent).toMatch(
       /if it is stored in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
     );
@@ -427,14 +466,6 @@ describe("ArweaveDashboard", () => {
     const acknowledgement = screen.getByRole("checkbox", {
       name: /current wallet will be replaced on this device/,
     });
-    // A ciência diz os dois efeitos (uma asserção por afirmação): no keyring a chave
-    // antiga é apagada sem cópia; em arquivo, o antigo fica como `.bak`.
-    expect(acknowledgement).toHaveAccessibleName(
-      /if its key is in the system keyring, it is erased and TruthID keeps no copy of it/,
-    );
-    expect(acknowledgement).toHaveAccessibleName(
-      /if it is in a file, the old file is kept as a \.bak/,
-    );
     await user.click(acknowledgement);
     expect(confirm).toBeEnabled();
     await user.click(confirm);
