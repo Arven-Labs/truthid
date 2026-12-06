@@ -906,7 +906,7 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     let fixed = || INVALID_BACKUP_JWK.to_string();
     // Sem o teto, `d`, `p` ou `q` de vários MB seriam gravados e lidos a cada
     // abertura do dashboard (`arweave_wallet_can_sign` reconstrói a chave).
-    if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
+    if jwk_json.len() >= MAX_IMPORT_JWK_BYTES {
         return Err(fixed());
     }
     let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
