@@ -8,10 +8,11 @@ import { readFile } from "@tauri-apps/plugin-fs";
 const MAX_WALLET_FILE_BYTES = 64 * 1024;
 
 // Marcador das recusas do backend que dizem "a wallet atual não é a que esta tela
-// mostrou" (`IMPORT_REFUSED_WALLET_EXISTS` e `_SIGNS`, preso por um teste Rust):
-// a tela estava velha, então descarta a chave, recarrega e AVISA, em vez de
-// deixar o painel aberto repetindo o mesmo erro.
-const WALLET_CHANGED_MARKER = "[wallet-changed]";
+// mostrou" (`IMPORT_REFUSED_WALLET_EXISTS`, `_SIGNS` e
+// `GENERATE_REFUSED_WALLET_EXISTS`, presos por um teste Rust): a tela estava
+// velha, então descarta a chave, recarrega e AVISA, em vez de deixar o painel
+// aberto repetindo o mesmo erro. O dashboard o usa também para o "Gerar".
+export const WALLET_CHANGED_MARKER = "[wallet-changed]";
 
 // Importar (ou trocar) a wallet Arweave a partir de um arquivo .json. O pai só
 // o mostra quando não há wallet ou quando a atual não assina; a regra de

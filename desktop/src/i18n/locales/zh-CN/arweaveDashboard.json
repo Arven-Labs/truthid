@@ -4,6 +4,7 @@
     "description": "密码库（主数据块及附加文档）以及通过 /pin 批准的第三方应用都会发布到 Arweave — 这需要一个已充值 AR 的本地钱包。",
     "generating": "正在生成...",
     "generate": "生成 Arweave 钱包",
+    "generateRefused": "本设备上已有一个钱包，而此页面之前没有显示它，因此未生成新钱包。请核对此处显示的钱包。",
     "copied": "✓ 已复制！",
     "copyAddress": "复制地址",
     "balance": "余额：{{balance}} AR",

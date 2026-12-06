@@ -769,10 +769,23 @@ fn generate_wallet_json() -> Result<(String, String), String> {
     Ok((json, address))
 }
 
-/// Miolo de `arweave_generate_wallet_at`, em duas fases para não segurar o lock
-/// das wallets durante a geração (que bloquearia assinaturas e publicações por
-/// segundos): (1) sob o lock, recusa cedo se a leitura falha (keyring fora);
-/// (2) gera FORA do lock; (3) sob o lock outra vez, relê a checagem e grava.
+/// Gerar nunca grava por cima de uma wallet: a tela só oferece "Gerar" sem
+/// wallet, então uma wallet presente aqui é estado que a tela não mostrava
+/// (keyring bloqueado ao abrir, outra janela). Quem quer trocar usa o import
+/// com `replace`. Em branco não conta (não há chave a perder; é o mesmo
+/// predicado do import).
+fn refuse_generate_over_existing(current: Option<&str>) -> Result<(), String> {
+    if current_wallet_present(current).is_some() {
+        return Err(GENERATE_REFUSED_WALLET_EXISTS.to_string());
+    }
+    Ok(())
+}
+
+/// Miolo de `arweave_generate_wallet_at`, em fases para não segurar o lock das
+/// wallets durante a geração (que bloquearia assinaturas e publicações por
+/// segundos): (1) sob o lock, recusa cedo se a leitura falha (keyring fora) ou
+/// se já há wallet; (2) gera FORA do lock; (3) sob o lock outra vez, relê e
+/// decide de novo (outra janela pode ter criado a wallet no intervalo) e grava.
 /// `generate` e `after_check` são costuras de teste: o gerador é trocado por um
 /// falso rápido, e `after_check` roda na fase 3, depois da checagem e antes da
 /// gravação, com o lock preso. Em produção são `generate_wallet_json` e `|| {}`.
@@ -783,10 +796,12 @@ fn arweave_generate_wallet_at_with(
     generate: impl FnOnce() -> Result<(String, String), String>,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    crate::read_arweave_wallet_at_with(service, account, path, || {}).map(|_| ())?;
+    let current = crate::read_arweave_wallet_at_with(service, account, path, || {})?;
+    refuse_generate_over_existing(current.as_deref())?;
     let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
-    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
+    refuse_generate_over_existing(current.as_deref())?;
     after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
@@ -868,7 +883,6 @@ pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
     "[wallet-changed] a wallet already exists on this device, so it was not replaced";
 // Gerar por cima de uma wallet que a tela não mostrava (keyring bloqueado ao
 // abrir): mesma família das duas acima, com a tela em `ArweaveDashboard.tsx`.
-#[allow(dead_code)] // esqueleto: a checagem entra na implementação
 pub(crate) const GENERATE_REFUSED_WALLET_EXISTS: &str =
     "[wallet-changed] a wallet already exists on this device, so a new one was not generated";
 

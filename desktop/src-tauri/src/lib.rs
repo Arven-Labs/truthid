@@ -321,19 +321,6 @@ pub(crate) fn read_arweave_wallet_at_with(
     out
 }
 
-/// Gerar ou importar uma wallet Arweave grava por cima da que está no
-/// keyring; com o keyring fora a gravação cai em arquivo e a wallet
-/// existente (que paga as publicações) fica escondida. Recusa nesse caso. Só
-/// com o lock das wallets preso: a checagem e a gravação ficam sob o mesmo lock.
-pub(crate) fn ensure_arweave_wallet_readable_locked(
-    guard: &wallet_lock::WalletGuard,
-    service: &str,
-    account: &str,
-    path: &std::path::Path,
-) -> Result<(), String> {
-    read_arweave_wallet_locked(guard, service, account, path).map(|_| ())
-}
-
 /// Verifica se a chave do vault já foi derivada (existe no keyring).
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {

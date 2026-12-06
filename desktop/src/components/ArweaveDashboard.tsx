@@ -5,7 +5,7 @@ import { formatDateTime } from "../i18n/formatDate";
 import { describeSystemError } from "../utils/systemErrors";
 import { isKeyringUnavailableError } from "../utils/deviceKeyError";
 import { CreateKeyInFile } from "./CreateKeyInFile";
-import { ArweaveWalletImport } from "./ArweaveWalletImport";
+import { ArweaveWalletImport, WALLET_CHANGED_MARKER } from "./ArweaveWalletImport";
 
 type ArweaveTxSummary = {
   id: string;
@@ -40,13 +40,15 @@ export function ArweaveDashboard() {
   const [generating, setGenerating] = useState(false);
   const [keyringDown, setKeyringDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // O import foi recusado porque a wallet atual não era a que esta tela mostrava
-  // (item (a) do P116): o arquivo NÃO foi importado. Some quando um import termina
+  // O backend recusou porque a wallet atual não era a que esta tela mostrava
+  // (item (a) e pendência (1) do P116): "import" = o arquivo NÃO foi importado;
+  // "generate" = nenhuma wallet nova foi gerada. Some quando um import termina
   // (com sucesso), quando se gera uma wallet, e ao trocar de visão/aba (o
   // dashboard desmonta). Se a wallet que apareceu assina, não há painel de
-  // importar, então só os dois últimos o apagam. `loadWallet` não o zera de
-  // propósito, senão o aviso sumiria no recarregamento que ele acompanha.
-  const [walletChanged, setWalletChanged] = useState(false);
+  // importar nem botão de gerar, então só os dois últimos o apagam. `loadWallet`
+  // não o zera de propósito, senão o aviso sumiria no recarregamento que ele
+  // acompanha.
+  const [walletNotice, setWalletNotice] = useState<"import" | "generate" | null>(null);
   const [copied, setCopied] = useState(false);
 
   const [history, setHistory] = useState<ArweaveTxSummary[]>([]);
@@ -94,7 +96,7 @@ export function ArweaveDashboard() {
   // Depois de uma tentativa de importar: relê a wallet e guarda se o arquivo foi
   // recusado por a wallet ter mudado.
   function handleImportDone(changed?: boolean) {
-    setWalletChanged(changed === true);
+    setWalletNotice(changed === true ? "import" : null);
     loadWallet();
   }
 
@@ -112,7 +114,7 @@ export function ArweaveDashboard() {
 
   async function handleGenerate() {
     setError(null);
-    setWalletChanged(false);
+    setWalletNotice(null);
     setKeyringDown(false);
     setGenerating(true);
     try {
@@ -120,9 +122,16 @@ export function ArweaveDashboard() {
       await showGeneratedWallet(addr);
     } catch (e) {
       const raw = String(e);
-      setError(describeSystemError(raw));
-      // O erro cru decide a saída "gerar em arquivo" (P117, item 7).
-      setKeyringDown(isKeyringUnavailableError(raw));
+      if (raw.includes(WALLET_CHANGED_MARKER)) {
+        // Já havia wallet (a tela não a mostrava): relê e avisa que nada foi
+        // gerado, em vez de mostrar o texto cru do backend.
+        setWalletNotice("generate");
+        loadWallet();
+      } else {
+        setError(describeSystemError(raw));
+        // O erro cru decide a saída "gerar em arquivo" (P117, item 7).
+        setKeyringDown(isKeyringUnavailableError(raw));
+      }
     } finally {
       setGenerating(false);
     }
@@ -131,7 +140,7 @@ export function ArweaveDashboard() {
   // Wallet gerada em arquivo (sem keyring).
   async function handleCreatedInFile(addr: string) {
     setError(null);
-    setWalletChanged(false);
+    setWalletNotice(null);
     setKeyringDown(false);
     await showGeneratedWallet(addr);
   }
@@ -158,8 +167,11 @@ export function ArweaveDashboard() {
         </p>
 
         {error && <p className="error-text">{error}</p>}
-        {walletChanged && (
+        {walletNotice === "import" && (
           <p className="error-text">{t("arweaveDashboard.arweaveWallet.import.walletChanged")}</p>
+        )}
+        {walletNotice === "generate" && (
+          <p className="error-text">{t("arweaveDashboard.arweaveWallet.generateRefused")}</p>
         )}
 
         {!exists ? (
