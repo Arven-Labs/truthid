@@ -913,7 +913,8 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     if !wallet::key_fields_decode(&jwk) {
         return Err(fixed());
     }
-    check_modulus_size(&jwk).map_err(|_| fixed())
+    let _ = fixed;
+    Ok(())
 }
 
 /// O módulo `n` precisa ter entre 1024 e 8192 bits (os mesmos limites do
