@@ -4,6 +4,7 @@
     "description": "El vault (el blob principal y los documentos adjuntos) y las apps de terceros aprobadas vía /pin se publican en Arweave — esto requiere una wallet local financiada con AR.",
     "generating": "Generando...",
     "generate": "Generar wallet de Arweave",
+    "generateRefused": "Ya existe una wallet en este dispositivo y esta pantalla no la mostraba, así que no se generó ninguna wallet nueva.",
     "copied": "✓ ¡Copiado!",
     "copyAddress": "Copiar dirección",
     "balance": "Saldo: {{balance}} AR",

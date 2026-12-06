@@ -769,10 +769,23 @@ fn generate_wallet_json() -> Result<(String, String), String> {
     Ok((json, address))
 }
 
-/// Miolo de `arweave_generate_wallet_at`, em duas fases para não segurar o lock
-/// das wallets durante a geração (que bloquearia assinaturas e publicações por
-/// segundos): (1) sob o lock, recusa cedo se a leitura falha (keyring fora);
-/// (2) gera FORA do lock; (3) sob o lock outra vez, relê a checagem e grava.
+/// Gerar nunca grava por cima de uma wallet: a tela só oferece "Gerar" sem
+/// wallet, então uma wallet presente aqui é estado que a tela não mostrava
+/// (keyring bloqueado ao abrir, outra janela). Quem quer trocar usa o import
+/// com `replace`. Em branco não conta (não há chave a perder; é o mesmo
+/// predicado do import).
+fn refuse_generate_over_existing(current: Option<&str>) -> Result<(), String> {
+    if current_wallet_present(current).is_some() {
+        return Err(GENERATE_REFUSED_WALLET_EXISTS.to_string());
+    }
+    Ok(())
+}
+
+/// Miolo de `arweave_generate_wallet_at`, em fases para não segurar o lock das
+/// wallets durante a geração (que bloquearia assinaturas e publicações por
+/// segundos): (1) sob o lock, recusa cedo se a leitura falha (keyring fora) ou
+/// se já há wallet; (2) gera FORA do lock; (3) sob o lock outra vez, relê e
+/// decide de novo (outra janela pode ter criado a wallet no intervalo) e grava.
 /// `generate` e `after_check` são costuras de teste: o gerador é trocado por um
 /// falso rápido, e `after_check` roda na fase 3, depois da checagem e antes da
 /// gravação, com o lock preso. Em produção são `generate_wallet_json` e `|| {}`.
@@ -783,10 +796,12 @@ fn arweave_generate_wallet_at_with(
     generate: impl FnOnce() -> Result<(String, String), String>,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
-    crate::read_arweave_wallet_at_with(service, account, path, || {}).map(|_| ())?;
+    let current = crate::read_arweave_wallet_at_with(service, account, path, || {})?;
+    refuse_generate_over_existing(current.as_deref())?;
     let (json, address) = generate()?;
     let guard = crate::wallet_lock::lock_wallets();
-    crate::ensure_arweave_wallet_readable_locked(&guard, service, account, path)?;
+    let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
+    refuse_generate_over_existing(current.as_deref())?;
     after_check();
     crate::config::set_keyring_or_file(service, account, path, &json)?;
     Ok(address)
@@ -854,18 +869,24 @@ pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
 pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
 pub(crate) const INVALID_IMPORT_JWK: &str =
     "this file is not an Arweave wallet key that TruthID can sign with";
-// As duas recusas abaixo que começam por `[wallet-changed]` dizem que a wallet
-// atual NÃO é a que a tela mostrou (ficou velha): a tela (`ArweaveWalletImport.tsx`,
-// `WALLET_CHANGED_MARKER`) casa só esse marcador, descarta a chave escolhida,
-// recarrega e avisa. `UNREADABLE` fica de fora de propósito: a tela de "Trocar"
-// também o dispara quando NÃO ficou velha (wallet ilegível), e o aviso de "mudou"
-// seria falso. Um teste prende o marcador nas duas.
+// As recusas que começam por `[wallet-changed]` (`SIGNS`, `EXISTS` e, mais
+// abaixo, `GENERATE_REFUSED_WALLET_EXISTS`) dizem que a wallet atual NÃO é a que
+// a tela mostrou (ficou velha): a tela (`WALLET_CHANGED_MARKER`, exportado por
+// `ArweaveWalletImport.tsx` e casado também por `ArweaveDashboard.tsx` no
+// "Gerar") casa só esse marcador, recarrega e avisa. `UNREADABLE` fica de fora
+// de propósito: a tela de "Trocar" também o dispara quando NÃO ficou velha
+// (wallet ilegível), e o aviso de "mudou" seria falso. Um teste prende o
+// marcador nas três e a ausência dele em `UNREADABLE`.
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
     "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
     "[wallet-changed] a wallet already exists on this device, so it was not replaced";
+// Gerar por cima de uma wallet que a tela não mostrava (keyring bloqueado ao
+// abrir): mesma família das duas acima, com a tela em `ArweaveDashboard.tsx`.
+pub(crate) const GENERATE_REFUSED_WALLET_EXISTS: &str =
+    "[wallet-changed] a wallet already exists on this device, so a new one was not generated";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
@@ -1477,6 +1498,109 @@ mod tests {
         assert!(!generated, "gerou o JWK antes de recusar");
     }
 
+    // ---- Gerar por cima de uma wallet existente (pendência (1) do P116) ----
+    //
+    // Mesma montagem do import: `Unavailable` + a wallet atual no arquivo do
+    // sandbox (a leitura cai no arquivo). A tela mostrou "Gerar" com o keyring
+    // bloqueado; quando a pessoa clica o keyring responde e há wallet.
+
+    /// Roda o generate com um gerador falso e diz se ele chegou a rodar.
+    fn generate_into(sb: &Sandbox, ran: &mut bool) -> Result<String, String> {
+        arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                *ran = true;
+                fake_generated_wallet()
+            },
+            || {},
+        )
+    }
+
+    #[test]
+    fn generate_refuses_an_existing_wallet_before_generating() {
+        let signs = TEST_WALLET_JWK_JSON.to_string();
+        let cannot_sign = fixture_with("d", "AQ");
+        let mut wrong = Vec::new();
+        for (name, current) in [
+            ("assina", signs.as_str()),
+            ("não assina", cannot_sign.as_str()),
+            ("ilegível", "isto não é json"),
+        ] {
+            let sb = sandbox_with_current_wallet("aw-gen-exists", current);
+            let mut ran = false;
+            let out = generate_into(&sb, &mut ran);
+            let kept = std::fs::read_to_string(sb.path()).unwrap();
+            if out != Err(GENERATE_REFUSED_WALLET_EXISTS.to_string()) || kept != current || ran {
+                wrong.push(format!("{name}: out={out:?} intacto={} gerou={ran}", kept == current));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // Outra janela ou processo cria a wallet durante a geração lenta (que roda
+    // fora do lock): a checagem sob o lock, logo antes de gravar, a recusa.
+    #[test]
+    fn generate_refuses_a_wallet_that_appears_during_the_generation() {
+        let sb = Sandbox::new("aw-gen-appears", KeyringRead::Absent);
+        let path = sb.path();
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &path,
+            || {
+                std::fs::write(&path, TEST_WALLET_JWK_JSON).unwrap();
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert_eq!(out, Err(GENERATE_REFUSED_WALLET_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), TEST_WALLET_JWK_JSON);
+    }
+
+    // O keyring cai DURANTE a geração lenta: a releitura da fase 3 falha, e a
+    // geração é descartada sem gravar. Se esse erro virasse "sem wallet", a
+    // gravação cairia em arquivo e esconderia a wallet que está no keyring.
+    #[test]
+    fn generate_refuses_when_the_keyring_goes_down_during_the_generation() {
+        let sb = Sandbox::new("aw-gen-down-mid", KeyringRead::Absent);
+        let service = sb.service.clone();
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                crate::config::test_keyring::force(&service, KeyringRead::Unavailable);
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
+    // Guarda de sobre-bloqueio: sem wallet, ou com um arquivo em branco (não há
+    // chave a perder), o generate grava como sempre.
+    #[test]
+    fn generate_writes_when_there_is_no_wallet_or_a_blank_one() {
+        let sb = Sandbox::new("aw-gen-none", KeyringRead::Absent);
+        let mut ran = false;
+        assert_eq!(generate_into(&sb, &mut ran), Ok("fake-address".to_string()));
+        assert!(ran);
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), "{\"fake\":true}");
+
+        let sb = sandbox_with_current_wallet("aw-gen-blank", "  \n");
+        let mut ran = false;
+        assert_eq!(generate_into(&sb, &mut ran), Ok("fake-address".to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), "{\"fake\":true}");
+    }
+
     // ---- Importar wallet pela tela (PR #425) ----
     //
     // Cenários com a wallet atual usam `KeyringRead::Unavailable` e a wallet no
@@ -1574,15 +1698,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), current);
     }
 
-    // A tela (`ArweaveWalletImport.tsx`) casa o marcador `[wallet-changed]` para
-    // recarregar a wallet e avisar: se uma constante o perder, o painel volta a
-    // ficar preso. `UNREADABLE` NÃO o leva (a tela pode não estar velha).
+    // A tela (`ArweaveWalletImport.tsx` e `ArweaveDashboard.tsx`) casa o marcador
+    // `[wallet-changed]` para recarregar a wallet e avisar: se uma constante o
+    // perder, o painel volta a ficar preso. `UNREADABLE` NÃO o leva (a tela pode
+    // não estar velha). O nome do teste é do #456 e ficou.
     #[test]
     fn the_stale_screen_refusals_keep_the_marker_the_import_screen_looks_for() {
         let mut wrong = Vec::new();
         for (name, text, has_marker) in [
             ("EXISTS", IMPORT_REFUSED_WALLET_EXISTS, true),
             ("SIGNS", IMPORT_REFUSED_WALLET_SIGNS, true),
+            ("GENERATE", GENERATE_REFUSED_WALLET_EXISTS, true),
             ("UNREADABLE", IMPORT_REFUSED_WALLET_UNREADABLE, false),
         ] {
             if text.starts_with("[wallet-changed]") != has_marker {
