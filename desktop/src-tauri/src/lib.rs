@@ -3131,11 +3131,12 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // base64 inválido num campo e dupla codificação. Uma JWK com os campos todos
     // em base64url mas componentes inconsistentes (`d = n`) NÃO é recusada
     // aqui: é uma chave que o `rsa` 0.10 recusa reconstruir, e o restore a guarda
-    // como está (I-2 do P116; ver o teste logo abaixo).
+    // como está (I-2 do P116; ver `restore_keeps_an_arweave_jwk_the_rsa_refuses…`).
     #[test]
     fn restore_refuses_a_malformed_arweave_jwk_before_writing_any_wallet() {
-        // Os erros de `parse_jwk` ecoam o conteúdo (byte inválido do base64, o
-        // valor que não era objeto): a recusa do restore é um texto fixo.
+        // Os erros de `deserialize_jwk` e do base64 ecoam o conteúdo (byte
+        // inválido, o valor que não era objeto): a recusa do restore é um texto
+        // fixo.
         let mut bad_base64: serde_json::Value =
             serde_json::from_str(BB_JWK).expect("fixture é JSON");
         bad_base64["d"] = serde_json::json!("==segredo==");
@@ -3289,6 +3290,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             .map(|f| (format!("{f} = !!!"), bb_jwk_with(f, serde_json::json!("!!!"))))
             .collect();
         cases.push(("p vazio".to_string(), bb_jwk_with("p", serde_json::json!(""))));
+        cases.push(("n vazio".to_string(), bb_jwk_with("n", serde_json::json!(""))));
+        cases.push(("kty EC".to_string(), bb_jwk_with("kty", serde_json::json!("EC"))));
         let mut wrong = Vec::new();
         for (name, jwk) in &cases {
             for (to_file, read) in both_routes() {
@@ -3308,6 +3311,34 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Teto de tamanho do texto da JWK no restore: exatamente no teto restaura,
+    // um byte acima recusa com o texto fixo e sem gravar nada. O excesso vai num
+    // campo extra (`pad`), que o serde ignora, para os campos da chave ficarem
+    // iguais nos dois casos.
+    #[test]
+    fn restore_caps_the_size_of_the_arweave_jwk_text() {
+        let cap = arweave::MAX_IMPORT_JWK_BYTES;
+        let padded = |total: usize| {
+            let base = bb_jwk_with("pad", serde_json::json!(""));
+            let fill = total - base.len();
+            bb_jwk_with("pad", serde_json::json!("a".repeat(fill)))
+        };
+        let at_cap = padded(cap);
+        let above_cap = padded(cap + 1);
+        assert_eq!((at_cap.len(), above_cap.len()), (cap, cap + 1), "montagem do teste");
+
+        let (out, _l, a, _marked) =
+            restore_arweave_jwk(&at_cap, true, config::KeyringRead::Unavailable);
+        assert!(out.is_ok(), "no teto devia restaurar, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(a.path()).unwrap_or_default(), at_cap);
+
+        for (to_file, read) in both_routes() {
+            let (out, l, a, marked) = restore_arweave_jwk(&above_cap, to_file, read);
+            assert_eq!(out.err(), Some(arweave::INVALID_BACKUP_JWK.to_string()));
+            assert!(!l.path().exists() && !a.path().exists() && !marked, "to_file={to_file}");
+        }
     }
 
     // Limites do módulo (1024..=8192 bits), nos dois lados de cada fronteira.

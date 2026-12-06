@@ -891,16 +891,24 @@ pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<
 pub(crate) const INVALID_BACKUP_JWK: &str =
     "the Arweave wallet in this backup is not a valid key, so nothing was restored";
 
-/// Valida a ESTRUTURA de uma JWK (JSON de RSA, os cinco campos da chave em
-/// base64url, módulo de 1024 a 8192 bits) sem reconstruir a chave: o restore de
-/// backup a chama antes de gravar a wallet (P117, bf). Não reconstruir é
-/// proposital (I-2 do P116): um backup é o que o aparelho tinha, e uma chave que
-/// o `rsa` 0.10 recusa (primos desbalanceados, `d >= n`) é guardada como está;
-/// a tela de importar a substitui. O mesmo critério de estrutura que o
-/// dashboard e `check_current_wallet_replaceable` usam. O erro é fixo e não
-/// carrega pedaço da entrada.
+/// Valida a ESTRUTURA de uma JWK sem reconstruir a chave: o restore de backup a
+/// chama antes de gravar a wallet (P117, bf). São quatro checagens: teto de
+/// `MAX_IMPORT_JWK_BYTES` no texto inteiro, `deserialize_jwk` (JSON de RSA),
+/// `key_fields_decode` (os cinco campos em base64url, como em
+/// `check_current_wallet_replaceable`) e `check_modulus_size` (como o dashboard).
+/// Não reconstruir é proposital (I-2 do P116): um backup é o que o aparelho
+/// tinha, e uma chave que o `rsa` 0.10 recusa (a pré-condição dos testes é
+/// `d = n` e `d = "AQ"`; outras causas não foram medidas) é guardada como está;
+/// a tela de importar a substitui. O restore é, por isso, mais rígido que cada
+/// um dos outros dois: tudo o que ele grava é trocável pela tela. O erro é fixo
+/// e não carrega pedaço da entrada.
 pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     let fixed = || INVALID_BACKUP_JWK.to_string();
+    // Sem o teto, `d`, `p` ou `q` de vários MB seriam gravados e lidos a cada
+    // abertura do dashboard (`arweave_wallet_can_sign` reconstrói a chave).
+    if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
+        return Err(fixed());
+    }
     let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
     if !wallet::key_fields_decode(&jwk) {
         return Err(fixed());
