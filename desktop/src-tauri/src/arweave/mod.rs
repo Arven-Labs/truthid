@@ -838,9 +838,7 @@ fn arweave_import_wallet_at_with(
     // prende QUAL wallet a pessoa viu (a atual pode ter virado outra que também
     // não assina). NÃO é fronteira de segurança: quem controla o `invoke` passa
     // `true`; a que vale é a checagem acima.
-    if current_wallet_present(current.as_deref()).is_some() && !replace {
-        return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
-    }
+    let _ = (replace, IMPORT_REFUSED_WALLET_EXISTS);
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
