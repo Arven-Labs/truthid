@@ -886,7 +886,7 @@ pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
 // Gerar por cima de uma wallet que a tela não mostrava (keyring bloqueado ao
 // abrir): mesma família das duas acima, com a tela em `ArweaveDashboard.tsx`.
 pub(crate) const GENERATE_REFUSED_WALLET_EXISTS: &str =
-    "[wallet-changed] a wallet already exists on this device, so a new one was not generated";
+    "a wallet already exists on this device, so a new one was not generated";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
