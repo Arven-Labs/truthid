@@ -579,6 +579,68 @@ describe("ArweaveDashboard", () => {
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 
+  // Pendência (1) do P116: a tela abriu sem wallet (keyring bloqueado) e mostrou
+  // "Gerar"; quando a pessoa clica, o backend vê uma wallet e recusa com o
+  // marcador. A tela recarrega, mostra a wallet que já existia e AVISA que nada
+  // foi gerado, sem mostrar o texto cru do backend. O literal abaixo é o de
+  // `GENERATE_REFUSED_WALLET_EXISTS` (`arweave/mod.rs`; um teste Rust prende o
+  // marcador).
+  const GENERATE_REFUSAL =
+    "[wallet-changed] a wallet already exists on this device, so a new one was not generated";
+  const GENERATE_REFUSED_NOTE = /a new one was not generated/;
+
+  function mockGenerateRefused(reloadShowsWallet: boolean) {
+    const state = { exists: false, generates: 0 };
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(state.exists);
+      if (cmd === "arweave_wallet_address") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(true);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_generate_wallet") {
+        state.generates += 1;
+        if (state.generates === 1) {
+          state.exists = reloadShowsWallet; // o keyring voltou: a wallet já estava lá
+          return Promise.reject(GENERATE_REFUSAL);
+        }
+        return Promise.resolve(NEW_ADDRESS);
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    return state;
+  }
+
+  it("reloads the wallet that already existed and says nothing was generated", async () => {
+    mockGenerateRefused(true);
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+
+    expect(await screen.findByText(GENERATE_REFUSED_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate Arweave wallet" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/already exists on this device/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/wallet-changed/)).not.toBeInTheDocument();
+  });
+
+  // O recarregamento pode voltar sem wallet (o keyring caiu de novo): o aviso
+  // fica, e gerar com sucesso depois o apaga. Sinal positivo de que terminou: o
+  // endereço novo na tela (durante a recarga o dashboard devolve `null`).
+  it("clears the nothing-was-generated note when a wallet is generated afterwards", async () => {
+    mockGenerateRefused(false);
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+    expect(await screen.findByText(GENERATE_REFUSED_NOTE)).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
+
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(screen.queryByText(GENERATE_REFUSED_NOTE)).not.toBeInTheDocument();
+  });
+
   it("offers no import or replace button when the current wallet can sign", async () => {
     mockWalletBackend({ exists: true, canSign: true });
 
