@@ -376,8 +376,13 @@ describe("ArweaveDashboard", () => {
 
     await user.click(screen.getByRole("button", { name: "Import wallet" }));
 
+    // "Importar" (sem wallet): o backend recebe `replace: false` e recusa se, no
+    // meio do caminho, apareceu uma wallet (item (a) do P116).
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", {
+        jwkJson: JWK_TEXT,
+        replace: false,
+      }),
     );
     // Recarregou: a wallet existe e a tela mostra o endereço dela.
     expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
@@ -404,8 +409,12 @@ describe("ArweaveDashboard", () => {
     expect(confirm).toBeEnabled();
     await user.click(confirm);
 
+    // "Trocar" (com a ciência dada): o backend recebe `replace: true`.
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", {
+        jwkJson: JWK_TEXT,
+        replace: true,
+      }),
     );
     // Depois de trocar a wallet assina: a faixa some.
     await waitFor(() => expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument());
