@@ -156,6 +156,9 @@ describe("ArweaveDashboard", () => {
 
     expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
     expect(await screen.findByText("application/octet-stream")).toBeInTheDocument();
+    // Premissa do teste da faixa de ilegível: o título do cartão de histórico existe
+    // no caminho legível (elemento inteiro, não substring).
+    expect(screen.getByText("Transaction history")).toBeInTheDocument();
   });
 
   // Aviso de wallet que não assina (depois do `rsa` 0.10): o endereço e o saldo
@@ -414,16 +417,25 @@ describe("ArweaveDashboard", () => {
       /plain-text copy without the protection of the system keyring/,
     );
     expect(replaceBody.textContent).toMatch(/if that \.bak already exists, nothing is changed/);
+    // Diz o que fazer: a recusa vem antes de qualquer gravação e o app não usa o `.bak`.
+    expect(replaceBody.textContent).toMatch(/move or delete that \.bak first and try again/);
     expect(screen.getByText(CANNOT_SIGN).textContent).toMatch(
       /if it is stored in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
     );
     const confirm = screen.getByRole("button", { name: "Replace wallet" });
     expect(confirm).toBeDisabled();
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: /current wallet will be replaced on this device/,
-      }),
+    const acknowledgement = screen.getByRole("checkbox", {
+      name: /current wallet will be replaced on this device/,
+    });
+    // A ciência diz os dois efeitos (uma asserção por afirmação): no keyring a chave
+    // antiga é apagada sem cópia; em arquivo, o antigo fica como `.bak`.
+    expect(acknowledgement).toHaveAccessibleName(
+      /if its key is in the system keyring, it is erased and TruthID keeps no copy of it/,
     );
+    expect(acknowledgement).toHaveAccessibleName(
+      /if it is in a file, the old file is kept as a \.bak/,
+    );
+    await user.click(acknowledgement);
     expect(confirm).toBeEnabled();
     await user.click(confirm);
 
@@ -823,6 +835,11 @@ describe("ArweaveDashboard", () => {
     expect(screen.getByRole("button", { name: IMPORT_BUTTON })).toBeInTheDocument();
     expect(invokedCommands()).not.toContain("arweave_wallet_balance");
     expect(invokedCommands()).not.toContain("arweave_wallet_transactions");
+    // O endereço está setado e `exists` é true, mas o cartão de histórico não
+    // aparece (o guard `unreadableBackup === null`). Caracterização: passa sobre o
+    // código atual, a prova é a mutação. A premissa (o título existe no caminho
+    // legível) está em "shows balance and history once a wallet exists".
+    expect(screen.queryByText("Transaction history")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: IMPORT_BUTTON }));
     const panel = await screen.findByRole("group");
