@@ -895,7 +895,7 @@ fn backup_path(path: &std::path::Path) -> std::path::PathBuf {
 fn wallet_lives_in_file(service: &str, account: &str, path: &std::path::Path) -> bool {
     let in_keyring = matches!(
         crate::config::read_keyring(service, account),
-        crate::config::KeyringRead::Found(ref value) if !value.trim().is_empty()
+        crate::config::KeyringRead::Found(_)
     );
     !in_keyring && path.exists()
 }
