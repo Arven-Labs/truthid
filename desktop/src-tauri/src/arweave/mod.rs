@@ -920,7 +920,7 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
 /// `PublicKey::new` do `rsa`). Uma só régua para o dashboard e para o restore.
 fn check_modulus_size(jwk: &wallet::ArweaveJwk) -> Result<(), String> {
     let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
-    if (1024..=8192).contains(&n_bits) {
+    if (1025..=8192).contains(&n_bits) {
         Ok(())
     } else {
         Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string())
