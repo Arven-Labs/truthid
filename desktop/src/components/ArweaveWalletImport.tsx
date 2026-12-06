@@ -22,11 +22,22 @@ export const WALLET_CHANGED_MARKER = "[wallet-changed]";
 // abrir. A chave privada passa pelo arquivo e por este estado, nunca por um
 // campo de texto, e é descartada ao cancelar ou concluir. O endereço da wallet nova vem do backend ANTES de
 // gravar: na troca, a chave antiga some sem cópia.
+//
+// `backupPath` (só com `replacing`) é o caso da wallet que existe e não pôde ser
+// lida: o backend (`arweave_wallet_unreadable_backup`) guarda o arquivo antigo
+// nesse caminho antes de gravar a nova, então o texto diz isso, com o caminho
+// que ele deu, em vez de "a chave será apagada".
 export function ArweaveWalletImport({
   replacing,
+  backupPath,
+  oldAddress,
   onDone,
 }: {
   replacing: boolean;
+  backupPath?: string;
+  // Endereço da wallet ilegível, quando o backend ainda o calcula: diz qual wallet
+  // vai para o `.bak`. Só com `backupPath`.
+  oldAddress?: string;
   // `walletChanged` = o backend recusou porque a wallet atual não é a que a tela
   // mostrou; o arquivo NÃO foi importado.
   onDone: (walletChanged?: boolean) => void;
@@ -100,18 +111,33 @@ export function ArweaveWalletImport({
   }
 
   const prefix = "arweaveDashboard.arweaveWallet.import";
+  const unreadable = replacing && backupPath !== undefined;
 
   return (
     <div style={{ marginTop: "0.75rem" }}>
       {error && <p className="error-text">{error}</p>}
       {jwk === null ? (
         <button onClick={handlePick}>
-          {replacing ? t(`${prefix}.replaceButton`) : t(`${prefix}.button`)}
+          {replacing && !unreadable ? t(`${prefix}.replaceButton`) : t(`${prefix}.button`)}
         </button>
       ) : (
         <div className="card" role="group" aria-label={t(`${prefix}.title`)}>
           <h4 style={{ marginTop: 0 }}>{t(`${prefix}.title`)}</h4>
-          {replacing && <p>{t(`${prefix}.replaceBody`)}</p>}
+          {replacing && (
+            <p>
+              {unreadable
+                ? t(`${prefix}.unreadableBody`, { path: backupPath })
+                : t(`${prefix}.replaceBody`)}
+            </p>
+          )}
+          {unreadable && oldAddress !== undefined && (
+            <>
+              <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.oldAddress`)}</p>
+              <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
+                {oldAddress}
+              </code>
+            </>
+          )}
           <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.newAddress`)}</p>
           <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
             {newAddress}
@@ -124,7 +150,7 @@ export function ArweaveWalletImport({
                 onChange={(e) => setAcknowledged(e.target.checked)}
                 disabled={busy}
               />{" "}
-              {t(`${prefix}.ack`)}
+              {unreadable ? t(`${prefix}.unreadableAck`) : t(`${prefix}.ack`)}
             </label>
           )}
           <div className="actions-row">
@@ -134,7 +160,7 @@ export function ArweaveWalletImport({
             <button onClick={handleConfirm} disabled={busy || (replacing && !acknowledged)}>
               {busy
                 ? t(`${prefix}.importing`)
-                : replacing
+                : replacing && !unreadable
                   ? t(`${prefix}.replaceConfirm`)
                   : t(`${prefix}.confirm`)}
             </button>

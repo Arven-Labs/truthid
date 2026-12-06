@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ArweaveDashboard } from "../ArweaveDashboard";
 
@@ -156,6 +156,9 @@ describe("ArweaveDashboard", () => {
 
     expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
     expect(await screen.findByText("application/octet-stream")).toBeInTheDocument();
+    // Premissa do teste da faixa de ilegível: o título do cartão de histórico existe
+    // no caminho legível (elemento inteiro, não substring).
+    expect(screen.getByText("Transaction history")).toBeInTheDocument();
   });
 
   // Aviso de wallet que não assina (depois do `rsa` 0.10): o endereço e o saldo
@@ -389,6 +392,47 @@ describe("ArweaveDashboard", () => {
     expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
   });
 
+  // Cada afirmação do texto da troca tem o seu teste: o vitest para na primeira
+  // asserção que falha, então duas no mesmo teste só provariam a primeira.
+  async function openReplacePanelForWalletThatCannotSign() {
+    mockWalletBackend({ exists: true, canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+    render(<ArweaveDashboard />);
+    expect(await screen.findByText(CANNOT_SIGN)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+  }
+
+  it("tells what to do when the .bak already exists: move it elsewhere, delete only if no longer needed", async () => {
+    // O `.bak` que já existe pode guardar a única cópia de uma chave com saldo, então
+    // o texto não manda apagá-lo sem condição.
+    await openReplacePanelForWalletThatCannotSign();
+
+    const replaceBody = screen.getByText(/TruthID can't sign with the current wallet/);
+    expect(replaceBody.textContent).toMatch(
+      /move that \.bak somewhere else \(delete it only if you no longer need it\) and try again/,
+    );
+  });
+
+  it("acknowledgement says that a key in the keyring is erased and only an exported backup is a copy", async () => {
+    await openReplacePanelForWalletThatCannotSign();
+
+    expect(
+      screen.getByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
+    ).toHaveAccessibleName(
+      /if its key is in the system keyring, it is erased and TruthID keeps no copy of it \(only the exported backup, if you made one\)/,
+    );
+  });
+
+  it("acknowledgement says that a wallet in a file is kept as a .bak", async () => {
+    await openReplacePanelForWalletThatCannotSign();
+
+    expect(
+      screen.getByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
+    ).toHaveAccessibleName(/if it is in a file, the old file is kept as a \.bak/);
+  });
+
   it("offers to replace a wallet that cannot sign, only after the acknowledgement", async () => {
     mockWalletBackend({ exists: true, canSign: false });
     pickFile();
@@ -399,13 +443,30 @@ describe("ArweaveDashboard", () => {
     await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
 
     expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    // O texto vale para os dois lugares onde a wallet pode morar, sem prometer
+    // `.bak` onde não há: no keyring a chave é apagada; em arquivo, o arquivo antigo
+    // fica ao lado como `.bak` (cópia em texto plano), e um `.bak` já existente
+    // impede a troca. O nome do arquivo é o de `arweave_wallet_path`.
+    const replaceBody = screen.getByText(/TruthID can't sign with the current wallet/);
+    expect(replaceBody.textContent).toMatch(
+      /If its key is in the system keyring, the key is erased from this device/,
+    );
+    expect(replaceBody.textContent).toMatch(
+      /If it is in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
+    );
+    expect(replaceBody.textContent).toMatch(
+      /plain-text copy without the protection of the system keyring/,
+    );
+    expect(replaceBody.textContent).toMatch(/if that \.bak already exists, nothing is changed/);
+    expect(screen.getByText(CANNOT_SIGN).textContent).toMatch(
+      /if it is stored in a file \(arweave_wallet\.json\), the old file is kept next to it as arweave_wallet\.json\.bak/,
+    );
     const confirm = screen.getByRole("button", { name: "Replace wallet" });
     expect(confirm).toBeDisabled();
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: /current wallet will be erased from this device/,
-      }),
-    );
+    const acknowledgement = screen.getByRole("checkbox", {
+      name: /current wallet will be replaced on this device/,
+    });
+    await user.click(acknowledgement);
     expect(confirm).toBeEnabled();
     await user.click(confirm);
 
@@ -545,7 +606,7 @@ describe("ArweaveDashboard", () => {
     // Um import que termina (agora pelo fluxo "Trocar", com a ciência) apaga o aviso.
     await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
     await user.click(
-      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+      await screen.findByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
     );
     await user.click(screen.getByRole("button", { name: "Replace wallet" }));
     // Sinal POSITIVO de que recarregou (durante a recarga o dashboard devolve
@@ -678,7 +739,7 @@ describe("ArweaveDashboard", () => {
     render(<ArweaveDashboard />);
     await user.click(await screen.findByRole("button", { name: REPLACE_BUTTON }));
     await user.click(
-      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+      await screen.findByRole("checkbox", { name: /current wallet will be replaced on this device/ }),
     );
     await user.click(screen.getByRole("button", { name: "Replace wallet" }));
 
@@ -721,5 +782,212 @@ describe("ArweaveDashboard", () => {
     ).toBeInTheDocument();
     expect(invokedCommands()).not.toContain("arweave_import_wallet");
     expect(screen.queryByRole("button", { name: "Import wallet" })).not.toBeInTheDocument();
+  });
+
+  // ---- Wallet que existe mas não pôde ser lida ----
+  //
+  // O backend responde `arweave_wallet_unreadable_backup` com o caminho do `.bak`
+  // quando a wallet é ilegível e está em arquivo (null em qualquer outro caso).
+  // Antes, a tela só mostrava o erro do endereço, sem saída. O caminho abaixo é o
+  // que o mock devolve: a tela o mostra como veio.
+  const BAK_PATH = "/home/user/.truthid/arweave_wallet.json.bak";
+  const UNREADABLE_NOTE = /could not read the Arweave wallet saved on this device/;
+  const RAW_ADDRESS_ERROR = "JWK inválido: expected value at line 1 column 1";
+
+  // Endereço que o backend ainda consegue calcular da wallet ilegível (o `n` está
+  // inteiro); `null` = o cálculo falha (`RAW_ADDRESS_ERROR`).
+  const OLD_ADDRESS = "arweave-address-OLD";
+
+  function mockUnreadableWallet(backup: string | null, oldAddress: string | null = null) {
+    const state = { unreadable: true };
+    invokeMock.mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(true);
+      if (cmd === "arweave_wallet_unreadable_backup") {
+        return Promise.resolve(state.unreadable ? backup : null);
+      }
+      if (cmd === "arweave_wallet_address") {
+        if (!state.unreadable) return Promise.resolve(NEW_ADDRESS);
+        return oldAddress === null ? Promise.reject(RAW_ADDRESS_ERROR) : Promise.resolve(oldAddress);
+      }
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(true);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_wallet_import_preview") return Promise.resolve(NEW_ADDRESS);
+      if (cmd === "arweave_import_wallet") {
+        state.unreadable = false;
+        return Promise.resolve(NEW_ADDRESS);
+      }
+      throw new Error(`unexpected invoke: ${cmd} ${JSON.stringify(args)}`);
+    });
+    return state;
+  }
+
+  it("says the wallet could not be read, names the .bak path and offers only the import", async () => {
+    mockUnreadableWallet(BAK_PATH);
+
+    render(<ArweaveDashboard />);
+
+    const note = await screen.findByText(UNREADABLE_NOTE);
+    expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
+    expect(note.textContent).toContain(BAK_PATH);
+    // O `.bak` é cópia dos bytes crus (texto plano), gravada com 0o600
+    // (`write_secret_file_new`); o texto diz as duas coisas, que não tem a proteção
+    // do keyring, e que a pessoa pode apagá-lo depois de conferir a wallet nova.
+    expect(note.textContent).toMatch(/plain-text copy of the old file/);
+    expect(note.textContent).toMatch(/without the protection of the system keyring/);
+    expect(note.textContent).toMatch(/permission 0600/);
+    expect(note.textContent).toMatch(/you can delete it/);
+    expect(screen.getByRole("button", { name: IMPORT_BUTTON })).toBeInTheDocument();
+    // Sem "Gerar" (o backend recusa gerar sobre ela), sem o fluxo "Trocar" da
+    // wallet que não assina, sem o erro cru do endereço e sem saldo nem histórico.
+    expect(screen.queryByRole("button", { name: "Generate Arweave wallet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: REPLACE_BUTTON })).not.toBeInTheDocument();
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
+    expect(screen.queryByText(RAW_ADDRESS_ERROR)).not.toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_wallet_balance");
+    expect(invokedCommands()).not.toContain("arweave_wallet_transactions");
+    // O endereço falhou: nenhuma linha de endereço antigo (comporta-se como antes).
+    expect(screen.queryByText(/Address calculated from the unreadable wallet file/)).not.toBeInTheDocument();
+  });
+
+  // Quando o endereço ainda se calcula (o `n` está inteiro), a faixa mostra qual
+  // wallet é, sem esconder o resto, e o painel diz qual endereço vai para o `.bak`.
+  // Saldo e histórico NÃO são mostrados (a wallet não é lida como chave).
+  it("shows the address of the unreadable wallet in the notice and in the confirmation panel", async () => {
+    mockUnreadableWallet(BAK_PATH, OLD_ADDRESS);
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(UNREADABLE_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(OLD_ADDRESS)).toBeInTheDocument();
+    expect(screen.getByText(/Address calculated from the unreadable wallet file/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: IMPORT_BUTTON })).toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_wallet_balance");
+    expect(invokedCommands()).not.toContain("arweave_wallet_transactions");
+    // O endereço está setado e `exists` é true, mas o cartão de histórico não
+    // aparece (o guard `unreadableBackup === null`). Caracterização: passa sobre o
+    // código atual, a prova é a mutação. A premissa (o título existe no caminho
+    // legível) está em "shows balance and history once a wallet exists".
+    expect(screen.queryByText("Transaction history")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: IMPORT_BUTTON }));
+    const panel = await screen.findByRole("group");
+    expect(within(panel).getByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(within(panel).getByText(OLD_ADDRESS)).toBeInTheDocument();
+    expect(within(panel).getByText(/Old wallet address, calculated from the file that goes to the backup/)).toBeInTheDocument();
+  });
+
+  it("imports over the unreadable wallet only after the acknowledgement, telling where the old file stays", async () => {
+    const state = mockUnreadableWallet(BAK_PATH);
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+
+    // O endereço novo e o texto da troca aparecem ANTES de gravar; o texto diz
+    // onde o arquivo antigo fica, com o caminho que o backend deu.
+    expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
+    const body = screen.getByText(/The old wallet file is not erased: it is kept as/);
+    expect(body.textContent).toContain(BAK_PATH);
+    expect(body.textContent).toMatch(/as a plain-text copy without the protection of the system keyring/);
+    expect(body.textContent).toMatch(/permission 0600/);
+    expect(body.textContent).toMatch(/you can delete it/);
+    // Sem endereço antigo calculável, o painel não tem a linha do endereço antigo.
+    expect(screen.queryByText(/Old wallet address/)).not.toBeInTheDocument();
+    expect(invokedCommands()).not.toContain("arweave_import_wallet");
+    const confirm = screen.getByRole("button", { name: "Import wallet" });
+    expect(confirm).toBeDisabled();
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /current wallet file will be replaced and the old file kept as a plain-text backup/,
+      }),
+    );
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+
+    // `replace: true` é o que autoriza o backend a trocar uma wallet que existe.
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", {
+        jwkJson: JWK_TEXT,
+        replace: true,
+      }),
+    );
+    // A tela recarregou (a wallet agora lê): a faixa e o painel somem.
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(state.unreadable).toBe(false);
+    expect(screen.queryByText(UNREADABLE_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  // Wallet ilegível que NÃO está em arquivo (o backend devolve null): sem `.bak`
+  // para prometer, a tela fica como era (erro cru, sem importar). Não ter saída
+  // para a ilegível no KEYRING é DECISÃO DO DONO (gravar o conteúdo do keyring em
+  // texto plano, num `.bak`, foi recusado), não esquecimento.
+  it("keeps the raw error and offers no import when the backend has no backup path to give", async () => {
+    mockUnreadableWallet(null);
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(RAW_ADDRESS_ERROR)).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
+    expect(screen.queryByText(UNREADABLE_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  // O comando falhar (e não só devolver `null`) também deixa a tela como era.
+  it("keeps the raw error and offers no import when asking for the backup path fails", async () => {
+    mockUnreadableWallet(BAK_PATH);
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_wallet_unreadable_backup" ? Promise.reject("boom") : base(cmd, args),
+    );
+
+    render(<ArweaveDashboard />);
+
+    expect(await screen.findByText(RAW_ADDRESS_ERROR)).toBeInTheDocument();
+    expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
+    expect(screen.queryByText(UNREADABLE_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+  });
+
+  // Recusa do import (aqui, `.bak` já existente) no painel da ilegível: não é
+  // `[wallet-changed]`, então o painel fica aberto com o erro e a chave escolhida
+  // continua lá (confirmar de novo manda a mesma JWK), e a faixa não some.
+  it("keeps the panel, the chosen file and the notice when the import is refused", async () => {
+    mockUnreadableWallet(BAK_PATH, OLD_ADDRESS);
+    const base = invokeMock.getMockImplementation()!;
+    const REFUSAL =
+      "a backup of the current wallet already exists next to it (same name plus .bak), so it is not replaced; move that backup away first";
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "arweave_import_wallet" ? Promise.reject(REFUSAL) : base(cmd, args),
+    );
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("checkbox", { name: /current wallet file will be replaced/ }));
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+
+    expect(await screen.findByText(`Could not import the wallet: ${REFUSAL}`)).toBeInTheDocument();
+    const panel = screen.getByRole("group");
+    expect(within(panel).getByText(NEW_ADDRESS)).toBeInTheDocument();
+    expect(screen.getByText(UNREADABLE_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(WALLET_CHANGED_NOTE)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(
+          ([c, a]) =>
+            c === "arweave_import_wallet" &&
+            (a as { jwkJson: string; replace: boolean }).jwkJson === JWK_TEXT &&
+            (a as { replace: boolean }).replace === true,
+        ),
+      ).toHaveLength(2),
+    );
   });
 });

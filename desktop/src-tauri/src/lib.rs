@@ -309,6 +309,14 @@ pub(crate) fn read_arweave_wallet_locked(
 /// Lê com o lock das wallets preso (a leitura migra o arquivo para o keyring e
 /// o apaga, P117). `after_read` roda depois da leitura e antes de soltar o
 /// lock: costura para um teste observá-lo por dentro. Em produção é `|| {}`.
+///
+/// Wallet em branco (só espaços) volta como `None`: não há chave nenhuma, e
+/// `Some("")` fazia `arweave_wallet_exists` dizer "existe" e a tela mostrar só o
+/// erro do endereço, sem oferecer gerar nem importar. O filtro é só da wallet
+/// Arweave e só desta leitura: `get_keyring_or_file` continua devolvendo
+/// `Some("")` (a chave do device e os outros segredos decidem isso à parte,
+/// P110b/P117), e o export e o restore de backup leem por
+/// `read_arweave_wallet_locked`/`read_arweave_wallet_guarded`, sem o filtro.
 pub(crate) fn read_arweave_wallet_at_with(
     service: &str,
     account: &str,
@@ -316,7 +324,8 @@ pub(crate) fn read_arweave_wallet_at_with(
     after_read: impl FnOnce(),
 ) -> Result<Option<String>, String> {
     let guard = wallet_lock::lock_wallets();
-    let out = read_arweave_wallet_locked(&guard, service, account, path);
+    let out = read_arweave_wallet_locked(&guard, service, account, path)
+        .map(|wallet| wallet.filter(|w| !w.trim().is_empty()));
     after_read();
     out
 }
@@ -2158,6 +2167,7 @@ pub fn run() {
             arweave::arweave_import_wallet,
             arweave::arweave_wallet_import_preview,
             arweave::arweave_wallet_exists,
+            arweave::arweave_wallet_unreadable_backup,
             arweave::arweave_wallet_address,
             arweave::arweave_wallet_can_sign,
             arweave::arweave_wallet_balance,
@@ -4437,6 +4447,41 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             "o `after_read` não rodou, ou o lock das wallets não estava preso"
         );
         assert_eq!(out, Ok(None));
+    }
+
+    // Wallet em branco = sem wallet: `arweave_wallet_exists` é `get_arweave_wallet`
+    // `.is_ok()`, e esta leitura é a dela. Antes, um arquivo em branco voltava
+    // `Some("")` ("existe") e o endereço falhava. Só a wallet Arweave muda: o
+    // `Some("")` de `get_keyring_or_file` para os outros segredos fica (teste
+    // `get_keyring_or_file_returns_some_empty_for_an_empty_file_when_keyring_is_unavailable`
+    // em `config.rs`). Os dois últimos casos não são em branco e voltam como eram.
+    #[test]
+    fn read_arweave_wallet_treats_a_blank_wallet_as_absent_and_keeps_every_other_value() {
+        let cases: Vec<(config::KeyringRead, Option<&str>, Option<&str>)> = vec![
+            (config::KeyringRead::Absent, Some(""), None),
+            (config::KeyringRead::Absent, Some("  \n"), None),
+            (config::KeyringRead::Found("  ".to_string()), Some("\n"), None),
+            (config::KeyringRead::Found("   ".to_string()), None, None),
+            (config::KeyringRead::Absent, None, None),
+            (config::KeyringRead::Absent, Some("não é json"), Some("não é json")),
+            (
+                config::KeyringRead::Found("do keyring".to_string()),
+                Some(""),
+                Some("do keyring"),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (keyring, file, expected) in cases {
+            let sb = config::test_keyring::Sandbox::new("aw-read-blank", keyring.clone());
+            if let Some(content) = file {
+                std::fs::write(sb.path(), content).unwrap();
+            }
+            let out = read_arweave_wallet_at_with(&sb.service, ARWEAVE_WALLET_ACCOUNT, &sb.path(), || {});
+            if out != Ok(expected.map(str::to_string)) {
+                wrong.push(format!("keyring {keyring:?}, arquivo {file:?} -> {out:?}, esperava {expected:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     // A tradução do modal só dispara se o texto do Rust contiver "keyring"

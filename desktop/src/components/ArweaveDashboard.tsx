@@ -50,6 +50,11 @@ export function ArweaveDashboard() {
   // acompanha.
   const [walletNotice, setWalletNotice] = useState<"import" | "generate" | null>(null);
   const [copied, setCopied] = useState(false);
+  // A wallet existe mas o backend não a lê como chave (arquivo corrompido): o
+  // caminho do `.bak` onde o arquivo antigo fica se a pessoa importar outra. `null`
+  // = lida normalmente, ou ilegível mas fora de arquivo (o backend não a troca; a
+  // tela segue como antes, com o erro do endereço).
+  const [unreadableBackup, setUnreadableBackup] = useState<string | null>(null);
 
   const [history, setHistory] = useState<ArweaveTxSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -70,7 +75,28 @@ export function ArweaveDashboard() {
     invoke<boolean>("arweave_wallet_exists")
       .then(async (walletExists) => {
         setExists(walletExists);
+        setUnreadableBackup(null);
         if (!walletExists) return;
+        // Falha ao perguntar = como antes (sem faixa de ilegível): o erro do
+        // endereço abaixo é o que aparece.
+        let backup: string | null = null;
+        try {
+          backup = await invoke<string | null>("arweave_wallet_unreadable_backup");
+        } catch {
+          backup = null;
+        }
+        setUnreadableBackup(backup);
+        if (backup !== null) {
+          // O endereço só depende de `n`: se ainda se calcula, a faixa diz qual
+          // wallet é. Se falha, a faixa fica sem ele. Sem saldo nem histórico: a
+          // wallet não é lida como chave.
+          try {
+            setAddress(await invoke<string>("arweave_wallet_address"));
+          } catch {
+            setAddress(null);
+          }
+          return;
+        }
         const addr = await invoke<string>("arweave_wallet_address");
         setAddress(addr);
         try {
@@ -199,6 +225,28 @@ export function ArweaveDashboard() {
               />
             )}
           </div>
+        ) : unreadableBackup !== null ? (
+          <div>
+            <p className="error-text">
+              {t("arweaveDashboard.arweaveWallet.unreadable", { path: unreadableBackup })}
+            </p>
+            {address && (
+              <>
+                <p className="muted" style={{ marginBottom: "0.25rem" }}>
+                  {t("arweaveDashboard.arweaveWallet.unreadableAddress")}
+                </p>
+                <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
+                  {address}
+                </code>
+              </>
+            )}
+            <ArweaveWalletImport
+              replacing
+              backupPath={unreadableBackup}
+              oldAddress={address ?? undefined}
+              onDone={handleImportDone}
+            />
+          </div>
         ) : (
           <div>
             <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
@@ -236,7 +284,7 @@ export function ArweaveDashboard() {
         {!exists && <ArweaveWalletImport replacing={false} onDone={handleImportDone} />}
       </div>
 
-      {exists && address && (
+      {exists && address && unreadableBackup === null && (
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h3 style={{ marginTop: 0 }}>{t("arweaveDashboard.history.title")}</h3>
