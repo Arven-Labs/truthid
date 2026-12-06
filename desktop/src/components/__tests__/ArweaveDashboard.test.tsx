@@ -490,6 +490,42 @@ describe("ArweaveDashboard", () => {
     expect(screen.queryByText("generation failed")).not.toBeInTheDocument();
   });
 
+  // Item (a) do P116: a tela abriu sem wallet (keyring bloqueado), uma wallet que
+  // não assina apareceu antes de confirmar, e o backend recusa o "Importar". A
+  // tela recarrega e passa a oferecer o fluxo "Trocar" (com aviso e ciência), em
+  // vez de deixar o painel aberto repetindo a recusa.
+  it("reloads into the replace flow when the backend says a wallet already exists", async () => {
+    const state = { exists: false };
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(state.exists);
+      if (cmd === "arweave_wallet_address") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(false);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_wallet_import_preview") return Promise.resolve(NEW_ADDRESS);
+      if (cmd === "arweave_import_wallet") {
+        state.exists = true; // o keyring voltou: a wallet já estava lá
+        return Promise.reject(
+          "a wallet already exists on this device, so it was not replaced; the screen was reloaded",
+        );
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("button", { name: "Import wallet" }));
+
+    // Recarregou: a faixa e o botão "Trocar" aparecem, e o painel de importar
+    // (com a chave escolhida) sumiu, sem mensagem de erro.
+    expect(await screen.findByRole("button", { name: REPLACE_BUTTON })).toBeInTheDocument();
+    expect(screen.getByText(CANNOT_SIGN)).toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not import the wallet/)).not.toBeInTheDocument();
+  });
+
   it("offers no import or replace button when the current wallet can sign", async () => {
     mockWalletBackend({ exists: true, canSign: true });
 

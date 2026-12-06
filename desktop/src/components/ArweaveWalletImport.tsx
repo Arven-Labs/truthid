@@ -7,10 +7,16 @@ import { readFile } from "@tauri-apps/plugin-fs";
 // Mesmo teto do backend (`MAX_IMPORT_JWK_BYTES`, `arweave/mod.rs`).
 const MAX_WALLET_FILE_BYTES = 64 * 1024;
 
+// Começo da recusa "já existe uma wallet" do backend (`IMPORT_REFUSED_WALLET_EXISTS`,
+// preso por um teste Rust): a tela estava velha, então recarrega em vez de deixar
+// o painel aberto repetindo o mesmo erro.
+const EXISTS_REFUSAL_FRAGMENT = "a wallet already exists on this device";
+
 // Importar (ou trocar) a wallet Arweave a partir de um arquivo .json. O pai só
 // o mostra quando não há wallet ou quando a atual não assina; a regra de
 // verdade ("nunca sobrescrever wallet que assina") é do backend
-// (`arweave_import_wallet`), não deste botão. A chave privada passa pelo
+// (`arweave_import_wallet`), não deste botão. `replacing` vai ao backend como
+// `replace`: "Importar" não troca uma wallet que apareceu depois de a tela abrir. A chave privada passa pelo
 // arquivo e por este estado, nunca por um campo de texto, e é descartada ao
 // cancelar ou concluir. O endereço da wallet nova vem do backend ANTES de
 // gravar: na troca, a chave antiga some sem cópia.
@@ -75,7 +81,14 @@ export function ArweaveWalletImport({
       reset();
       onDone();
     } catch (e) {
-      failed(e);
+      if (String(e).includes(EXISTS_REFUSAL_FRAGMENT)) {
+        // Descarta a chave escolhida e relê a wallet: a tela passa a mostrar o
+        // fluxo certo (com o aviso e a ciência, se a atual não assina).
+        reset();
+        onDone();
+      } else {
+        failed(e);
+      }
     } finally {
       setBusy(false);
     }
