@@ -82,8 +82,8 @@ export function ArweaveDashboard() {
         let backup: string | null = null;
         try {
           backup = await invoke<string | null>("arweave_wallet_unreadable_backup");
-        } catch {
-          backup = null;
+        } catch (e) {
+          throw e;
         }
         setUnreadableBackup(backup);
         if (backup !== null) {
