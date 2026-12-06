@@ -638,6 +638,11 @@ describe("ArweaveDashboard", () => {
     render(<ArweaveDashboard />);
     await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
     expect(await screen.findByText(GENERATE_REFUSED_NOTE)).toBeInTheDocument();
+    // A recusa recarregou a tela (2ª leitura de `arweave_wallet_exists`), e a
+    // recarga voltou sem wallet: o botão "Gerar" está de volta, com o aviso.
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.filter(([c]) => c === "arweave_wallet_exists")).toHaveLength(2),
+    );
 
     await user.click(await screen.findByRole("button", { name: "Generate Arweave wallet" }));
 

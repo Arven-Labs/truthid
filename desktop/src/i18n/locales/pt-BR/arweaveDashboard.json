@@ -4,7 +4,7 @@
     "description": "O vault (blob principal e documentos anexados) e apps de terceiros aprovados via /pin publicam no Arweave — isso exige uma carteira local financiada com AR.",
     "generating": "Gerando...",
     "generate": "Gerar carteira Arweave",
-    "generateRefused": "Já existe uma carteira neste dispositivo e esta tela não a mostrava, então nenhuma carteira nova foi gerada. Confira a carteira mostrada aqui.",
+    "generateRefused": "Já existe uma carteira neste dispositivo e esta tela não a mostrava, então nenhuma carteira nova foi gerada.",
     "copied": "✓ Copiado!",
     "copyAddress": "Copiar endereço",
     "balance": "Saldo: {{balance}} AR",

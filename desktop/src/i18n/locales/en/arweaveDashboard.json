@@ -4,7 +4,7 @@
     "description": "The vault (main blob and attached documents) and third-party apps approved via /pin publish to Arweave — this requires a local wallet funded with AR.",
     "generating": "Generating...",
     "generate": "Generate Arweave wallet",
-    "generateRefused": "A wallet already exists on this device and this screen was not showing it, so no new wallet was generated. Check the wallet shown here.",
+    "generateRefused": "A wallet already exists on this device and this screen was not showing it, so no new wallet was generated.",
     "copied": "✓ Copied!",
     "copyAddress": "Copy address",
     "balance": "Balance: {{balance}} AR",

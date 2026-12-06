@@ -869,12 +869,14 @@ pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
 pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
 pub(crate) const INVALID_IMPORT_JWK: &str =
     "this file is not an Arweave wallet key that TruthID can sign with";
-// As duas recusas abaixo que começam por `[wallet-changed]` dizem que a wallet
-// atual NÃO é a que a tela mostrou (ficou velha): a tela (`ArweaveWalletImport.tsx`,
-// `WALLET_CHANGED_MARKER`) casa só esse marcador, descarta a chave escolhida,
-// recarrega e avisa. `UNREADABLE` fica de fora de propósito: a tela de "Trocar"
-// também o dispara quando NÃO ficou velha (wallet ilegível), e o aviso de "mudou"
-// seria falso. Um teste prende o marcador nas duas.
+// As recusas que começam por `[wallet-changed]` (`SIGNS`, `EXISTS` e, mais
+// abaixo, `GENERATE_REFUSED_WALLET_EXISTS`) dizem que a wallet atual NÃO é a que
+// a tela mostrou (ficou velha): a tela (`WALLET_CHANGED_MARKER`, exportado por
+// `ArweaveWalletImport.tsx` e casado também por `ArweaveDashboard.tsx` no
+// "Gerar") casa só esse marcador, recarrega e avisa. `UNREADABLE` fica de fora
+// de propósito: a tela de "Trocar" também o dispara quando NÃO ficou velha
+// (wallet ilegível), e o aviso de "mudou" seria falso. Um teste prende o
+// marcador nas três e a ausência dele em `UNREADABLE`.
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
     "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
@@ -1558,6 +1560,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), TEST_WALLET_JWK_JSON);
     }
 
+    // O keyring cai DURANTE a geração lenta: a releitura da fase 3 falha, e a
+    // geração é descartada sem gravar. Se esse erro virasse "sem wallet", a
+    // gravação cairia em arquivo e esconderia a wallet que está no keyring.
+    #[test]
+    fn generate_refuses_when_the_keyring_goes_down_during_the_generation() {
+        let sb = Sandbox::new("aw-gen-down-mid", KeyringRead::Absent);
+        let service = sb.service.clone();
+        let out = arweave_generate_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            || {
+                crate::config::test_keyring::force(&service, KeyringRead::Unavailable);
+                fake_generated_wallet()
+            },
+            || {},
+        );
+
+        assert!(
+            out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
+            "esperava Err com 'keyring unavailable', veio {out:?}"
+        );
+        assert!(!sb.path().exists(), "gravou arweave_wallet.json");
+    }
+
     // Guarda de sobre-bloqueio: sem wallet, ou com um arquivo em branco (não há
     // chave a perder), o generate grava como sempre.
     #[test]
@@ -1671,9 +1698,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), current);
     }
 
-    // A tela (`ArweaveWalletImport.tsx`) casa o marcador `[wallet-changed]` para
-    // recarregar a wallet e avisar: se uma constante o perder, o painel volta a
-    // ficar preso. `UNREADABLE` NÃO o leva (a tela pode não estar velha).
+    // A tela (`ArweaveWalletImport.tsx` e `ArweaveDashboard.tsx`) casa o marcador
+    // `[wallet-changed]` para recarregar a wallet e avisar: se uma constante o
+    // perder, o painel volta a ficar preso. `UNREADABLE` NÃO o leva (a tela pode
+    // não estar velha). O nome do teste é do #456 e ficou.
     #[test]
     fn the_stale_screen_refusals_keep_the_marker_the_import_screen_looks_for() {
         let mut wrong = Vec::new();
