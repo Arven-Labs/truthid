@@ -126,7 +126,6 @@ export function ArweaveDashboard() {
         // Já havia wallet (a tela não a mostrava): relê e avisa que nada foi
         // gerado, em vez de mostrar o texto cru do backend.
         setWalletNotice("generate");
-        loadWallet();
       } else {
         setError(describeSystemError(raw));
         // O erro cru decide a saída "gerar em arquivo" (P117, item 7).
