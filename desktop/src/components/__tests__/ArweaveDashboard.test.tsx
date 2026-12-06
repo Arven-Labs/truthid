@@ -376,8 +376,13 @@ describe("ArweaveDashboard", () => {
 
     await user.click(screen.getByRole("button", { name: "Import wallet" }));
 
+    // "Importar" (sem wallet): o backend recebe `replace: false` e recusa se, no
+    // meio do caminho, apareceu uma wallet (item (a) do P116).
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", {
+        jwkJson: JWK_TEXT,
+        replace: false,
+      }),
     );
     // Recarregou: a wallet existe e a tela mostra o endereço dela.
     expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
@@ -404,8 +409,12 @@ describe("ArweaveDashboard", () => {
     expect(confirm).toBeEnabled();
     await user.click(confirm);
 
+    // "Trocar" (com a ciência dada): o backend recebe `replace: true`.
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", { jwkJson: JWK_TEXT }),
+      expect(invokeMock).toHaveBeenCalledWith("arweave_import_wallet", {
+        jwkJson: JWK_TEXT,
+        replace: true,
+      }),
     );
     // Depois de trocar a wallet assina: a faixa some.
     await waitFor(() => expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument());
@@ -479,6 +488,95 @@ describe("ArweaveDashboard", () => {
     expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
     expect(state.exists).toBe(true);
     expect(screen.queryByText("generation failed")).not.toBeInTheDocument();
+  });
+
+  // Item (a) do P116: a tela abriu sem wallet (keyring bloqueado), uma wallet
+  // apareceu antes de confirmar, e o backend recusa o "Importar" com o marcador
+  // `[wallet-changed]`. A tela descarta a chave, recarrega e AVISA que o arquivo
+  // não foi importado, em vez de deixar o painel repetindo a recusa ou parecer
+  // um import feito. Os textos abaixo são os literais de `IMPORT_REFUSED_WALLET_*`
+  // (`arweave/mod.rs`; um teste Rust prende o marcador).
+  const EXISTS_REFUSAL =
+    "[wallet-changed] a wallet already exists on this device, so it was not replaced";
+  const SIGNS_REFUSAL =
+    "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
+  const WALLET_CHANGED_NOTE = /wallet on this device is not the one this screen was showing/;
+
+  function mockStaleScreen(refusal: string, after: { canSign: boolean }) {
+    const state = { exists: false, canSign: after.canSign, imports: 0 };
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "arweave_wallet_exists") return Promise.resolve(state.exists);
+      if (cmd === "arweave_wallet_address") return Promise.resolve(ADDRESS);
+      if (cmd === "arweave_wallet_can_sign") return Promise.resolve(state.canSign);
+      if (cmd === "arweave_wallet_balance") return Promise.resolve(String(2 * 1e12));
+      if (cmd === "arweave_wallet_transactions") return Promise.resolve([]);
+      if (cmd === "arweave_wallet_import_preview") return Promise.resolve(NEW_ADDRESS);
+      if (cmd === "arweave_import_wallet") {
+        state.imports += 1;
+        if (state.imports === 1) {
+          state.exists = true; // o keyring voltou: a wallet já estava lá
+          return Promise.reject(refusal);
+        }
+        state.canSign = true;
+        return Promise.resolve(NEW_ADDRESS);
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+    return state;
+  }
+
+  it("reloads into the replace flow and says so when a wallet that cannot sign appeared", async () => {
+    mockStaleScreen(EXISTS_REFUSAL, { canSign: false });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("button", { name: "Import wallet" }));
+
+    // Recarregou: a faixa e o botão "Trocar" aparecem, o painel de importar (com
+    // a chave escolhida) sumiu, e o aviso diz que o arquivo NÃO foi importado.
+    expect(await screen.findByRole("button", { name: REPLACE_BUTTON })).toBeInTheDocument();
+    expect(screen.getByText(CANNOT_SIGN)).toBeInTheDocument();
+    expect(screen.getByText(WALLET_CHANGED_NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not import the wallet/)).not.toBeInTheDocument();
+
+    // Um import que termina (agora pelo fluxo "Trocar", com a ciência) apaga o aviso.
+    await user.click(screen.getByRole("button", { name: REPLACE_BUTTON }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Replace wallet" }));
+    // Sinal POSITIVO de que recarregou (durante a recarga o dashboard devolve
+    // `null` e toda ausência seria vacuosa): a 3ª leitura do estado da wallet
+    // (abrir, recarga da recusa, recarga do import) e o saldo na tela.
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.filter(([c]) => c === "arweave_wallet_exists")).toHaveLength(3),
+    );
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
+    expect(screen.queryByText(WALLET_CHANGED_NOTE)).not.toBeInTheDocument();
+  });
+
+  // O caso mais provável da mesma causa: a wallet que apareceu ASSINA. O backend
+  // responde `SIGNS` (a checagem específica vem antes), e a tela também recarrega
+  // e avisa, sem botão de importar nem de trocar.
+  it("reloads and says so when the wallet that appeared can sign", async () => {
+    mockStaleScreen(SIGNS_REFUSAL, { canSign: true });
+    pickFile();
+    const user = userEvent.setup();
+
+    render(<ArweaveDashboard />);
+    await user.click(await screen.findByRole("button", { name: IMPORT_BUTTON }));
+    await user.click(await screen.findByRole("button", { name: "Import wallet" }));
+
+    expect(await screen.findByText(WALLET_CHANGED_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: IMPORT_BUTTON })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: REPLACE_BUTTON })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 
   it("offers no import or replace button when the current wallet can sign", async () => {

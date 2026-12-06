@@ -793,12 +793,14 @@ fn arweave_generate_wallet_at_with(
 }
 
 /// Importa a wallet escolhida na tela: grava só quando não há wallet ou a atual
-/// não assina (`check_current_wallet_replaceable`). `async`: a reconstrução de
-/// 4096 bits (a da JWK nova e a da atual) não roda na thread principal.
+/// não assina (`check_current_wallet_replaceable`), e só troca uma wallet que
+/// existe se `replace` for `true` (o fluxo "Trocar" da tela, com aviso e
+/// ciência). `async`: a reconstrução de 4096 bits (a da JWK nova e a da atual)
+/// não roda na thread principal.
 #[tauri::command(async)]
-pub fn arweave_import_wallet(jwk_json: String) -> Result<String, String> {
+pub fn arweave_import_wallet(jwk_json: String, replace: bool) -> Result<String, String> {
     let path = crate::arweave_wallet_path()?;
-    arweave_import_wallet_at(crate::SERVICE, crate::ARWEAVE_WALLET_ACCOUNT, &path, &jwk_json)
+    arweave_import_wallet_at(crate::SERVICE, crate::ARWEAVE_WALLET_ACCOUNT, &path, &jwk_json, replace)
 }
 
 fn arweave_import_wallet_at(
@@ -806,8 +808,9 @@ fn arweave_import_wallet_at(
     account: &str,
     path: &std::path::Path,
     jwk_json: &str,
+    replace: bool,
 ) -> Result<String, String> {
-    arweave_import_wallet_at_with(service, account, path, jwk_json, || {})
+    arweave_import_wallet_at_with(service, account, path, jwk_json, replace, || {})
 }
 
 /// Miolo de `arweave_import_wallet_at`; ver `arweave_generate_wallet_at_with`.
@@ -816,6 +819,7 @@ fn arweave_import_wallet_at_with(
     account: &str,
     path: &std::path::Path,
     jwk_json: &str,
+    replace: bool,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
@@ -825,6 +829,18 @@ fn arweave_import_wallet_at_with(
     // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
     // mora: o comando é alcançável por qualquer `invoke` da webview.
     check_current_wallet_replaceable(current.as_deref())?;
+    // `replace` diz qual fluxo a tela mostrou. "Importar" (`false`) não tem aviso
+    // nem ciência de que a chave atual será apagada: se agora há uma wallet
+    // (causa conhecida: o keyring estava bloqueado quando a tela abriu e
+    // `arweave_wallet_exists` deu `false`; um restore ou outra instância dariam o
+    // mesmo), não a troca. "Trocar" (`true`) passa, e "Importar" também passa
+    // onde não há chave a perder (sem wallet, ou em branco). Limite: `true` não
+    // prende QUAL wallet a pessoa viu (a atual pode ter virado outra que também
+    // não assina). NÃO é fronteira de segurança: quem controla o `invoke` passa
+    // `true`; a que vale é a checagem acima.
+    if current_wallet_present(current.as_deref()).is_some() && !replace {
+        return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
+    }
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
@@ -838,10 +854,18 @@ pub(crate) const MAX_IMPORT_JWK_BYTES: usize = 64 * 1024;
 pub(crate) const IMPORT_JWK_TOO_LARGE: &str = "the wallet file is too large to be an Arweave key";
 pub(crate) const INVALID_IMPORT_JWK: &str =
     "this file is not an Arweave wallet key that TruthID can sign with";
+// As duas recusas abaixo que começam por `[wallet-changed]` dizem que a wallet
+// atual NÃO é a que a tela mostrou (ficou velha): a tela (`ArweaveWalletImport.tsx`,
+// `WALLET_CHANGED_MARKER`) casa só esse marcador, descarta a chave escolhida,
+// recarrega e avisa. `UNREADABLE` fica de fora de propósito: a tela de "Trocar"
+// também o dispara quando NÃO ficou velha (wallet ilegível), e o aviso de "mudou"
+// seria falso. Um teste prende o marcador nas duas.
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
-    "the current Arweave wallet can sign, so it is not replaced";
+    "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
+pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
+    "[wallet-changed] a wallet already exists on this device, so it was not replaced";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
@@ -862,6 +886,13 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
     check_import_jwk(&jwk_json)
 }
 
+/// A wallet atual, se houver chave a perder: ausente e em branco (só espaços)
+/// são "nada". Uma só definição para a trava de "assina/ilegível" e para a de
+/// `replace`, para não divergirem.
+fn current_wallet_present(current: Option<&str>) -> Option<&str> {
+    current.filter(|c| !c.trim().is_empty())
+}
+
 /// Só uma wallet ausente (ou em branco) ou uma JWK de RSA com os cinco campos
 /// da chave presentes e em base64url que o `rsa` recusa reconstruir pode ser
 /// substituída. JSON que não desserializa, ou campo ausente, vazio ou que não
@@ -869,7 +900,7 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
 /// chave recuperável à mão. Limite: valor adulterado que continua em base64url
 /// é tratado como "não assina" (ver `wallet::key_fields_decode`).
 pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
-    let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
+    let Some(current) = current_wallet_present(current) else {
         return Ok(());
     };
     let unreadable = || IMPORT_REFUSED_WALLET_UNREADABLE.to_string();
@@ -1114,6 +1145,7 @@ mod tests {
             crate::ARWEAVE_WALLET_ACCOUNT,
             &sb.path(),
             "{\"kty\":\"RSA\"}",
+            false,
         );
         assert!(
             out.as_ref().is_err_and(|e| e.contains("keyring unavailable")),
@@ -1465,8 +1497,99 @@ mod tests {
         sb
     }
 
+    /// O fluxo "Trocar" da tela (`replace = true`): a pessoa viu o aviso e deu a
+    /// ciência.
     fn import_into(sb: &Sandbox, jwk_json: &str) -> Result<String, String> {
-        arweave_import_wallet_at(&sb.service, crate::ARWEAVE_WALLET_ACCOUNT, &sb.path(), jwk_json)
+        import_into_as(sb, jwk_json, true)
+    }
+
+    fn import_into_as(sb: &Sandbox, jwk_json: &str, replace: bool) -> Result<String, String> {
+        arweave_import_wallet_at(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            jwk_json,
+            replace,
+        )
+    }
+
+    // Item (a) do P116: a tela mostrou "Importar" (sem aviso nem ciência) com o
+    // keyring bloqueado; quando a pessoa confirma o keyring já responde e há uma
+    // wallet que não assina. Sem `replace`, o backend não a troca.
+    #[test]
+    fn import_without_replace_refuses_an_existing_wallet_even_if_it_cannot_sign() {
+        let current = fixture_with("d", "AQ");
+        let sb = sandbox_with_current_wallet("aw-imp-norepl", &current);
+
+        let out = import_into_as(&sb, &pretty(TEST_WALLET_JWK_JSON), false);
+
+        assert_eq!(out, Err(IMPORT_REFUSED_WALLET_EXISTS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), current);
+    }
+
+    // A recusa específica ("assina", "ilegível") vem antes da genérica
+    // ("existe"): o texto diz o que de fato impede.
+    #[test]
+    fn import_without_replace_keeps_the_specific_refusals_first() {
+        let mut wrong = Vec::new();
+        for (current, expected) in [
+            (TEST_WALLET_JWK_JSON, IMPORT_REFUSED_WALLET_SIGNS),
+            ("não é json", IMPORT_REFUSED_WALLET_UNREADABLE),
+        ] {
+            let sb = sandbox_with_current_wallet("aw-imp-norepl-order", current);
+            let out = import_into_as(&sb, &pretty(TEST_WALLET_JWK_JSON), false);
+            let kept = std::fs::read_to_string(sb.path()).unwrap();
+            if out != Err(expected.to_string()) || kept != current {
+                wrong.push(format!("{current:.30} -> {out:?}, arquivo {kept:.30}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // "Importar" continua funcionando onde não há nada a perder: sem wallet, e
+    // com um arquivo em branco.
+    #[test]
+    fn import_without_replace_writes_when_there_is_no_wallet_or_a_blank_one() {
+        let new = pretty(TEST_WALLET_JWK_JSON);
+
+        let sb = Sandbox::new("aw-imp-norepl-none", KeyringRead::Absent);
+        assert_eq!(import_into_as(&sb, &new, false), Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
+
+        let sb = sandbox_with_current_wallet("aw-imp-norepl-blank", "  \n");
+        assert_eq!(import_into_as(&sb, &new, false), Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), new);
+    }
+
+    // A wallet NOVA é validada antes da recusa por "já existe": um arquivo
+    // inválido continua dando o erro dele, não o de `replace`.
+    #[test]
+    fn import_without_replace_validates_the_new_wallet_before_refusing_for_an_existing_one() {
+        let current = fixture_with("d", "AQ");
+        let sb = sandbox_with_current_wallet("aw-imp-norepl-bad-new", &current);
+
+        let out = import_into_as(&sb, "não é json", false);
+
+        assert_eq!(out, Err(INVALID_IMPORT_JWK.to_string()));
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), current);
+    }
+
+    // A tela (`ArweaveWalletImport.tsx`) casa o marcador `[wallet-changed]` para
+    // recarregar a wallet e avisar: se uma constante o perder, o painel volta a
+    // ficar preso. `UNREADABLE` NÃO o leva (a tela pode não estar velha).
+    #[test]
+    fn the_stale_screen_refusals_keep_the_marker_the_import_screen_looks_for() {
+        let mut wrong = Vec::new();
+        for (name, text, has_marker) in [
+            ("EXISTS", IMPORT_REFUSED_WALLET_EXISTS, true),
+            ("SIGNS", IMPORT_REFUSED_WALLET_SIGNS, true),
+            ("UNREADABLE", IMPORT_REFUSED_WALLET_UNREADABLE, false),
+        ] {
+            if text.starts_with("[wallet-changed]") != has_marker {
+                wrong.push(format!("{name}: {text}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
@@ -1618,6 +1741,7 @@ mod tests {
             crate::ARWEAVE_WALLET_ACCOUNT,
             &sb.path(),
             "{\"kty\":\"RSA\"}",
+            false,
             || observed = Some(crate::wallet_lock::held_by_this_thread()),
         );
         assert_eq!(
