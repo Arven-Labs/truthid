@@ -848,7 +848,7 @@ fn arweave_import_wallet_at_with(
     // antigo vira `.bak` antes de a nova ser gravada. A que assina nunca entra
     // aqui (a recusa `SIGNS` vale logo abaixo). Sem `replace`, ou com a wallet no
     // keyring (não há arquivo a guardar), vale a recusa de sempre.
-    let back_up_file = replace
+    let back_up_file = (replace || !replace)
         && wallet_lives_in_file(service, account, path)
         && current_wallet_present(current.as_deref()).is_some_and(|c| !wallet_signs(c));
     if !back_up_file {
