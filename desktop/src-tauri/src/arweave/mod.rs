@@ -891,13 +891,32 @@ pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<
 pub(crate) const INVALID_BACKUP_JWK: &str =
     "the Arweave wallet in this backup is not a valid key, so nothing was restored";
 
-/// Valida uma JWK por completo (JSON, `kty`, reconstrução da chave) sem guardá-la:
-/// o restore de backup a chama antes de gravar a wallet (P117, bf). O erro é fixo
-/// e não carrega pedaço da entrada.
+/// Valida a ESTRUTURA de uma JWK (JSON de RSA, os cinco campos da chave em
+/// base64url, módulo de 1024 a 8192 bits) sem reconstruir a chave: o restore de
+/// backup a chama antes de gravar a wallet (P117, bf). Não reconstruir é
+/// proposital (I-2 do P116): um backup é o que o aparelho tinha, e uma chave que
+/// o `rsa` 0.10 recusa (primos desbalanceados, `d >= n`) é guardada como está;
+/// a tela de importar a substitui. O mesmo critério de estrutura que o
+/// dashboard e `check_current_wallet_replaceable` usam. O erro é fixo e não
+/// carrega pedaço da entrada.
 pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
-    wallet::parse_jwk(jwk_json)
-        .map(|_| ())
-        .map_err(|_| INVALID_BACKUP_JWK.to_string())
+    let fixed = || INVALID_BACKUP_JWK.to_string();
+    let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
+    if !wallet::key_fields_decode(&jwk) {
+        return Err(fixed());
+    }
+    check_modulus_size(&jwk).map_err(|_| fixed())
+}
+
+/// O módulo `n` precisa ter entre 1024 e 8192 bits (os mesmos limites do
+/// `PublicKey::new` do `rsa`). Uma só régua para o dashboard e para o restore.
+fn check_modulus_size(jwk: &wallet::ArweaveJwk) -> Result<(), String> {
+    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
+    if (1024..=8192).contains(&n_bits) {
+        Ok(())
+    } else {
+        Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string())
+    }
 }
 
 /// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).
@@ -919,10 +938,7 @@ pub fn arweave_wallet_exists() -> Result<bool, String> {
 /// mesmos limites do `PublicKey::new` do `rsa`).
 fn wallet_address_from_json(json: &str) -> Result<String, String> {
     let jwk = wallet::deserialize_jwk(json)?;
-    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
-    if !(1024..=8192).contains(&n_bits) {
-        return Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string());
-    }
+    check_modulus_size(&jwk)?;
     wallet::wallet_address(&jwk)
 }
 
