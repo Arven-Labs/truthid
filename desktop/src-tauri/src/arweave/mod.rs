@@ -865,7 +865,7 @@ pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
-    "[wallet-changed] a wallet already exists on this device, so it was not replaced";
+    "a wallet already exists on this device, so it was not replaced";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
 /// mesmo que o publicar: a chave tem de reconstruir (`parse_jwk`), senão a
