@@ -764,6 +764,13 @@ describe("ArweaveDashboard", () => {
     const note = await screen.findByText(UNREADABLE_NOTE);
     expect(invokedCommands()).toContain("arweave_wallet_unreadable_backup");
     expect(note.textContent).toContain(BAK_PATH);
+    // O `.bak` é cópia dos bytes crus (texto plano), gravada com 0o600
+    // (`write_secret_file_new`); o texto diz as duas coisas, que não tem a proteção
+    // do keyring, e que a pessoa pode apagá-lo depois de conferir a wallet nova.
+    expect(note.textContent).toMatch(/plain-text copy of the old file/);
+    expect(note.textContent).toMatch(/without the protection of the system keyring/);
+    expect(note.textContent).toMatch(/permission 0600/);
+    expect(note.textContent).toMatch(/you can delete it/);
     expect(screen.getByRole("button", { name: IMPORT_BUTTON })).toBeInTheDocument();
     // Sem "Gerar" (o backend recusa gerar sobre ela), sem o fluxo "Trocar" da
     // wallet que não assina, sem o erro cru do endereço e sem saldo nem histórico.
@@ -788,11 +795,16 @@ describe("ArweaveDashboard", () => {
     expect(await screen.findByText(NEW_ADDRESS)).toBeInTheDocument();
     const body = screen.getByText(/The old wallet file is not erased: it is kept as/);
     expect(body.textContent).toContain(BAK_PATH);
+    expect(body.textContent).toMatch(/as a plain-text copy without the protection of the system keyring/);
+    expect(body.textContent).toMatch(/permission 0600/);
+    expect(body.textContent).toMatch(/you can delete it/);
     expect(invokedCommands()).not.toContain("arweave_import_wallet");
     const confirm = screen.getByRole("button", { name: "Import wallet" });
     expect(confirm).toBeDisabled();
     await user.click(
-      screen.getByRole("checkbox", { name: /current wallet file will be replaced/ }),
+      screen.getByRole("checkbox", {
+        name: /current wallet file will be replaced and the old file kept as a plain-text backup/,
+      }),
     );
     expect(confirm).toBeEnabled();
     await user.click(confirm);
