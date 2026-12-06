@@ -890,7 +890,7 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
 /// são "nada". Uma só definição para a trava de "assina/ilegível" e para a de
 /// `replace`, para não divergirem.
 fn current_wallet_present(current: Option<&str>) -> Option<&str> {
-    current.filter(|c| !c.trim().is_empty())
+    current.filter(|c| !c.is_empty())
 }
 
 /// Só uma wallet ausente (ou em branco) ou uma JWK de RSA com os cinco campos
