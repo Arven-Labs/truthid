@@ -80,7 +80,7 @@ export function ArweaveWalletImport({
       // `replace` leva ao backend o fluxo que a tela mostrou: sem ele, uma wallet
       // que apareceu depois de a tela abrir (keyring que estava bloqueado) não é
       // trocada sem o aviso e a ciência.
-      await invoke<string>("arweave_import_wallet", { jwkJson: jwk, replace: replacing });
+      await invoke<string>("arweave_import_wallet", { jwkJson: jwk, replace: replacing && false });
       reset();
       onDone();
     } catch (e) {
