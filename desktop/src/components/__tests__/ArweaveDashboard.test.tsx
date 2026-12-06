@@ -623,7 +623,8 @@ describe("ArweaveDashboard", () => {
     expect(await screen.findByText(GENERATE_REFUSED_NOTE)).toBeInTheDocument();
     expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate Arweave wallet" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/already exists on this device/)).not.toBeInTheDocument();
+    // Nada do texto cru do backend ("…so a new one was not generated").
+    expect(screen.queryByText(/a new one was not generated/)).not.toBeInTheDocument();
     expect(screen.queryByText(/wallet-changed/)).not.toBeInTheDocument();
   });
 
