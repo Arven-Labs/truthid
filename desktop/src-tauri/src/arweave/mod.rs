@@ -793,8 +793,10 @@ fn arweave_generate_wallet_at_with(
 }
 
 /// Importa a wallet escolhida na tela: grava só quando não há wallet ou a atual
-/// não assina (`check_current_wallet_replaceable`). `async`: a reconstrução de
-/// 4096 bits (a da JWK nova e a da atual) não roda na thread principal.
+/// não assina (`check_current_wallet_replaceable`), e só troca uma wallet que
+/// existe se `replace` for `true` (o fluxo "Trocar" da tela, com aviso e
+/// ciência). `async`: a reconstrução de 4096 bits (a da JWK nova e a da atual)
+/// não roda na thread principal.
 #[tauri::command(async)]
 pub fn arweave_import_wallet(jwk_json: String, replace: bool) -> Result<String, String> {
     let path = crate::arweave_wallet_path()?;
@@ -817,7 +819,7 @@ fn arweave_import_wallet_at_with(
     account: &str,
     path: &std::path::Path,
     jwk_json: &str,
-    _replace: bool,
+    replace: bool,
     after_check: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
@@ -827,6 +829,16 @@ fn arweave_import_wallet_at_with(
     // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
     // mora: o comando é alcançável por qualquer `invoke` da webview.
     check_current_wallet_replaceable(current.as_deref())?;
+    // `replace` diz qual fluxo a tela mostrou. "Importar" (`false`) não tem aviso
+    // nem ciência de que a chave atual será apagada: se agora há uma wallet (o
+    // keyring estava bloqueado quando a tela abriu e `arweave_wallet_exists` deu
+    // `false`), não a troca. Só "Trocar" (`true`) passa. NÃO é fronteira de
+    // segurança: quem controla o `invoke` passa `true`; a que vale é a checagem
+    // acima.
+    let has_current = current.as_deref().is_some_and(|c| !c.trim().is_empty());
+    if has_current && !replace {
+        return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
+    }
     crate::config::set_keyring_or_file(service, account, path, jwk_json)?;
     Ok(address)
 }
@@ -844,7 +856,6 @@ pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
     "the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
-#[allow(dead_code)] // esqueleto: removido na implementação
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str = "a wallet already exists on this device, so it is not replaced from this screen: open the Arweave tab again";
 
 /// Valida a JWK escolhida e devolve o endereço dela, sem gravar nada. Exige o
