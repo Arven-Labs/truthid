@@ -17,7 +17,7 @@
       "newAddress": "Dirección de la nueva wallet",
       "replaceBody": "TruthID no puede firmar con la wallet actual, así que esto la reemplaza. Su clave se borrará de este dispositivo. Antes de confirmar, exporta un respaldo (Configuración → Respaldo → Exportar respaldo): guarda una copia de la clave, y restaurarlo en un dispositivo nuevo que aún no tiene wallet de Arweave ni una wallet local distinta trae la clave de vuelta tal como está (TruthID seguirá sin poder firmar con ella). Sin ese respaldo, los fondos de esta wallet pueden perderse. Comprueba que la dirección de abajo es la wallet que quieres.",
       "tooLarge": "el archivo es demasiado grande para ser una clave de wallet de Arweave",
-      "walletChanged": "La wallet de este dispositivo cambió después de abrir esta pantalla, así que tu archivo no se importó. Comprueba la wallet mostrada aquí antes de intentarlo de nuevo.",
+      "walletChanged": "La wallet de este dispositivo no es la que mostraba esta pantalla, así que tu archivo no se importó. Comprueba la wallet mostrada aquí.",
       "ack": "Entiendo que la wallet actual se borrará de este dispositivo",
       "cancel": "Cancelar",
       "confirm": "Importar wallet",

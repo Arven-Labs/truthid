@@ -41,8 +41,10 @@ export function ArweaveDashboard() {
   const [keyringDown, setKeyringDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // O import foi recusado porque a wallet atual não era a que esta tela mostrava
-  // (item (a) do P116): o arquivo NÃO foi importado. Some no próximo import que
-  // termina (com sucesso) e ao reabrir a aba; `loadWallet` não o zera de
+  // (item (a) do P116): o arquivo NÃO foi importado. Some quando um import termina
+  // (com sucesso), quando se gera uma wallet, e ao trocar de visão/aba (o
+  // dashboard desmonta). Se a wallet que apareceu assina, não há painel de
+  // importar, então só os dois últimos o apagam. `loadWallet` não o zera de
   // propósito, senão o aviso sumiria no recarregamento que ele acompanha.
   const [walletChanged, setWalletChanged] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -110,6 +112,7 @@ export function ArweaveDashboard() {
 
   async function handleGenerate() {
     setError(null);
+    setWalletChanged(false);
     setKeyringDown(false);
     setGenerating(true);
     try {
@@ -128,6 +131,7 @@ export function ArweaveDashboard() {
   // Wallet gerada em arquivo (sem keyring).
   async function handleCreatedInFile(addr: string) {
     setError(null);
+    setWalletChanged(false);
     setKeyringDown(false);
     await showGeneratedWallet(addr);
   }

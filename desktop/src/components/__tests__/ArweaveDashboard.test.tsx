@@ -500,7 +500,7 @@ describe("ArweaveDashboard", () => {
     "[wallet-changed] a wallet already exists on this device, so it was not replaced";
   const SIGNS_REFUSAL =
     "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
-  const WALLET_CHANGED_NOTE = /wallet on this device changed after this screen opened/;
+  const WALLET_CHANGED_NOTE = /wallet on this device is not the one this screen was showing/;
 
   function mockStaleScreen(refusal: string, after: { canSign: boolean }) {
     const state = { exists: false, canSign: after.canSign, imports: 0 };
@@ -548,7 +548,14 @@ describe("ArweaveDashboard", () => {
       await screen.findByRole("checkbox", { name: /current wallet will be erased from this device/ }),
     );
     await user.click(screen.getByRole("button", { name: "Replace wallet" }));
-    await waitFor(() => expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument());
+    // Sinal POSITIVO de que recarregou (durante a recarga o dashboard devolve
+    // `null` e toda ausência seria vacuosa): a 3ª leitura do estado da wallet
+    // (abrir, recarga da recusa, recarga do import) e o saldo na tela.
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.filter(([c]) => c === "arweave_wallet_exists")).toHaveLength(3),
+    );
+    expect(await screen.findByText("Balance: 2.000000 AR")).toBeInTheDocument();
+    expect(screen.queryByText(CANNOT_SIGN)).not.toBeInTheDocument();
     expect(screen.queryByText(WALLET_CHANGED_NOTE)).not.toBeInTheDocument();
   });
 
