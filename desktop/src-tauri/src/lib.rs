@@ -3127,14 +3127,13 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     // P117 (bf): a JWK do backup é validada ANTES de gravar qualquer wallet, nas
-    // duas rotas (em arquivo e normal). Casos: JSON quebrado, JWK sem campos, e
-    // uma JWK com os campos todos mas componentes inconsistentes (só o
-    // round-trip de `parse_jwk` a pega: o `d` de outra chave).
+    // duas rotas (em arquivo e normal). Casos: JSON quebrado, JWK sem campos,
+    // base64 inválido num campo e dupla codificação. Uma JWK com os campos todos
+    // em base64url mas componentes inconsistentes (`d = n`) NÃO é recusada
+    // aqui: é uma chave que o `rsa` 0.10 recusa reconstruir, e o restore a guarda
+    // como está (I-2 do P116; ver o teste logo abaixo).
     #[test]
     fn restore_refuses_a_malformed_arweave_jwk_before_writing_any_wallet() {
-        let mut inconsistent: serde_json::Value =
-            serde_json::from_str(BB_JWK).expect("fixture é JSON");
-        inconsistent["d"] = inconsistent["n"].clone();
         // Os erros de `parse_jwk` ecoam o conteúdo (byte inválido do base64, o
         // valor que não era objeto): a recusa do restore é um texto fixo.
         let mut bad_base64: serde_json::Value =
@@ -3144,7 +3143,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let bad = [
             ("json quebrado", "{not json".to_string()),
             ("sem campos", "{\"kty\":\"RSA\"}".to_string()),
-            ("componentes inconsistentes", inconsistent.to_string()),
             ("base64 inválido num campo privado", bad_base64.to_string()),
             ("dupla codificação JSON", double_encoded),
         ];
@@ -3179,6 +3177,154 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                         marked.get()
                     ));
                 }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // ---- I-2 do P116: restore de wallet Arweave que o `rsa` 0.10 recusa ----
+
+    fn bb_jwk_with(field: &str, value: serde_json::Value) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(BB_JWK).expect("fixture é JSON");
+        v[field] = value;
+        v.to_string()
+    }
+
+    /// `n` com EXATAMENTE `bits` bits (o bit mais alto ligado), em base64url
+    /// canônico.
+    fn modulus_with_bits(bits: usize) -> serde_json::Value {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let mut bytes = vec![0xFFu8; bits.div_ceil(8)];
+        bytes[0] = 1u8 << ((bits - 1) % 8);
+        serde_json::json!(URL_SAFE_NO_PAD.encode(bytes))
+    }
+
+    /// Roda o restore de um backup com `jwk` num aparelho sem wallets.
+    /// Devolve o resultado, os sandboxes (local e Arweave) e se a wallet local
+    /// foi marcada como confirmada.
+    fn restore_arweave_jwk(
+        jwk: &str,
+        to_file: bool,
+        read: config::KeyringRead,
+    ) -> (Result<vault::Vault, String>, Sandbox, Sandbox, bool) {
+        let l = Sandbox::new("i2-l", read.clone());
+        let a = Sandbox::new("i2-a", read);
+        let marked = Cell::new(false);
+        let out = import_backup_value(
+            &bb_vault(Some(&bb_key()), Some(jwk)),
+            to_file,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+        let marked = marked.get();
+        (out, l, a, marked)
+    }
+
+    /// As duas rotas do restore: em arquivo (keyring fora) e normal.
+    fn both_routes() -> [(bool, config::KeyringRead); 2] {
+        [
+            (true, config::KeyringRead::Unavailable),
+            (false, config::KeyringRead::Absent),
+        ]
+    }
+
+    // I-2: uma JWK inteira (campos em base64url, módulo na faixa) que o `rsa`
+    // 0.10 recusa reconstruir é um fato do backup: o restore a grava COMO ESTÁ,
+    // nas duas rotas, e o resto do backup (cofre e wallet local) volta. Antes
+    // abortava o backup inteiro.
+    #[test]
+    fn restore_keeps_an_arweave_jwk_the_rsa_refuses_but_whose_structure_is_intact() {
+        let cases = [
+            ("d = n", bb_jwk_with("d", serde_json::from_str::<serde_json::Value>(BB_JWK).unwrap()["n"].clone())),
+            ("d = AQ", bb_jwk_with("d", serde_json::json!("AQ"))),
+        ];
+        let mut wrong = Vec::new();
+        for (name, jwk) in &cases {
+            assert_eq!(
+                arweave::wallet_can_sign_from_json(jwk),
+                Ok(false),
+                "{name}: a JWK de teste devia ser recusada pela reconstrução"
+            );
+            for (to_file, read) in both_routes() {
+                let (out, l, a, marked) = restore_arweave_jwk(jwk, to_file, read);
+                let stored = std::fs::read_to_string(a.path()).unwrap_or_default();
+                let local = std::fs::read_to_string(l.path()).unwrap_or_default();
+                if out.is_err() || stored != *jwk || local != bb_key() || !marked {
+                    wrong.push(format!(
+                        "{name}, to_file={to_file}: erro={:?} jwk_igual={} local_igual={} mark={marked}",
+                        out.as_ref().err(),
+                        stored == *jwk,
+                        local == bb_key()
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // A wallet restaurada tem saída pela tela de importar: a trava do import
+    // (#425) a considera "não assina", não "ilegível".
+    #[test]
+    fn a_restored_unsigned_arweave_wallet_can_be_replaced_by_the_import_screen() {
+        let jwk = bb_jwk_with("d", serde_json::json!("AQ"));
+        let (out, _l, a, _marked) = restore_arweave_jwk(&jwk, true, config::KeyringRead::Unavailable);
+        assert!(out.is_ok(), "o restore devia terminar, veio {:?}", out.err());
+        let stored = std::fs::read_to_string(a.path()).unwrap();
+
+        assert_eq!(arweave::check_current_wallet_replaceable(Some(&stored)), Ok(()));
+    }
+
+    // A recusa sintática continua: campo que não decodifica ou vazio, nas duas
+    // rotas, com texto fixo (sem eco do campo) e nada gravado.
+    #[test]
+    fn restore_refuses_an_arweave_jwk_whose_key_fields_do_not_decode() {
+        let mut cases: Vec<(String, String)> = ["n", "e", "d", "p", "q"]
+            .iter()
+            .map(|f| (format!("{f} = !!!"), bb_jwk_with(f, serde_json::json!("!!!"))))
+            .collect();
+        cases.push(("p vazio".to_string(), bb_jwk_with("p", serde_json::json!(""))));
+        let mut wrong = Vec::new();
+        for (name, jwk) in &cases {
+            for (to_file, read) in both_routes() {
+                let (out, l, a, marked) = restore_arweave_jwk(jwk, to_file, read);
+                if out.as_ref().err().map(String::as_str) != Some(arweave::INVALID_BACKUP_JWK)
+                    || l.path().exists()
+                    || a.path().exists()
+                    || marked
+                {
+                    wrong.push(format!(
+                        "{name}, to_file={to_file}: erro={:?} local={} arweave={} mark={marked}",
+                        out.as_ref().err(),
+                        l.path().exists(),
+                        a.path().exists()
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Limites do módulo (1024..=8192 bits), nos dois lados de cada fronteira.
+    #[test]
+    fn restore_checks_the_modulus_size_limits_of_the_arweave_jwk() {
+        let cases = [(1023usize, false), (1024, true), (8192, true), (8193, false)];
+        let mut wrong = Vec::new();
+        for (bits, accepted) in cases {
+            let jwk = bb_jwk_with("n", modulus_with_bits(bits));
+            let (out, _l, a, _marked) =
+                restore_arweave_jwk(&jwk, true, config::KeyringRead::Unavailable);
+            let ok_now = out.is_ok() && std::fs::read_to_string(a.path()).unwrap_or_default() == jwk;
+            let refused_now = out.as_ref().err().map(String::as_str)
+                == Some(arweave::INVALID_BACKUP_JWK)
+                && !a.path().exists();
+            if (accepted && !ok_now) || (!accepted && !refused_now) {
+                wrong.push(format!("{bits} bits (esperado aceitar={accepted}): {:?}", out.err()));
             }
         }
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");

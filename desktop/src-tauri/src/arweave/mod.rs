@@ -868,7 +868,7 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
 /// decodifica, recusa (fail-closed): "não li" não é "não assina", e pode haver
 /// chave recuperável à mão. Limite: valor adulterado que continua em base64url
 /// é tratado como "não assina" (ver `wallet::key_fields_decode`).
-fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
+pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
     let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
         return Ok(());
     };
@@ -937,7 +937,7 @@ pub fn arweave_wallet_address() -> Result<String, String> {
 /// normal no dashboard e só falha ao publicar; a tela usa isto para avisar.
 /// Devolve só o booleano: o texto do erro da crate não sai daqui. Um JSON que
 /// nem é uma wallet RSA é `Err` (entrada inválida), não `false`.
-fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
+pub(crate) fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
     let jwk = wallet::deserialize_jwk(json)?;
     Ok(wallet::jwk_to_private_key(&jwk).is_ok())
 }
