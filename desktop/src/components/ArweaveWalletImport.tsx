@@ -30,10 +30,14 @@ export const WALLET_CHANGED_MARKER = "[wallet-changed]";
 export function ArweaveWalletImport({
   replacing,
   backupPath,
+  oldAddress,
   onDone,
 }: {
   replacing: boolean;
   backupPath?: string;
+  // Endereço da wallet ilegível, quando o backend ainda o calcula: diz qual wallet
+  // vai para o `.bak`. Só com `backupPath`.
+  oldAddress?: string;
   // `walletChanged` = o backend recusou porque a wallet atual não é a que a tela
   // mostrou; o arquivo NÃO foi importado.
   onDone: (walletChanged?: boolean) => void;
@@ -125,6 +129,14 @@ export function ArweaveWalletImport({
                 ? t(`${prefix}.unreadableBody`, { path: backupPath })
                 : t(`${prefix}.replaceBody`)}
             </p>
+          )}
+          {unreadable && oldAddress !== undefined && (
+            <>
+              <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.oldAddress`)}</p>
+              <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
+                {oldAddress}
+              </code>
+            </>
           )}
           <p style={{ marginBottom: "0.25rem" }}>{t(`${prefix}.newAddress`)}</p>
           <code className="donate-address" style={{ textAlign: "left", display: "block" }}>

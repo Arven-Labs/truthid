@@ -86,7 +86,17 @@ export function ArweaveDashboard() {
           backup = null;
         }
         setUnreadableBackup(backup);
-        if (backup !== null) return;
+        if (backup !== null) {
+          // O endereço só depende de `n`: se ainda se calcula, a faixa diz qual
+          // wallet é. Se falha, a faixa fica sem ele. Sem saldo nem histórico: a
+          // wallet não é lida como chave.
+          try {
+            setAddress(await invoke<string>("arweave_wallet_address"));
+          } catch {
+            setAddress(null);
+          }
+          return;
+        }
         const addr = await invoke<string>("arweave_wallet_address");
         setAddress(addr);
         try {
@@ -220,7 +230,22 @@ export function ArweaveDashboard() {
             <p className="error-text">
               {t("arweaveDashboard.arweaveWallet.unreadable", { path: unreadableBackup })}
             </p>
-            <ArweaveWalletImport replacing backupPath={unreadableBackup} onDone={handleImportDone} />
+            {address && (
+              <>
+                <p className="muted" style={{ marginBottom: "0.25rem" }}>
+                  {t("arweaveDashboard.arweaveWallet.unreadableAddress")}
+                </p>
+                <code className="donate-address" style={{ textAlign: "left", display: "block" }}>
+                  {address}
+                </code>
+              </>
+            )}
+            <ArweaveWalletImport
+              replacing
+              backupPath={unreadableBackup}
+              oldAddress={address ?? undefined}
+              onDone={handleImportDone}
+            />
           </div>
         ) : (
           <div>

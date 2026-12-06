@@ -810,9 +810,9 @@ fn arweave_generate_wallet_at_with(
 /// Importa a wallet escolhida na tela: grava só quando não há wallet ou a atual
 /// não assina (`check_current_wallet_replaceable`), e só troca uma wallet que
 /// existe se `replace` for `true` (o fluxo "Trocar" da tela, com aviso e
-/// ciência). Com `replace` e a atual ilegível EM ARQUIVO, o arquivo antigo é
-/// guardado como `<arquivo>.bak` antes de a nova ser gravada (recusa se o `.bak`
-/// já existe). `async`: a reconstrução de 4096 bits (a da JWK nova e a da atual)
+/// ciência). Com `replace` e a atual EM ARQUIVO que não assina (ilegível ou não), o
+/// arquivo antigo é guardado como `<arquivo>.bak` antes de a nova ser gravada
+/// (recusa se o `.bak` já existe). `async`: a reconstrução de 4096 bits (a da JWK nova e a da atual)
 /// não roda na thread principal.
 #[tauri::command(async)]
 pub fn arweave_import_wallet(jwk_json: String, replace: bool) -> Result<String, String> {
@@ -843,13 +843,14 @@ fn arweave_import_wallet_at_with(
     let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
     after_check();
     let address = check_import_jwk(jwk_json)?;
-    // Wallet ilegível que mora no ARQUIVO e a pessoa confirmou trocar (`replace`):
-    // o arquivo antigo vira `.bak` antes de a nova ser gravada. Sem `replace`, ou
-    // com a ilegível no keyring (não há arquivo a guardar), vale a recusa de
-    // sempre logo abaixo.
+    // Wallet que mora no ARQUIVO, a pessoa confirmou trocar (`replace`) e ela NÃO
+    // assina (ilegível, ou legível e o `rsa` recusa reconstruir a chave): o arquivo
+    // antigo vira `.bak` antes de a nova ser gravada. A que assina nunca entra
+    // aqui (a recusa `SIGNS` vale logo abaixo). Sem `replace`, ou com a wallet no
+    // keyring (não há arquivo a guardar), vale a recusa de sempre.
     let back_up_file = replace
-        && current_wallet_present(current.as_deref()).is_some_and(|c| readable_jwk(c).is_none())
-        && wallet_lives_in_file(service, account, path);
+        && wallet_lives_in_file(service, account, path)
+        && current_wallet_present(current.as_deref()).is_some_and(|c| !wallet_signs(c));
     if !back_up_file {
         // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a
         // gravação mora: o comando é alcançável por qualquer `invoke` da webview.
@@ -899,7 +900,7 @@ fn wallet_lives_in_file(service: &str, account: &str, path: &std::path::Path) ->
     !in_keyring && path.exists()
 }
 
-/// Guarda os bytes do arquivo de wallet ilegível em `<arquivo>.bak` (0o600, pelo
+/// Guarda os bytes do arquivo de wallet que não assina em `<arquivo>.bak` (0o600, pelo
 /// mesmo helper de segredo que grava a wallet) e recusa se o `.bak` já existe,
 /// inclusive um link simbólico: nunca sobrescreve. O arquivo original fica onde
 /// está; quem grava a wallet nova o substitui (ou o apaga, se ela vai para o
@@ -938,11 +939,12 @@ pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
     "[wallet-changed] a wallet already exists on this device, so it was not replaced";
-// Trocar uma wallet ilegível guarda o arquivo antigo como `<arquivo>.bak` e nunca
-// sobrescreve um `.bak` que já exista. SEM o marcador: a tela não está velha (o
-// `.bak` está lá porque alguém o deixou), e o aviso de "mudou" seria falso.
+// Trocar uma wallet em arquivo que não assina (ilegível ou não) guarda o arquivo
+// antigo como `<arquivo>.bak` e nunca sobrescreve um `.bak` que já exista. SEM o
+// marcador: a tela não está velha (o `.bak` está lá porque alguém o deixou), e o
+// aviso de "mudou" seria falso.
 pub(crate) const IMPORT_REFUSED_BACKUP_EXISTS: &str =
-    "a backup of the unreadable wallet already exists next to it (same name plus .bak), so it is not replaced; move that backup away first";
+    "a backup of the current wallet already exists next to it (same name plus .bak), so it is not replaced; move that backup away first";
 // Gerar por cima de uma wallet que a tela não mostrava (keyring bloqueado ao
 // abrir): mesma família das duas acima, com a tela em `ArweaveDashboard.tsx`.
 pub(crate) const GENERATE_REFUSED_WALLET_EXISTS: &str =
@@ -984,6 +986,13 @@ fn readable_jwk(current: &str) -> Option<wallet::ArweaveJwk> {
     (wallet::key_fields_decode(&jwk) && check_modulus_size(&jwk).is_ok()).then_some(jwk)
 }
 
+/// A wallet atual assina: lê como chave (`readable_jwk`) e o `rsa` a reconstrói.
+/// Reconstruir 4096 bits custa (por isso o import chama `wallet_lives_in_file`,
+/// barato, antes).
+fn wallet_signs(current: &str) -> bool {
+    readable_jwk(current).is_some_and(|jwk| wallet::jwk_to_private_key(&jwk).is_ok())
+}
+
 /// Só uma wallet ausente (ou em branco) ou uma JWK de RSA com os cinco campos
 /// da chave presentes e em base64url que o `rsa` recusa reconstruir pode ser
 /// substituída. JSON que não desserializa, ou campo ausente, vazio ou que não
@@ -992,7 +1001,8 @@ fn readable_jwk(current: &str) -> Option<wallet::ArweaveJwk> {
 /// mão. Limite: valor adulterado que continua em base64url é tratado como "não
 /// assina" (ver `wallet::key_fields_decode`). A recusa por "ilegível" vale para
 /// quem chama sem `replace`, ou com a ilegível no keyring; com `replace` e a
-/// ilegível em arquivo, `arweave_import_wallet_at_with` a troca guardando o `.bak`.
+/// wallet que não assina (ilegível ou não) em arquivo, `arweave_import_wallet_at_with`
+/// a troca guardando o `.bak` e nem chega a chamar esta função.
 pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
     let Some(current) = current_wallet_present(current) else {
         return Ok(());
