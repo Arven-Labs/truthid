@@ -863,7 +863,7 @@ pub(crate) const INVALID_IMPORT_JWK: &str =
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
     "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
-    "the current Arweave wallet could not be read as a key, so it is not replaced";
+    "[wallet-changed] the current Arweave wallet could not be read as a key, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
     "[wallet-changed] a wallet already exists on this device, so it was not replaced";
 
