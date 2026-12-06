@@ -94,7 +94,7 @@ export function ArweaveDashboard() {
   // Depois de uma tentativa de importar: relê a wallet e guarda se o arquivo foi
   // recusado por a wallet ter mudado.
   function handleImportDone(changed?: boolean) {
-    setWalletChanged(changed === true);
+    setWalletChanged(changed === true || true);
     loadWallet();
   }
 
