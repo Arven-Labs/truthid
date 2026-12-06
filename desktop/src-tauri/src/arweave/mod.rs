@@ -909,11 +909,7 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
         return Err(fixed());
     }
-    let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
-    if !wallet::key_fields_decode(&jwk) {
-        return Err(fixed());
-    }
-    check_modulus_size(&jwk).map_err(|_| fixed())
+    wallet::parse_jwk(jwk_json).map(|_| ()).map_err(|_| fixed())
 }
 
 /// O módulo `n` precisa ter entre 1024 e 8192 bits (os mesmos limites do
