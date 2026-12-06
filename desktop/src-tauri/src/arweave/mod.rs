@@ -868,9 +868,6 @@ fn arweave_import_wallet_at_with(
     if current_wallet_present(current.as_deref()).is_some() && !replace {
         return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
     }
-    if back_up_file {
-        back_up_unreadable_wallet_file(path)?;
-    }
     if let Err(e) = crate::config::set_keyring_or_file(service, account, path, jwk_json) {
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
@@ -878,6 +875,9 @@ fn arweave_import_wallet_at_with(
             let _ = std::fs::remove_file(backup_path(path));
         }
         return Err(e);
+    }
+    if back_up_file {
+        back_up_unreadable_wallet_file(path)?;
     }
     Ok(address)
 }
