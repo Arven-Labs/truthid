@@ -587,7 +587,10 @@ describe("ArweaveDashboard", () => {
   // marcador).
   const GENERATE_REFUSAL =
     "[wallet-changed] a wallet already exists on this device, so a new one was not generated";
-  const GENERATE_REFUSED_NOTE = /a new one was not generated/;
+  // Texto da tela (`generateRefused`, en). NÃO pode casar com o texto cru do
+  // backend ("…so a new one was not generated"): senão o esqueleto, que mostra o
+  // erro cru, passaria por falso verde.
+  const GENERATE_REFUSED_NOTE = /so no new wallet was generated/;
 
   function mockGenerateRefused(reloadShowsWallet: boolean) {
     const state = { exists: false, generates: 0 };
