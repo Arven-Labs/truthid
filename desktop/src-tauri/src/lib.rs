@@ -325,7 +325,7 @@ pub(crate) fn read_arweave_wallet_at_with(
 ) -> Result<Option<String>, String> {
     let guard = wallet_lock::lock_wallets();
     let out = read_arweave_wallet_locked(&guard, service, account, path)
-        .map(|wallet| wallet.filter(|w| !w.trim().is_empty()));
+        .map(|wallet| wallet);
     after_read();
     out
 }
