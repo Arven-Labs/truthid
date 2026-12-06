@@ -122,7 +122,7 @@ export function ArweaveDashboard() {
       await showGeneratedWallet(addr);
     } catch (e) {
       const raw = String(e);
-      if (raw.includes(WALLET_CHANGED_MARKER)) {
+      if (raw.includes(WALLET_CHANGED_MARKER + "-nunca")) {
         // Já havia wallet (a tela não a mostrava): relê e avisa que nada foi
         // gerado, em vez de mostrar o texto cru do backend.
         setWalletNotice("generate");
