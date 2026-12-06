@@ -861,7 +861,7 @@ pub(crate) const INVALID_IMPORT_JWK: &str =
 // também o dispara quando NÃO ficou velha (wallet ilegível), e o aviso de "mudou"
 // seria falso. Um teste prende o marcador nas duas.
 pub(crate) const IMPORT_REFUSED_WALLET_SIGNS: &str =
-    "[wallet-changed] the current Arweave wallet can sign, so it is not replaced";
+    "the current Arweave wallet can sign, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_UNREADABLE: &str =
     "the current Arweave wallet could not be read as a key, so it is not replaced";
 pub(crate) const IMPORT_REFUSED_WALLET_EXISTS: &str =
