@@ -4439,6 +4439,41 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(out, Ok(None));
     }
 
+    // Wallet em branco = sem wallet: `arweave_wallet_exists` é `get_arweave_wallet`
+    // `.is_ok()`, e esta leitura é a dela. Antes, um arquivo em branco voltava
+    // `Some("")` ("existe") e o endereço falhava. Só a wallet Arweave muda: o
+    // `Some("")` de `get_keyring_or_file` para os outros segredos fica (teste
+    // `get_keyring_or_file_returns_some_empty_for_an_empty_file_when_keyring_is_unavailable`
+    // em `config.rs`). Os dois últimos casos não são em branco e voltam como eram.
+    #[test]
+    fn read_arweave_wallet_treats_a_blank_wallet_as_absent_and_keeps_every_other_value() {
+        let cases: Vec<(config::KeyringRead, Option<&str>, Option<&str>)> = vec![
+            (config::KeyringRead::Absent, Some(""), None),
+            (config::KeyringRead::Absent, Some("  \n"), None),
+            (config::KeyringRead::Found("  ".to_string()), Some("\n"), None),
+            (config::KeyringRead::Found("   ".to_string()), None, None),
+            (config::KeyringRead::Absent, None, None),
+            (config::KeyringRead::Absent, Some("não é json"), Some("não é json")),
+            (
+                config::KeyringRead::Found("do keyring".to_string()),
+                Some(""),
+                Some("do keyring"),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (keyring, file, expected) in cases {
+            let sb = config::test_keyring::Sandbox::new("aw-read-blank", keyring.clone());
+            if let Some(content) = file {
+                std::fs::write(sb.path(), content).unwrap();
+            }
+            let out = read_arweave_wallet_at_with(&sb.service, ARWEAVE_WALLET_ACCOUNT, &sb.path(), || {});
+            if out != Ok(expected.map(str::to_string)) {
+                wrong.push(format!("keyring {keyring:?}, arquivo {file:?} -> {out:?}, esperava {expected:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     // A tradução do modal só dispara se o texto do Rust contiver "keyring"
     // (regex de `describeSystemError`); o teste de Vitest copia o texto à mão.
     #[test]
