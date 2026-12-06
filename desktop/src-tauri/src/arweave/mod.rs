@@ -868,7 +868,7 @@ pub fn arweave_wallet_import_preview(jwk_json: String) -> Result<String, String>
 /// decodifica, recusa (fail-closed): "não li" não é "não assina", e pode haver
 /// chave recuperável à mão. Limite: valor adulterado que continua em base64url
 /// é tratado como "não assina" (ver `wallet::key_fields_decode`).
-fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
+pub(crate) fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String> {
     let Some(current) = current.filter(|c| !c.trim().is_empty()) else {
         return Ok(());
     };
@@ -891,13 +891,40 @@ fn check_current_wallet_replaceable(current: Option<&str>) -> Result<(), String>
 pub(crate) const INVALID_BACKUP_JWK: &str =
     "the Arweave wallet in this backup is not a valid key, so nothing was restored";
 
-/// Valida uma JWK por completo (JSON, `kty`, reconstrução da chave) sem guardá-la:
-/// o restore de backup a chama antes de gravar a wallet (P117, bf). O erro é fixo
+/// Valida a ESTRUTURA de uma JWK sem reconstruir a chave: o restore de backup a
+/// chama antes de gravar a wallet (P117, bf). São quatro checagens: teto de
+/// `MAX_IMPORT_JWK_BYTES` no texto inteiro, `deserialize_jwk` (JSON de RSA),
+/// `key_fields_decode` (os cinco campos em base64url, como em
+/// `check_current_wallet_replaceable`) e `check_modulus_size` (como o dashboard).
+/// Não reconstruir é proposital (I-2 do P116): um backup é o que o aparelho
+/// tinha, e uma chave que o `rsa` 0.10 recusa (a pré-condição dos testes é
+/// `d = n` e `d = "AQ"`; outras causas não foram medidas) é guardada como está;
+/// a tela de importar a substitui. O restore é, por isso, mais rígido que cada
+/// um dos outros dois: tudo o que ele grava é trocável pela tela. O erro é fixo
 /// e não carrega pedaço da entrada.
 pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
-    wallet::parse_jwk(jwk_json)
-        .map(|_| ())
-        .map_err(|_| INVALID_BACKUP_JWK.to_string())
+    let fixed = || INVALID_BACKUP_JWK.to_string();
+    // Sem o teto, `d`, `p` ou `q` de vários MB seriam gravados e lidos a cada
+    // abertura do dashboard (`arweave_wallet_can_sign` reconstrói a chave).
+    if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
+        return Err(fixed());
+    }
+    let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
+    if !wallet::key_fields_decode(&jwk) {
+        return Err(fixed());
+    }
+    check_modulus_size(&jwk).map_err(|_| fixed())
+}
+
+/// O módulo `n` precisa ter entre 1024 e 8192 bits (os mesmos limites do
+/// `PublicKey::new` do `rsa`). Uma só régua para o dashboard e para o restore.
+fn check_modulus_size(jwk: &wallet::ArweaveJwk) -> Result<(), String> {
+    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
+    if (1024..=8192).contains(&n_bits) {
+        Ok(())
+    } else {
+        Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string())
+    }
 }
 
 /// A JWK RSA-4096 fixa dos testes, para os de `lib.rs` (o módulo `wallet` é privado).
@@ -919,10 +946,7 @@ pub fn arweave_wallet_exists() -> Result<bool, String> {
 /// mesmos limites do `PublicKey::new` do `rsa`).
 fn wallet_address_from_json(json: &str) -> Result<String, String> {
     let jwk = wallet::deserialize_jwk(json)?;
-    let n_bits = wallet::uint_from_b64url(&jwk.n)?.bit_width_vartime();
-    if !(1024..=8192).contains(&n_bits) {
-        return Err("JWK da wallet Arweave com módulo de tamanho inválido".to_string());
-    }
+    check_modulus_size(&jwk)?;
     wallet::wallet_address(&jwk)
 }
 
@@ -937,7 +961,7 @@ pub fn arweave_wallet_address() -> Result<String, String> {
 /// normal no dashboard e só falha ao publicar; a tela usa isto para avisar.
 /// Devolve só o booleano: o texto do erro da crate não sai daqui. Um JSON que
 /// nem é uma wallet RSA é `Err` (entrada inválida), não `false`.
-fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
+pub(crate) fn wallet_can_sign_from_json(json: &str) -> Result<bool, String> {
     let jwk = wallet::deserialize_jwk(json)?;
     Ok(wallet::jwk_to_private_key(&jwk).is_ok())
 }
