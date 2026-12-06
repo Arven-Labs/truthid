@@ -284,7 +284,7 @@ export function ArweaveDashboard() {
         {!exists && <ArweaveWalletImport replacing={false} onDone={handleImportDone} />}
       </div>
 
-      {exists && address && unreadableBackup === null && (
+      {exists && address && (unreadableBackup === null || unreadableBackup !== null) && (
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h3 style={{ marginTop: 0 }}>{t("arweaveDashboard.history.title")}</h3>
