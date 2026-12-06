@@ -309,6 +309,14 @@ pub(crate) fn read_arweave_wallet_locked(
 /// Lê com o lock das wallets preso (a leitura migra o arquivo para o keyring e
 /// o apaga, P117). `after_read` roda depois da leitura e antes de soltar o
 /// lock: costura para um teste observá-lo por dentro. Em produção é `|| {}`.
+///
+/// Wallet em branco (só espaços) volta como `None`: não há chave nenhuma, e
+/// `Some("")` fazia `arweave_wallet_exists` dizer "existe" e a tela mostrar só o
+/// erro do endereço, sem oferecer gerar nem importar. O filtro é só da wallet
+/// Arweave e só desta leitura: `get_keyring_or_file` continua devolvendo
+/// `Some("")` (a chave do device e os outros segredos decidem isso à parte,
+/// P110b/P117), e o export e o restore de backup leem por
+/// `read_arweave_wallet_locked`/`read_arweave_wallet_guarded`, sem o filtro.
 pub(crate) fn read_arweave_wallet_at_with(
     service: &str,
     account: &str,
@@ -316,7 +324,8 @@ pub(crate) fn read_arweave_wallet_at_with(
     after_read: impl FnOnce(),
 ) -> Result<Option<String>, String> {
     let guard = wallet_lock::lock_wallets();
-    let out = read_arweave_wallet_locked(&guard, service, account, path);
+    let out = read_arweave_wallet_locked(&guard, service, account, path)
+        .map(|wallet| wallet.filter(|w| !w.trim().is_empty()));
     after_read();
     out
 }
@@ -2158,6 +2167,7 @@ pub fn run() {
             arweave::arweave_import_wallet,
             arweave::arweave_wallet_import_preview,
             arweave::arweave_wallet_exists,
+            arweave::arweave_wallet_unreadable_backup,
             arweave::arweave_wallet_address,
             arweave::arweave_wallet_can_sign,
             arweave::arweave_wallet_balance,
