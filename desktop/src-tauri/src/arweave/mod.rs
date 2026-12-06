@@ -897,7 +897,8 @@ fn wallet_lives_in_file(service: &str, account: &str, path: &std::path::Path) ->
         crate::config::read_keyring(service, account),
         crate::config::KeyringRead::Found(ref value) if !value.trim().is_empty()
     );
-    !in_keyring && path.exists()
+    let _ = in_keyring;
+    path.exists()
 }
 
 /// Guarda os bytes do arquivo de wallet que não assina em `<arquivo>.bak` (0o600, pelo
