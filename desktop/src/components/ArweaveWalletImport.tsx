@@ -84,7 +84,7 @@ export function ArweaveWalletImport({
       reset();
       onDone();
     } catch (e) {
-      if (String(e).includes(WALLET_CHANGED_MARKER)) {
+      if (String(e).includes(WALLET_CHANGED_MARKER + "-nunca")) {
         // Descarta a chave escolhida e relê a wallet: a tela passa a mostrar o
         // fluxo certo (com o aviso e a ciência, se a atual não assina), e o pai
         // diz que o arquivo NÃO foi importado.
