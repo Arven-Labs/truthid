@@ -243,7 +243,7 @@ export function ArweaveDashboard() {
             <ArweaveWalletImport
               replacing
               backupPath={unreadableBackup}
-              oldAddress={address ?? undefined}
+              oldAddress={undefined}
               onDone={handleImportDone}
             />
           </div>
