@@ -909,7 +909,7 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
     if jwk_json.len() > MAX_IMPORT_JWK_BYTES {
         return Err(fixed());
     }
-    let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
+    let jwk = wallet::deserialize_jwk(jwk_json).map_err(|e| e.to_string())?;
     if !wallet::key_fields_decode(&jwk) {
         return Err(fixed());
     }
