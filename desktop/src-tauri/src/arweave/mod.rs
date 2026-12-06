@@ -910,9 +910,6 @@ pub(crate) fn check_wallet_jwk(jwk_json: &str) -> Result<(), String> {
         return Err(fixed());
     }
     let jwk = wallet::deserialize_jwk(jwk_json).map_err(|_| fixed())?;
-    if !wallet::key_fields_decode(&jwk) {
-        return Err(fixed());
-    }
     check_modulus_size(&jwk).map_err(|_| fixed())
 }
 
