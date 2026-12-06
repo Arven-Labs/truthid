@@ -850,7 +850,7 @@ fn arweave_import_wallet_at_with(
     // keyring (não há arquivo a guardar), vale a recusa de sempre.
     let back_up_file = replace
         && wallet_lives_in_file(service, account, path)
-        && current_wallet_present(current.as_deref()).is_some_and(|c| !wallet_signs(c));
+        && current_wallet_present(current.as_deref()).is_some_and(|c| readable_jwk(c).is_none());
     if !back_up_file {
         // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a
         // gravação mora: o comando é alcançável por qualquer `invoke` da webview.
