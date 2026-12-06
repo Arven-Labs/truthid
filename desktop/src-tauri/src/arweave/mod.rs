@@ -828,6 +828,9 @@ fn arweave_import_wallet_at_with(
     let address = check_import_jwk(jwk_json)?;
     // A regra "nunca sobrescrever wallet que assina" mora aqui, onde a gravação
     // mora: o comando é alcançável por qualquer `invoke` da webview.
+    if current_wallet_present(current.as_deref()).is_some() && !replace {
+        return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
+    }
     check_current_wallet_replaceable(current.as_deref())?;
     // `replace` diz qual fluxo a tela mostrou. "Importar" (`false`) não tem aviso
     // nem ciência de que a chave atual será apagada: se agora há uma wallet
