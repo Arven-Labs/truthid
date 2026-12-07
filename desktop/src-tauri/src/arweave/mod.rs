@@ -893,7 +893,7 @@ fn arweave_import_wallet_at_with(
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
         if back_up_file {
-            let _ = std::fs::remove_file(backup_path(path));
+            let _ = backup_path(path);
         }
         return Err(e);
     }
