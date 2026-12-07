@@ -8204,3 +8204,27 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
   Cada uma derrubou 1 teste (561 passed; 1 failed). Nenhuma sobreviveu. `grep` de `remove_file(backup_path` e `back_up_file` fora de `arweave/mod.rs`: sem outros testes.
 - **Não verificado:** (1) **"o arquivo antigo continua no lugar" quando a gravação falha**: o teste o troca por diretório, então uma mutação que acrescente `remove_file(path)` no ramo de erro sobrevive (apontada pelo revisor, **não rodei**); depende da atomicidade de `write_via_tmp` (`config.rs`). (2) Os dois testes só funcionam sem Secret Service (com keyring real o `set_password` tem sucesso e o import devolve `Ok`), o mesmo pressuposto dos vizinhos (ADR 0017). (3) `rename` de arquivo sobre diretório só medido em Linux. (4) M7 (`!back_up_file`), M8 (`return Ok`) e M9 (recusa no ramo de erro), sugeridas pelo revisor, não rodei. (5) Nada rodou na VM.
 - **CI no commit de código `0c42320`** (o commit de registro que acompanha este texto não tem CI lido aqui): `Desktop Rust` 47735066578, `Desktop tests` 47735066384 e `CI Private Files` 47735066312, todos `success`, conferidos por `gh run view`.
+
+### Sessão 198 — 2026-12-07: o ramo de erro do import não apaga a wallet ilegível antiga (sessão individual)
+
+**Objetivo.** Fechar a metade "o arquivo antigo continua no lugar" que a Sessão 197 deixou "não verificada" (a mutação M6 sobrevivia). PR #507 (o #501 já estava `MERGED`). Toca a função que grava e substitui a chave privada (§4); decisão do dono: opção A (injetar o gravador), entre A, B (não fazer) e C (costura em `write_via_tmp`).
+
+- **Premissa corrigida:** a atomicidade do gravador real já era provada em `config.rs` (`write_file_atomic_keeps_the_old_content_until_the_rename` e `write_file_atomic_failure_returns_err_removes_the_tmp_and_keeps_the_target`); o que faltava era o ramo de erro do import não apagar o arquivo.
+- **Produção:** só o parâmetro `write` em `arweave_import_wallet_at_with` (8º, com `#[allow(clippy::too_many_arguments)]`, que o repo já usa em `lib.rs` e `trezor.rs`); o chamador passa `crate::config::set_keyring_or_file`. Reabre a alternativa que a Sessão 197 descartou ("injetar o gravador"), pelo preço da assinatura.
+- **Teste novo (caracterização: passa na `main` + costura, sem rodada vermelha por asserção; a prova é a tabela):** `import_that_fails_keeps_the_old_wallet_file_and_drops_only_the_bak`. O gravador injetado confere os 4 argumentos recebidos, o conteúdo do arquivo e do `.bak` na hora da gravação, e devolve `Err("falha injetada")`; depois confere o erro, o arquivo antigo intacto e o `.bak` apagado.
+- **Auditor:** nenhum achado (produção igual, `_with` privada, 5 chamadores). **Revisor adversarial:** a M11 (argumentos trocados) sobrevivia porque o closure os descartava; o teste passou a capturá-los (`582dc4d`, só teste e comentário; não voltou ao revisor). A previsão da M10 estava errada (derruba mais que T1 e T2). Comentário `LIMITE` de `make_the_wallet_write_fail` atualizado.
+- **Mutações (base `582dc4d`, uma por PR rascunho, todas fechadas; nomes lidos no log do `Desktop Rust`, 0 erros de compilação):**
+
+| Mutação | PR / run | Caiu |
+|---|---|---|
+| M6 `remove_file(path)` acrescentado no ramo de erro | #508 / 47744820080 | só o teste novo |
+| M13 `remove_file(path)` no lugar do `.bak` | #509 / 47744839559 | o teste novo e o T1 da Sessão 197 |
+| M1 sem o `remove_file` do `.bak` | #510 / 47744856907 | o teste novo e o T1 |
+| M10 `Ok(())` no lugar de `write(...)` | #511 / 47744875047 | **11 testes** (o novo, T1, T2 e 8 de import com sucesso) |
+| M11 `service` e `account` trocados no `write` | #512 / 47744891672 | só o teste novo |
+| M12 `write` antes do backup | #513 / 47744910039 | 8 testes (o novo, T1, T2 e 5 do `.bak`) |
+| M14 apaga o `.bak` sempre | #514 / 47744928017 | só o T2 da Sessão 197 |
+
+  Nenhuma sobreviveu. M11 só cai por causa da captura dos argumentos (T1 e T2 usam o gravador real, que no CI cai no arquivo e dá o mesmo resultado com `service` e `account` trocados).
+- **Não verificado:** (1) o teste prova o ramo de erro do import, **não o gravador real** (que fica com os dois testes de `write_file_atomic` citados; li os nomes, não reli os corpos nesta sessão); (2) uma mutação que restaure o arquivo do `.bak` no ramo de erro passaria (o revisor a descreveu como equivalente para o usuário) e a que trunca o arquivo (`std::fs::write(path, "")`) não rodei; (3) T1 e T2 seguem com a falha por diretório e só funcionam sem Secret Service (mover os dois para o gravador injetado tiraria `after_backup` e o `allow`, mas deixaria de exercer I/O real; decisão adiada); (4) nada rodou na VM.
+- **CI no commit de código `582dc4d`** (o commit de registro que acompanha este texto não tem CI lido aqui): `Desktop Rust` 47744325854, `Desktop tests` 47744325739 e `CI Private Files` 47744325733, todos `success`, conferidos por `gh run view`.
