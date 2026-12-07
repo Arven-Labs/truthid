@@ -2002,8 +2002,10 @@ mod tests {
     // `.bak` pode agir (com `chmod` na pasta ele também falharia, e o teste não
     // distinguiria a limpeza de nada). Roda dentro de `after_backup`.
     // LIMITE: o arquivo velho some (virou diretório), então estes testes NÃO provam
-    // que a falha o deixa no lugar nem que o ramo de erro não o apaga; isso depende
-    // da atomicidade de `write_via_tmp` (config.rs).
+    // que o ramo de erro o preserva: isso é de
+    // `import_that_fails_keeps_the_old_wallet_file_and_drops_only_the_bak`. Que o
+    // gravador real deixe o destino intacto quando falha é de
+    // `write_file_atomic_keeps_the_old_content_until_the_rename` (config.rs).
     fn make_the_wallet_write_fail(sb: &Sandbox) {
         let _ = std::fs::remove_file(sb.path());
         std::fs::create_dir(sb.path()).unwrap();
@@ -2120,6 +2122,7 @@ mod tests {
         let new = pretty(TEST_WALLET_JWK_JSON);
         let sb = sandbox_with_current_wallet("aw-imp-old-kept", old);
         let mut seen_in_the_write = None;
+        let mut seen_args = None;
 
         let out = arweave_import_wallet_at_with(
             &sb.service,
@@ -2129,7 +2132,13 @@ mod tests {
             true,
             || {},
             || {},
-            |_, _, path, _| {
+            |s, a, path, j| {
+                seen_args = Some((
+                    s.to_string(),
+                    a.to_string(),
+                    path.to_path_buf(),
+                    j.to_string(),
+                ));
                 seen_in_the_write = Some((
                     std::fs::read_to_string(path).ok(),
                     std::fs::read_to_string(bak_of(&sb)).ok(),
@@ -2138,6 +2147,16 @@ mod tests {
             },
         );
 
+        assert_eq!(
+            seen_args,
+            Some((
+                sb.service.clone(),
+                crate::ARWEAVE_WALLET_ACCOUNT.to_string(),
+                sb.path(),
+                new.clone()
+            )),
+            "o gravador recebeu argumentos diferentes dos do import"
+        );
         assert_eq!(
             seen_in_the_write,
             Some((Some(old.to_string()), Some(old.to_string()))),
