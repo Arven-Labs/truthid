@@ -827,10 +827,13 @@ fn arweave_import_wallet_at(
     jwk_json: &str,
     replace: bool,
 ) -> Result<String, String> {
-    arweave_import_wallet_at_with(service, account, path, jwk_json, replace, || {})
+    arweave_import_wallet_at_with(service, account, path, jwk_json, replace, || {}, || {})
 }
 
 /// Miolo de `arweave_import_wallet_at`; ver `arweave_generate_wallet_at_with`.
+/// `after_backup` é outra costura de teste: roda depois do `.bak` (se houve) e
+/// antes da gravação da wallet nova, com o lock preso, para o teste fazer a
+/// gravação falhar. Em produção é `|| {}`.
 fn arweave_import_wallet_at_with(
     service: &str,
     account: &str,
@@ -838,6 +841,7 @@ fn arweave_import_wallet_at_with(
     jwk_json: &str,
     replace: bool,
     after_check: impl FnOnce(),
+    after_backup: impl FnOnce(),
 ) -> Result<String, String> {
     let guard = crate::wallet_lock::lock_wallets();
     let current = crate::read_arweave_wallet_locked(&guard, service, account, path)?;
@@ -871,6 +875,7 @@ fn arweave_import_wallet_at_with(
     if back_up_file {
         back_up_unreadable_wallet_file(path)?;
     }
+    after_backup();
     if let Err(e) = crate::config::set_keyring_or_file(service, account, path, jwk_json) {
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
@@ -1978,6 +1983,117 @@ mod tests {
         assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), first);
     }
 
+    // Faz a gravação da wallet nova falhar de verdade: troca o arquivo da wallet
+    // por um diretório, e o `rename` do temporário por cima dele falha (EISDIR,
+    // também como root). A pasta pai continua gravável, então o `remove_file` do
+    // `.bak` pode agir (com `chmod` na pasta ele também falharia, e o teste não
+    // distinguiria a limpeza de nada). Roda dentro de `after_backup`.
+    // LIMITE: o arquivo velho some (virou diretório), então estes testes NÃO provam
+    // que a falha o deixa no lugar nem que o ramo de erro não o apaga; isso depende
+    // da atomicidade de `write_via_tmp` (config.rs).
+    fn make_the_wallet_write_fail(sb: &Sandbox) {
+        let _ = std::fs::remove_file(sb.path());
+        std::fs::create_dir(sb.path()).unwrap();
+        std::fs::write(sb.path().join("ocupado"), "x").unwrap();
+    }
+
+    // O erro da gravação vem do SO; as recusas do import são textos fixos. Um erro
+    // que seja uma delas quer dizer que o import parou ANTES da gravação.
+    fn is_an_import_refusal(e: &str) -> bool {
+        [
+            IMPORT_REFUSED_WALLET_SIGNS,
+            IMPORT_REFUSED_WALLET_UNREADABLE,
+            IMPORT_REFUSED_WALLET_EXISTS,
+            IMPORT_REFUSED_BACKUP_EXISTS,
+            INVALID_IMPORT_JWK,
+            IMPORT_JWK_TOO_LARGE,
+        ]
+        .contains(&e)
+    }
+
+    // A gravação da wallet nova falha DEPOIS de o arquivo velho virar `.bak`: o
+    // `.bak` é apagado, senão a nova tentativa seria recusada por ele. A 2ª
+    // tentativa (o arquivo velho de volta, a gravação funcionando) prova isso.
+    #[test]
+    fn import_that_fails_after_the_bak_removes_the_bak_so_a_retry_is_not_refused() {
+        let old = "não é json";
+        let new = pretty(TEST_WALLET_JWK_JSON);
+        let sb = sandbox_with_current_wallet("aw-imp-bak-cleanup", old);
+        let mut bak_before_the_write = None;
+
+        let out = arweave_import_wallet_at_with(
+            &sb.service,
+            crate::ARWEAVE_WALLET_ACCOUNT,
+            &sb.path(),
+            &new,
+            true,
+            || {},
+            || {
+                bak_before_the_write = std::fs::read_to_string(bak_of(&sb)).ok();
+                make_the_wallet_write_fail(&sb);
+            },
+        );
+
+        assert_eq!(
+            bak_before_the_write.as_deref(),
+            Some(old),
+            "a premissa caiu: o `.bak` não existia quando a gravação ia começar"
+        );
+        assert!(
+            matches!(&out, Err(e) if !is_an_import_refusal(e)),
+            "a gravação deveria ter falhado, não o import ter sido recusado: {out:?}"
+        );
+        assert!(
+            !bak_of(&sb).exists(),
+            "a gravação falhou e o `.bak` ficou, então a nova tentativa seria recusada"
+        );
+        std::fs::remove_dir_all(sb.path()).unwrap();
+        std::fs::write(sb.path(), old).unwrap();
+        assert_eq!(import_into(&sb, &new), Ok(FIXTURE_ADDRESS.to_string()));
+        assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), old);
+    }
+
+    // Sem wallet para guardar, um `.bak` que já está lá não é nosso: quando a
+    // gravação falha, ele continua intacto. Vale para "Importar" (`replace = false`)
+    // e para "Trocar" sem wallet (`replace = true`, mas `back_up_file` falso): é o
+    // 2º caso que separa a limpeza de `replace` da de `back_up_file`.
+    #[test]
+    fn import_that_fails_with_no_bak_of_ours_leaves_a_bak_that_was_not_ours() {
+        let theirs = "deixado pela pessoa";
+        let new = pretty(TEST_WALLET_JWK_JSON);
+        let mut wrong = Vec::new();
+        for replace in [false, true] {
+            // `Absent`, não `Unavailable`: sem arquivo, o keyring fora recusa o
+            // import antes da gravação (teste "refuses_when_keyring_is_unavailable").
+            let sb = Sandbox::new("aw-imp-bak-foreign", KeyringRead::Absent);
+            std::fs::write(bak_of(&sb), theirs).unwrap();
+            let mut write_was_next = false;
+
+            let out = arweave_import_wallet_at_with(
+                &sb.service,
+                crate::ARWEAVE_WALLET_ACCOUNT,
+                &sb.path(),
+                &new,
+                replace,
+                || {},
+                || {
+                    write_was_next = true;
+                    make_the_wallet_write_fail(&sb);
+                },
+            );
+
+            let bak = std::fs::read_to_string(bak_of(&sb)).ok();
+            let failed_on_the_write = matches!(&out, Err(e) if !is_an_import_refusal(e));
+            if !write_was_next || !failed_on_the_write || bak.as_deref() != Some(theirs) {
+                wrong.push(format!(
+                    "replace {replace}: gravação era a próxima {write_was_next}, \
+                     falhou na gravação {failed_on_the_write} ({out:?}), .bak {bak:?}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     // Wallet ilegível que está no KEYRING não vira `.bak` (não há arquivo a
     // guardar): a recusa de sempre, nada gravado. Com um arquivo ao lado, quem
     // vale é o keyring (a leitura o prefere), e o arquivo não é tocado.
@@ -2293,6 +2409,7 @@ mod tests {
             "{\"kty\":\"RSA\"}",
             false,
             || observed = Some(crate::wallet_lock::held_by_this_thread()),
+            || {},
         );
         assert_eq!(
             observed,
