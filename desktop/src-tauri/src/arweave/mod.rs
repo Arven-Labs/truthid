@@ -1984,10 +1984,13 @@ mod tests {
     }
 
     // Faz a gravação da wallet nova falhar de verdade: troca o arquivo da wallet
-    // por um diretório NÃO vazio, e o `rename` do temporário por cima dele falha
-    // (também como root). O diretório fica gravável, então o `remove_file` do
-    // `.bak` continua podendo agir (com `chmod` ele também falharia, e o teste não
+    // por um diretório, e o `rename` do temporário por cima dele falha (EISDIR,
+    // também como root). A pasta pai continua gravável, então o `remove_file` do
+    // `.bak` pode agir (com `chmod` na pasta ele também falharia, e o teste não
     // distinguiria a limpeza de nada). Roda dentro de `after_backup`.
+    // LIMITE: o arquivo velho some (virou diretório), então estes testes NÃO provam
+    // que a falha o deixa no lugar nem que o ramo de erro não o apaga; isso depende
+    // da atomicidade de `write_via_tmp` (config.rs).
     fn make_the_wallet_write_fail(sb: &Sandbox) {
         let _ = std::fs::remove_file(sb.path());
         std::fs::create_dir(sb.path()).unwrap();
@@ -2050,37 +2053,45 @@ mod tests {
         assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), old);
     }
 
-    // Sem wallet para guardar ("Importar"), um `.bak` que já está lá não é nosso:
-    // quando a gravação falha, ele continua intacto.
+    // Sem wallet para guardar, um `.bak` que já está lá não é nosso: quando a
+    // gravação falha, ele continua intacto. Vale para "Importar" (`replace = false`)
+    // e para "Trocar" sem wallet (`replace = true`, mas `back_up_file` falso): é o
+    // 2º caso que separa a limpeza de `replace` da de `back_up_file`.
     #[test]
     fn import_that_fails_with_no_bak_of_ours_leaves_a_bak_that_was_not_ours() {
         let theirs = "deixado pela pessoa";
         let new = pretty(TEST_WALLET_JWK_JSON);
-        // `Absent`, não `Unavailable`: sem arquivo, o keyring fora recusa o import
-        // antes da gravação (teste "refuses_when_keyring_is_unavailable").
-        let sb = Sandbox::new("aw-imp-bak-foreign", KeyringRead::Absent);
-        std::fs::write(bak_of(&sb), theirs).unwrap();
-        let mut write_was_next = false;
+        let mut wrong = Vec::new();
+        for replace in [false, true] {
+            // `Absent`, não `Unavailable`: sem arquivo, o keyring fora recusa o
+            // import antes da gravação (teste "refuses_when_keyring_is_unavailable").
+            let sb = Sandbox::new("aw-imp-bak-foreign", KeyringRead::Absent);
+            std::fs::write(bak_of(&sb), theirs).unwrap();
+            let mut write_was_next = false;
 
-        let out = arweave_import_wallet_at_with(
-            &sb.service,
-            crate::ARWEAVE_WALLET_ACCOUNT,
-            &sb.path(),
-            &new,
-            false,
-            || {},
-            || {
-                write_was_next = true;
-                make_the_wallet_write_fail(&sb);
-            },
-        );
+            let out = arweave_import_wallet_at_with(
+                &sb.service,
+                crate::ARWEAVE_WALLET_ACCOUNT,
+                &sb.path(),
+                &new,
+                replace,
+                || {},
+                || {
+                    write_was_next = true;
+                    make_the_wallet_write_fail(&sb);
+                },
+            );
 
-        assert!(write_was_next, "a premissa caiu: o import parou antes da gravação");
-        assert!(
-            matches!(&out, Err(e) if !is_an_import_refusal(e)),
-            "a gravação deveria ter falhado, não o import ter sido recusado: {out:?}"
-        );
-        assert_eq!(std::fs::read_to_string(bak_of(&sb)).unwrap(), theirs);
+            let bak = std::fs::read_to_string(bak_of(&sb)).ok();
+            let failed_on_the_write = matches!(&out, Err(e) if !is_an_import_refusal(e));
+            if !write_was_next || !failed_on_the_write || bak.as_deref() != Some(theirs) {
+                wrong.push(format!(
+                    "replace {replace}: gravação era a próxima {write_was_next}, \
+                     falhou na gravação {failed_on_the_write} ({out:?}), .bak {bak:?}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     // Wallet ilegível que está no KEYRING não vira `.bak` (não há arquivo a
