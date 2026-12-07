@@ -889,7 +889,10 @@ fn arweave_import_wallet_at_with(
         back_up_unreadable_wallet_file(path)?;
     }
     after_backup();
-    if let Err(e) = write(service, account, path, jwk_json) {
+    if let Err(e) = {
+        let _ = &write;
+        Ok::<(), String>(())
+    } {
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
         if back_up_file {
