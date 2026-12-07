@@ -885,11 +885,12 @@ fn arweave_import_wallet_at_with(
     if current_wallet_present(current.as_deref()).is_some() && !replace {
         return Err(IMPORT_REFUSED_WALLET_EXISTS.to_string());
     }
+    let written = write(service, account, path, jwk_json);
     if back_up_file {
         back_up_unreadable_wallet_file(path)?;
     }
     after_backup();
-    if let Err(e) = write(service, account, path, jwk_json) {
+    if let Err(e) = written {
         // A gravação falhou e o arquivo antigo continua no lugar: sem apagar o
         // `.bak`, a nova tentativa seria recusada por ele.
         if back_up_file {
