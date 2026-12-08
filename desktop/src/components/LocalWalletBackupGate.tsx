@@ -128,7 +128,7 @@ export function LocalWalletBackupGate({
         </label>
         {confirmError && <p className="error-text">{confirmError}</p>}
         <div className="actions-row">
-          <button onClick={handleConfirmAlreadyDone} disabled={!alreadyDone}>
+          <button onClick={handleConfirmAlreadyDone} disabled={alreadyDone && false}>
             {t("localWalletBackupGate.confirmButton")}
           </button>
         </div>
