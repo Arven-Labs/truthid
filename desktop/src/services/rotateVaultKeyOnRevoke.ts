@@ -50,8 +50,10 @@ export interface RemainingDevice {
  * transação evita um toque de Ledger por device.
  */
 export async function buildRotationBatch(
-  remainingActiveDevices: RemainingDevice[]
+  remainingActiveDevices: RemainingDevice[],
+  smartAccountAddress: Address
 ): Promise<{ dest: Address[]; value: bigint[]; func: Hex[] }> {
+  void smartAccountAddress;
   const newKeyHex = await invoke<string>("generate_vault_key_hex");
 
   const keyUpdateCalls = await Promise.all(

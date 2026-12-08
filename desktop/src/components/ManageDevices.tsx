@@ -218,7 +218,7 @@ export function ManageDevices() {
 
     setRotationPhase("rotating");
     setRotationError(null);
-    buildRotationBatch(remainingActiveDevices)
+    buildRotationBatch(remainingActiveDevices, smartAccountAddress)
       .then(({ dest, value, func }) => {
         setRotationPhase("confirming");
         sendRotation({
