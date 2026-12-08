@@ -357,7 +357,7 @@ export function MigrateWallet({
         {isError && (
           <button type="button" onClick={handleRetry}>{t("migrateWallet.review.tryAgain")}</button>
         )}
-        {(phase === "review" || sendFailed) && (
+        {phase === "review" && (
           <button type="button" onClick={onClose}>{t("migrateWallet.cancel")}</button>
         )}
       </div>
