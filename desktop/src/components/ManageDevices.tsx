@@ -279,7 +279,6 @@ export function ManageDevices() {
     if (status === "reverted") {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
       setRevokingPubKey(null);
-      setUnconfirmedRevoke(null);
       setRevokeError(t("manageDevices.revokeReverted"));
       queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
       return;
