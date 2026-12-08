@@ -68,7 +68,7 @@ export function WithdrawModal({
   // `success` vale de qualquer passo: um recibo que chega depois de `unknown` ainda conclui.
   useEffect(() => {
     if (txOutcome.status === "success") {
-      setStep("done");
+      setStep((s) => (s === "confirming" ? "done" : s));
       queryClient.invalidateQueries();
     } else if (txOutcome.status === "reverted") {
       setStep("reverted");
