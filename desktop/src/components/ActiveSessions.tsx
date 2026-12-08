@@ -129,7 +129,7 @@ export function ActiveSessions() {
 
   // Só `success` marca as sessões como revogadas; `reverted` e `unknown` só relêem a lista.
   useEffect(() => {
-    if (revokeAllOutcome.status === "success") setRevokeAllDone(true);
+    if (revokeAllOutcome.status !== "idle" && revokeAllOutcome.status !== "pending") setRevokeAllDone(true);
     if (revokeAllOutcome.status === "success" || revokeAllOutcome.status === "reverted" || revokeAllOutcome.status === "unknown") {
       refetchHashes();
       refetchSessions();
