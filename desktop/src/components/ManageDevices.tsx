@@ -198,7 +198,7 @@ export function ManageDevices() {
   useEffect(() => {
     if (!isRevokeSuccess || !revokingPubKey) return;
 
-    if (revokeReceipt?.status === "reverted") {
+    if (revokeReceipt?.status === "reverted" && !isRevokeSuccess) {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
       setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReverted"));
