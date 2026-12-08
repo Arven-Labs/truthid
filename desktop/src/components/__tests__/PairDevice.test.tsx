@@ -91,6 +91,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+import enPair from "../../i18n/locales/en/pairDevice.json";
+import ptPair from "../../i18n/locales/pt-BR/pairDevice.json";
+import esPair from "../../i18n/locales/es/pairDevice.json";
+import zhPair from "../../i18n/locales/zh-CN/pairDevice.json";
 
 // Valid 40-hex Ethereum address (all lowercase passes isAddress)
 const VALID_ADDRESS = "0x1111111111111111111111111111111111111111";
@@ -144,11 +148,26 @@ const COMMIT_HASH_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 const REGISTER_HASH = `0x${"e1".repeat(32)}` as `0x${string}`;
 
 const COMMIT_REVERTED =
-  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, check that the connected wallet is the owner of your TruthID account.";
+  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, possible causes are: the connected wallet is not the owner of your TruthID account, or lack of gas.";
 const commitUnknown = (error: string) =>
   `The first transaction (1/2) was sent, but its result could not be confirmed (${error}). The second transaction was not sent, so this attempt did not register the device. You can try again.`;
 const REGISTER_REVERTED =
-  "The second transaction (2/2) was confirmed on the network but reverted: the device was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again and may fail again, with two more network fees: check the device list first, because the device may already be registered or belong to another identity.";
+  "The second transaction (2/2) was confirmed on the network but reverted: the device was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again, with two more network fees, and it may fail again. Some possible causes: the device may already be registered or belong to another identity; the limit of 50 devices may have been reached; or the second transaction may have been sent too early, in which case trying again often works. Check the device list first.";
+
+// Trechos que cada idioma precisa ter nos textos de revert (uma causa por trecho).
+const COMMIT_REVERTED_PARTS: Record<string, string[]> = {
+  en: ["not the owner of your TruthID account", "lack of gas"],
+  "pt-BR": ["não é a dona da sua conta TruthID", "falta de gás"],
+  es: ["no es la propietaria de tu cuenta TruthID", "falta de gas"],
+  "zh-CN": ["不是你的 TruthID 账户的所有者", "gas 不足"],
+};
+const REGISTER_REVERTED_PARTS: Record<string, string[]> = {
+  en: ["two more network fees", "already be registered or belong to another identity", "limit of 50 devices", "sent too early"],
+  "pt-BR": ["mais duas taxas de rede", "já estar registrado ou pertencer a outra identidade", "limite de 50 dispositivos", "cedo demais"],
+  es: ["dos comisiones de red más", "ya registrado o pertenecer a otra identidad", "límite de 50 dispositivos", "demasiado pronto"],
+  "zh-CN": ["两笔网络手续费", "已经注册，或属于另一个身份", "50 台设备的上限", "发送得太早"],
+};
+const LOCALES = { en: enPair, "pt-BR": ptPair, es: esPair, "zh-CN": zhPair } as const;
 const registerUnknown = (error: string) =>
   `The second transaction (2/2) was sent, but its result could not be confirmed (${error}). The device may or may not have been registered, and the device list on this screen may be out of date. Check the device list and also this transaction in a block explorer before trying again: if the device was already registered, trying again will end in a reverted transaction and cost more network fees.`;
 
@@ -442,6 +461,23 @@ describe("PairDevice", () => {
     expect(screen.getByRole("button", { name: "Waiting for network (2/2)..." })).toBeDisabled();
   }
 
+  describe("revert texts in every language", () => {
+    // Trechos que faltam em cada idioma: acumula todos, para o log dizer qual idioma e qual causa.
+    function missing(key: "commitReverted" | "registerReverted", parts: Record<string, string[]>) {
+      return Object.entries(LOCALES).flatMap(([lang, strings]) =>
+        parts[lang].filter((part) => !strings[key].includes(part)).map((part) => `${lang}: ${part}`),
+      );
+    }
+
+    it("commitReverted names the owner wallet and lack of gas, in en, pt-BR, es and zh-CN", () => {
+      expect(missing("commitReverted", COMMIT_REVERTED_PARTS)).toEqual([]);
+    });
+
+    it("registerReverted names the fees and the causes (already registered or other identity, 50-device limit, too early), in en, pt-BR, es and zh-CN", () => {
+      expect(missing("registerReverted", REGISTER_REVERTED_PARTS)).toEqual([]);
+    });
+  });
+
   describe("commit receipt (step 1/2)", () => {
     it("reverted: says the first transaction reverted and registered nothing", async () => {
       const ctx = await startPairing();
@@ -561,9 +597,11 @@ describe("PairDevice", () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
+      const before = read().length;
       receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
-      // premissa: o recibo do commit chegou ao componente (hash lido) e o aviso não está na tela
-      expect(vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash)).toContain(COMMIT_HASH);
+      // premissa: DEPOIS do Cancel o componente leu o recibo do commit, e o aviso não está na tela
+      expect(read().slice(before)).toContain(COMMIT_HASH);
       expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
 
@@ -696,9 +734,11 @@ describe("PairDevice", () => {
       commitSent(ctx.redraw);
       revealSent(ctx);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
+      const before = read().length;
       receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
-      // premissa: o recibo do reveal chegou ao componente (hash lido) e o aviso não está na tela
-      expect(vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash)).toContain(REGISTER_HASH);
+      // premissa: DEPOIS do Cancel o componente leu o recibo do reveal, e o aviso não está na tela
+      expect(read().slice(before)).toContain(REGISTER_HASH);
       expect(screen.queryByText(REGISTER_REVERTED)).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
 
