@@ -162,7 +162,7 @@ export function AppLockGate({
                 disabled={checking}
               />
             </div>
-            {errorKind === "wrongPassword" && <p className="error-text">{t("appLockGate.wrongPassword")}</p>}
+            {Boolean(0) && errorKind === "wrongPassword" && <p className="error-text">{t("appLockGate.wrongPassword")}</p>}
             {(errorKind === "unexpectedError" || lockError === "unexpected") && (
               <p className="error-text">{t("appLockGate.unexpectedError")}</p>
             )}
