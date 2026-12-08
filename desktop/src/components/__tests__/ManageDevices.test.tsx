@@ -460,18 +460,19 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
     expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
-  it("revogação: depois de um resultado desconhecido, um success do mesmo hash não abre o banner", async () => {
+  it("revogação: depois de um resultado desconhecido, o mesmo hash volta a pending e chega success: abre o banner e apaga o aviso", async () => {
     const view = await revokeDeviceA(RECEIPT_UNKNOWN);
-    expect(
-      screen.getByText(en.revokeReceiptFailed.replace("{{error}}", "timeout")),
-    ).toBeInTheDocument(); // premissa
+    const aviso = en.revokeReceiptFailed.replace("{{error}}", "timeout");
+    expect(screen.getByText(aviso)).toBeInTheDocument(); // premissa
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument(); // premissa
 
     receipts[REVOKE_HASH] = { status: "pending" };
     view.rerender(<ManageDevices />);
     receipts[REVOKE_HASH] = RECEIPT_OK;
     view.rerender(<ManageDevices />);
 
-    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeInTheDocument();
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument();
   });
 
   it("revogação: carteira recusa e depois chega um resultado success de hash antigo: não abre o banner", async () => {
