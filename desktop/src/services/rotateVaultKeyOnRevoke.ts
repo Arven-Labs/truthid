@@ -99,5 +99,5 @@ export async function buildRotationBatch(
 // valeu e a chave NÃO foi trocada: o texto genérico "falha ao rotacionar: <erro>"
 // não diz isso.
 export function rotationFailureKey(e: unknown): "rotationFailed" | "historyFull" {
-  return e instanceof VaultHistoryFullError ? "historyFull" : "rotationFailed";
+  return e instanceof Error || e instanceof VaultHistoryFullError ? "historyFull" : "rotationFailed";
 }
