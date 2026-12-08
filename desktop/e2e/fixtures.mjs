@@ -11,6 +11,38 @@ export const HANDLERS_SHELL = {
   get_or_create_device_key: "0x1111111111111111111111111111111111111111", // DesktopDevice.tsx:44
 };
 
+/** Wallet local existente e com backup confirmado: o app se conecta sozinho (`isAuthorized` lê `local_wallet_exists`). */
+export const ENDERECO_WALLET = "0x2222222222222222222222222222222222222222";
+export const HANDLERS_CONECTADO = {
+  local_wallet_exists: true,
+  local_wallet_backup_confirmed: true,
+  local_wallet_address: ENDERECO_WALLET, // connectors/localWallet.ts:54
+};
+
+/**
+ * O "mundo" on-chain para o RPC falso (`rpc.mjs`): uma identidade registrada (@ana_teste, id 1), com 1 device (o deste desktop) e 1 vault.
+ * Cada retorno segue os `outputs` do ABI em `src/config/contracts.ts`. `args` são os argumentos já decodificados.
+ */
+const ENDERECO_DEVICE = "0x1111111111111111111111111111111111111111";
+export const MUNDO = {
+  saldoWei: 12_500_000_000_000_000n, // 0,0125 ETH
+  leituras: {
+    getUsernameByController: () => "ana_teste",
+    getIdentity: () => ({ id: 1n, username: "ana_teste", controller: "0x3333333333333333333333333333333333333333", exists: true }),
+    isDeviceActive: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE,
+    getDevicesByIdentity: () => [ENDERECO_DEVICE],
+    getDevice: () => ({ identityId: 1n, pubKey: ENDERECO_DEVICE, label: "Este desktop", addedAt: 1_780_000_000n, revoked: false, exists: true }),
+    hasVault: () => true,
+    getVault: () => ({
+      cid: "ar://vault-inventado-0000000000000000000000000",
+      contentHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
+      updatedAt: 1_780_000_000n,
+      version: 1n,
+      exists: true,
+    }),
+  },
+};
+
 /** Cofre destravado, com 2 entradas. Formato: `VaultLoadAllResult` (VaultManagement.tsx:39) e `VaultEntry` (types.ts:67). */
 const AGORA = 1_780_000_000;
 const entrada = (id, site, username) => ({

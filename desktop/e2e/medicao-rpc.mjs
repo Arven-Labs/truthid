@@ -1,5 +1,5 @@
 // MEDIÇÃO, não teste (etapa 0 do RPC falso). Abre o desktop CONECTADO (wallet local, nome guardado) e visita as 4 abas, com o RPC da Base
-// respondendo só `eth_chainId`; todo o resto vira erro JSON-RPC. IMPRIME o que o app perguntou à Base: cada método, e para `eth_call` o
+// respondendo pelo `rpc.mjs` e o mundo de `fixtures.mjs`; o que não tem resposta vira erro JSON-RPC e aparece em "sem resposta". IMPRIME o que o app perguntou à Base: cada método, e para `eth_call` o
 // contrato e a função (pelo seletor, dos ABIs de `src/config/contracts.ts`), desempacotando o Multicall3. Só nomes e contagens.
 // Resultado: a tabela de respostas que a fatia seguinte precisa. Nunca falha por causa do que mediu (só por exceção da página).
 //
@@ -11,8 +11,9 @@ import path from "node:path";
 import { decodeFunctionData, multicall3Abi, toFunctionSelector } from "viem";
 
 import { carregarContratos } from "./contratos.mjs";
-import { HANDLERS_COFRE, HANDLERS_SHELL } from "./fixtures.mjs";
+import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, MUNDO } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
+import { criarRpc } from "./rpc.mjs";
 
 const saida = process.env.CAPTURAS_DIR ?? path.join(os.tmpdir(), "telas");
 fs.mkdirSync(saida, { recursive: true });
@@ -63,18 +64,11 @@ try {
     ...HANDLERS_BASE,
     ...HANDLERS_SHELL,
     ...HANDLERS_COFRE,
-    local_wallet_exists: true,
-    local_wallet_backup_confirmed: true,
-    local_wallet_address: "0x2222222222222222222222222222222222222222",
+    ...HANDLERS_CONECTADO,
   };
-  const sessao = await openApp(browser, app, {
-    handlers,
-    semente: { "truthid:username": "ana_teste" },
-    rpc: async (method) => {
-      if (method === "eth_chainId") return "0x2105"; // Base = 8453
-      throw new Error("sem resposta (medição)");
-    },
-  });
+  const abis = Object.entries(contratos).filter(([chave]) => chave.endsWith("_ABI")).map(([, abi]) => abi);
+  const { rpc, semResposta } = criarRpc({ abis, mundo: MUNDO });
+  const sessao = await openApp(browser, app, { handlers, semente: { "truthid:username": "ana_teste" }, rpc });
   const { page } = sessao;
   await page.getByText("Smart Account Dashboard").first().waitFor({ timeout: 15000 });
   await page.waitForTimeout(2000);
@@ -90,6 +84,7 @@ try {
   console.log(`conectado: ${await page.getByRole("button", { name: /Disconnect wallet/i }).count() > 0 ? "sim" : "NÃO (sem botão 'Disconnect wallet')"}`);
   console.log(`métodos JSON-RPC:\n${lista(metodos)}`);
   console.log(`eth_call (contrato e função, multicall desempacotado):\n${lista(calls)}`);
+  console.log(`SEM RESPOSTA no RPC falso: ${[...semResposta].join(" | ") || "(nenhuma)"}`);
   console.log(`invoke sem handler: ${[...sessao.semHandler].join(" ") || "(nenhum)"}`);
   console.log(`externos bloqueados: ${[...sessao.externos.keys()].join(" ") || "(nenhum)"}`);
   console.log(`exceções da página: ${sessao.excecoes.length}${sessao.excecoes.map((e) => `\n  - ${e}`).join("")}`);
