@@ -79,6 +79,8 @@ let writeCalls = 0;
 let rotationHash = ROTATION_HASH;
 // `authorizedDevices` de cada device (false = precisa de reautorização).
 let authorized: boolean[] = [true, true];
+// Erro de envio da reautorização (`useWriteContract().error`), null = sem erro.
+let reauthWriteError: Error | null = null;
 const refetchAuthorized = vi.fn();
 const sendReauthorize = vi.fn();
 const sendRevoke = vi.fn();
@@ -96,6 +98,7 @@ function setupMocks() {
   writeCalls = 0;
   rotationHash = ROTATION_HASH;
   authorized = [true, true];
+  reauthWriteError = null;
 
   vi.mocked(useAccount).mockReturnValue({
     address: "0x2222222222222222222222222222222222222222" as `0x${string}`,
@@ -135,7 +138,15 @@ function setupMocks() {
   vi.mocked(useWriteContract).mockImplementation((() => {
     const i = writeCalls++ % 3;
     const base = { isPending: false, isError: false, error: null, reset: vi.fn() };
-    if (i === 0) return { ...base, writeContract: sendReauthorize, data: REAUTH_HASH };
+    if (i === 0) {
+      return {
+        ...base,
+        isError: reauthWriteError !== null,
+        error: reauthWriteError,
+        writeContract: sendReauthorize,
+        data: REAUTH_HASH,
+      };
+    }
     if (i === 1) return { ...base, writeContract: sendRevoke, data: REVOKE_HASH };
     return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
@@ -368,6 +379,17 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
     // a lista pode estar velha (ex.: já reautorizado em outro lugar): "tentar de novo" reverteria sempre
     expect(invalidateQueries).toHaveBeenCalled();
     expect(refetchAuthorized).toHaveBeenCalled();
+  });
+
+  it("reautorização: erro de envio mostra só a 1ª linha, e mensagem vazia vira texto fixo", async () => {
+    authorized = [false, true];
+    reauthWriteError = new Error("User rejected\n\nDetails: ruido do viem");
+    const view = render(<ManageDevices />);
+    expect(screen.getByText("User rejected")).toBeInTheDocument();
+
+    reauthWriteError = new Error("");
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText("unknown error")).toBeInTheDocument();
   });
 
   it("reautorização: enquanto confirma, o botão mostra a espera e fica desabilitado", async () => {

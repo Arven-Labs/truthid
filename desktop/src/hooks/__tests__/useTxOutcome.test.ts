@@ -237,6 +237,44 @@ describe("useTxOutcome", () => {
     expect(result.current).toEqual({ status: "success" });
   });
 
+  it("success já visto não vira unknown quando o refetch falha e a releitura também", async () => {
+    wait({ isSuccess: true, data: { status: "success", transactionHash: HASH } });
+    const { result, rerender } = renderHook(() => useTxOutcome(HASH));
+    expect(result.current).toEqual({ status: "success" }); // premissa
+
+    wait({ isError: true, error: new Error("HTTP request failed.") });
+    getTransactionReceipt.mockRejectedValue(new Error("rpc down"));
+    rerender();
+    await waitFor(() => expect(getTransactionReceipt).toHaveBeenCalled()); // a releitura rodou e falhou
+    await Promise.resolve();
+    expect(result.current).toEqual({ status: "success" });
+  });
+
+  it("unknown pode virar success quando o recibo chega depois", async () => {
+    wait({ isError: true, error: new Error("timeout") });
+    getTransactionReceipt.mockRejectedValue(new Error("not found"));
+    const { result, rerender } = renderHook(() => useTxOutcome(HASH));
+    await waitFor(() => expect(result.current.status).toBe("unknown")); // premissa
+
+    wait({ isSuccess: true, data: { status: "success", transactionHash: HASH } });
+    rerender();
+    expect(result.current).toEqual({ status: "success" });
+  });
+
+  it("releitura com status inesperado vira unknown, não success", async () => {
+    wait({ isError: true, error: new Error("HTTP request failed.") });
+    getTransactionReceipt.mockResolvedValue({ status: "weird", transactionHash: HASH });
+    const { result } = renderHook(() => useTxOutcome(HASH));
+    await waitFor(() => expect(result.current.status).toBe("unknown"));
+  });
+
+  it("hash pedido em caixa mista casa com o recibo em minúsculas", () => {
+    const mixed = ("0x" + "00".repeat(31) + "AA") as `0x${string}`;
+    wait({ isSuccess: true, data: { status: "success", transactionHash: HASH } });
+    const { result } = renderHook(() => useTxOutcome(mixed));
+    expect(result.current).toEqual({ status: "success" });
+  });
+
   it("status de recibo inesperado não vira sucesso", () => {
     wait({
       isSuccess: true,
