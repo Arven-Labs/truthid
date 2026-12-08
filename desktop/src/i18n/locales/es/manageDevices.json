@@ -16,6 +16,9 @@
     "confirmButton": "Rotar y redistribuir",
     "postponeButton": "Posponer",
     "rotationFailed": "No se pudo rotar la clave del vault: {{error}}",
-    "historyFull": "El dispositivo fue revocado, pero la clave del vault NO se rotó: este vault alcanzó su límite de 1000 publicaciones on-chain y rotar la clave necesita una más. El dispositivo revocado todavía puede leer el contenido ya publicado, y los dispositivos restantes siguen con la clave anterior. Este intento no subió nada y no gastó comisión. Rotar de nuevo requiere un contrato nuevo, que todavía no existe."
-  }
+    "historyFull": "El dispositivo fue revocado, pero la clave del vault NO se rotó: este vault alcanzó su límite de 1000 publicaciones on-chain y rotar la clave necesita una más. El dispositivo revocado todavía puede leer el contenido ya publicado, y los dispositivos restantes siguen con la clave anterior. Este intento no subió nada y no gastó comisión. Rotar de nuevo requiere un contrato nuevo, que todavía no existe.",
+    "rotationReverted": "El dispositivo fue revocado, pero la transacción de rotación de la clave se confirmó en la red y fue revertida. La clave de este dispositivo ya cambió, mientras los otros dispositivos todavía usan la anterior, y el dispositivo revocado aún puede leer el contenido ya publicado. Intentarlo de nuevo sube el vault otra vez (con comisión); posponer deja los dispositivos desincronizados.",
+    "rotationNotSent": "La rotación de la clave no se envió ({{error}}). La clave de este dispositivo ya cambió, mientras los otros dispositivos todavía usan la anterior, y el dispositivo revocado aún puede leer el contenido ya publicado. Intentarlo de nuevo sube el vault otra vez (con comisión); posponer deja los dispositivos desincronizados."
+  },
+  "revokeReverted": "La transacción de revocación se confirmó en la red, pero fue revertida, así que este intento no revocó nada. Causas posibles: el dispositivo ya se revocó en otro lugar, o todavía necesita reautorizarse en esta cuenta (mira el aviso de reautorización, si aparece). Revisa la lista de arriba (actualizándose) antes de intentarlo de nuevo."
 }
