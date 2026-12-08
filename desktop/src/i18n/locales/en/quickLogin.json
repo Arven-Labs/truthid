@@ -11,6 +11,6 @@
   "registerSessionOnChain": "Register session on-chain",
   "sessionLabel": "Session",
   "registeredCheckActive": "registered. Check Active Sessions to revoke.",
-  "sessionReverted": "The session transaction was confirmed on the network but reverted, so this attempt did not register the session. Possible causes include the session already being registered, the device being revoked or belonging to another identity, this identity having reached its session limit, or an invalid signature. Your wallet still paid the network fee for this attempt. Registering again with the same login sends the same session; a new login has its own nonce. Check these causes before trying again.",
+  "sessionReverted": "The session transaction was confirmed on the network but reverted, so this attempt did not register the session. Possible causes include the session already being registered, the device not being registered, the device being revoked or belonging to another identity, this identity having reached its session limit, or an invalid signature. Your wallet still paid the network fee for this attempt. Registering again with the same login sends the same session and should revert the same way. A new login usually brings a new nonce. Check these causes before trying again.",
   "sessionUnknown": "The session was sent, but its result could not be confirmed ({{error}}). It may or may not have been registered, and the transaction may still be mined later. Check transaction {{hash}} in a block explorer before registering again."
 }

@@ -11,6 +11,6 @@
   "registerSessionOnChain": "Registrar sessão on-chain",
   "sessionLabel": "Sessão",
   "registeredCheckActive": "registrada. Confira Sessões ativas para revogar.",
-  "sessionReverted": "A transação da sessão foi confirmada na rede, mas foi revertida, então esta tentativa não registrou a sessão. Causas possíveis incluem a sessão já estar registrada, o dispositivo estar revogado ou pertencer a outra identidade, esta identidade ter atingido o limite de sessões, ou a assinatura ser inválida. Sua wallet pagou a taxa de rede desta tentativa. Registrar de novo com o mesmo login envia a mesma sessão; um novo login tem o seu próprio nonce. Confira essas causas antes de tentar de novo.",
+  "sessionReverted": "A transação da sessão foi confirmada na rede, mas foi revertida, então esta tentativa não registrou a sessão. Causas possíveis incluem a sessão já estar registrada, o dispositivo não estar registrado, o dispositivo estar revogado ou pertencer a outra identidade, esta identidade ter atingido o limite de sessões, ou a assinatura ser inválida. Sua wallet pagou a taxa de rede desta tentativa. Registrar de novo com o mesmo login envia a mesma sessão e deve reverter do mesmo modo. Um novo login normalmente traz um nonce novo. Confira essas causas antes de tentar de novo.",
   "sessionUnknown": "A sessão foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido registrada, e a transação ainda pode ser minerada depois. Confira a transação {{hash}} num explorador de blocos antes de registrar de novo."
 }
