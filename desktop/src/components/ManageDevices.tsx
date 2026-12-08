@@ -223,7 +223,7 @@ export function ManageDevices() {
 
   useEffect(() => {
     const { status, error } = revokeOutcome;
-    if (status === "idle" || status === "pending" || !revokingPubKey) return;
+    if (status === "pending" || !revokingPubKey) return;
 
     if (status === "reverted") {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
