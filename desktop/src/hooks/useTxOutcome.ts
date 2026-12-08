@@ -33,7 +33,6 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
     // com mais 180 s de espera. O resultado de um hash não muda: não há o que reler.
     query: {
       retry: false,
-      staleTime: Infinity,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       refetchOnMount: false,
