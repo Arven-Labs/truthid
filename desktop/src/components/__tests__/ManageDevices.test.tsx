@@ -678,6 +678,31 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
     expect(refetchDevices).not.toHaveBeenCalled();
   });
 
+  it("banner aberto pela lista: a espera acaba e passados 180 s o aviso 'a espera acabou' não aparece nem a releitura volta", async () => {
+    const view = await revokeAThenUnknown();
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+    expect(rotationConfirm()).toBeInTheDocument(); // premissa: o banner abriu
+    refetchDevices.mockClear();
+
+    await act(async () => { vi.advanceTimersByTime(WINDOW_MS + POLL_MS); });
+
+    expect(screen.queryByText(en.revokeWindowEnded)).not.toBeInTheDocument();
+    expect(rotationConfirm()).toBeInTheDocument();
+    expect(refetchDevices).not.toHaveBeenCalled();
+  });
+
+  it("aos 170 s a espera ainda vale: o aviso segue na tela e a lista revogada abre o banner", async () => {
+    const view = await revokeAThenUnknown();
+
+    await act(async () => { vi.advanceTimersByTime(170_000); });
+    expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa: ainda dentro da janela
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+
+    expect(rotationConfirm()).toBeInTheDocument();
+  });
+
   it("leitura parcial (a de outro device falhou): não oferece a rotação até a lista vir completa", async () => {
     const view = await revokeAThenUnknown();
 
