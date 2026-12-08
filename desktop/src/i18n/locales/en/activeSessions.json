@@ -14,7 +14,7 @@
     "revokeAll": "Revoke all ({{count}})"
   },
   "revokeOneReverted": "The revocation transaction was confirmed on the network but reverted, so this attempt revoked nothing. Possible causes include the session already being revoked, or the connected wallet not controlling this identity. Your wallet still paid the network fee for this attempt. The list is being updated; check it before trying again.",
-  "revokeAllReverted": "The transaction that revokes all sessions was confirmed on the network but reverted, so this attempt revoked nothing. Your wallet still paid the network fee for this attempt. The list is being updated; check it before trying again.",
-  "revokeUnknown": "The revocation was sent, but its result could not be confirmed ({{error}}). It may or may not have been applied, and it may still be confirmed later. The list is being updated; check it, and this transaction in a block explorer, before trying again.",
+  "revokeAllReverted": "The transaction that revokes all sessions was confirmed on the network but reverted, so this attempt revoked nothing. A possible cause is the connected wallet not controlling this identity. Your wallet still paid the network fee for this attempt. The list is being updated; check it before trying again.",
+  "revokeUnknown": "The revocation was sent, but its result could not be confirmed ({{error}}). It may or may not have been applied, and the transaction may still be mined later. The list is being updated; check it, and this transaction in a block explorer, before trying again.",
   "transactionLabel": "Transaction hash:"
 }

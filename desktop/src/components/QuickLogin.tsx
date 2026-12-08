@@ -44,7 +44,8 @@ export function QuickLogin() {
   const createOutcome = useTxOutcome(createTxHash);
   const isCreateConfirming = createOutcome.status === "pending";
 
-  // `success` vale de qualquer estado: um recibo que chega depois de `unknown` ainda conclui. Em
+  // `success` vale de qualquer estado, mas `unknown` só vira `success` se algo refizer a query do recibo
+  // (o hook, sozinho, não refaz: `retry: false`, `staleTime: Infinity`, sem refetch automático). Em
   // `reverted` e `unknown` o estado vai a `error` (o botão volta a "registrar") com o texto da causa.
   useEffect(() => {
     if (createOutcome.status === "success") {

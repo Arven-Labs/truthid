@@ -14,7 +14,7 @@
     "revokeAll": "Revogar todas ({{count}})"
   },
   "revokeOneReverted": "A transação de revogação foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. Causas possíveis incluem a sessão já estar revogada, ou a wallet conectada não controlar esta identidade. Sua wallet pagou a taxa de rede desta tentativa. A lista está sendo atualizada; confira-a antes de tentar de novo.",
-  "revokeAllReverted": "A transação que revoga todas as sessões foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. Sua wallet pagou a taxa de rede desta tentativa. A lista está sendo atualizada; confira-a antes de tentar de novo.",
-  "revokeUnknown": "A revogação foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada, e ainda pode ser confirmada depois. A lista está sendo atualizada; confira-a, e esta transação num explorador de blocos, antes de tentar de novo.",
+  "revokeAllReverted": "A transação que revoga todas as sessões foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. Uma causa possível é a wallet conectada não controlar esta identidade. Sua wallet pagou a taxa de rede desta tentativa. A lista está sendo atualizada; confira-a antes de tentar de novo.",
+  "revokeUnknown": "A revogação foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada, e a transação ainda pode ser minerada depois. A lista está sendo atualizada; confira-a, e esta transação num explorador de blocos, antes de tentar de novo.",
   "transactionLabel": "Hash da transação:"
 }
