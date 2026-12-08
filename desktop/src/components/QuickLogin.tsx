@@ -49,7 +49,7 @@ export function QuickLogin() {
   // `reverted` e `unknown` o estado vai a `error` (o botão volta a "registrar") com o texto da causa.
   useEffect(() => {
     if (createOutcome.status === "success") {
-      setSessionStatus("confirmed");
+      setSessionStatus("idle");
     } else if (createOutcome.status === "reverted") {
       setSessionStatus("error");
       setSessionError(t("quickLogin.sessionReverted"));
