@@ -16,5 +16,9 @@
   "confirmInWallet": "Confirmando na carteira...",
   "waitingForConfirmation": "Aguardando confirmação...",
   "confirming": "Confirmando...",
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "tryAgain": "Tentar de novo",
+  "reverted": "A transação de saque foi confirmada na rede, mas foi revertida, então nenhum valor foi enviado: seu saldo não mudou. Você pode tentar de novo.",
+  "receiptUnknown": "O saque foi enviado, mas não foi possível confirmar o resultado ({{error}}). Ele pode ou não ter sido concluído, e ainda pode ser confirmado depois. Não repita antes de conferir seu saldo e esta transação num explorador de blocos.",
+  "transactionLabel": "Hash da transação:"
 }

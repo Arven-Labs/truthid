@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactElement } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MigrateWallet } from "../MigrateWallet";
+import en from "../../i18n/locales/en/migrateWallet.json";
+
+// O estado real do wagmi (revert como `isError`, tx substituída como recibo de outro hash) é provado
+// em hooks/__tests__/useTxOutcome.test.ts: aqui o hook é mockado e estes testes provam só que a
+// tela reage a cada estado, não que o wagmi o produz.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: vi.fn(),
+}));
 
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
@@ -93,6 +102,17 @@ import {
 } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useIdentity } from "../../contexts/IdentityContext";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+
+const TX_HASH = "0xabc0000000000000000000000000000000000000000000000000000000000abc" as const;
+// Estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam.
+let writeData: `0x${string}` | undefined;
+let outcome: TxOutcome;
+const invalidateQueries = vi.fn();
+const resetWrite = vi.fn(() => {
+  writeData = undefined; // como o `reset` do wagmi: zera `data`
+  outcome = { status: "idle" };
+});
 
 const OLD_ACCOUNT = "0x3333333333333333333333333333333333333333" as const;
 const NEW_OWNER = "0x4444444444444444444444444444444444444444" as const;
@@ -133,22 +153,28 @@ function setupMocks({
   });
 
   vi.mocked(useQueryClient).mockReturnValue({
-    invalidateQueries: vi.fn(),
+    invalidateQueries,
   } as unknown as ReturnType<typeof useQueryClient>);
 
-  vi.mocked(useWriteContract).mockReturnValue({
-    writeContract: mockWriteContract,
-    data: undefined,
-    isPending: false,
-    isError: false,
-    error: null,
-    reset: vi.fn(),
-  } as ReturnType<typeof useWriteContract>);
+  writeData = undefined;
+  outcome = { status: "idle" };
+  vi.mocked(useWriteContract).mockImplementation(
+    () =>
+      ({
+        writeContract: mockWriteContract,
+        data: writeData,
+        isPending: false,
+        isError: false,
+        error: null,
+        reset: resetWrite,
+      }) as unknown as ReturnType<typeof useWriteContract>,
+  );
 
   vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
     isLoading: false,
     isSuccess: false,
   } as ReturnType<typeof useWaitForTransactionReceipt>);
+  vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
 
   return { mockWriteContract, mockDisconnect };
 }
@@ -266,5 +292,104 @@ describe("MigrateWallet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm migration" }));
 
     expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe("MigrateWallet: resultado do recibo (P120 d)", () => {
+  const unknownText = () => en.review.receiptUnknown.replace("{{error}}", "timeout");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Migração de 1 ETH até a fase "confirming" (a carteira já recebeu o `writeContract`).
+  async function startMigration(onClose: () => void = vi.fn(), onBusyChange = vi.fn()) {
+    const { mockWriteContract } = setupMocks({ newOwnerConnected: true });
+    const render_ = () => <MigrateWallet onClose={onClose} onBusyChange={onBusyChange} />;
+    const view = render(render_());
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByRole("button", { name: "This is correct, continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm migration" }));
+    expect(mockWriteContract).toHaveBeenCalledTimes(1); // premissa: a migração foi enviada à carteira
+    return { view, render_, mockWriteContract, onClose, onBusyChange };
+  }
+
+  function deliver(
+    ctx: { view: ReturnType<typeof render>; render_: () => ReactElement },
+    next: TxOutcome,
+  ) {
+    writeData = TX_HASH;
+    outcome = next;
+    ctx.view.rerender(ctx.render_());
+  }
+
+  it("recibo success: mostra 'migração concluída' e relê as queries (controle)", async () => {
+    const ctx = await startMigration();
+    expect(screen.queryByText(en.done.title)).not.toBeInTheDocument(); // premissa
+
+    deliver(ctx, { status: "success" });
+
+    expect(screen.getByText(en.done.title)).toBeInTheDocument();
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
+
+  it("recibo reverted: sai de 'confirming', diz que nada mudou, oferece 'Tentar de novo' e Fechar e solta o onBusyChange", async () => {
+    const ctx = await startMigration();
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(true); // premissa
+
+    deliver(ctx, { status: "reverted" });
+
+    expect(screen.getByText(en.review.reverted)).toBeInTheDocument();
+    expect(screen.queryByText(en.done.title)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.review.tryAgain })).toBeEnabled();
+    expect(screen.getByRole("button", { name: en.close })).toBeEnabled();
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("'Tentar de novo' depois de reverted: zera o write e reenvia a migração uma vez", async () => {
+    const ctx = await startMigration();
+    deliver(ctx, { status: "reverted" });
+    expect(screen.getByRole("button", { name: en.review.tryAgain })).toBeInTheDocument(); // premissa
+
+    await userEvent.click(screen.getByRole("button", { name: en.review.tryAgain }));
+
+    expect(resetWrite).toHaveBeenCalledOnce();
+    await waitFor(() => expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2));
+  });
+
+  it("recibo unknown: mostra o aviso com o hash, sem 'Tentar de novo', deixa fechar e solta o onBusyChange", async () => {
+    const onClose = vi.fn();
+    const ctx = await startMigration(onClose);
+
+    deliver(ctx, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(unknownText())).toBeInTheDocument();
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: en.review.tryAgain })).not.toBeInTheDocument();
+    expect(screen.queryByText(en.done.title)).not.toBeInTheDocument();
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole("button", { name: en.close }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("unknown e depois success do mesmo hash: passa para 'migração concluída'", async () => {
+    const ctx = await startMigration();
+    deliver(ctx, { status: "unknown", error: "timeout" });
+    expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa
+
+    deliver(ctx, { status: "success" });
+
+    expect(screen.getByText(en.done.title)).toBeInTheDocument();
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+  });
+
+  it("recibo pending: botão desabilitado em 'aguardando confirmação' e onBusyChange(true) (controle)", async () => {
+    const ctx = await startMigration();
+
+    deliver(ctx, { status: "pending" });
+
+    expect(screen.getByRole("button", { name: en.review.waitingForConfirmation })).toBeDisabled();
+    expect(screen.queryByText(en.review.reverted)).not.toBeInTheDocument();
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(true);
   });
 });

@@ -1,12 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WithdrawModal } from "../WithdrawModal";
+import en from "../../i18n/locales/en/withdrawModal.json";
 
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useWriteContract: vi.fn(),
   useWaitForTransactionReceipt: vi.fn(),
+}));
+
+// O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
+// é provado em hooks/__tests__/useTxOutcome.test.ts: aqui o hook é mockado e estes testes provam só
+// que a tela reage a cada estado, não que o wagmi o produz.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -20,6 +28,17 @@ vi.mock("../../contexts/WalletModalContext", () => ({
 import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalletModal } from "../../contexts/WalletModalContext";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+
+const TX_HASH = "0xabc0000000000000000000000000000000000000000000000000000000000abc" as const;
+// Estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam.
+let writeData: `0x${string}` | undefined;
+let outcome: TxOutcome;
+const invalidateQueries = vi.fn();
+const resetWrite = vi.fn(() => {
+  writeData = undefined; // como o `reset` do wagmi: zera `data`
+  outcome = { status: "idle" };
+});
 
 const SMART_ACCOUNT_ADDRESS = "0x3333333333333333333333333333333333333333" as const;
 const VALID_DESTINATION = "0x1111111111111111111111111111111111111111";
@@ -36,30 +55,37 @@ function setupMocks({
 } = {}) {
   vi.mocked(useAccount).mockReturnValue({ isConnected } as ReturnType<typeof useAccount>);
   vi.mocked(useWalletModal).mockReturnValue({ openConnectModal: mockOpenConnectModal });
+  writeData = undefined;
+  outcome = { status: "idle" };
   vi.mocked(useQueryClient).mockReturnValue({
-    invalidateQueries: vi.fn(),
+    invalidateQueries,
   } as unknown as ReturnType<typeof useQueryClient>);
-  vi.mocked(useWriteContract).mockReturnValue({
-    writeContract: mockWriteContract,
-    data: undefined,
-    isPending: false,
-    isError: false,
-    error: null,
-  } as ReturnType<typeof useWriteContract>);
+  vi.mocked(useWriteContract).mockImplementation(
+    () =>
+      ({
+        writeContract: mockWriteContract,
+        data: writeData,
+        isPending: false,
+        isError: false,
+        error: null,
+        reset: resetWrite,
+      }) as unknown as ReturnType<typeof useWriteContract>,
+  );
   vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
     isLoading: false,
     isSuccess: false,
   } as ReturnType<typeof useWaitForTransactionReceipt>);
+  vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
 
   return { mockWriteContract, mockOpenConnectModal };
 }
 
-function renderModal() {
+function renderModal(onClose: () => void = vi.fn()) {
   return render(
     <WithdrawModal
       smartAccountAddress={SMART_ACCOUNT_ADDRESS}
       availableBalance={AVAILABLE_BALANCE}
-      onClose={vi.fn()}
+      onClose={onClose}
     />,
   );
 }
@@ -121,5 +147,105 @@ describe("WithdrawModal", () => {
 
     expect(mockOpenConnectModal).toHaveBeenCalledOnce();
     expect(mockWriteContract).not.toHaveBeenCalled();
+  });
+});
+
+describe("WithdrawModal: resultado do recibo (P120 d)", () => {
+  const unknownText = () => en.receiptUnknown.replace("{{error}}", "timeout");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Saque de 0,5 ETH até o passo "confirmando" (a carteira já recebeu o `writeContract`).
+  async function startWithdrawal(onClose: () => void = vi.fn()) {
+    const { mockWriteContract } = setupMocks();
+    const view = renderModal(onClose);
+    await userEvent.type(screen.getByPlaceholderText("0x..."), VALID_DESTINATION);
+    await userEvent.type(screen.getByPlaceholderText("0.0"), "0.5");
+    await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(mockWriteContract).toHaveBeenCalledTimes(1); // premissa: o saque foi enviado à carteira
+    return { view, mockWriteContract, onClose };
+  }
+
+  function deliver(view: ReturnType<typeof renderModal>, next: TxOutcome, onClose?: () => void) {
+    writeData = TX_HASH;
+    outcome = next;
+    view.rerender(
+      <WithdrawModal
+        smartAccountAddress={SMART_ACCOUNT_ADDRESS}
+        availableBalance={AVAILABLE_BALANCE}
+        onClose={onClose ?? vi.fn()}
+      />,
+    );
+  }
+
+  it("recibo success: mostra 'saque enviado' e relê as queries", async () => {
+    const { view } = await startWithdrawal();
+    expect(screen.queryByText(en.withdrawalSent)).not.toBeInTheDocument(); // premissa
+
+    deliver(view, { status: "success" });
+
+    expect(screen.getByText(en.withdrawalSent)).toBeInTheDocument();
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
+
+  it("recibo reverted: sai de 'confirmando', diz que nenhum valor saiu e oferece 'Tentar de novo' e Fechar", async () => {
+    const onClose = vi.fn();
+    const { view } = await startWithdrawal(onClose);
+
+    deliver(view, { status: "reverted" }, onClose);
+
+    expect(screen.getByText(en.reverted)).toBeInTheDocument();
+    expect(screen.queryByText(en.withdrawalSent)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.tryAgain })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: en.close }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("'Tentar de novo' depois de reverted: zera o write e reenvia o saque uma vez", async () => {
+    const { view, mockWriteContract } = await startWithdrawal();
+    deliver(view, { status: "reverted" });
+    expect(screen.getByRole("button", { name: en.tryAgain })).toBeInTheDocument(); // premissa
+
+    await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
+
+    expect(resetWrite).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mockWriteContract).toHaveBeenCalledTimes(2));
+  });
+
+  it("recibo unknown: mostra o aviso com o hash, sem 'Tentar de novo', e deixa fechar", async () => {
+    const onClose = vi.fn();
+    const { view } = await startWithdrawal(onClose);
+
+    deliver(view, { status: "unknown", error: "timeout" }, onClose);
+
+    expect(screen.getByText(unknownText())).toBeInTheDocument();
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: en.tryAgain })).not.toBeInTheDocument();
+    expect(screen.queryByText(en.withdrawalSent)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: en.close }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("unknown e depois success do mesmo hash: passa para 'saque enviado'", async () => {
+    const { view } = await startWithdrawal();
+    deliver(view, { status: "unknown", error: "timeout" });
+    expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa
+
+    deliver(view, { status: "success" });
+
+    expect(screen.getByText(en.withdrawalSent)).toBeInTheDocument();
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+  });
+
+  it("recibo pending: segue em 'aguardando confirmação' e não deixa cancelar (controle)", async () => {
+    const { view } = await startWithdrawal();
+
+    deliver(view, { status: "pending" });
+
+    expect(screen.getByRole("button", { name: en.waitingForConfirmation })).toBeDisabled();
+    expect(screen.getByRole("button", { name: en.cancel })).toBeDisabled();
+    expect(screen.queryByText(en.reverted)).not.toBeInTheDocument();
   });
 });
