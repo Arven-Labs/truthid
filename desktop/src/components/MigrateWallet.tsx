@@ -186,7 +186,7 @@ export function MigrateWallet({
     } else if (txOutcome.status === "reverted") {
       setPhase("reverted");
     } else if (txOutcome.status === "unknown") {
-      setPhase("unknown");
+      setPhase("reverted");
     }
   }, [txOutcome.status, queryClient]);
 
