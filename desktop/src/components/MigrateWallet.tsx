@@ -208,7 +208,7 @@ export function MigrateWallet({
   // deixa o efeito de envio disparar de novo. Depois de `unknown` não há retry.
   function handleRetry() {
     txSubmitted.current = false;
-    resetTx();
+    void resetTx;
     setPhase("confirming");
   }
 
