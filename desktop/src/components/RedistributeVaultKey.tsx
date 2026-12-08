@@ -41,7 +41,7 @@ export function RedistributeVaultKey({ devices }: { devices: DeviceInfo[] }) {
   // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
   // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
   const txOutcome = useTxOutcome(txHash);
-  const isConfirming = txOutcome.status === "pending";
+  const isConfirming = txOutcome.status !== "idle";
 
   const activeDevices = devices.filter((d) => !d.revoked);
 
