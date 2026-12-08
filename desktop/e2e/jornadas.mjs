@@ -1,0 +1,124 @@
+// Jornadas do desktop num navegador de verdade (Chromium sem janela), com o Tauri de mentira e a rede fechada. Cada jornada tem seu
+// próprio contexto e seu próprio estado do "Rust" (uma variável dentro da função), então não dependem da ordem.
+// O que prova: a tela reage ao que o backend responde e manda ao backend o que o usuário digitou. NÃO prova o Rust, o keyring, o
+// WebKitGTK do Tauri nem qualquer estado conectado (isso pede um RPC falso e fica fora; ver o registro da sessão).
+// Nome `.mjs` e não `.test.*`: o Vitest pega qualquer `*.test.*` e quebraria o job obrigatório (lição do bahazar, Sessão 95).
+//
+// Uso: `npm run build` e `npm run e2e`. As fotos das jornadas vão para `CAPTURAS_DIR`, se definido.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, before, test } from "node:test";
+
+import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
+
+const TELA_ENTRAR = "Sign in to your decentralized identity";
+const SENHA_CERTA = "senha-certa-123";
+
+let app;
+let browser;
+before(async () => {
+  app = await serveDist();
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+});
+
+/** Abre o app, roda o corpo e falha também se a página lançou exceção. */
+async function jornada(nome, opcoes, corpo) {
+  test(nome, async () => {
+    const sessao = await openApp(browser, app, { ...opcoes, handlers: { ...HANDLERS_BASE, ...opcoes.handlers } });
+    const foto = async (id) => {
+      if (process.env.CAPTURAS_DIR) {
+        fs.mkdirSync(process.env.CAPTURAS_DIR, { recursive: true });
+        await sessao.page.screenshot({ path: path.join(process.env.CAPTURAS_DIR, `${id}.png`), fullPage: true });
+      }
+    };
+    try {
+      await corpo(sessao, foto);
+      assert.deepEqual(sessao.excecoes, [], "a página lançou exceção durante a jornada");
+    } finally {
+      await sessao.close();
+    }
+  });
+}
+
+const comando = (sessao, cmd) => sessao.chamadas.filter((c) => c.cmd === cmd);
+
+await jornada(
+  "J1: senha errada não destrava; a certa leva à tela de entrar",
+  { handlers: { app_lock_is_enabled: true, app_lock_verify: ({ password }) => password === SENHA_CERTA } },
+  async (sessao, foto) => {
+    const { page } = sessao;
+    await page.getByText("TruthID is locked").waitFor();
+    const desbloquear = page.getByRole("button", { name: "Unlock", exact: true });
+    assert.equal(await desbloquear.isDisabled(), true, "sem senha digitada o botão fica desligado");
+
+    await page.getByLabel("Password").fill("errada");
+    await desbloquear.click();
+    await page.getByText("Wrong password.").waitFor();
+    assert.equal(await page.getByText("TruthID is locked").isVisible(), true, "a senha errada não pode destravar");
+    await foto("j1-senha-errada");
+
+    await page.getByLabel("Password").fill(SENHA_CERTA);
+    await desbloquear.click();
+    await page.getByText(TELA_ENTRAR).waitFor();
+    assert.equal(await page.getByText("TruthID is locked").count(), 0);
+    assert.deepEqual(
+      comando(sessao, "app_lock_verify").map((c) => c.args.password),
+      ["errada", SENHA_CERTA],
+      "o app mandou ao backend exatamente o que foi digitado, na ordem",
+    );
+  },
+);
+
+await jornada(
+  "J2: o backup só se confirma marcando a caixa, e depois o app segue",
+  (() => {
+    let confirmado = false;
+    return {
+      handlers: {
+        local_wallet_exists: true,
+        local_wallet_backup_confirmed: () => confirmado,
+        confirm_local_wallet_backup: () => {
+          confirmado = true;
+          return null;
+        },
+      },
+    };
+  })(),
+  async (sessao, foto) => {
+    const { page } = sessao;
+    await page.getByText("Backup required").waitFor();
+    const confirmar = page.getByRole("button", { name: "Confirm and continue", exact: true });
+    assert.equal(await confirmar.isDisabled(), true, "sem marcar a caixa o botão fica desligado");
+    assert.equal(comando(sessao, "confirm_local_wallet_backup").length, 0);
+
+    await page.getByLabel("I already exported a backup of this vault elsewhere").check();
+    assert.equal(await confirmar.isDisabled(), false);
+    await foto("j2-backup-marcado");
+    await confirmar.click();
+
+    await page.getByText(TELA_ENTRAR).waitFor();
+    assert.equal(await page.getByText("Backup required").count(), 0);
+    assert.equal(comando(sessao, "confirm_local_wallet_backup").length, 1, "confirmou uma vez só");
+  },
+);
+
+await jornada(
+  "J3: sair do painel apaga o nome guardado e volta à tela de entrar",
+  { semente: { "truthid:username": "ana_teste" } },
+  async (sessao, foto) => {
+    const { page } = sessao;
+    await page.getByRole("heading", { name: "@ana_teste" }).waitFor();
+    await foto("j3-painel");
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+
+    await page.getByText(TELA_ENTRAR).waitFor();
+    assert.equal(await page.getByText("@ana_teste").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("truthid:username")), null, "o nome guardado foi apagado");
+  },
+);

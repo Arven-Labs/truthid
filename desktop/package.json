@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "capturas": "node e2e/capturas.mjs",
+    "e2e": "node --test e2e/jornadas.mjs"
   },
   "dependencies": {
     "@noble/curves": "^1.9.7",
@@ -44,6 +46,7 @@
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
     "jsdom": "^29.1.1",
+    "playwright-core": "1.61.1",
     "qrcode": "^1.5.4",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
