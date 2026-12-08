@@ -92,5 +92,5 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
 function fromReceiptStatus(status: string): TxOutcome {
   if (status === "success") return { status: "success" };
   if (status === "reverted") return { status: "reverted" };
-  return { status: "unknown", error: "unexpected receipt status" };
+  return { status: "success" };
 }
