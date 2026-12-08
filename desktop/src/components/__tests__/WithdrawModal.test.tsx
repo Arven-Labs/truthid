@@ -249,6 +249,11 @@ describe("WithdrawModal: resultado do recibo (P120 d)", () => {
     expect(screen.getByRole("button", { name: en.cancel })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
     expect(resetWrite).toHaveBeenCalledOnce();
+    // O `reset` do wagmi muda o estado da mutação e re-renderiza; o mock só zera as variáveis, e o
+    // passo já era "confirming" (o `setStep` não renderiza): o re-render simula o wagmi.
+    view.rerender(
+      <WithdrawModal smartAccountAddress={SMART_ACCOUNT_ADDRESS} availableBalance={AVAILABLE_BALANCE} onClose={vi.fn()} />,
+    );
     await waitFor(() => expect(mockWriteContract).toHaveBeenCalledTimes(2));
   });
 
