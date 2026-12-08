@@ -12,6 +12,7 @@ import {
 import { publishVaultViaDeviceKey } from "../services/vaultPublishViaDeviceKey";
 import type { PublishResult } from "../types";
 import { PublishStepError, describeUploadError, errorText } from "../utils/publishErrors";
+import type { VaultHistoryStatus } from "../utils/vaultHistoryBudget";
 import i18n from "../i18n";
 
 // Débito #43: máquina de estados de "publicar o vault" (vault_publish local +
@@ -30,6 +31,8 @@ export function useVaultPublish(
   buttonDisabled: boolean;
   handleEnviar: () => Promise<void>;
   deviceKeyDisabled: boolean;
+  historyStatus: VaultHistoryStatus;
+  historyRemaining: number;
   deviceKeyPublishState: "idle" | "publishing" | "error";
   deviceKeyError: string | null;
   handleEnviarViaDeviceKey: () => Promise<void>;
@@ -191,6 +194,8 @@ export function useVaultPublish(
     handleEnviar,
     deviceKeyDisabled: deviceKeyPublishState === "publishing"
       || publishState === "publishing" || isTxPending || isConfirming || justPublished,
+    historyStatus: "ok",
+    historyRemaining: -1,
     deviceKeyPublishState,
     deviceKeyError,
     handleEnviarViaDeviceKey,
