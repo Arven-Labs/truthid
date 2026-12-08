@@ -93,6 +93,12 @@ export function ManageDevices() {
   const isReauthorizeConfirming = reauthorizeOutcome.status === "pending";
   const [reauthorizeNote, setReauthorizeNote] = useState<string | null>(null);
 
+  // A nota pertence ao aviso: sem device para reautorizar ele some, e a nota não pode
+  // voltar junto com um aviso futuro.
+  useEffect(() => {
+    if (devicesNeedingReauth.length === 0) setReauthorizeNote(null);
+  }, [devicesNeedingReauth.length]);
+
   useEffect(() => {
     const { status, error } = reauthorizeOutcome;
     if (status === "success") {
@@ -336,7 +342,7 @@ export function ManageDevices() {
           </button>
           {isReauthorizeError && (
             <p className="error-text" style={{ marginBottom: 0 }}>
-              {reauthorizeError?.message?.split("\n")[0]}
+              {firstLine(reauthorizeError)}
             </p>
           )}
           {reauthorizeNote && (

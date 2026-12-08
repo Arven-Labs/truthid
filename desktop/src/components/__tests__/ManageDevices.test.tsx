@@ -79,6 +79,7 @@ let writeCalls = 0;
 let rotationHash = ROTATION_HASH;
 // `authorizedDevices` de cada device (false = precisa de reautorização).
 let authorized: boolean[] = [true, true];
+const refetchAuthorized = vi.fn();
 const sendReauthorize = vi.fn();
 const sendRevoke = vi.fn();
 const sendRotation = vi.fn();
@@ -125,7 +126,7 @@ function setupMocks() {
         refetch: vi.fn(),
       };
     }
-    return { data: authorized.map((result) => ({ result })), refetch: vi.fn() };
+    return { data: authorized.map((result) => ({ result })), refetch: refetchAuthorized };
   }) as unknown as typeof useReadContracts);
 
   // Ordem das chamadas no componente: reautorizar, revogar, rotacionar (a ordem é
@@ -366,6 +367,84 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
     expect(screen.getByRole("button", { name: reauthButton })).toBeInTheDocument();
     // a lista pode estar velha (ex.: já reautorizado em outro lugar): "tentar de novo" reverteria sempre
     expect(invalidateQueries).toHaveBeenCalled();
+    expect(refetchAuthorized).toHaveBeenCalled();
+  });
+
+  it("reautorização: enquanto confirma, o botão mostra a espera e fica desabilitado", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    await userEvent.click(
+      screen.getByRole("button", { name: en.reauthBanner.confirmButton_one.replace("{{count}}", "1") }),
+    );
+    receipts[REAUTH_HASH] = { status: "pending" };
+    view.rerender(<ManageDevices />);
+
+    expect(screen.getByRole("button", { name: en.reauthBanner.waitingNetwork })).toBeDisabled();
+    expect(refetchAuthorized).not.toHaveBeenCalled(); // pending não é resultado
+  });
+
+  it("revogação: enquanto confirma, nada abre nem erra e os botões de revogar ficam desabilitados; depois success abre o banner", async () => {
+    const view = render(<ManageDevices />);
+    await userEvent.click(revokeButton());
+    expect(sendRevoke).toHaveBeenCalledTimes(1); // premissa
+    receipts[REVOKE_HASH] = { status: "pending" };
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+    expect(invalidateQueries).not.toHaveBeenCalled();
+    for (const b of screen.getAllByRole("button", { name: deviceListEn.actions.revoke })) {
+      expect(b).toBeDisabled();
+    }
+
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeInTheDocument();
+  });
+
+  it("revogação: depois de um revert, um resultado success do mesmo hash não abre o banner (a tentativa já foi encerrada)", async () => {
+    const view = await revokeDeviceA(RECEIPT_REVERTED);
+    expect(screen.getByText(en.revokeReverted)).toBeInTheDocument(); // premissa
+
+    receipts[REVOKE_HASH] = { status: "pending" };
+    view.rerender(<ManageDevices />);
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+  });
+
+  it("revogação: carteira recusa e depois chega um resultado success de hash antigo: não abre o banner", async () => {
+    sendRevoke.mockImplementationOnce((_args: unknown, opts?: { onError?: (e: Error) => void }) =>
+      opts?.onError?.(new Error("User rejected")),
+    );
+    const view = render(<ManageDevices />);
+    await userEvent.click(revokeButton());
+    expect(
+      await screen.findByText(en.revokeNotSent.replace("{{error}}", "User rejected")),
+    ).toBeInTheDocument(); // premissa
+
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+  });
+
+  it("reautorização: a nota some com o aviso e não volta com um aviso futuro", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    const reauthButton = en.reauthBanner.confirmButton_one.replace("{{count}}", "1");
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    receipts[REAUTH_HASH] = RECEIPT_REVERTED;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText(en.reauthBanner.reverted)).toBeInTheDocument(); // premissa
+
+    authorized = [true, true]; // a lista relida mostra tudo autorizado: o aviso some
+    view.rerender(<ManageDevices />);
+    authorized = [false, true]; // outro device precisa de reautorização depois
+    view.rerender(<ManageDevices />);
+
+    expect(screen.getByRole("button", { name: reauthButton })).toBeInTheDocument(); // premissa: o aviso voltou
+    expect(screen.queryByText(en.reauthBanner.reverted)).not.toBeInTheDocument();
   });
 
   it("reautorização: resultado desconhecido mostra o texto e relê a lista", async () => {
