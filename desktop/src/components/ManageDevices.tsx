@@ -265,7 +265,7 @@ export function ManageDevices() {
     // eles ficariam sem a chave nova. Espera a próxima releitura completa.
     const listComplete =
       !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.every((r) => !!r.result);
-    if (!listComplete) return;
+    if (!listComplete && !unconfirmedRevoke) return;
     const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
     if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
   }, [unconfirmedRevoke, deviceResults]);
