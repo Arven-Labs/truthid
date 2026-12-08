@@ -7,7 +7,7 @@ import {
   VAULT_REGISTRY_ABI,
 } from "../config/contracts";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
-import { ensureVaultHistoryHasRoom } from "./vaultHistoryCheck";
+import { ensureVaultHistoryHasRoom, VaultHistoryFullError } from "./vaultHistoryCheck";
 import { base64ToBytes } from "../utils/base64";
 import type { PublishResult } from "../types";
 
@@ -53,8 +53,8 @@ export interface RemainingDevice {
 // P119: qual texto a tela mostra quando a rotação falha. No teto, a revogação já
 // valeu e a chave NÃO foi trocada: o texto genérico "falha ao rotacionar: <erro>"
 // não diz isso.
-export function rotationFailureKey(_e: unknown): "rotationFailed" | "historyFull" {
-  return "rotationFailed";
+export function rotationFailureKey(e: unknown): "rotationFailed" | "historyFull" {
+  return e instanceof VaultHistoryFullError ? "historyFull" : "rotationFailed";
 }
 
 export async function buildRotationBatch(

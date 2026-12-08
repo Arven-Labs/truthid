@@ -15,6 +15,7 @@
     "confirmingWallet": "Confirmando na carteira...",
     "confirmButton": "Rotacionar e redistribuir",
     "postponeButton": "Adiar",
-    "rotationFailed": "Falha ao rotacionar a chave do vault: {{error}}"
+    "rotationFailed": "Falha ao rotacionar a chave do vault: {{error}}",
+    "historyFull": "O dispositivo foi revogado, mas a chave do vault NÃO foi rotacionada: este vault atingiu o limite de 1000 publicações on-chain e rotacionar a chave precisa de mais uma. O dispositivo revogado ainda consegue ler o conteúdo já publicado, e os dispositivos restantes continuam na chave antiga. Esta tentativa não enviou nada e não gastou taxa. Rotacionar de novo exige um contrato novo, que ainda não existe."
   }
 }
