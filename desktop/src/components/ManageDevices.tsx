@@ -265,7 +265,7 @@ export function ManageDevices() {
   }
 
   useEffect(() => {
-    if (isRotationSuccess && rotationReceipt?.status === "reverted") {
+    if (rotationReceipt?.status === "reverted" && !isRotationSuccess) {
       // Mantém o banner (`pendingRemaining`) para tentar de novo.
       setRotationPhase("idle");
       setRotationError(t("manageDevices.rotationBanner.rotationReverted"));
