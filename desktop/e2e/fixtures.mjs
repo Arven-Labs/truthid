@@ -17,6 +17,9 @@ export const HANDLERS_CONECTADO = {
   local_wallet_exists: true,
   local_wallet_backup_confirmed: true,
   local_wallet_address: ENDERECO_WALLET, // connectors/localWallet.ts:54
+  // Neste mundo o desktop já registrou a chave do device (o RPC diz `isDeviceActive`). Sem isto o card "First steps" do painel
+  // dizia "registre este desktop" ao lado da aba Devices dizendo "Registered as device".
+  device_key_address: "0x1111111111111111111111111111111111111111",
 };
 
 /**
