@@ -85,7 +85,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
     settled.current = { hash, outcome: current };
     return current;
   }
-  return settled.current?.hash === hash ? settled.current.outcome : current;
+  return current;
 }
 
 // Só "success" vale como sucesso: qualquer outro valor é "não sei", nunca fail-open.
