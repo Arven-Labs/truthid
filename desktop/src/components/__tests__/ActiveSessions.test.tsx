@@ -1,0 +1,400 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ActiveSessions } from "../ActiveSessions";
+import en from "../../i18n/locales/en/activeSessions.json";
+
+vi.mock("wagmi", () => ({
+  useAccount: vi.fn(),
+  useReadContract: vi.fn(),
+  useReadContracts: vi.fn(),
+  useWriteContract: vi.fn(),
+  useWaitForTransactionReceipt: vi.fn(),
+}));
+
+// O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
+// é provado em hooks/__tests__/useTxOutcome.test.ts: aqui o hook é mockado e estes testes provam só
+// que a tela reage a cada estado, não que o wagmi o produz.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: vi.fn(),
+}));
+
+vi.mock("../../contexts/WalletModalContext", () => ({
+  useWalletModal: vi.fn(),
+}));
+
+vi.mock("../../contexts/IdentityContext", () => ({
+  useIdentity: vi.fn(),
+}));
+
+vi.mock("../../config/contracts", () => ({
+  DEVICE_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000001",
+  DEVICE_REGISTRY_ABI: [],
+  SESSION_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000002",
+  SESSION_REGISTRY_ABI: [],
+}));
+
+import {
+  useAccount,
+  useReadContract,
+  useReadContracts,
+  useWriteContract,
+  useWaitForTransactionReceipt,
+} from "wagmi";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+import { useWalletModal } from "../../contexts/WalletModalContext";
+import { useIdentity } from "../../contexts/IdentityContext";
+
+const HASH_A = `0x${"a1".repeat(32)}` as const;
+const HASH_B = `0x${"b2".repeat(32)}` as const;
+const TX_ONE = `0x${"01".repeat(32)}` as const;
+const TX_ALL = `0x${"02".repeat(32)}` as const;
+const DEVICE_A = "0x00000000000000000000000000000000000000a1";
+const DEVICE_B = "0x00000000000000000000000000000000000000b2";
+
+// O resultado de cada hash é lido a cada render; o teste o troca e re-renderiza.
+let receipts: Record<string, TxOutcome> = {};
+// `data` de cada `useWriteContract` (o do "revogar uma" e o do "revogar todas"); undefined = sem envio.
+let revokeOneTx: string | undefined;
+let revokeAllTx: string | undefined;
+// O componente chama `useWriteContract` duas vezes por render, sempre na mesma ordem.
+let writeCalls = 0;
+const sendRevokeOne = vi.fn();
+const sendRevokeAll = vi.fn();
+const refetchHashes = vi.fn();
+const refetchSessions = vi.fn();
+
+function outcomeOf(hash: string | undefined): TxOutcome {
+  if (!hash) return { status: "idle" };
+  return receipts[hash] ?? { status: "pending" };
+}
+
+function setupMocks() {
+  receipts = {};
+  revokeOneTx = undefined;
+  revokeAllTx = undefined;
+  writeCalls = 0;
+
+  vi.mocked(useAccount).mockReturnValue({ isConnected: true } as ReturnType<typeof useAccount>);
+  vi.mocked(useWalletModal).mockReturnValue({ openConnectModal: vi.fn() });
+  vi.mocked(useIdentity).mockReturnValue({
+    username: "testuser",
+    identityId: 1n,
+    smartAccountAddress: "0x3333333333333333333333333333333333333333",
+  });
+
+  vi.mocked(useReadContract).mockReturnValue({
+    data: [HASH_A, HASH_B],
+    refetch: refetchHashes,
+  } as unknown as ReturnType<typeof useReadContract>);
+
+  // Referências estáveis: o componente zera `revokeAllDone` quando `sessionResults` muda de referência.
+  const sessionResults = [DEVICE_A, DEVICE_B].map((devicePubKey) => ({
+    result: { identityId: 1n, devicePubKey, createdAt: 1_700_000_000n, revoked: false, exists: true },
+  }));
+  const deviceResults = [{ result: { label: "Laptop" } }, { result: { label: "Phone" } }];
+  vi.mocked(useReadContracts).mockImplementation(((args: {
+    contracts: { functionName: string }[];
+  }) =>
+    args.contracts[0]?.functionName === "getSession"
+      ? { data: sessionResults, refetch: refetchSessions }
+      : { data: deviceResults }) as unknown as typeof useReadContracts);
+
+  vi.mocked(useWriteContract).mockImplementation((() => {
+    const isRevokeOne = writeCalls++ % 2 === 0;
+    return isRevokeOne
+      ? { writeContract: sendRevokeOne, data: revokeOneTx, isPending: false }
+      : { writeContract: sendRevokeAll, data: revokeAllTx, isPending: false };
+  }) as unknown as typeof useWriteContract);
+
+  vi.mocked(useTxOutcome).mockImplementation((hash) => outcomeOf(hash));
+  // O que o wagmi 3.6.9 entrega a quem ainda lê o recibo direto: revert e erro chegam como `isError`.
+  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((args: { hash?: string }) => {
+    const { status } = outcomeOf(args.hash);
+    return {
+      isLoading: status === "pending",
+      isSuccess: status === "success",
+      isError: status === "reverted" || status === "unknown",
+    };
+  }) as unknown as typeof useWaitForTransactionReceipt);
+}
+
+function renderSessions() {
+  return render(<ActiveSessions />);
+}
+
+function deliverOne(view: ReturnType<typeof renderSessions>, outcome: TxOutcome) {
+  revokeOneTx = TX_ONE;
+  receipts[TX_ONE] = outcome;
+  view.rerender(<ActiveSessions />);
+}
+
+function deliverAll(view: ReturnType<typeof renderSessions>, outcome: TxOutcome) {
+  revokeAllTx = TX_ALL;
+  receipts[TX_ALL] = outcome;
+  view.rerender(<ActiveSessions />);
+}
+
+const revokeButtons = () => screen.getAllByRole("button", { name: en.actions.revoke });
+const REVOKE_ALL = en.actions.revokeAll.replace("{{count}}", "2");
+const revokeAllButton = () => screen.getByRole("button", { name: REVOKE_ALL });
+const oneUnknownText = () => en.revokeUnknown.replace("{{error}}", "timeout");
+
+// Revoga a 2ª sessão (não a 1ª, que é a que a fixture põe primeiro): a carteira já recebeu o envio.
+async function revokeSecondSession() {
+  setupMocks();
+  const view = renderSessions();
+  await userEvent.click(revokeButtons()[1]);
+  expect(sendRevokeOne).toHaveBeenCalledTimes(1); // premissa: a revogação foi enviada à carteira
+  return view;
+}
+
+describe("ActiveSessions: revogar uma sessão (P120)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("envia revokeSession com o hash da sessão clicada", async () => {
+    await revokeSecondSession();
+
+    expect(sendRevokeOne).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "revokeSession", args: [HASH_B] }),
+    );
+  });
+
+  it("recibo pending: o botão da sessão mostra 'aguardando a rede' e fica desabilitado (controle)", async () => {
+    const view = await revokeSecondSession();
+
+    deliverOne(view, { status: "pending" });
+
+    expect(screen.getByRole("button", { name: en.actions.waitingForNetwork })).toBeDisabled();
+  });
+
+  it("recibo success: relê os hashes e as sessões, uma vez cada", async () => {
+    const view = await revokeSecondSession();
+    expect(refetchSessions).not.toHaveBeenCalled(); // premissa
+
+    deliverOne(view, { status: "success" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibo reverted: diz que esta tentativa não revogou nada", async () => {
+    const view = await revokeSecondSession();
+    expect(screen.queryByText(en.revokeOneReverted)).not.toBeInTheDocument(); // premissa
+
+    deliverOne(view, { status: "reverted" });
+
+    expect(screen.getByText(en.revokeOneReverted)).toBeInTheDocument();
+  });
+
+  it("recibo reverted: relê os hashes e as sessões, uma vez cada", async () => {
+    const view = await revokeSecondSession();
+
+    deliverOne(view, { status: "reverted" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibo reverted: outro render com o mesmo recibo não relê de novo", async () => {
+    const view = await revokeSecondSession();
+    deliverOne(view, { status: "reverted" });
+    expect(refetchSessions).toHaveBeenCalledTimes(1); // premissa: a 1ª leitura aconteceu
+
+    view.rerender(<ActiveSessions />);
+    view.rerender(<ActiveSessions />);
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("reverted na 2ª sessão, nova tentativa na 1ª: envia a revogação da 1ª e o aviso some quando o hash zera", async () => {
+    const view = await revokeSecondSession();
+    deliverOne(view, { status: "reverted" });
+    expect(screen.getByText(en.revokeOneReverted)).toBeInTheDocument(); // premissa
+    expect(revokeButtons()[0]).toBeEnabled();
+    expect(revokeButtons()[1]).toBeEnabled();
+
+    await userEvent.click(revokeButtons()[0]);
+    revokeOneTx = undefined; // como o `mutate` do wagmi: zera `data` ao enviar de novo
+    view.rerender(<ActiveSessions />);
+
+    expect(sendRevokeOne).toHaveBeenCalledTimes(2);
+    expect(sendRevokeOne).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "revokeSession", args: [HASH_A] }),
+    );
+    expect(screen.queryByText(en.revokeOneReverted)).not.toBeInTheDocument();
+  });
+
+  it("recibo unknown: mostra o aviso com o erro", async () => {
+    const view = await revokeSecondSession();
+
+    deliverOne(view, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(oneUnknownText())).toBeInTheDocument();
+  });
+
+  it("recibo unknown: mostra o hash da transação", async () => {
+    const view = await revokeSecondSession();
+
+    deliverOne(view, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(TX_ONE)).toBeInTheDocument();
+  });
+
+  it("recibo unknown: relê os hashes e as sessões e deixa os botões Revoke habilitados", async () => {
+    const view = await revokeSecondSession();
+
+    deliverOne(view, { status: "unknown", error: "timeout" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+    expect(revokeButtons()[0]).toBeEnabled();
+    expect(revokeButtons()[1]).toBeEnabled();
+  });
+
+  it("unknown e depois success do mesmo hash: o aviso some e as sessões são relidas de novo", async () => {
+    const view = await revokeSecondSession();
+    deliverOne(view, { status: "unknown", error: "timeout" });
+    expect(screen.getByText(oneUnknownText())).toBeInTheDocument(); // premissa
+
+    deliverOne(view, { status: "success" });
+
+    expect(screen.queryByText(oneUnknownText())).not.toBeInTheDocument();
+    expect(refetchSessions).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ActiveSessions: revogar todas as sessões (P120)", () => {
+  const allUnknownText = () => en.revokeUnknown.replace("{{error}}", "timeout");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function revokeAll() {
+    setupMocks();
+    const view = renderSessions();
+    await userEvent.click(revokeAllButton());
+    expect(sendRevokeAll).toHaveBeenCalledTimes(1); // premissa: a revogação foi enviada à carteira
+    return view;
+  }
+
+  it("envia revokeAllSessions sem argumentos", async () => {
+    await revokeAll();
+
+    expect(sendRevokeAll).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "revokeAllSessions", args: [] }),
+    );
+  });
+
+  it("recibo pending: o botão mostra 'aguardando a rede' e fica desabilitado (controle)", async () => {
+    const view = await revokeAll();
+
+    deliverAll(view, { status: "pending" });
+
+    expect(screen.getByRole("button", { name: en.actions.waitingForNetwork })).toBeDisabled();
+  });
+
+  it("recibo success: relê os hashes e as sessões, uma vez cada (reforço da W4: caracterização)", async () => {
+    const view = await revokeAll();
+    expect(refetchHashes).not.toHaveBeenCalled(); // premissa
+    expect(refetchSessions).not.toHaveBeenCalled(); // premissa
+
+    deliverAll(view, { status: "success" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibo success: as duas sessões passam a Revoked (caracterização)", async () => {
+    const view = await revokeAll();
+    expect(screen.queryAllByText(en.status.revoked)).toHaveLength(0); // premissa
+
+    deliverAll(view, { status: "success" });
+
+    expect(screen.getAllByText(en.status.revoked)).toHaveLength(2);
+  });
+
+  it("recibo reverted: diz que esta tentativa não revogou nada", async () => {
+    const view = await revokeAll();
+    expect(screen.queryByText(en.revokeAllReverted)).not.toBeInTheDocument(); // premissa
+
+    deliverAll(view, { status: "reverted" });
+
+    expect(screen.getByText(en.revokeAllReverted)).toBeInTheDocument();
+  });
+
+  it("recibo reverted: relê os hashes e as sessões, uma vez cada", async () => {
+    const view = await revokeAll();
+
+    deliverAll(view, { status: "reverted" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["reverted", { status: "reverted" } as TxOutcome, () => en.revokeAllReverted],
+    ["unknown", { status: "unknown", error: "timeout" } as TxOutcome, () => allUnknownText()],
+  ])("recibo %s: nenhuma sessão é marcada Revoked e 'Revoke all' segue habilitado", async (_nome, outcome, aviso) => {
+    const view = await revokeAll();
+
+    deliverAll(view, outcome);
+
+    expect(screen.getByText(aviso())).toBeInTheDocument(); // premissa: o recibo chegou à tela
+    expect(screen.queryAllByText(en.status.revoked)).toHaveLength(0);
+    expect(revokeAllButton()).toBeEnabled();
+  });
+
+  it("reverted, nova tentativa: envia revokeAllSessions de novo e o aviso some quando o hash zera", async () => {
+    const view = await revokeAll();
+    deliverAll(view, { status: "reverted" });
+    expect(screen.getByText(en.revokeAllReverted)).toBeInTheDocument(); // premissa
+
+    await userEvent.click(revokeAllButton());
+    revokeAllTx = undefined; // como o `mutate` do wagmi: zera `data` ao enviar de novo
+    view.rerender(<ActiveSessions />);
+
+    expect(sendRevokeAll).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(en.revokeAllReverted)).not.toBeInTheDocument();
+  });
+
+  it("recibo unknown: mostra o aviso com o erro", async () => {
+    const view = await revokeAll();
+
+    deliverAll(view, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(allUnknownText())).toBeInTheDocument();
+  });
+
+  it("recibo unknown: mostra o hash da transação", async () => {
+    const view = await revokeAll();
+
+    deliverAll(view, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(TX_ALL)).toBeInTheDocument();
+  });
+
+  it("recibo unknown: relê os hashes e as sessões, uma vez cada", async () => {
+    const view = await revokeAll();
+
+    deliverAll(view, { status: "unknown", error: "timeout" });
+
+    expect(refetchHashes).toHaveBeenCalledTimes(1);
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("unknown e depois success do mesmo hash: o aviso some e as sessões passam a Revoked", async () => {
+    const view = await revokeAll();
+    deliverAll(view, { status: "unknown", error: "timeout" });
+    expect(screen.getByText(allUnknownText())).toBeInTheDocument(); // premissa
+
+    deliverAll(view, { status: "success" });
+
+    expect(screen.queryByText(allUnknownText())).not.toBeInTheDocument();
+    expect(screen.getAllByText(en.status.revoked)).toHaveLength(2);
+  });
+});

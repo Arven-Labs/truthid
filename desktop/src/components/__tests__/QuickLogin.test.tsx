@@ -1,0 +1,201 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { keccak256, toHex } from "viem";
+import { QuickLogin } from "../QuickLogin";
+import en from "../../i18n/locales/en/quickLogin.json";
+
+vi.mock("wagmi", () => ({
+  useWriteContract: vi.fn(),
+  useWaitForTransactionReceipt: vi.fn(),
+}));
+
+// O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
+// é provado em hooks/__tests__/useTxOutcome.test.ts: aqui o hook é mockado e estes testes provam só
+// que a tela reage a cada estado, não que o wagmi o produz.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+}));
+
+vi.mock("../../config/contracts", () => ({
+  SESSION_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000002",
+  SESSION_REGISTRY_ABI: [],
+  SESSION_DOMAIN_SEPARATION_ENABLED: true,
+}));
+
+vi.mock("../../utils/buildSessionDomainHash", () => ({
+  buildSessionDomainHash: vi.fn(() => "0xdomain"),
+}));
+
+import { invoke } from "@tauri-apps/api/core";
+import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+
+const TX_HASH = `0x${"ab".repeat(32)}` as const;
+const NONCE = "nonce-xyz";
+const SESSION_HASH = keccak256(toHex(NONCE));
+const DEVICE_ADDRESS = "0x00000000000000000000000000000000000000d3";
+const IDENTITY_ID = "7";
+
+// Estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam.
+let writeData: `0x${string}` | undefined;
+let outcome: TxOutcome;
+const writeContract = vi.fn();
+const resetWrite = vi.fn();
+const fetchMock = vi.fn();
+
+function jsonResponse(body: unknown) {
+  return { ok: true, status: 200, json: async () => body };
+}
+
+function setupMocks() {
+  writeData = undefined;
+  outcome = { status: "idle" };
+
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockImplementation(async (url: string) =>
+    url.endsWith("/auth/challenge")
+      ? jsonResponse({
+          challenge: { type: "login", nonce: NONCE, issuedAt: 1, origin: "http://localhost:3000" },
+        })
+      : jsonResponse({ token: "tok123456789", identityId: IDENTITY_ID }),
+  );
+  vi.mocked(invoke).mockImplementation((async (cmd: string) => {
+    if (cmd === "get_or_create_device_key") return DEVICE_ADDRESS;
+    if (cmd === "sign_challenge") return "sig";
+    if (cmd === "sign_session_hash") return ["0xr", "0xs", 27];
+    throw new Error(`invoke inesperado: ${cmd}`);
+  }) as unknown as typeof invoke);
+  vi.mocked(useWriteContract).mockImplementation(
+    () =>
+      ({
+        writeContract,
+        data: writeData,
+        isPending: false,
+        error: null,
+        reset: resetWrite,
+      }) as unknown as ReturnType<typeof useWriteContract>,
+  );
+  vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
+  // O que o wagmi 3.6.9 entrega a quem ainda lê o recibo direto: revert e erro chegam como `isError`.
+  vi.mocked(useWaitForTransactionReceipt).mockImplementation((() => ({
+    isLoading: writeData !== undefined && outcome.status === "pending",
+    isSuccess: writeData !== undefined && outcome.status === "success",
+    isError: writeData !== undefined && (outcome.status === "reverted" || outcome.status === "unknown"),
+  })) as unknown as typeof useWaitForTransactionReceipt);
+}
+
+function deliver(view: ReturnType<typeof render>, next: TxOutcome) {
+  writeData = TX_HASH;
+  outcome = next;
+  view.rerender(<QuickLogin />);
+}
+
+const registerButton = () => screen.getByRole("button", { name: en.registerSessionOnChain });
+const unknownText = () => en.sessionUnknown.replace("{{error}}", "timeout").replace("{{hash}}", TX_HASH);
+
+// Autentica no servidor e registra a sessão: a carteira já recebeu o `writeContract`.
+async function registerSession() {
+  setupMocks();
+  const view = render(<QuickLogin />);
+  await userEvent.click(screen.getByRole("button", { name: en.authenticate }));
+  await userEvent.click(await screen.findByRole("button", { name: en.registerSessionOnChain }));
+  await waitFor(() => expect(writeContract).toHaveBeenCalledTimes(1)); // premissa: o envio chegou à carteira
+  return view;
+}
+
+describe("QuickLogin: registro da sessão on-chain (P120)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("envia createSession com o hash do nonce, a identidade e o device do login", async () => {
+    await registerSession();
+
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        functionName: "createSession",
+        args: [SESSION_HASH, 7n, DEVICE_ADDRESS, "0xr", "0xs", 27],
+      }),
+    );
+  });
+
+  it("recibo pending: o botão segue desabilitado (controle)", async () => {
+    const view = await registerSession();
+
+    deliver(view, { status: "pending" });
+
+    expect(screen.getByRole("button", { name: en.confirmInWallet })).toBeDisabled();
+  });
+
+  it("recibo success: o botão vira 'sessão registrada' e fica desabilitado (caracterização)", async () => {
+    const view = await registerSession();
+    expect(screen.queryByRole("button", { name: en.sessionRegistered })).not.toBeInTheDocument(); // premissa
+
+    deliver(view, { status: "success" });
+
+    expect(screen.getByRole("button", { name: en.sessionRegistered })).toBeDisabled();
+  });
+
+  it("recibo reverted: diz que esta tentativa não registrou a sessão", async () => {
+    const view = await registerSession();
+    expect(screen.queryByText(en.sessionReverted)).not.toBeInTheDocument(); // premissa
+
+    deliver(view, { status: "reverted" });
+
+    expect(screen.getByText(en.sessionReverted)).toBeInTheDocument();
+  });
+
+  it("recibo unknown: mostra o aviso com o erro e o hash da transação", async () => {
+    const view = await registerSession();
+
+    deliver(view, { status: "unknown", error: "timeout" });
+
+    expect(screen.getByText(unknownText())).toBeInTheDocument();
+  });
+
+  it.each([
+    ["reverted", { status: "reverted" } as TxOutcome, () => en.sessionReverted],
+    ["unknown", { status: "unknown", error: "timeout" } as TxOutcome, () => unknownText()],
+  ])("recibo %s: o botão volta a 'registrar sessão' e fica habilitado", async (_nome, next, aviso) => {
+    const view = await registerSession();
+    expect(screen.getByRole("button", { name: en.confirmInWallet })).toBeDisabled(); // premissa: preso até o recibo
+
+    deliver(view, next);
+
+    expect(screen.getByText(aviso())).toBeInTheDocument(); // premissa: o recibo chegou à tela
+    expect(registerButton()).toBeEnabled();
+  });
+
+  it("reverted, nova tentativa: envia o mesmo createSession de novo e o aviso some", async () => {
+    const view = await registerSession();
+    const firstSend = writeContract.mock.calls[0][0];
+    deliver(view, { status: "reverted" });
+    expect(screen.getByText(en.sessionReverted)).toBeInTheDocument(); // premissa
+
+    await userEvent.click(registerButton());
+    await waitFor(() => expect(writeContract).toHaveBeenCalledTimes(2));
+
+    expect(writeContract.mock.calls[1][0]).toEqual(firstSend);
+    expect(screen.queryByText(en.sessionReverted)).not.toBeInTheDocument();
+  });
+
+  it("unknown e depois success do mesmo hash: o aviso some e o botão vira 'sessão registrada'", async () => {
+    const view = await registerSession();
+    deliver(view, { status: "unknown", error: "timeout" });
+    expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa
+
+    deliver(view, { status: "success" });
+
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.sessionRegistered })).toBeDisabled();
+  });
+});
