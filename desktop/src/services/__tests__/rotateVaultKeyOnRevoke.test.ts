@@ -14,7 +14,7 @@ const DEVICES = [
 ];
 
 // Ordem em que o fluxo mexe no estado local e gasta dinheiro (P119): só a
-// 3ª chamada grava a DEK nova em disco e só a 4ª sobe o manifesto (pago).
+// 4ª chamada grava a DEK nova em disco e só a 5ª sobe o manifesto (pago).
 function comandos(): string[] {
   return vi.mocked(invoke).mock.calls.map((c) => c[0] as string);
 }

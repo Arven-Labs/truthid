@@ -50,6 +50,13 @@ export interface RemainingDevice {
  * devices restantes com o `updateVault` da republicação numa única
  * transação evita um toque de Ledger por device.
  */
+// P119: qual texto a tela mostra quando a rotação falha. No teto, a revogação já
+// valeu e a chave NÃO foi trocada: o texto genérico "falha ao rotacionar: <erro>"
+// não diz isso.
+export function rotationFailureKey(_e: unknown): "rotationFailed" | "historyFull" {
+  return "rotationFailed";
+}
+
 export async function buildRotationBatch(
   remainingActiveDevices: RemainingDevice[],
   smartAccountAddress: Address
