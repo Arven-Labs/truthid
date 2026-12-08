@@ -113,7 +113,6 @@ export function ManageDevices() {
           : t("manageDevices.reauthBanner.receiptUnknown", { error }),
       );
       queryClient.invalidateQueries();
-      refetchAuthorized();
     }
   }, [reauthorizeOutcome.status]);
 
