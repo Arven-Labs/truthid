@@ -31,8 +31,8 @@
     "rejectedOnWallet": "Rejeitado na carteira.",
     "errorPrefix": "Erro: {{message}}",
     "tryAgain": "Tentar de novo",
-    "reverted": "A transação de migração foi confirmada na rede, mas foi revertida, então nada mudou: sua identidade, seu saldo e a wallet que a controla estão como antes. Você pode tentar de novo.",
-    "receiptUnknown": "A migração foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada, e ainda pode ser confirmada depois. Antes de fazer qualquer outra coisa, confira esta transação num explorador de blocos e confira qual wallet controla sua identidade. Não repita a migração até lá.",
+    "reverted": "A transação de migração foi confirmada na rede, mas foi revertida: sua identidade, o saldo da sua conta TruthID e a wallet que a controla estão como antes. Sua wallet pagou a taxa de rede desta tentativa. Você pode tentar de novo.",
+    "receiptUnknown": "A migração foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada, e ainda pode ser confirmada depois, mas esta tela não se atualiza sozinha. Antes de fazer qualquer outra coisa, confira esta transação num explorador de blocos e confira qual wallet controla sua identidade. Não repita a migração até lá.",
     "transactionLabel": "Hash da transação:"
   },
   "done": {

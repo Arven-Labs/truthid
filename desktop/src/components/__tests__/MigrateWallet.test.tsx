@@ -340,8 +340,9 @@ describe("MigrateWallet: resultado do recibo (P120 d)", () => {
     expect(ctx.onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("'Tentar de novo' depois de reverted: zera o write e reenvia a migração uma vez", async () => {
+  it("'Tentar de novo' depois de reverted: zera o write e reenvia a MESMA migração, uma vez só", async () => {
     const ctx = await startMigration();
+    const firstSend = ctx.mockWriteContract.mock.calls[0][0];
     deliver(ctx, { status: "reverted" });
     expect(screen.getByRole("button", { name: en.review.tryAgain })).toBeInTheDocument(); // premissa
 
@@ -349,6 +350,30 @@ describe("MigrateWallet: resultado do recibo (P120 d)", () => {
 
     expect(resetWrite).toHaveBeenCalledOnce();
     await waitFor(() => expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // deixa um 3º envio, se houvesse, aparecer
+    expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2);
+    expect(ctx.mockWriteContract.mock.calls[1][0]).toEqual(firstSend);
+  });
+
+  it("reverted, 'Tentar de novo' e reverted de novo: volta a mostrar o aviso de revert", async () => {
+    const ctx = await startMigration();
+    deliver(ctx, { status: "reverted" });
+    await userEvent.click(screen.getByRole("button", { name: en.review.tryAgain }));
+    expect(screen.queryByText(en.review.reverted)).not.toBeInTheDocument(); // premissa: saiu da tela de revert
+
+    deliver(ctx, { status: "reverted" });
+
+    expect(screen.getByText(en.review.reverted)).toBeInTheDocument();
+  });
+
+  it("reverted, 'Tentar de novo' e success: passa para 'migração concluída'", async () => {
+    const ctx = await startMigration();
+    deliver(ctx, { status: "reverted" });
+    await userEvent.click(screen.getByRole("button", { name: en.review.tryAgain }));
+
+    deliver(ctx, { status: "success" });
+
+    expect(screen.getByText(en.done.title)).toBeInTheDocument();
   });
 
   it("recibo unknown: mostra o aviso com o hash, sem 'Tentar de novo', deixa fechar e solta o onBusyChange", async () => {

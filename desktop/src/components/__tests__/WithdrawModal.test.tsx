@@ -32,10 +32,12 @@ import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 const TX_HASH = "0xabc0000000000000000000000000000000000000000000000000000000000abc" as const;
 // Estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam.
 let writeData: `0x${string}` | undefined;
+let writeError: Error | null;
 let outcome: TxOutcome;
 const invalidateQueries = vi.fn();
 const resetWrite = vi.fn(() => {
-  writeData = undefined; // como o `reset` do wagmi: zera `data`
+  writeData = undefined; // como o `reset` do wagmi: zera `data` e o erro de envio
+  writeError = null;
   outcome = { status: "idle" };
 });
 
@@ -55,6 +57,7 @@ function setupMocks({
   vi.mocked(useAccount).mockReturnValue({ isConnected } as ReturnType<typeof useAccount>);
   vi.mocked(useWalletModal).mockReturnValue({ openConnectModal: mockOpenConnectModal });
   writeData = undefined;
+  writeError = null;
   outcome = { status: "idle" };
   vi.mocked(useQueryClient).mockReturnValue({
     invalidateQueries,
@@ -65,8 +68,8 @@ function setupMocks({
         writeContract: mockWriteContract,
         data: writeData,
         isPending: false,
-        isError: false,
-        error: null,
+        isError: writeError !== null,
+        error: writeError,
         reset: resetWrite,
       }) as unknown as ReturnType<typeof useWriteContract>,
   );
@@ -198,13 +201,53 @@ describe("WithdrawModal: resultado do recibo (P120 d)", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("'Tentar de novo' depois de reverted: zera o write e reenvia o saque uma vez", async () => {
+  it("'Tentar de novo' depois de reverted: zera o write e reenvia o MESMO saque, uma vez só", async () => {
     const { view, mockWriteContract } = await startWithdrawal();
+    const firstSend = mockWriteContract.mock.calls[0][0];
     deliver(view, { status: "reverted" });
     expect(screen.getByRole("button", { name: en.tryAgain })).toBeInTheDocument(); // premissa
 
     await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
 
+    expect(resetWrite).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mockWriteContract).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // deixa um 3º envio, se houvesse, aparecer
+    expect(mockWriteContract).toHaveBeenCalledTimes(2);
+    expect(mockWriteContract.mock.calls[1][0]).toEqual(firstSend);
+  });
+
+  it("reverted, 'Tentar de novo' e reverted de novo: volta a mostrar o aviso de revert", async () => {
+    const { view } = await startWithdrawal();
+    deliver(view, { status: "reverted" });
+    await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
+    expect(screen.queryByText(en.reverted)).not.toBeInTheDocument(); // premissa: saiu da tela de revert
+
+    deliver(view, { status: "reverted" });
+
+    expect(screen.getByText(en.reverted)).toBeInTheDocument();
+  });
+
+  it("reverted, 'Tentar de novo' e success: passa para 'saque enviado'", async () => {
+    const { view } = await startWithdrawal();
+    deliver(view, { status: "reverted" });
+    await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
+
+    deliver(view, { status: "success" });
+
+    expect(screen.getByText(en.withdrawalSent)).toBeInTheDocument();
+  });
+
+  it("carteira recusa o envio: aparece 'Tentar de novo' e o Cancelar fica habilitado (não prende)", async () => {
+    const { view, mockWriteContract } = await startWithdrawal();
+    expect(screen.getByRole("button", { name: en.cancel })).toBeDisabled(); // premissa: sem erro, preso até a carteira responder
+
+    writeError = new Error("User rejected the request");
+    view.rerender(
+      <WithdrawModal smartAccountAddress={SMART_ACCOUNT_ADDRESS} availableBalance={AVAILABLE_BALANCE} onClose={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("button", { name: en.cancel })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
     expect(resetWrite).toHaveBeenCalledOnce();
     await waitFor(() => expect(mockWriteContract).toHaveBeenCalledTimes(2));
   });

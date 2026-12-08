@@ -217,7 +217,12 @@ export function WithdrawModal({
               : t("withdrawModal.confirming")}
           </button>
         )}
-        <button type="button" onClick={onClose} disabled={step === "confirming"}>
+        {/* Carteira recusou ou o envio falhou (sem hash): sem isto os dois botões ficavam desabilitados,
+            e o "Tentar de novo" da tela `reverted` levava a este beco. */}
+        {step === "confirming" && isError && (
+          <button type="button" onClick={handleRetry}>{t("withdrawModal.tryAgain")}</button>
+        )}
+        <button type="button" onClick={onClose} disabled={step === "confirming" && !isError}>
           {t("withdrawModal.cancel")}
         </button>
       </div>

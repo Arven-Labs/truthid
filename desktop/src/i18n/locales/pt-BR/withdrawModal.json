@@ -18,7 +18,7 @@
   "confirming": "Confirmando...",
   "cancel": "Cancelar",
   "tryAgain": "Tentar de novo",
-  "reverted": "A transação de saque foi confirmada na rede, mas foi revertida, então nenhum valor foi enviado: seu saldo não mudou. Você pode tentar de novo.",
-  "receiptUnknown": "O saque foi enviado, mas não foi possível confirmar o resultado ({{error}}). Ele pode ou não ter sido concluído, e ainda pode ser confirmado depois. Não repita antes de conferir seu saldo e esta transação num explorador de blocos.",
+  "reverted": "A transação de saque foi confirmada na rede, mas foi revertida, então nenhum valor saiu da sua conta TruthID: o saldo dela não mudou. Sua wallet pagou a taxa de rede desta tentativa. Você pode tentar de novo.",
+  "receiptUnknown": "O saque foi enviado, mas não foi possível confirmar o resultado ({{error}}). Ele pode ou não ter sido concluído, e ainda pode ser confirmado depois, mas esta tela não se atualiza sozinha. Não repita antes de conferir seu saldo e esta transação num explorador de blocos.",
   "transactionLabel": "Hash da transação:"
 }

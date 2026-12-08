@@ -18,7 +18,7 @@
   "confirming": "Confirmando...",
   "cancel": "Cancelar",
   "tryAgain": "Intentar de nuevo",
-  "reverted": "La transacción de retiro se confirmó en la red, pero fue revertida, así que no se envió ningún fondo: tu saldo no cambió. Puedes intentarlo de nuevo.",
-  "receiptUnknown": "El retiro se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que se haya completado o no, y aún puede confirmarse más tarde. No lo repitas antes de revisar tu saldo y esta transacción en un explorador de bloques.",
+  "reverted": "La transacción de retiro se confirmó en la red, pero fue revertida, así que ningún fondo salió de tu cuenta TruthID: su saldo no cambió. Tu wallet pagó la comisión de red de este intento. Puedes intentarlo de nuevo.",
+  "receiptUnknown": "El retiro se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que se haya completado o no, y aún puede confirmarse más tarde, pero esta pantalla no se actualizará sola. No lo repitas antes de revisar tu saldo y esta transacción en un explorador de bloques.",
   "transactionLabel": "Hash de la transacción:"
 }

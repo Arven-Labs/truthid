@@ -18,7 +18,7 @@
   "confirming": "Confirming...",
   "cancel": "Cancel",
   "tryAgain": "Try again",
-  "reverted": "The withdrawal transaction was confirmed on the network but reverted, so no funds were sent: your balance did not change. You can try again.",
-  "receiptUnknown": "The withdrawal was sent, but its result could not be confirmed ({{error}}). It may or may not have gone through, and it may still be confirmed later. Do not repeat it before checking your balance and this transaction in a block explorer.",
+  "reverted": "The withdrawal transaction was confirmed on the network but reverted, so no funds left your TruthID account: its balance did not change. Your wallet still paid the network fee for this attempt. You can try again.",
+  "receiptUnknown": "The withdrawal was sent, but its result could not be confirmed ({{error}}). It may or may not have gone through, and it may still be confirmed later, but this screen will not update by itself. Do not repeat it before checking your balance and this transaction in a block explorer.",
   "transactionLabel": "Transaction hash:"
 }
