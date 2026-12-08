@@ -77,7 +77,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
       wait.data.transactionHash.toLowerCase() !== hash.toLowerCase()
         ? { status: "unknown", error: "replaced" }
         : fromReceiptStatus(wait.data.status);
-  } else if (wait.isError && lookup?.hash === hash) {
+  } else if (wait.isError && lookup) {
     current = lookup.outcome;
   }
 
