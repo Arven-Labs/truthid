@@ -5,6 +5,7 @@ import type { Address } from "viem";
 import { useIncomingVaultEditRequest } from "../hooks/useIncomingVaultEditRequest";
 import { useRequestExpiry } from "../hooks/useRequestExpiry";
 import { publishVaultViaDeviceKey } from "../services/vaultPublishViaDeviceKey";
+import { ensureVaultHistoryHasRoom } from "../services/vaultHistoryCheck";
 import { respondToRequest } from "../services/respondToRequest";
 import type { VaultEntry } from "../types";
 
@@ -58,6 +59,12 @@ export function VaultEditApprovalModal({
       // Sync em lote (P29): persiste cada proposta localmente primeiro, e só
       // publica UMA vez no fim — reaproveita exatamente o mesmo caminho de
       // publish de sempre, só que cobrindo N entradas em vez de 1.
+      //
+      // P92: com o histórico on-chain cheio a publicação é recusada, e o upsert
+      // abaixo grava entrada NOVA (id vazio) a cada clique em Aprovar. Recusa
+      // antes de gravar qualquer coisa. A checagem também roda dentro de
+      // `publishVaultViaDeviceKey` (protege o upload): as duas são de propósito.
+      await ensureVaultHistoryHasRoom(smartAccountAddress);
       for (const proposal of request.entries) {
         const entry: VaultEntry = {
           id: proposal.targetEntryId ?? "",

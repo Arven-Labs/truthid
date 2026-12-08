@@ -76,6 +76,10 @@
   "header": {
     "title": "Vault"
   },
+  "historyNotice": {
+    "warn": "Cerca del límite de publicaciones. Publicaciones restantes: {{remaining}} de 1000. Cada publicación usa una (Enviar, aprobar ediciones de la extensión del navegador, la rotación de clave al revocar un dispositivo y las publicaciones desde otros dispositivos) y la cuenta nunca se reinicia. Pasado el límite hace falta un contrato de registro nuevo, y todavía no existe.",
+    "full": "Límite de publicaciones alcanzado (1000 de 1000). Enviar está deshabilitado. El contrato del registro no se puede cambiar; hace falta un contrato nuevo, y todavía no existe."
+  },
   "status": {
     "checkingOnChain": "Verificando estado on-chain...",
     "versionPrefix": "Versión ",

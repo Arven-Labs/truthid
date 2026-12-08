@@ -10,5 +10,6 @@
   "nothingToPublish": "Aún no hay nada que publicar — añade al menos una entrada al vault primero.",
   "network": "No se pudo conectar con la red de Arweave. Revisa tu conexión a internet e inténtalo de nuevo. ({{raw}})",
   "reverted": "La transacción se minó pero revirtió en la cadena, así que el vault on-chain no se actualizó.",
+  "historyFull": "Este vault alcanzó el límite de 1000 publicaciones on-chain y el contrato del registro no se puede cambiar. No se subió nada y no se gastó ninguna tarifa. Para publicar de nuevo hace falta un contrato nuevo, que todavía no existe.",
   "notConfirmedYet": "La transacción se envió pero no se confirmó a tiempo. Aún puede confirmarse en un minuto — revisa antes de enviar de nuevo."
 }

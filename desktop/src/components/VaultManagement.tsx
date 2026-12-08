@@ -21,6 +21,7 @@ import type {
   CardNetwork,
 } from "../types";
 import { useVaultPublish } from "../hooks/useVaultPublish";
+import { VaultHistoryNotice } from "./VaultHistoryNotice";
 import { TotpCode } from "./TotpCode";
 import { TotpQrScanner } from "./TotpQrScanner";
 import { describeSystemError } from "../utils/systemErrors";
@@ -983,6 +984,8 @@ export function VaultManagement() {
     deviceKeyPublishState,
     deviceKeyError,
     deviceKeyDisabled,
+    historyStatus,
+    historyRemaining,
     handleEnviarViaDeviceKey,
   } = useVaultPublish(pendingCount, () => setPendingCount(0));
 
@@ -1203,6 +1206,9 @@ export function VaultManagement() {
       <div style={{ marginBottom: "1rem" }}>
         <h2 style={{ margin: 0 }}>{t("vaultManagement.header.title")}</h2>
       </div>
+
+      {/* P92: teto de 1000 publicações do VaultRegistry */}
+      <VaultHistoryNotice status={historyStatus} remaining={historyRemaining} />
 
       {/* Status on-chain + botão Enviar */}
       <div className="card" style={{ marginBottom: "1rem" }}>

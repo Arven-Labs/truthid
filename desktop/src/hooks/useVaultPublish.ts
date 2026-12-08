@@ -12,6 +12,12 @@ import {
 import { publishVaultViaDeviceKey } from "../services/vaultPublishViaDeviceKey";
 import type { PublishResult } from "../types";
 import { PublishStepError, describeUploadError, errorText } from "../utils/publishErrors";
+import { ensureVaultHistoryHasRoom } from "../services/vaultHistoryCheck";
+import {
+  vaultHistoryRemaining,
+  vaultHistoryStatus,
+  type VaultHistoryStatus,
+} from "../utils/vaultHistoryBudget";
 import i18n from "../i18n";
 
 // Débito #43: máquina de estados de "publicar o vault" (vault_publish local +
@@ -30,6 +36,8 @@ export function useVaultPublish(
   buttonDisabled: boolean;
   handleEnviar: () => Promise<void>;
   deviceKeyDisabled: boolean;
+  historyStatus: VaultHistoryStatus;
+  historyRemaining: number;
   deviceKeyPublishState: "idle" | "publishing" | "error";
   deviceKeyError: string | null;
   handleEnviarViaDeviceKey: () => Promise<void>;
@@ -130,6 +138,19 @@ export function useVaultPublish(
     setShowPropagationNote(false);
     setPublishState("publishing");
     try {
+      // P92: leitura fresca antes do upload; o `vaultRef` em cache pode estar velho.
+      if (smartAccountAddress) {
+        try {
+          await ensureVaultHistoryHasRoom(smartAccountAddress);
+        } catch (e) {
+          // O cache estava velho: atualiza, para o aviso e a trava aparecerem
+          // em vez de o usuário levar o mesmo erro a cada clique.
+          refetchVaultRef();
+          setPublishError(errorText(e));
+          setPublishState("error");
+          return;
+        }
+      }
       const result = await invoke<PublishResult>("vault_publish");
       setPendingUpdate({ cid: result.cid, contentHash: result.content_hash as `0x${string}` });
       setPublishState("idle");
@@ -153,6 +174,10 @@ export function useVaultPublish(
       markAsPublished();
       setDeviceKeyPublishState("idle");
     } catch (e) {
+      // Mesmo motivo do `handleEnviar`: se a recusa veio de um cache velho, a
+      // releitura faz o aviso e a trava aparecerem. Barata e inofensiva nos
+      // outros erros (upload, assinatura).
+      refetchVaultRef();
       setDeviceKeyError(String(e));
       setDeviceKeyPublishState("error");
     }
@@ -166,6 +191,9 @@ export function useVaultPublish(
     setJustPublished(true);
     setTimeout(() => setJustPublished(false), 3000);
   }
+
+  const version = (vaultRef as { version?: bigint } | undefined)?.version;
+  const historyStatus = vaultHistoryStatus(version);
 
   function buttonLabel(): string {
     if (publishState === "publishing") return "Publicando alterações...";
@@ -187,10 +215,13 @@ export function useVaultPublish(
         : null,
     buttonLabel: buttonLabel(),
     buttonDisabled: publishState === "publishing" || isTxPending || isConfirming || justPublished
-      || deviceKeyPublishState === "publishing",
+      || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
     deviceKeyDisabled: deviceKeyPublishState === "publishing"
-      || publishState === "publishing" || isTxPending || isConfirming || justPublished,
+      || publishState === "publishing" || isTxPending || isConfirming || justPublished
+      || historyStatus === "full",
+    historyStatus,
+    historyRemaining: vaultHistoryRemaining(version),
     deviceKeyPublishState,
     deviceKeyError,
     handleEnviarViaDeviceKey,
