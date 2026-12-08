@@ -11,16 +11,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
+import { carregarContratos } from "./contratos.mjs";
+import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, MUNDO } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
+import { criarRpc } from "./rpc.mjs";
 
 const TELA_ENTRAR = "Sign in to your decentralized identity";
 const SENHA_CERTA = "senha-certa-123";
 
 let app;
 let browser;
+let abis;
 before(async () => {
   app = await serveDist();
   browser = await launchBrowser();
+  const contratos = await carregarContratos();
+  abis = Object.entries(contratos).filter(([chave]) => chave.endsWith("_ABI")).map(([, abi]) => abi);
 });
 after(async () => {
   await browser?.close();
@@ -30,7 +36,8 @@ after(async () => {
 /** Abre o app, roda o corpo e falha também se a página lançou exceção. */
 async function jornada(nome, opcoes, corpo) {
   test(nome, async () => {
-    const sessao = await openApp(browser, app, { ...opcoes, handlers: { ...HANDLERS_BASE, ...opcoes.handlers } });
+    const falso = opcoes.comRpc ? criarRpc({ abis, mundo: MUNDO }) : null;
+    const sessao = await openApp(browser, app, { ...opcoes, handlers: { ...HANDLERS_BASE, ...opcoes.handlers }, rpc: falso?.rpc });
     const foto = async (id) => {
       if (process.env.CAPTURAS_DIR) {
         fs.mkdirSync(process.env.CAPTURAS_DIR, { recursive: true });
@@ -40,6 +47,7 @@ async function jornada(nome, opcoes, corpo) {
     try {
       await corpo(sessao, foto);
       assert.deepEqual(sessao.excecoes, [], "a página lançou exceção durante a jornada");
+      if (falso) assert.deepEqual([...falso.semResposta], [], "o RPC falso não tinha resposta para algo que a tela pediu");
     } finally {
       await sessao.close();
     }
@@ -120,5 +128,24 @@ await jornada(
     await page.getByText(TELA_ENTRAR).waitFor();
     assert.equal(await page.getByText("@ana_teste").count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("truthid:username")), null, "o nome guardado foi apagado");
+  },
+);
+
+await jornada(
+  "J4: com a wallet local o nome e o saldo vêm da cadeia, e desconectar mantém o nome guardado",
+  { handlers: { ...HANDLERS_SHELL, ...HANDLERS_COFRE, ...HANDLERS_CONECTADO }, semente: {}, comRpc: true },
+  async (sessao, foto) => {
+    const { page } = sessao;
+    // Sem nome guardado: o título só pode vir do `getUsernameByController` lido na Base (RPC falso) e ser guardado depois.
+    await page.getByRole("heading", { name: "@ana_teste" }).waitFor({ timeout: 15000 });
+    await page.getByText("0.0125 ETH").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Withdraw", exact: true }).isEnabled(), true, "com saldo, sacar fica ligado");
+    assert.equal(await page.evaluate(() => localStorage.getItem("truthid:username")), "ana_teste", "o nome lido da cadeia foi guardado");
+    await foto("j4-conectado");
+
+    await page.getByRole("button", { name: "Disconnect wallet", exact: true }).click();
+    await page.getByRole("button", { name: "Connect wallet", exact: true }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "@ana_teste" }).isVisible(), true, "desconectar a wallet não desloga o nome");
+    assert.equal(await page.evaluate(() => localStorage.getItem("truthid:username")), "ana_teste");
   },
 );

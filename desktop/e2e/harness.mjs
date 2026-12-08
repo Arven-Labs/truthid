@@ -92,6 +92,33 @@ const BACKEND = `(() => {
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 })();`;
 
+// Os 3 RPCs da Base de `src/config/wagmi.ts` (transporte `fallback`). Só esses são atendidos por `rpc`; qualquer outro host segue abortado.
+const RPC_HOSTS = new Set(["mainnet.base.org", "base-rpc.publicnode.com", "base.drpc.org"]);
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
+
+/**
+ * Atende uma requisição JSON-RPC (objeto ou lote) com `rpc(method, params)`. Uma exceção do `rpc` vira erro JSON-RPC (-32000) para
+ * aquele pedido: NUNCA `0x`, que o viem lê como "função inexistente" e esconde a falta de resposta.
+ */
+async function responderRpc(route, rpc, chamadasRpc) {
+  if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+  const corpo = JSON.parse(route.request().postData() ?? "null");
+  const um = async (req) => {
+    chamadasRpc.push({ method: req.method, params: req.params ?? [] });
+    try {
+      return { jsonrpc: "2.0", id: req.id, result: await rpc(req.method, req.params ?? []) };
+    } catch (e) {
+      return { jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(e?.message ?? e) } };
+    }
+  };
+  const resposta = Array.isArray(corpo) ? await Promise.all(corpo.map(um)) : await um(corpo);
+  return route.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(resposta) });
+}
+
 /**
  * Abre a página com `handlers` respondendo o backend: nome do comando para um valor ou função dos argumentos. Para um erro como o do
  * Rust, o handler devolve `{ __error: <valor> }`. Comando sem handler devolve `null` e entra em `semHandler`.
@@ -99,8 +126,9 @@ const BACKEND = `(() => {
  * `invokes` (comando para contagem), `semHandler` (os que ninguém tratou), `externos` (hosts bloqueados, com contagem), `excecoes`
  * (`pageerror`) e `errosDeConsole` (só as primeiras 5 mensagens, cortadas).
  */
-export async function openApp(browser, app, { handlers = {}, semente = {} } = {}) {
+export async function openApp(browser, app, { handlers = {}, semente = {}, rpc = null } = {}) {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1100, height: 800 } });
+  const chamadasRpc = []; // cada requisição JSON-RPC da página à Base ({ method, params }), na ordem
   const invokes = new Map();
   const chamadas = []; // cada invoke com os argumentos que a página mandou, na ordem
   const semHandler = new Set();
@@ -111,6 +139,7 @@ export async function openApp(browser, app, { handlers = {}, semente = {} } = {}
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === "127.0.0.1") return route.continue();
+    if (rpc && RPC_HOSTS.has(url.hostname)) return responderRpc(route, rpc, chamadasRpc);
     externos.set(url.host, (externos.get(url.host) ?? 0) + 1);
     return route.abort();
   });
@@ -135,5 +164,5 @@ export async function openApp(browser, app, { handlers = {}, semente = {} } = {}
     return typeof handler === "function" ? handler(args) : handler;
   });
   await page.goto(app.url);
-  return { page, invokes, chamadas, semHandler, externos, excecoes, errosDeConsole, close: () => context.close() };
+  return { page, invokes, chamadas, chamadasRpc, semHandler, externos, excecoes, errosDeConsole, close: () => context.close() };
 }
