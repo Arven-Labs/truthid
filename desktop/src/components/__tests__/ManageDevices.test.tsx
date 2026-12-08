@@ -213,12 +213,15 @@ describe("ManageDevices: recibo da rotação", () => {
 
   it("recibo success: fecha o banner de rotação", async () => {
     const view = await startRotation();
-    receipts[ROTATION_HASH] = { isLoading: false, isSuccess: true, data: { status: "success" } };
+
+    // premissa: antes do recibo o banner está aberto
+    expect(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toBeInTheDocument();
+    receipts[ROTATION_HASH] = RECEIPT_OK;
     view.rerender(<ManageDevices />);
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+        screen.queryByPlaceholderText(en.rotationBanner.pubkeyPlaceholder),
       ).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(en.rotationBanner.rotationReverted)).not.toBeInTheDocument();
@@ -246,14 +249,20 @@ describe("ManageDevices: recibo da rotação", () => {
     // 2ª tentativa: hash novo, ainda sem recibo (isSuccess volta a false) e depois success
     rotationHash = ROTATION_HASH_2;
     view.rerender(<ManageDevices />);
+    // premissa: sem recibo da 2ª tentativa o banner continua aberto (esperando a carteira)
+    expect(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toBeInTheDocument();
     receipts[ROTATION_HASH_2] = RECEIPT_OK;
     view.rerender(<ManageDevices />);
 
+    // só o efeito de sucesso fecha o banner inteiro (nem o botão "confirmando" nem o Adiar sobram)
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+        screen.queryByPlaceholderText(en.rotationBanner.pubkeyPlaceholder),
       ).not.toBeInTheDocument(),
     );
+    expect(
+      screen.queryByRole("button", { name: en.rotationBanner.postponeButton }),
+    ).not.toBeInTheDocument();
   });
 
   it("carteira recusa a rotação: volta a idle, mostra o erro e deixa Adiar e Confirmar livres", async () => {
@@ -266,7 +275,7 @@ describe("ManageDevices: recibo da rotação", () => {
     await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
 
     expect(
-      await screen.findByText(en.rotationBanner.rotationFailed.replace("{{error}}", "Error: User rejected")),
+      await screen.findByText(en.rotationBanner.rotationNotSent.replace("{{error}}", "User rejected")),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: en.rotationBanner.postponeButton })).toBeEnabled();
     expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
