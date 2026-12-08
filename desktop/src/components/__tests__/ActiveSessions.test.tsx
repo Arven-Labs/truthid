@@ -3,6 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ActiveSessions } from "../ActiveSessions";
 import en from "../../i18n/locales/en/activeSessions.json";
+import ptBR from "../../i18n/locales/pt-BR/activeSessions.json";
+import es from "../../i18n/locales/es/activeSessions.json";
+import zhCN from "../../i18n/locales/zh-CN/activeSessions.json";
 
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
@@ -385,5 +388,27 @@ describe("ActiveSessions: revogar todas as sessões (P120)", () => {
 
     expect(screen.queryByText(allUnknownText())).not.toBeInTheDocument();
     expect(screen.getAllByText(en.status.revoked)).toHaveLength(2);
+  });
+});
+
+// Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
+// produz o estado (mock, não prova o produto). A causa vem de `revokeAllSessions` chamar
+// `_getCallerIdentityId` (SessionRegistry.sol:147-148), que reverte com `NotIdentityController`
+// (IdentityResolver.sol:51-53) quando o chamador não é o controller de uma identidade.
+describe("ActiveSessions: texto do revert de 'revogar todas' (P120)", () => {
+  const causa: Record<string, [string, string]> = {
+    en: [en.revokeAllReverted, "the connected wallet not controlling this identity"],
+    "pt-BR": [ptBR.revokeAllReverted, "a wallet conectada não controlar esta identidade"],
+    es: [es.revokeAllReverted, "que la wallet conectada no controle esta identidad"],
+    "zh-CN": [zhCN.revokeAllReverted, "当前连接的钱包不控制此身份"],
+  };
+
+  it("todos os idiomas citam a carteira conectada que não controla a identidade", () => {
+    const errados = Object.keys(causa).filter((lang) => !causa[lang][0].includes(causa[lang][1]));
+    expect(errados).toEqual([]);
+  });
+
+  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
+    expect(en.revokeUnknown).toContain("the transaction may still be mined later");
   });
 });

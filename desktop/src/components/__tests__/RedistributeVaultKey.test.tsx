@@ -3,6 +3,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RedistributeVaultKey } from "../RedistributeVaultKey";
 import en from "../../i18n/locales/en/redistributeVaultKey.json";
+import ptBR from "../../i18n/locales/pt-BR/redistributeVaultKey.json";
+import es from "../../i18n/locales/es/redistributeVaultKey.json";
+import zhCN from "../../i18n/locales/zh-CN/redistributeVaultKey.json";
 import type { DeviceInfo } from "../../types";
 
 vi.mock("wagmi", () => ({
@@ -224,5 +227,41 @@ describe("RedistributeVaultKey (P120)", () => {
 
     expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
     expect(screen.getByText(en.keySent)).toBeInTheDocument();
+  });
+});
+
+// Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
+// produz o estado (mock, não prova o produto). Causas: DeviceRegistry.sol:264 e :267-268; no caminho
+// `executeBatch`, TruthIDAccount.sol:331-334 (`NotAuthorized`) vem antes da chamada interna.
+describe("RedistributeVaultKey: texto do revert (P120)", () => {
+  const textos: Record<string, string> = {
+    en: en.reverted,
+    "pt-BR": ptBR.reverted,
+    es: es.reverted,
+    "zh-CN": zhCN.reverted,
+  };
+  const convites: Record<string, RegExp> = {
+    en: /you can send it again/i,
+    "pt-BR": /você pode enviar de novo/i,
+    es: /puedes enviarla de nuevo/i,
+    "zh-CN": /你可以重新发送/,
+  };
+
+  it("nenhum idioma convida a reenviar", () => {
+    const errados = Object.keys(textos).filter((lang) => convites[lang].test(textos[lang]));
+    expect(errados).toEqual([]);
+  });
+
+  it.each([
+    "the device having been revoked in the meantime",
+    "the connected wallet not being authorized on this account",
+    "this account not controlling the device",
+    "Check these causes before sending it again",
+  ])("o texto em inglês traz: %s", (trecho) => {
+    expect(en.reverted).toContain(trecho);
+  });
+
+  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
+    expect(en.receiptUnknown).toContain("the transaction may still be mined later");
   });
 });

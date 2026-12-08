@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { keccak256, toHex } from "viem";
 import { QuickLogin } from "../QuickLogin";
 import en from "../../i18n/locales/en/quickLogin.json";
+import ptBR from "../../i18n/locales/pt-BR/quickLogin.json";
+import es from "../../i18n/locales/es/quickLogin.json";
+import zhCN from "../../i18n/locales/zh-CN/quickLogin.json";
 
 vi.mock("wagmi", () => ({
   useWriteContract: vi.fn(),
@@ -190,5 +193,42 @@ describe("QuickLogin: registro da sessão on-chain (P120)", () => {
 
     expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: en.sessionRegistered })).toBeDisabled();
+  });
+});
+
+// Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
+// produz o estado (mock, não prova o produto). Cada causa vem de SessionRegistry.sol:98, :107 e :110,
+// :117 e :123-124; o `createSession` repetido com o mesmo login repete o hash (QuickLogin.tsx, `handleCreateSession`).
+describe("QuickLogin: texto do revert (P120)", () => {
+  const textos: Record<string, string> = {
+    en: en.sessionReverted,
+    "pt-BR": ptBR.sessionReverted,
+    es: es.sessionReverted,
+    "zh-CN": zhCN.sessionReverted,
+  };
+  const convites: Record<string, RegExp> = {
+    en: /you can try again/i,
+    "pt-BR": /você pode tentar de novo/i,
+    es: /puedes intentarlo de nuevo/i,
+    "zh-CN": /你可以重试/,
+  };
+
+  it("nenhum idioma convida a repetir o registro", () => {
+    const errados = Object.keys(textos).filter((lang) => convites[lang].test(textos[lang]));
+    expect(errados).toEqual([]);
+  });
+
+  it.each([
+    "the device being revoked or belonging to another identity",
+    "this identity having reached its session limit",
+    "an invalid signature",
+    "Registering again with the same login sends the same session",
+    "Check these causes before trying again",
+  ])("o texto em inglês traz: %s", (trecho) => {
+    expect(en.sessionReverted).toContain(trecho);
+  });
+
+  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
+    expect(en.sessionUnknown).toContain("the transaction may still be mined later");
   });
 });
