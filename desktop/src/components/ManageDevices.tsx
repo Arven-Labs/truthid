@@ -247,8 +247,12 @@ export function ManageDevices() {
           {
             // Carteira recusou ou falhou ao enviar: sem isto a fase ficava em
             // "confirming" e o Adiar, único jeito de sair do banner, ficava desabilitado.
+            // A chave local já mudou (`buildRotationBatch` roda antes): por isso o
+            // texto próprio, e só a 1ª linha do erro do wagmi/viem (o resto é ruído).
             onError: (e) => {
-              setRotationError(t("manageDevices.rotationBanner.rotationFailed", { error: String(e) }));
+              setRotationError(
+                t("manageDevices.rotationBanner.rotationNotSent", { error: e.message.split("\n")[0] }),
+              );
               setRotationPhase("idle");
             },
           },
