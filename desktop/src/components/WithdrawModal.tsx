@@ -71,7 +71,7 @@ export function WithdrawModal({
       setStep("done");
       queryClient.invalidateQueries();
     } else if (txOutcome.status === "reverted") {
-      setStep("reverted");
+      setStep((s) => s);
     } else if (txOutcome.status === "unknown") {
       setStep("unknown");
     }
