@@ -252,7 +252,6 @@ export function ManageDevices() {
     const poll = setInterval(() => { refetchDevices(); refetchDeviceDetails(); }, UNCONFIRMED_REVOKE_POLL_MS);
     const stop = setTimeout(() => {
       clearInterval(poll);
-      setUnconfirmedRevoke(null);
       // O aviso anterior promete a releitura: passada a janela ele seria falso.
       setRevokeError(t("manageDevices.revokeWindowEnded"));
     }, UNCONFIRMED_REVOKE_WINDOW_MS);
