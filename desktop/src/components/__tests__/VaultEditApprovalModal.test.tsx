@@ -69,11 +69,14 @@ describe("VaultEditApprovalModal — teto de publicações (P92)", () => {
   });
 
   it("histórico cheio: nada é gravado, nada é publicado, o pedido segue pendente e o texto aparece", async () => {
-    vi.mocked(ensureVaultHistoryHasRoom).mockRejectedValue(new Error("histórico cheio"));
+    // Como o VaultHistoryFullError real: `String(e)` é só o texto, sem "Error: ".
+    vi.mocked(ensureVaultHistoryHasRoom).mockRejectedValue(
+      Object.assign(new Error("histórico cheio"), { toString: () => "histórico cheio" }),
+    );
     render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
     fireEvent.click(screen.getByText("Approve"));
 
-    expect(await screen.findByText(/histórico cheio/)).toBeTruthy();
+    expect(await screen.findByText("histórico cheio")).toBeTruthy();
     expect(chamadasAoUpsert()).toHaveLength(0);
     expect(publishVaultViaDeviceKey).not.toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalledWith("respond_to_vault_edit_request", expect.anything());

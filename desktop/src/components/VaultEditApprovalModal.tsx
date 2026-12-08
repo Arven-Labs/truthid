@@ -62,7 +62,8 @@ export function VaultEditApprovalModal({
       //
       // P92: com o histórico on-chain cheio a publicação é recusada, e o upsert
       // abaixo grava entrada NOVA (id vazio) a cada clique em Aprovar. Recusa
-      // antes de gravar qualquer coisa.
+      // antes de gravar qualquer coisa. A checagem também roda dentro de
+      // `publishVaultViaDeviceKey` (protege o upload): as duas são de propósito.
       await ensureVaultHistoryHasRoom(smartAccountAddress);
       for (const proposal of request.entries) {
         const entry: VaultEntry = {

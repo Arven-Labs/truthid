@@ -174,6 +174,10 @@ export function useVaultPublish(
       markAsPublished();
       setDeviceKeyPublishState("idle");
     } catch (e) {
+      // Mesmo motivo do `handleEnviar`: se a recusa veio de um cache velho, a
+      // releitura faz o aviso e a trava aparecerem. Barata e inofensiva nos
+      // outros erros (upload, assinatura).
+      refetchVaultRef();
       setDeviceKeyError(String(e));
       setDeviceKeyPublishState("error");
     }

@@ -42,6 +42,7 @@ vi.mock("../../services/vaultPublishViaDeviceKey", () => ({ publishVaultViaDevic
 vi.mock("../../services/vaultHistoryCheck", () => ({ ensureVaultHistoryHasRoom: vi.fn() }));
 
 import { ensureVaultHistoryHasRoom } from "../../services/vaultHistoryCheck";
+import { publishVaultViaDeviceKey } from "../../services/vaultPublishViaDeviceKey";
 import { useVaultPublish } from "../useVaultPublish";
 
 function comVersao(version: bigint | undefined) {
@@ -150,6 +151,21 @@ describe("useVaultPublish — teto de publicações (P92)", () => {
     });
 
     expect(refetchVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa no caminho da device key também atualiza o vault em cache e mostra o texto", async () => {
+    comVersao(850n);
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue(new Error("histórico cheio"));
+    refetchVault.mockClear();
+    const { result } = renderHook(() => useVaultPublish(0, () => {}));
+
+    await act(async () => {
+      await result.current.handleEnviarViaDeviceKey();
+    });
+
+    expect(publishVaultViaDeviceKey).toHaveBeenCalledWith(ACCOUNT);
+    expect(refetchVault).toHaveBeenCalledTimes(1);
+    expect(result.current.deviceKeyError).toContain("histórico cheio");
   });
 
   it("Enviar que passa na checagem não relê o vault por causa dela", async () => {
