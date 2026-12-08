@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContract } from "wagmi";
 import { bytesToHex, type Address } from "viem";
 import { DEVICE_REGISTRY_ADDRESS, DEVICE_REGISTRY_ABI, TRUTHID_ACCOUNT_ABI } from "../config/contracts";
 import { useIdentity } from "../contexts/IdentityContext";
@@ -9,6 +9,7 @@ import { useWalletModal } from "../contexts/WalletModalContext";
 import { useAccount } from "wagmi";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { base64ToBytes } from "../utils/base64";
+import { useTxOutcome } from "../hooks/useTxOutcome";
 import type { DeviceInfo } from "../types";
 
 // Reenvia a vault key ATUAL (sem rotacionar nada, sem mudar o conteúdo
@@ -37,7 +38,10 @@ export function RedistributeVaultKey({ devices }: { devices: DeviceInfo[] }) {
   const [isEncrypting, setIsEncrypting] = useState(false);
 
   const { writeContract: sendUpdate, data: txHash, isPending, reset } = useWriteContract();
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+  // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
+  // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const txOutcome = useTxOutcome(txHash);
+  const isConfirming = txOutcome.status === "pending";
 
   const activeDevices = devices.filter((d) => !d.revoked);
 
@@ -123,7 +127,21 @@ export function RedistributeVaultKey({ devices }: { devices: DeviceInfo[] }) {
       </div>
 
       {error && <p className="error-text">{error}</p>}
-      {isSuccess && <p>{t("redistributeVaultKey.keySent")}</p>}
+      {txOutcome.status === "success" && <p>{t("redistributeVaultKey.keySent")}</p>}
+      {/* Os avisos somem quando o envio seguinte zera o hash (`reset` em `handleSend`) ou quando o recibo
+          do mesmo hash chega como `success`. Fechar o painel não os apaga: `close` não zera o hash. O
+          botão de enviar e o Fechar não são desabilitados por eles. */}
+      {txOutcome.status === "reverted" && <p className="error-text">{t("redistributeVaultKey.reverted")}</p>}
+      {txOutcome.status === "unknown" && (
+        <>
+          <p className="error-text">
+            {t("redistributeVaultKey.receiptUnknown", { error: txOutcome.error ?? "" })}
+          </p>
+          <p className="muted">
+            {t("redistributeVaultKey.transactionLabel")} <code className="address">{txHash}</code>
+          </p>
+        </>
+      )}
 
       <div className="actions-row">
         <button

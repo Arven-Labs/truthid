@@ -9,7 +9,6 @@ vi.mock("wagmi", () => ({
   useReadContract: vi.fn(),
   useReadContracts: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 // O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
@@ -39,7 +38,6 @@ import {
   useReadContract,
   useReadContracts,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useWalletModal } from "../../contexts/WalletModalContext";
@@ -108,15 +106,6 @@ function setupMocks() {
   }) as unknown as typeof useWriteContract);
 
   vi.mocked(useTxOutcome).mockImplementation((hash) => outcomeOf(hash));
-  // O que o wagmi 3.6.9 entrega a quem ainda lê o recibo direto: revert e erro chegam como `isError`.
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((args: { hash?: string }) => {
-    const { status } = outcomeOf(args.hash);
-    return {
-      isLoading: status === "pending",
-      isSuccess: status === "success",
-      isError: status === "reverted" || status === "unknown",
-    };
-  }) as unknown as typeof useWaitForTransactionReceipt);
 }
 
 function renderSessions() {

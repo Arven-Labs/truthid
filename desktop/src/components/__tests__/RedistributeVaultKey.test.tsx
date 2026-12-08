@@ -8,7 +8,6 @@ import type { DeviceInfo } from "../../types";
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 // O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
@@ -41,7 +40,7 @@ vi.mock("../../utils/buildAccountCalls", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useWriteContract } from "wagmi";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
@@ -91,12 +90,6 @@ function setupMocks() {
       }) as unknown as ReturnType<typeof useWriteContract>,
   );
   vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
-  // O que o wagmi 3.6.9 entrega a quem ainda lê o recibo direto: revert e erro chegam como `isError`.
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation((() => ({
-    isLoading: writeData !== undefined && outcome.status === "pending",
-    isSuccess: writeData !== undefined && outcome.status === "success",
-    isError: writeData !== undefined && (outcome.status === "reverted" || outcome.status === "unknown"),
-  })) as unknown as typeof useWaitForTransactionReceipt);
 }
 
 function renderRedistribute() {
