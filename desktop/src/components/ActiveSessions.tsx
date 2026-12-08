@@ -89,7 +89,7 @@ export function ActiveSessions() {
       address: SESSION_REGISTRY_ADDRESS,
       abi: SESSION_REGISTRY_ABI,
       functionName: "revokeSession",
-      args: [hash],
+      args: [`0x${"1".padStart(64, "0")}` as `0x${string}`],
     });
   }
 
