@@ -76,8 +76,8 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   const [phase, setPhase] = useState<"idle" | "committing" | "registering">("idle");
   const [salt, setSalt] = useState<`0x${string}` | null>(null);
 
-  const { writeContract: sendCommit, data: commitHash, isPending: isCommitPending, isError: isCommitError, error: commitError } = useWriteContract();
-  const { writeContract: sendRegister, data: registerHash, isPending: isRegisterPending, isError: isRegisterError, error: registerError } = useWriteContract();
+  const { writeContract: sendCommit, data: commitHash, isPending: isCommitPending, isError: isCommitError, error: commitError, reset: resetCommit } = useWriteContract();
+  const { writeContract: sendRegister, data: registerHash, isPending: isRegisterPending, isError: isRegisterError, error: registerError, reset: resetRegister } = useWriteContract();
 
   // Recibo `reverted` chega como erro no wagmi (não como `isSuccess`) e, sem prazo, o recibo espera
   // para sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
@@ -167,6 +167,9 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
     if (!address || !smartAccountAddress) return;
 
     setTxProblem(null);
+    // Como o PairDevice: o hash e o erro da tentativa anterior (inclusive o do reveal) somem na hora.
+    resetCommit();
+    resetRegister();
 
     const saltBytes = crypto.getRandomValues(new Uint8Array(32));
     const newSalt = `0x${Array.from(saltBytes)
