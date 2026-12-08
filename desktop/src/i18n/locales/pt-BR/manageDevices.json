@@ -20,5 +20,5 @@
     "rotationReverted": "O dispositivo foi revogado, mas a transação de rotação da chave foi confirmada na rede e revertida. A chave neste dispositivo já mudou, enquanto os outros dispositivos ainda usam a antiga, e o dispositivo revogado ainda consegue ler o conteúdo já publicado. Tentar de novo sobe o vault outra vez (com taxa); adiar deixa os dispositivos dessincronizados.",
     "rotationNotSent": "A rotação da chave não foi enviada ({{error}}). A chave neste dispositivo já mudou, enquanto os outros dispositivos ainda usam a antiga, e o dispositivo revogado ainda consegue ler o conteúdo já publicado. Tentar de novo sobe o vault outra vez (com taxa); adiar deixa os dispositivos dessincronizados."
   },
-  "revokeReverted": "A transação de revogação foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. O dispositivo pode já ter sido revogado em outro lugar: confira a lista abaixo (acabou de ser atualizada) antes de tentar de novo."
+  "revokeReverted": "A transação de revogação foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. Causas possíveis: o dispositivo já foi revogado em outro lugar, ou ele ainda precisa ser reautorizado nesta conta (veja o aviso de reautorização, se aparecer). Confira a lista acima (sendo atualizada) antes de tentar de novo."
 }

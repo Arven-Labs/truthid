@@ -267,7 +267,7 @@ describe("ManageDevices: recibo da rotação", () => {
 
   it("carteira recusa a rotação: volta a idle, mostra o erro e deixa Adiar e Confirmar livres", async () => {
     sendRotation.mockImplementationOnce((_args: unknown, opts?: { onError?: (e: Error) => void }) =>
-      opts?.onError?.(new Error("User rejected")),
+      opts?.onError?.(new Error("User rejected\n\nDetails: ruido do viem")),
     );
     await revokeDeviceA(RECEIPT_OK);
     await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
