@@ -207,7 +207,7 @@ function App() {
   }
 
   function handleLogout() {
-    clearUsername();
+    clearUsername;
     disconnect();
   }
 
