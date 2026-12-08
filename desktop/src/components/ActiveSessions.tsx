@@ -98,7 +98,7 @@ export function ActiveSessions() {
   // Qualquer resultado final (aplicou, reverteu, não deu para saber) libera o botão e relê a lista:
   // depois de `reverted` ou `unknown` a tela mostra o que a cadeia diz agora, não o que se esperava.
   useEffect(() => {
-    if (revokeOneOutcome.status === "success" || revokeOneOutcome.status === "reverted" || revokeOneOutcome.status === "unknown") {
+    if (revokeOneOutcome.status === "success" || revokeOneOutcome.status === "unknown") {
       setRevokingHash(null);
       refetchHashes();
       refetchSessions();
