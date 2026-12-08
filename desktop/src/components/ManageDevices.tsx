@@ -264,7 +264,7 @@ export function ManageDevices() {
     // Leitura parcial (RPC instável, justo quando o recibo falhou) omitiria devices de `remaining`:
     // eles ficariam sem a chave nova. Espera a próxima releitura completa.
     const listComplete =
-      !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.every((r) => !!r.result);
+      !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.some((r) => !!r.result);
     if (!listComplete) return;
     const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
     if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
