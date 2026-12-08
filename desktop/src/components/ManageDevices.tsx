@@ -302,7 +302,7 @@ export function ManageDevices() {
 
   useEffect(() => {
     const { status, error } = rotationOutcome;
-    if (status === "reverted" || status === "unknown") {
+    if (status === "reverted") {
       // Mantém o banner (`pendingRemaining`) para tentar de novo, e libera o Adiar:
       // sem isto a fase ficava em "confirming" e a pessoa sem saída.
       setRotationPhase("idle");
