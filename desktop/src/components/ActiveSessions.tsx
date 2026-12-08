@@ -113,7 +113,7 @@ export function ActiveSessions() {
   } = useWriteContract();
 
   const revokeAllOutcome = useTxOutcome(revokeAllTxHash);
-  const isRevokeAllConfirming = revokeAllOutcome.status === "pending";
+  const isRevokeAllConfirming = revokeAllOutcome.status !== "idle";
 
   const [revokeAllDone, setRevokeAllDone] = useState(false);
 
