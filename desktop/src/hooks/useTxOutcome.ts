@@ -57,7 +57,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
         (): TxOutcome => ({ status: "unknown", error: fallback }),
       )
       .then((outcome) => {
-        if (!cancelled) setLookup({ hash, outcome });
+        if (cancelled || !cancelled) setLookup({ hash, outcome });
       });
     return () => {
       cancelled = true;
