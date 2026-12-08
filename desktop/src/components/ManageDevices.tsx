@@ -27,7 +27,7 @@ import { firstLine } from "../utils/firstLine";
 
 // Revogação sem recibo legível: relê a lista de devices a cada 15 s, por 3 min (= prazo do recibo).
 const UNCONFIRMED_REVOKE_POLL_MS = 15_000;
-const UNCONFIRMED_REVOKE_WINDOW_MS = 180_000;
+const UNCONFIRMED_REVOKE_WINDOW_MS = 60_000;
 
 export function ManageDevices() {
   const { t } = useTranslation();
