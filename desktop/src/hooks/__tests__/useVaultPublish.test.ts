@@ -55,6 +55,7 @@ describe("useVaultPublish — teto de publicações (P92)", () => {
     invokeMock.mockReset();
     vi.mocked(ensureVaultHistoryHasRoom).mockReset();
     vi.mocked(ensureVaultHistoryHasRoom).mockResolvedValue(undefined);
+    vi.mocked(publishVaultViaDeviceKey).mockReset();
     invokeMock.mockResolvedValue({ cid: "ar://novo", content_hash: `0x${"11".repeat(32)}` });
   });
 
