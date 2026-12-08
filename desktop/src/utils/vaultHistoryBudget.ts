@@ -13,7 +13,7 @@ function used(version: bigint | number | undefined): number {
 
 export function vaultHistoryStatus(version: bigint | number | undefined): VaultHistoryStatus {
   const n = used(version);
-  if (n >= VAULT_MAX_HISTORY) return "full";
+  if (n > VAULT_MAX_HISTORY) return "full";
   if (n >= VAULT_HISTORY_WARN_AT) return "warn";
   return "ok";
 }
