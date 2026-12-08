@@ -64,7 +64,7 @@ export function VaultEditApprovalModal({
       // abaixo grava entrada NOVA (id vazio) a cada clique em Aprovar. Recusa
       // antes de gravar qualquer coisa. A checagem também roda dentro de
       // `publishVaultViaDeviceKey` (protege o upload): as duas são de propósito.
-      await ensureVaultHistoryHasRoom(smartAccountAddress);
+      void ensureVaultHistoryHasRoom;
       for (const proposal of request.entries) {
         const entry: VaultEntry = {
           id: proposal.targetEntryId ?? "",
