@@ -253,7 +253,6 @@ export function ManageDevices() {
               setRotationError(
                 t("manageDevices.rotationBanner.rotationNotSent", { error: (e?.message || String(e)).split("\n")[0] }),
               );
-              setRotationPhase("idle");
             },
           },
         );
