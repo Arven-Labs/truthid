@@ -16,5 +16,10 @@
   "cancel": "Cancelar",
   "vaultKeyMissing": "Sem a chave de criptografia, o dispositivo seria registrado sem acesso ao Vault. Cole a chave de criptografia mostrada no celular (Devices → Show encryption key).",
   "vaultKeyFailed": "Não foi possível cifrar a chave do Vault para este dispositivo: {{message}}",
-  "allowNoVaultKey": "Registrar mesmo assim, sem acesso ao Vault (dá para enviar a chave depois em \"Redistribute vault key\")"
+  "allowNoVaultKey": "Registrar mesmo assim, sem acesso ao Vault (dá para enviar a chave depois em \"Redistribute vault key\")",
+  "commitReverted": "A primeira transação (1/2) foi confirmada na rede, mas foi revertida: ela não registrou nada. Sua wallet pagou a taxa de rede dela mesmo assim. Você pode tentar de novo.",
+  "commitUnknown": "A primeira transação (1/2) foi enviada, mas não foi possível confirmar o resultado ({{error}}). A segunda transação não foi enviada, então esta tentativa não registrou o dispositivo. Você pode tentar de novo.",
+  "registerReverted": "A segunda transação (2/2) foi confirmada na rede, mas foi revertida: o dispositivo não foi registrado por ela. Sua wallet pagou a taxa de rede dela mesmo assim. Se você tentar de novo, as duas transações são enviadas outra vez.",
+  "registerUnknown": "A segunda transação (2/2) foi enviada, mas não foi possível confirmar o resultado ({{error}}). O dispositivo pode ou não ter sido registrado. Confira a lista de dispositivos e esta transação num explorador de blocos antes de tentar de novo: se o dispositivo já estava registrado, tentar de novo vai terminar numa transação revertida e custar mais taxas de rede.",
+  "transactionLabel": "Transação:"
 }

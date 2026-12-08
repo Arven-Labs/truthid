@@ -26,5 +26,10 @@
   "createCancel": "Cancel",
   "createConfirm": "Create key",
   "creating": "Creating...",
-  "createError": "Could not create the device key: {{error}}"
+  "createError": "Could not create the device key: {{error}}",
+  "commitReverted": "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. You can try again.",
+  "commitUnknown": "The first transaction (1/2) was sent, but its result could not be confirmed ({{error}}). The second transaction was not sent, so this attempt did not register this desktop. You can try again.",
+  "registerReverted": "The second transaction (2/2) was confirmed on the network but reverted: this desktop was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again.",
+  "registerUnknown": "The second transaction (2/2) was sent, but its result could not be confirmed ({{error}}). This desktop may or may not have been registered. Check this transaction in a block explorer before trying again: if this desktop was already registered, trying again will end in a reverted transaction and cost more network fees.",
+  "transactionLabel": "Transaction:"
 }

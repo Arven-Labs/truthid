@@ -2,12 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  useAccount,
-  useReadContract,
-  useWriteContract,
-  useWaitForTransactionReceipt,
-} from "wagmi";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { keccak256, encodePacked, encodeFunctionData } from "viem";
 import { DEVICE_REGISTRY_ADDRESS, DEVICE_REGISTRY_ABI, TRUTHID_ACCOUNT_ABI } from "../config/contracts";
 import { useWalletModal } from "../contexts/WalletModalContext";
@@ -17,6 +12,21 @@ import { LocalSignerStatus } from "./LocalSignerStatus";
 import { DeviceKeyReset } from "./DeviceKeyReset";
 import { DeviceKeyCreateInFile } from "./DeviceKeyCreateInFile";
 import { isInvalidDeviceKeyError, isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { useTxOutcome } from "../hooks/useTxOutcome";
+
+// Aviso de um recibo que não deu `success` (P120). Texto e causa de cada um em `desktopDevice.json`.
+type TxProblem = {
+  kind: "commitReverted" | "commitUnknown" | "registerReverted" | "registerUnknown";
+  error?: string;
+  hash?: string;
+};
+
+const TX_PROBLEM_TEXT = {
+  commitReverted: "desktopDevice.commitReverted",
+  commitUnknown: "desktopDevice.commitUnknown",
+  registerReverted: "desktopDevice.registerReverted",
+  registerUnknown: "desktopDevice.registerUnknown",
+} as const;
 
 // invoke() é a ponte entre React e Rust.
 // Quando chamamos invoke("get_or_create_device_key"), o Tauri executa a
@@ -69,10 +79,17 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   const { writeContract: sendCommit, data: commitHash, isPending: isCommitPending, isError: isCommitError, error: commitError } = useWriteContract();
   const { writeContract: sendRegister, data: registerHash, isPending: isRegisterPending, isError: isRegisterError, error: registerError } = useWriteContract();
 
-  const { isLoading: isCommitConfirming, isSuccess: isCommitSuccess } =
-    useWaitForTransactionReceipt({ hash: commitHash });
-  const { isLoading: isRegisterConfirming, isSuccess: isRegisterSuccess } =
-    useWaitForTransactionReceipt({ hash: registerHash });
+  // Recibo `reverted` chega como erro no wagmi (não como `isSuccess`) e, sem prazo, o recibo espera
+  // para sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const commitOutcome = useTxOutcome(commitHash);
+  const registerOutcome = useTxOutcome(registerHash);
+  const isCommitConfirming = commitOutcome.status === "pending";
+  const isCommitSuccess = commitOutcome.status === "success";
+  const isRegisterConfirming = registerOutcome.status === "pending";
+  const isRegisterSuccess = registerOutcome.status === "success";
+
+  // Aviso do recibo que reverteu ou não deu para ler: some no próximo "Register this desktop".
+  const [txProblem, setTxProblem] = useState<TxProblem | null>(null);
 
   const isPending = isCommitPending || isRegisterPending;
   const isConfirming = isCommitConfirming || isRegisterConfirming;
@@ -120,9 +137,36 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
     if (isCommitError || isRegisterError) setPhase("idle");
   }, [isCommitError, isRegisterError]);
 
+  // Recibo que reverteu ou não deu para ler: o wagmi lança nos dois e a fase ficava presa em
+  // "committing"/"registering" com o botão desabilitado (P120). Um commit que não foi `success`
+  // nunca dispara o reveal (o efeito do `isCommitSuccess` exige `success`).
+  useEffect(() => {
+    if (phase !== "committing") return;
+    if (commitOutcome.status === "reverted") {
+      setTxProblem({ kind: "commitReverted" });
+      setPhase("idle");
+    } else if (commitOutcome.status === "unknown") {
+      setTxProblem({ kind: "commitUnknown", error: commitOutcome.error ?? "" });
+      setPhase("idle");
+    }
+  }, [commitOutcome.status]);
+
+  useEffect(() => {
+    if (phase !== "registering") return;
+    if (registerOutcome.status === "reverted") {
+      setTxProblem({ kind: "registerReverted" });
+      setPhase("idle");
+    } else if (registerOutcome.status === "unknown") {
+      setTxProblem({ kind: "registerUnknown", error: registerOutcome.error ?? "", hash: registerHash });
+      setPhase("idle");
+    }
+  }, [registerOutcome.status]);
+
   function handleRegister() {
     if (!isConnected) { openConnectModal(); return; }
     if (!address || !smartAccountAddress) return;
+
+    setTxProblem(null);
 
     const saltBytes = crypto.getRandomValues(new Uint8Array(32));
     const newSalt = `0x${Array.from(saltBytes)
@@ -198,6 +242,16 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
                   ? t("desktopDevice.rejectedOnLedger")
                   : t("desktopDevice.errorPrefix", { message: writeError?.message?.split("\n")[0] })}
               </p>
+            )}
+            {txProblem && (
+              <>
+                <p className="error-text">{t(TX_PROBLEM_TEXT[txProblem.kind], { error: txProblem.error })}</p>
+                {txProblem.hash && (
+                  <p className="muted">
+                    {t("desktopDevice.transactionLabel")} <code className="address">{txProblem.hash}</code>
+                  </p>
+                )}
+              </>
             )}
             <div className="actions-row">
               <button onClick={handleRegister} disabled={isBusy}>

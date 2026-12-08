@@ -26,5 +26,10 @@
   "createCancel": "Cancelar",
   "createConfirm": "Crear clave",
   "creating": "Creando...",
-  "createError": "No se pudo crear la clave del dispositivo: {{error}}"
+  "createError": "No se pudo crear la clave del dispositivo: {{error}}",
+  "commitReverted": "La primera transacción (1/2) se confirmó en la red, pero fue revertida: no registró nada. Tu wallet pagó igualmente la comisión de red de esta transacción. Puedes intentarlo de nuevo.",
+  "commitUnknown": "La primera transacción (1/2) se envió, pero no se pudo confirmar el resultado ({{error}}). La segunda transacción no se envió, así que este intento no registró este escritorio. Puedes intentarlo de nuevo.",
+  "registerReverted": "La segunda transacción (2/2) se confirmó en la red, pero fue revertida: este escritorio no quedó registrado por ella. Tu wallet pagó igualmente la comisión de red de esta transacción. Si lo intentas de nuevo, se envían otra vez las dos transacciones.",
+  "registerUnknown": "La segunda transacción (2/2) se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que este escritorio se haya registrado o no. Revisa esta transacción en un explorador de bloques antes de intentarlo de nuevo: si este escritorio ya estaba registrado, intentarlo de nuevo terminará en una transacción revertida y costará más comisiones de red.",
+  "transactionLabel": "Transacción:"
 }
