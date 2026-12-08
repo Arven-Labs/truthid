@@ -62,7 +62,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
     return () => {
       cancelled = true;
     };
-  }, [hash, wait.isError]);
+  }, [wait.isError]);
 
   if (!hash) return { status: "idle" };
 
