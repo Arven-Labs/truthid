@@ -152,7 +152,6 @@ export function ActiveSessions() {
       {sessions.map((session) => {
         const isBeingRevoked = revokingHash === session.hash;
         const isRevoked =
-          session.revoked ||
           (revokeAllDone && !session.revoked);
         const createdAt = formatDateTime(Number(session.createdAt), i18n.language);
         const deviceLabel =
