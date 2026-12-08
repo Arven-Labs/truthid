@@ -20,12 +20,16 @@ fs.mkdirSync(saida, { recursive: true });
 
 const NOME_GUARDADO = { "truthid:username": "ana_teste" };
 
+// Um app sem bloqueio e sem carteira local. `null` NÃO serve de "nada": `useAppLock` faz `setIsLocked(<o que o invoke devolve>)` e
+// `isLocked === null` é "ainda checando" (tela em branco), então a 1ª rodada dos estados A, B e D media a fake, não o app.
+const BASE = { app_lock_is_enabled: false, local_wallet_exists: false, local_wallet_backup_confirmed: false };
+
 const CENARIOS = [
   { id: "A-padrao", handlers: {}, semente: {} },
   { id: "B-nome-guardado", handlers: {}, semente: NOME_GUARDADO },
   { id: "C-bloqueio-senha", handlers: { app_lock_is_enabled: true }, semente: {} },
   { id: "D-bloqueio-backup", handlers: { local_wallet_exists: true, local_wallet_backup_confirmed: false }, semente: {} },
-];
+].map((c) => ({ ...c, handlers: { ...BASE, ...c.handlers } }));
 
 const app = await serveDist();
 const browser = await launchBrowser();
