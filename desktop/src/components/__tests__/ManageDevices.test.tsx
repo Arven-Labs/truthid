@@ -10,7 +10,12 @@ vi.mock("wagmi", () => ({
   useReadContract: vi.fn(),
   useReadContracts: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
+}));
+
+// O estado real do wagmi (revert chega como `isError`) é provado em useTxOutcome.test.ts;
+// aqui o hook devolve o resultado já normalizado, por hash.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -49,8 +54,8 @@ import {
   useReadContract,
   useReadContracts,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
@@ -65,15 +70,9 @@ const ROTATION_HASH_2 = "0xrotation2";
 const REAUTH_HASH = "0xreauth";
 const RAW_PUBKEY_B = "0x04" + "ab".repeat(64);
 
-type Receipt = {
-  isLoading: boolean;
-  isSuccess: boolean;
-  isError?: boolean;
-  error?: Error;
-  data?: { status: "success" | "reverted" };
-};
+type Receipt = TxOutcome;
 
-// O recibo de cada hash é lido a cada render; o teste o troca e re-renderiza.
+// O resultado de cada hash é lido a cada render; o teste o troca e re-renderiza.
 let receipts: Record<string, Receipt> = {};
 let writeCalls = 0;
 // Hash que a rotação devolve; o teste de repetição o troca para simular a 2ª tentativa.
@@ -140,11 +139,9 @@ function setupMocks() {
     return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
 
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((args: { hash?: string }) =>
-    (args.hash && receipts[args.hash]) || {
-      isLoading: false,
-      isSuccess: false,
-    }) as unknown as typeof useWaitForTransactionReceipt);
+  vi.mocked(useTxOutcome).mockImplementation(
+    (hash?: string) => (hash && receipts[hash]) || { status: hash ? "pending" : "idle" },
+  );
 }
 
 // Revoga o device A e entrega o recibo informado; devolve o `rerender`.
@@ -157,19 +154,10 @@ async function revokeDeviceA(receipt: Receipt) {
   return view;
 }
 
-const RECEIPT_OK: Receipt = { isLoading: false, isSuccess: true, data: { status: "success" } };
-const RECEIPT_REVERTED: Receipt = {
-  isLoading: false,
-  isSuccess: true,
-  data: { status: "reverted" },
-};
-// Recibo que nunca chega (timeout, tx substituída, RPC falhando).
-const RECEIPT_ERROR: Receipt = {
-  isLoading: false,
-  isSuccess: false,
-  isError: true,
-  error: new Error("timeout\n\nDetails: ruido do viem"),
-};
+const RECEIPT_OK: Receipt = { status: "success" };
+const RECEIPT_REVERTED: Receipt = { status: "reverted" };
+// Não deu para saber (timeout, tx substituída, RPC falhando, recibo não achado).
+const RECEIPT_UNKNOWN: Receipt = { status: "unknown", error: "timeout" };
 
 // Revoga A com sucesso, digita a chave crua de B e confirma a rotação.
 async function startRotation() {
@@ -339,20 +327,21 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
       .toBeInTheDocument();
   });
 
-  it("revogação: recibo com erro mostra o erro e não abre o banner de rotação", async () => {
-    await revokeDeviceA(RECEIPT_ERROR);
+  it("revogação: resultado desconhecido mostra o texto, relê a lista e não abre o banner de rotação", async () => {
+    await revokeDeviceA(RECEIPT_UNKNOWN);
 
     expect(
       screen.getByText(en.revokeReceiptFailed.replace("{{error}}", "timeout")),
     ).toBeInTheDocument();
+    expect(invalidateQueries).toHaveBeenCalled(); // o texto manda conferir a lista: ela tem de estar fresca
     expect(
       screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
     ).not.toBeInTheDocument();
   });
 
-  it("rotação: recibo com erro volta a idle, mostra o erro e libera Adiar e Confirmar", async () => {
+  it("rotação: resultado desconhecido volta a idle, mostra o erro e libera Adiar e Confirmar", async () => {
     const view = await startRotation();
-    receipts[ROTATION_HASH] = RECEIPT_ERROR;
+    receipts[ROTATION_HASH] = RECEIPT_UNKNOWN;
     view.rerender(<ManageDevices />);
 
     expect(
@@ -373,6 +362,38 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
 
     expect(screen.getByText(en.reauthBanner.reverted)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: reauthButton })).toBeInTheDocument();
+    // a lista pode estar velha (ex.: já reautorizado em outro lugar): "tentar de novo" reverteria sempre
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
+
+  it("reautorização: resultado desconhecido mostra o texto e relê a lista", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    const reauthButton = en.reauthBanner.confirmButton_one.replace("{{count}}", "1");
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    expect(sendReauthorize).toHaveBeenCalledTimes(1); // premissa
+    receipts[REAUTH_HASH] = RECEIPT_UNKNOWN;
+    view.rerender(<ManageDevices />);
+
+    expect(
+      screen.getByText(en.reauthBanner.receiptUnknown.replace("{{error}}", "timeout")),
+    ).toBeInTheDocument();
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
+
+  it("reautorização: nova tentativa apaga o texto do resultado anterior", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    const reauthButton = en.reauthBanner.confirmButton_one.replace("{{count}}", "1");
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    receipts[REAUTH_HASH] = RECEIPT_REVERTED;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText(en.reauthBanner.reverted)).toBeInTheDocument(); // premissa
+
+    delete receipts[REAUTH_HASH]; // a 2ª tentativa começa sem resultado
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    expect(sendReauthorize).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(en.reauthBanner.reverted)).not.toBeInTheDocument();
   });
 
   it("reautorização: recibo success não mostra erro e relê a lista (controle)", async () => {
