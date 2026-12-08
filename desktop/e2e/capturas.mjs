@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { HANDLERS_COFRE, HANDLERS_SHELL } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
 
 const saida = process.env.CAPTURAS_DIR ?? path.join(os.tmpdir(), "telas");
@@ -27,13 +28,14 @@ const ESTADOS = [
   },
   {
     id: "04-painel",
-    handlers: {},
+    handlers: { ...HANDLERS_SHELL, ...HANDLERS_COFRE },
     semente: NOME_GUARDADO,
     esperar: "Smart Account Dashboard",
+    // [foto, botão, texto que o estado final mostra, texto de carregando que tem de ter sumido]
     abas: [
-      ["05-dispositivos", "Devices"],
-      ["06-sessoes", "Active Sessions"],
-      ["07-cofre", "Vault"],
+      ["05-dispositivos", "Devices", "No devices registered yet.", "Initializing desktop key..."],
+      ["06-sessoes", "Active Sessions", null, null],
+      ["07-cofre", "Vault", "exemplo.com", "Checking vault key..."],
     ],
   },
 ];
@@ -47,8 +49,11 @@ try {
     const { page } = sessao;
     await page.getByText(esperar).first().waitFor({ timeout: 15000 });
     await page.screenshot({ path: path.join(saida, `${id}.png`), fullPage: true });
-    for (const [idAba, nome] of abas) {
+    for (const [idAba, nome, final, carregando] of abas) {
       await page.getByRole("button", { name: nome, exact: true }).click();
+      // A foto só vale com a aba no estado final: o texto dele apareceu e o de "carregando" sumiu. Sem isso a foto mostra a fake sem handler.
+      if (final) await page.getByText(final).first().waitFor({ timeout: 15000 });
+      if (carregando) await page.getByText(carregando).waitFor({ state: "detached", timeout: 15000 });
       await page.waitForLoadState("networkidle");
       await page.screenshot({ path: path.join(saida, `${idAba}.png`), fullPage: true });
     }
