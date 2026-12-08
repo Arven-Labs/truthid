@@ -10,7 +10,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 // O estado real do wagmi (revert como `isError`, tx substituída como recibo de outro hash) é provado
@@ -87,11 +86,7 @@ vi.mock("../../config/contracts", () => ({
   ],
 }));
 
-import {
-  useAccount,
-  useWriteContract,
-  useWaitForTransactionReceipt,
-} from "wagmi";
+import { useAccount, useWriteContract } from "wagmi";
 import { invoke } from "@tauri-apps/api/core";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
@@ -137,45 +132,29 @@ function setupMocks({
     reset: vi.fn(),
   } as ReturnType<typeof useWriteContract>);
 
-  vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
-    isLoading: false,
-    isSuccess: false,
-  } as ReturnType<typeof useWaitForTransactionReceipt>);
-
   vi.mocked(useTxOutcome).mockReturnValue({ status: "idle" });
 
   return { mockWriteContract, mockOpenConnectModal };
 }
 
-// ── Recibos (P120): estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam ──
+// ── Recibos (P120): estado que `useTxOutcome` entrega; os testes o mudam e re-renderizam ──
 // Textos em inglês escritos aqui de propósito: são o contrato do que a pessoa lê.
 const COMMIT_HASH = `0x${"c1".repeat(32)}` as `0x${string}`;
 const COMMIT_HASH_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 const REGISTER_HASH = `0x${"e1".repeat(32)}` as `0x${string}`;
 
 const COMMIT_REVERTED =
-  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. You can try again.";
+  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, check that the connected wallet is the owner of your TruthID account.";
 const commitUnknown = (error: string) =>
   `The first transaction (1/2) was sent, but its result could not be confirmed (${error}). The second transaction was not sent, so this attempt did not register the device. You can try again.`;
 const REGISTER_REVERTED =
-  "The second transaction (2/2) was confirmed on the network but reverted: the device was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again.";
+  "The second transaction (2/2) was confirmed on the network but reverted: the device was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again and may fail again, with two more network fees: check the device list first, because the device may already be registered or belong to another identity.";
 const registerUnknown = (error: string) =>
-  `The second transaction (2/2) was sent, but its result could not be confirmed (${error}). The device may or may not have been registered. Check the device list and this transaction in a block explorer before trying again: if the device was already registered, trying again will end in a reverted transaction and cost more network fees.`;
+  `The second transaction (2/2) was sent, but its result could not be confirmed (${error}). The device may or may not have been registered, and the device list on this screen may be out of date. Check the device list and also this transaction in a block explorer before trying again: if the device was already registered, trying again will end in a reverted transaction and cost more network fees.`;
 
 let commitHash: `0x${string}` | undefined;
 let registerHash: `0x${string}` | undefined;
 let receipts: Record<string, TxOutcome>;
-
-// O que o `useWaitForTransactionReceipt` do wagmi entrega para cada resultado (revert e tx
-// descartada chegam como `isError`, nunca como `isSuccess`): é o que o código antigo lia.
-function wagmiReceiptState(hash: string | undefined) {
-  const outcome = hash ? receipts[hash] : undefined;
-  return {
-    isLoading: outcome?.status === "pending",
-    isSuccess: outcome?.status === "success",
-    isError: outcome?.status === "reverted" || outcome?.status === "unknown",
-  };
-}
 
 // Os dois `useWriteContract()` do PairDevice são chamados nesta ordem, a cada render: commit, register.
 function setupReceiptMocks() {
@@ -208,8 +187,6 @@ function setupReceiptMocks() {
       reset: isCommit ? resetCommit : resetRegister,
     };
   }) as unknown as typeof useWriteContract);
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((params: { hash?: string }) =>
-    wagmiReceiptState(params.hash)) as unknown as typeof useWaitForTransactionReceipt);
   vi.mocked(useTxOutcome).mockImplementation(
     (hash?: string) => (hash && receipts[hash]) || { status: "idle" },
   );
@@ -485,8 +462,9 @@ describe("PairDevice", () => {
     it("reverted: the second transaction is never sent", async () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
-      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+      // Relógio falso ANTES do recibo: um efeito de sucesso que agendasse o reveal (4 s) o agendaria aqui.
       vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
@@ -513,8 +491,9 @@ describe("PairDevice", () => {
     it("unknown: the second transaction is never sent", async () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
-      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      // Relógio falso ANTES do recibo: um efeito de sucesso que agendasse o reveal (4 s) o agendaria aqui.
       vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
@@ -575,6 +554,54 @@ describe("PairDevice", () => {
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
 
       expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
+    });
+
+    // Guard de fase do efeito do commit: com a fase `idle` o recibo não grava aviso nem mexe na fase.
+    it("reverted after Cancel: reopening the form shows no message", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+      // premissa: o recibo do commit chegou ao componente (hash lido) e o aviso não está na tela
+      expect(vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash)).toContain(COMMIT_HASH);
+      expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+
+      expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
+    });
+
+    it("unknown, then reverted: the unknown message is not replaced", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument(); // premissa: aviso do unknown
+      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+
+      expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
+    });
+
+    // Limite aceito (decisão do dono): um recibo tardio de sucesso depois de `unknown` não retoma o registro.
+    it("unknown, then success of the same hash: the second transaction is still never sent", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument(); // premissa: aviso do unknown
+      vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "success" }, ctx.redraw);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+
+      expect(ctx.sendRegister).not.toHaveBeenCalled();
+    });
+
+    it("unknown, then success of the same hash: the unknown message stays", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      receive(COMMIT_HASH, { status: "success" }, ctx.redraw);
+
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument();
     });
 
     it("success: sends the second transaction through the smart account's executeBatch", async () => {
@@ -661,6 +688,55 @@ describe("PairDevice", () => {
       receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
 
       expect(ctx.onDeviceRegistered).not.toHaveBeenCalled();
+    });
+
+    // Guard de fase do efeito do reveal: com a fase `idle` o recibo não grava aviso nem mexe na fase.
+    it("reverted after Cancel: reopening the form shows no message", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      // premissa: o recibo do reveal chegou ao componente (hash lido) e o aviso não está na tela
+      expect(vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash)).toContain(REGISTER_HASH);
+      expect(screen.queryByText(REGISTER_REVERTED)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+
+      expect(screen.queryByText(REGISTER_REVERTED)).not.toBeInTheDocument();
+    });
+
+    it("unknown, then reverted: the unknown message is not replaced", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument(); // premissa: aviso do unknown
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+
+      expect(screen.queryByText(REGISTER_REVERTED)).not.toBeInTheDocument();
+    });
+
+    // Limite aceito (decisão do dono): um recibo tardio de sucesso depois de `unknown` NÃO conclui o
+    // registro e o aviso continua. O mock não modela o que refaria a query do recibo no wagmi.
+    it("unknown, then success of the same hash: does not report the device as registered", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument(); // premissa: aviso do unknown
+      receive(REGISTER_HASH, { status: "success" }, ctx.redraw);
+
+      expect(ctx.onDeviceRegistered).not.toHaveBeenCalled();
+    });
+
+    it("unknown, then success of the same hash: the unknown message stays", async () => {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      receive(REGISTER_HASH, { status: "success" }, ctx.redraw);
+
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument();
     });
 
     it("success: reports the device as registered, once", async () => {

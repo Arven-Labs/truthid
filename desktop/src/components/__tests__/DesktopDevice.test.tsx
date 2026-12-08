@@ -2,12 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  useAccount,
-  useReadContract,
-  useWriteContract,
-  useWaitForTransactionReceipt,
-} from "wagmi";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
@@ -21,7 +16,6 @@ vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useReadContract: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 // O estado real do wagmi (revert como `isError`, tx substituída como recibo de outro hash) é provado
@@ -122,10 +116,6 @@ function setupMocks() {
     isError: false,
     error: null,
   } as unknown as ReturnType<typeof useWriteContract>);
-  vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
-    isLoading: false,
-    isSuccess: false,
-  } as ReturnType<typeof useWaitForTransactionReceipt>);
   vi.mocked(useWalletModal).mockReturnValue({
     openConnectModal: vi.fn(),
   } as unknown as ReturnType<typeof useWalletModal>);
@@ -280,35 +270,24 @@ describe("DesktopDevice with an invalid device key", () => {
   });
 });
 
-// ── Recibos (P120): revert e transação descartada chegam como erro no wagmi, não como isSuccess ──
+// ── Recibos (P120): estado que `useTxOutcome` entrega; os testes o mudam e re-renderizam ──
 // Textos em inglês escritos aqui de propósito: são o contrato do que a pessoa lê.
 const COMMIT_HASH = `0x${"c1".repeat(32)}` as `0x${string}`;
 const COMMIT_HASH_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 const REGISTER_HASH = `0x${"e1".repeat(32)}` as `0x${string}`;
 
 const COMMIT_REVERTED =
-  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. You can try again.";
+  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, check that the connected wallet is the owner of your TruthID account.";
 const commitUnknown = (error: string) =>
   `The first transaction (1/2) was sent, but its result could not be confirmed (${error}). The second transaction was not sent, so this attempt did not register this desktop. You can try again.`;
 const REGISTER_REVERTED =
-  "The second transaction (2/2) was confirmed on the network but reverted: this desktop was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again.";
+  "The second transaction (2/2) was confirmed on the network but reverted: this desktop was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again and may fail again, with two more network fees: check the device list first, because this desktop may already be registered or belong to another identity.";
 const registerUnknown = (error: string) =>
   `The second transaction (2/2) was sent, but its result could not be confirmed (${error}). This desktop may or may not have been registered. Check this transaction in a block explorer before trying again: if this desktop was already registered, trying again will end in a reverted transaction and cost more network fees.`;
 
 let commitHash: `0x${string}` | undefined;
 let registerHash: `0x${string}` | undefined;
 let receipts: Record<string, TxOutcome>;
-
-// O que o `useWaitForTransactionReceipt` do wagmi entrega para cada resultado (revert e tx
-// descartada chegam como `isError`, nunca como `isSuccess`): é o que o código antigo lia.
-function wagmiReceiptState(hash: string | undefined) {
-  const outcome = hash ? receipts[hash] : undefined;
-  return {
-    isLoading: outcome?.status === "pending",
-    isSuccess: outcome?.status === "success",
-    isError: outcome?.status === "reverted" || outcome?.status === "unknown",
-  };
-}
 
 // Os dois `useWriteContract()` do DesktopDevice são chamados nesta ordem, a cada render: commit, register.
 function setupReceiptMocks() {
@@ -322,11 +301,18 @@ function setupReceiptMocks() {
     refetch,
   } as unknown as ReturnType<typeof useReadContract>);
   vi.mocked(invoke).mockResolvedValue(NEW_ADDRESS);
-  // Como o `mutate` do wagmi: um novo envio zera o `data` (hash) da escrita.
+  // Como o `mutate` do wagmi: um novo envio zera o `data` (hash) SÓ da própria escrita; quem zera
+  // a outra é o `reset`.
   const sendCommit = vi.fn((_call: { args: unknown[] }) => {
     commitHash = undefined;
   });
   const sendRegister = vi.fn((_call: { args: unknown[] }) => {
+    registerHash = undefined;
+  });
+  const resetCommit = vi.fn(() => {
+    commitHash = undefined;
+  });
+  const resetRegister = vi.fn(() => {
     registerHash = undefined;
   });
   let calls = 0;
@@ -338,14 +324,13 @@ function setupReceiptMocks() {
       isPending: false,
       isError: false,
       error: null,
+      reset: isCommit ? resetCommit : resetRegister,
     };
   }) as unknown as typeof useWriteContract);
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((params: { hash?: string }) =>
-    wagmiReceiptState(params.hash)) as unknown as typeof useWaitForTransactionReceipt);
   vi.mocked(useTxOutcome).mockImplementation(
     (hash?: string) => (hash && receipts[hash]) || { status: "idle" },
   );
-  return { sendCommit, sendRegister, refetch };
+  return { sendCommit, sendRegister, resetCommit, resetRegister, refetch };
 }
 
 describe("DesktopDevice transaction receipts", () => {
@@ -361,14 +346,14 @@ describe("DesktopDevice transaction receipts", () => {
 
   // Clica em "Register this desktop": o commit foi enviado, falta o hash e o recibo.
   async function startRegistering() {
-    const { sendCommit, sendRegister, refetch } = setupReceiptMocks();
+    const { sendCommit, sendRegister, resetCommit, resetRegister, refetch } = setupReceiptMocks();
     const onRegistered = vi.fn();
     const view = render(<DesktopDevice onRegistered={onRegistered} />);
     const redraw = () => view.rerender(<DesktopDevice onRegistered={onRegistered} />);
     await screen.findByText("0x11111111…111111");
     await userEvent.click(screen.getByRole("button", { name: REGISTER }));
     expect(sendCommit).toHaveBeenCalledOnce(); // premissa: o commit foi enviado
-    return { sendCommit, sendRegister, refetch, onRegistered, redraw };
+    return { sendCommit, sendRegister, resetCommit, resetRegister, refetch, onRegistered, redraw };
   }
 
   // A carteira devolveu o hash do commit: a tela espera o recibo.
@@ -430,8 +415,9 @@ describe("DesktopDevice transaction receipts", () => {
     it("reverted: the second transaction is never sent", async () => {
       const ctx = await startRegistering();
       commitSent(ctx.redraw);
-      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+      // Relógio falso ANTES do recibo: um efeito de sucesso que agendasse o reveal (4 s) o agendaria aqui.
       vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
@@ -458,13 +444,49 @@ describe("DesktopDevice transaction receipts", () => {
     it("unknown: the second transaction is never sent", async () => {
       const ctx = await startRegistering();
       commitSent(ctx.redraw);
-      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      // Relógio falso ANTES do recibo: um efeito de sucesso que agendasse o reveal (4 s) o agendaria aqui.
       vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
 
       expect(ctx.sendRegister).not.toHaveBeenCalled();
+    });
+
+    // Guard de fase do efeito do commit: com a fase `idle` o recibo não grava aviso nem mexe na fase.
+    it("unknown, then reverted: the unknown message is not replaced", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument(); // premissa: aviso do unknown
+      receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+
+      expect(screen.queryByText(COMMIT_REVERTED)).not.toBeInTheDocument();
+    });
+
+    // Limite aceito (decisão do dono): um recibo tardio de sucesso depois de `unknown` não retoma o registro.
+    it("unknown, then success of the same hash: the second transaction is still never sent", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument(); // premissa: aviso do unknown
+      vi.useFakeTimers();
+      receive(COMMIT_HASH, { status: "success" }, ctx.redraw);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+
+      expect(ctx.sendRegister).not.toHaveBeenCalled();
+    });
+
+    it("unknown, then success of the same hash: the unknown message stays", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      receive(COMMIT_HASH, { status: "unknown", error: "timeout" }, ctx.redraw);
+      receive(COMMIT_HASH, { status: "success" }, ctx.redraw);
+
+      expect(screen.getByText(commitUnknown("timeout"))).toBeInTheDocument();
     });
 
     it("reverted, then Register this desktop: sends a NEW commit with a new salt", async () => {
@@ -606,6 +628,92 @@ describe("DesktopDevice transaction receipts", () => {
       });
 
       expect(ctx.onRegistered).not.toHaveBeenCalled();
+    });
+
+    // Guard de fase do efeito do reveal: com a fase `idle` o recibo não grava aviso nem mexe na fase.
+    it("unknown, then reverted: the unknown message is not replaced", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument(); // premissa: aviso do unknown
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+
+      expect(screen.queryByText(REGISTER_REVERTED)).not.toBeInTheDocument();
+    });
+
+    // Limite aceito (decisão do dono): um recibo tardio de sucesso depois de `unknown` NÃO conclui o
+    // registro e o aviso continua. O mock não modela o que refaria a query do recibo no wagmi.
+    it("unknown, then success of the same hash: does not report this desktop as registered", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument(); // premissa: aviso do unknown
+      vi.useFakeTimers();
+      receive(REGISTER_HASH, { status: "success" }, ctx.redraw);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+
+      expect(ctx.onRegistered).not.toHaveBeenCalled();
+    });
+
+    it("unknown, then success of the same hash: the unknown message stays", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      receive(REGISTER_HASH, { status: "success" }, ctx.redraw);
+
+      expect(screen.getByText(registerUnknown("replaced"))).toBeInTheDocument();
+    });
+
+    // Repetir limpa as duas escritas (como o PairDevice): o hash antigo do reveal some na hora.
+    it("repeating after a reverted reveal: resets the commit write", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
+
+      expect(ctx.resetCommit).toHaveBeenCalledOnce();
+    });
+
+    it("repeating after a reverted reveal: resets the reveal write", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
+
+      expect(ctx.resetRegister).toHaveBeenCalledOnce();
+    });
+
+    it("repeating after a reverted reveal: stops reading the old reveal receipt", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
+      expect(read()).toContain(REGISTER_HASH); // premissa: o hash antigo estava sendo lido
+      const before = read().length;
+      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
+
+      expect(read().slice(before)).not.toContain(REGISTER_HASH);
+    });
+
+    it("repeating after an unknown reveal: stops reading the old reveal receipt", async () => {
+      const ctx = await startRegistering();
+      commitSent(ctx.redraw);
+      revealSent(ctx);
+      receive(REGISTER_HASH, { status: "unknown", error: "replaced" }, ctx.redraw);
+      const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
+      expect(read()).toContain(REGISTER_HASH); // premissa: o hash antigo estava sendo lido
+      const before = read().length;
+      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
+
+      expect(read().slice(before)).not.toContain(REGISTER_HASH);
     });
 
     it("success: reports this desktop as registered after the refetch delay, once", async () => {
