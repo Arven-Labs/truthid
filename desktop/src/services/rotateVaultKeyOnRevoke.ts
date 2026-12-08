@@ -57,7 +57,9 @@ export async function buildRotationBatch(
   // P119: com o histórico do VaultRegistry cheio o `updateVault` do batch
   // reverte e leva junto os `updateDeviceVaultKey`. Recusa ANTES de gravar a DEK
   // nova em disco (`rotate_vault_key`) e de subir o manifesto (pago).
-  await ensureVaultHistoryHasRoom(smartAccountAddress);
+  await ensureVaultHistoryHasRoom(
+    remainingActiveDevices.length > 0 ? remainingActiveDevices[0].pubKey : smartAccountAddress
+  );
 
   const newKeyHex = await invoke<string>("generate_vault_key_hex");
 
