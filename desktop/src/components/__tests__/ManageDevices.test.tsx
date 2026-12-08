@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ManageDevices } from "../ManageDevices";
 import en from "../../i18n/locales/en/manageDevices.json";
+import deviceListEn from "../../i18n/locales/en/deviceList.json";
 
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
@@ -60,6 +61,7 @@ const DEVICE_A = "0x00000000000000000000000000000000000000a1";
 const DEVICE_B = "0x00000000000000000000000000000000000000b2";
 const REVOKE_HASH = "0xrevoke";
 const ROTATION_HASH = "0xrotation";
+const ROTATION_HASH_2 = "0xrotation2";
 const RAW_PUBKEY_B = "0x04" + "ab".repeat(64);
 
 type Receipt = {
@@ -71,6 +73,8 @@ type Receipt = {
 // O recibo de cada hash é lido a cada render; o teste o troca e re-renderiza.
 let receipts: Record<string, Receipt> = {};
 let writeCalls = 0;
+// Hash que a rotação devolve; o teste de repetição o troca para simular a 2ª tentativa.
+let rotationHash = ROTATION_HASH;
 const sendRevoke = vi.fn();
 const sendRotation = vi.fn();
 const invalidateQueries = vi.fn();
@@ -84,6 +88,7 @@ function device(pubKey: string, label: string) {
 function setupMocks() {
   receipts = {};
   writeCalls = 0;
+  rotationHash = ROTATION_HASH;
 
   vi.mocked(useAccount).mockReturnValue({
     address: "0x2222222222222222222222222222222222222222" as `0x${string}`,
@@ -117,14 +122,15 @@ function setupMocks() {
     return { data: [{ result: true }, { result: true }], refetch: vi.fn() };
   }) as unknown as typeof useReadContracts);
 
-  // Ordem das chamadas no componente: reautorizar, revogar, rotacionar.
+  // Ordem das chamadas no componente: reautorizar, revogar, rotacionar (a ordem é
+  // contrato deste mock: um 4º useWriteContract no componente o desloca).
   // Os filhos estão mockados, então são sempre 3 por render.
   vi.mocked(useWriteContract).mockImplementation((() => {
     const i = writeCalls++ % 3;
     const base = { isPending: false, isError: false, error: null, reset: vi.fn() };
     if (i === 0) return { ...base, writeContract: vi.fn(), data: undefined };
     if (i === 1) return { ...base, writeContract: sendRevoke, data: REVOKE_HASH };
-    return { ...base, writeContract: sendRotation, data: ROTATION_HASH };
+    return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
 
   vi.mocked(useWaitForTransactionReceipt).mockImplementation(((args: { hash?: string }) =>
@@ -137,7 +143,7 @@ function setupMocks() {
 // Revoga o device A e entrega o recibo informado; devolve o `rerender`.
 async function revokeDeviceA(receipt: Receipt) {
   const view = render(<ManageDevices />);
-  await userEvent.click(screen.getAllByRole("button", { name: "Revoke" })[0]);
+  await userEvent.click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
   expect(sendRevoke).toHaveBeenCalledTimes(1); // premissa: a revogação foi enviada
   receipts[REVOKE_HASH] = receipt;
   view.rerender(<ManageDevices />);
@@ -185,6 +191,17 @@ describe("ManageDevices: recibo da revogação", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("recibo reverted: refaz a leitura da lista (a tela pode estar velha)", async () => {
+    await revokeDeviceA(RECEIPT_REVERTED);
+
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
+
+  it("recibo success: também refaz a leitura (controle do teste acima)", async () => {
+    await revokeDeviceA(RECEIPT_OK);
+
+    expect(invalidateQueries).toHaveBeenCalled();
+  });
 });
 
 describe("ManageDevices: recibo da rotação", () => {
@@ -213,6 +230,45 @@ describe("ManageDevices: recibo da rotação", () => {
     view.rerender(<ManageDevices />);
 
     expect(screen.getByText(en.rotationBanner.rotationReverted)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
+  });
+
+  it("depois de um reverted, a nova tentativa (hash novo) fecha o banner e limpa o erro", async () => {
+    const view = await startRotation();
+    receipts[ROTATION_HASH] = RECEIPT_REVERTED;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText(en.rotationBanner.rotationReverted)).toBeInTheDocument(); // premissa
+
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(en.rotationBanner.rotationReverted)).not.toBeInTheDocument();
+
+    // 2ª tentativa: hash novo, ainda sem recibo (isSuccess volta a false) e depois success
+    rotationHash = ROTATION_HASH_2;
+    view.rerender(<ManageDevices />);
+    receipts[ROTATION_HASH_2] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("carteira recusa a rotação: volta a idle, mostra o erro e deixa Adiar e Confirmar livres", async () => {
+    sendRotation.mockImplementationOnce((_args: unknown, opts?: { onError?: (e: Error) => void }) =>
+      opts?.onError?.(new Error("User rejected")),
+    );
+    await revokeDeviceA(RECEIPT_OK);
+    await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
+
+    expect(
+      await screen.findByText(en.rotationBanner.rotationFailed.replace("{{error}}", "Error: User rejected")),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.rotationBanner.postponeButton })).toBeEnabled();
     expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
   });
 
