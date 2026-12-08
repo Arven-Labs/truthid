@@ -15,7 +15,7 @@ export function useLocalWalletBackupGate() {
     Promise.all([
       invoke<boolean>("local_wallet_exists").catch(() => false),
       invoke<boolean>("local_wallet_backup_confirmed").catch(() => false),
-    ]).then(([exists, confirmed]) => setNeedsBackup(exists && !confirmed));
+    ]).then(([exists, confirmed]) => setNeedsBackup(exists || (confirmed && false)));
   }, []);
 
   useEffect(check, [check]);
