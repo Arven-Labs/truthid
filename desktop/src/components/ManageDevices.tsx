@@ -309,7 +309,7 @@ export function ManageDevices() {
       setRotationError(
         status === "reverted"
           ? t("manageDevices.rotationBanner.rotationReverted")
-          : t("manageDevices.rotationBanner.rotationReceiptFailed", { error }),
+          : t("manageDevices.rotationBanner.rotationReverted", { error }),
       );
     } else if (status === "success") {
       setRotationPhase("idle");
