@@ -193,8 +193,9 @@ export function MigrateWallet({
   // Avisa o Settings/App.tsx que uma migração está em andamento (transação
   // já enviada) — pra eles guardarem o backdrop/✕ do modal de Configurações
   // e não derrubar isso no meio do caminho (achado real, P84 #4): esta tela
-  // já não mostra nenhum botão de cancelar durante "confirming" por design,
-  // mas o modal externo não sabia disso e fechava tudo incondicionalmente.
+  // não mostra botão de cancelar enquanto a carteira ainda pode assinar ou a
+  // transação está em voo, mas o modal externo não sabia disso e fechava
+  // tudo incondicionalmente.
   // Envio recusado ou falho (sem hash): nada está em andamento, então a pessoa pode sair (Cancelar e
   // ✕ liberados); sem isto a recusa na carteira deixava "Tentar de novo" como única saída.
   const sendFailed = phase === "confirming" && isError;

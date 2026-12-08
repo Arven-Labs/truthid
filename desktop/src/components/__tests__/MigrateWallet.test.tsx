@@ -430,6 +430,20 @@ describe("MigrateWallet: resultado do recibo (P120 d)", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2);
     expect(ctx.mockWriteContract.mock.calls[1][0]).toEqual(firstSend);
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(true); // reenviou: volta a travar o ✕
+  });
+
+  it("na revisão (antes de confirmar) o Cancelar existe e fecha", async () => {
+    const { mockWriteContract } = setupMocks({ newOwnerConnected: true });
+    const onClose = vi.fn();
+    render(<MigrateWallet onClose={onClose} />);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByRole("button", { name: "This is correct, continue" }));
+    expect(mockWriteContract).not.toHaveBeenCalled(); // premissa: ainda em revisão
+
+    await userEvent.click(screen.getByRole("button", { name: en.cancel }));
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("recibo pending: botão desabilitado em 'aguardando confirmação' e onBusyChange(true) (controle)", async () => {
