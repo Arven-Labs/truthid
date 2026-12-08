@@ -7,7 +7,6 @@ import {
   useDisconnect,
   useReadContract,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { type Address, formatEther } from "viem";
 import {
@@ -19,9 +18,19 @@ import {
 } from "../config/contracts";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { useIdentity } from "../contexts/IdentityContext";
+import { useTxOutcome } from "../hooks/useTxOutcome";
 import { ConnectWallet } from "./ConnectWallet";
 
-type Phase = "intro" | "connectNew" | "confirmNew" | "connectOld" | "review" | "confirming" | "done";
+type Phase =
+  | "intro"
+  | "connectNew"
+  | "confirmNew"
+  | "connectOld"
+  | "review"
+  | "confirming"
+  | "done"
+  | "reverted"
+  | "unknown";
 
 // Migra o `owner` de uma identidade pra outra wallet (P78 pedaço 2 —
 // ex: wallet local↔hardware wallet, ou o inverso).
@@ -105,7 +114,10 @@ export function MigrateWallet({
     reset: resetTx,
   } = useWriteContract();
 
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+  // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
+  // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const txOutcome = useTxOutcome(txHash);
+  const isConfirming = txOutcome.status === "pending";
 
   // Mesmo guard de disparo duplicado de CreateIdentity.tsx/WithdrawModal.tsx —
   // `isPending` do React Query não atualiza no mesmo tick da chamada.
@@ -165,12 +177,17 @@ export function MigrateWallet({
     oldBalance,
   ]);
 
+  // `success` vale de qualquer fase: um recibo que chega depois de `unknown` ainda conclui.
   useEffect(() => {
-    if (isSuccess) {
+    if (txOutcome.status === "success") {
       setPhase("done");
       queryClient.invalidateQueries();
+    } else if (txOutcome.status === "reverted") {
+      setPhase("reverted");
+    } else if (txOutcome.status === "unknown") {
+      setPhase("unknown");
     }
-  }, [isSuccess, queryClient]);
+  }, [txOutcome.status, queryClient]);
 
   // Avisa o Settings/App.tsx que uma migração está em andamento (transação
   // já enviada) — pra eles guardarem o backdrop/✕ do modal de Configurações
@@ -182,9 +199,12 @@ export function MigrateWallet({
     return () => onBusyChange?.(false);
   }, [phase, onBusyChange]);
 
+  // Erro de envio (fase já em "confirming") ou recibo `reverted` (nada mudou): zera o write e
+  // deixa o efeito de envio disparar de novo. Depois de `unknown` não há retry.
   function handleRetry() {
     txSubmitted.current = false;
     resetTx();
+    setPhase("confirming");
   }
 
   function handleChooseDifferentWallet() {
@@ -205,6 +225,32 @@ export function MigrateWallet({
         </p>
         <div className="actions-row">
           <button onClick={onClose}>{t("migrateWallet.close")}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "reverted") {
+    return (
+      <div className="card">
+        <p className="error-text">{t("migrateWallet.review.reverted")}</p>
+        <div className="actions-row">
+          <button type="button" onClick={handleRetry}>{t("migrateWallet.review.tryAgain")}</button>
+          <button type="button" onClick={onClose}>{t("migrateWallet.close")}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "unknown") {
+    return (
+      <div className="card">
+        <p className="error-text">{t("migrateWallet.review.receiptUnknown", { error: txOutcome.error ?? "" })}</p>
+        <p className="muted">
+          {t("migrateWallet.review.transactionLabel")} <code className="address">{txHash}</code>
+        </p>
+        <div className="actions-row">
+          <button type="button" onClick={onClose}>{t("migrateWallet.close")}</button>
         </div>
       </div>
     );

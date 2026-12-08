@@ -18,7 +18,6 @@ vi.mock("wagmi", () => ({
   useDisconnect: vi.fn(),
   useReadContract: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -98,7 +97,6 @@ import {
   useDisconnect,
   useReadContract,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useIdentity } from "../../contexts/IdentityContext";
@@ -170,10 +168,6 @@ function setupMocks({
       }) as unknown as ReturnType<typeof useWriteContract>,
   );
 
-  vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
-    isLoading: false,
-    isSuccess: false,
-  } as ReturnType<typeof useWaitForTransactionReceipt>);
   vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
 
   return { mockWriteContract, mockDisconnect };

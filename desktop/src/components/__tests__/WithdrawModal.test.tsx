@@ -7,7 +7,6 @@ import en from "../../i18n/locales/en/withdrawModal.json";
 vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 // O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash)
@@ -25,7 +24,7 @@ vi.mock("../../contexts/WalletModalContext", () => ({
   useWalletModal: vi.fn(),
 }));
 
-import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
@@ -71,10 +70,6 @@ function setupMocks({
         reset: resetWrite,
       }) as unknown as ReturnType<typeof useWriteContract>,
   );
-  vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
-    isLoading: false,
-    isSuccess: false,
-  } as ReturnType<typeof useWaitForTransactionReceipt>);
   vi.mocked(useTxOutcome).mockImplementation((hash) => (hash ? outcome : { status: "idle" }));
 
   return { mockWriteContract, mockOpenConnectModal };

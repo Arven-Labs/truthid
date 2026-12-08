@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useWriteContract } from "wagmi";
 import { type Address, formatEther, parseEther, isAddress } from "viem";
 import { TRUTHID_ACCOUNT_ABI } from "../config/contracts";
 import { useWalletModal } from "../contexts/WalletModalContext";
+import { useTxOutcome } from "../hooks/useTxOutcome";
 
 export function WithdrawModal({
   smartAccountAddress,
@@ -22,7 +23,7 @@ export function WithdrawModal({
 
   const [destination, setDestination] = useState("");
   const [amount, setAmount] = useState("");
-  const [step, setStep] = useState<"form" | "confirming" | "done">("form");
+  const [step, setStep] = useState<"form" | "confirming" | "done" | "reverted" | "unknown">("form");
 
   const {
     writeContract,
@@ -30,9 +31,13 @@ export function WithdrawModal({
     isPending,
     isError,
     error,
+    reset: resetTx,
   } = useWriteContract();
 
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+  // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
+  // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const txOutcome = useTxOutcome(txHash);
+  const isConfirming = txOutcome.status === "pending";
 
   // Guard contra disparo duplicado — mesmo idioma de CreateIdentity.tsx:
   // `isPending` do React Query não atualiza no mesmo tick da chamada, então
@@ -58,12 +63,25 @@ export function WithdrawModal({
     }
   }, [step, txHash, isPending, isConfirming, writeContract, smartAccountAddress, destination, amount]);
 
+  // `success` vale de qualquer passo: um recibo que chega depois de `unknown` ainda conclui.
   useEffect(() => {
-    if (isSuccess) {
+    if (txOutcome.status === "success") {
       setStep("done");
       queryClient.invalidateQueries();
+    } else if (txOutcome.status === "reverted") {
+      setStep("reverted");
+    } else if (txOutcome.status === "unknown") {
+      setStep("unknown");
     }
-  }, [isSuccess, queryClient]);
+  }, [txOutcome.status, queryClient]);
+
+  // Só depois de `reverted` (nada saiu): zera o write e deixa o efeito de envio disparar de novo.
+  // Depois de `unknown` não há retry, a transação pode ter valido.
+  function handleRetry() {
+    txSubmitted.current = false;
+    resetTx();
+    setStep("confirming");
+  }
 
   const addressIsValid = destination.length === 0 || isAddress(destination);
 
@@ -98,6 +116,32 @@ export function WithdrawModal({
     }
     if (!canSubmit) return;
     setStep("confirming");
+  }
+
+  if (step === "reverted") {
+    return (
+      <div className="card">
+        <p className="error-text">{t("withdrawModal.reverted")}</p>
+        <div className="actions-row">
+          <button type="button" onClick={handleRetry}>{t("withdrawModal.tryAgain")}</button>
+          <button type="button" onClick={onClose}>{t("withdrawModal.close")}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "unknown") {
+    return (
+      <div className="card">
+        <p className="error-text">{t("withdrawModal.receiptUnknown", { error: txOutcome.error ?? "" })}</p>
+        <p className="muted">
+          {t("withdrawModal.transactionLabel")} <code className="address">{txHash}</code>
+        </p>
+        <div className="actions-row">
+          <button type="button" onClick={onClose}>{t("withdrawModal.close")}</button>
+        </div>
+      </div>
+    );
   }
 
   if (step === "done") {
