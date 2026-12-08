@@ -5,7 +5,9 @@
     "confirmingWallet": "Confirmando en la wallet...",
     "waitingNetwork": "Esperando la red...",
     "confirmButton_one": "Reautorizar {{count}} dispositivo",
-    "confirmButton_other": "Reautorizar {{count}} dispositivos"
+    "confirmButton_other": "Reautorizar {{count}} dispositivos",
+    "reverted": "La transacción de reautorización se confirmó en la red, pero fue revertida, así que este intento no reautorizó ningún dispositivo. La lista se está actualizando: si este aviso desaparece, los dispositivos ya estaban reautorizados. Si no, inténtalo de nuevo.",
+    "receiptUnknown": "La reautorización se envió, pero no se pudo confirmar el resultado ({{error}}). La lista se está actualizando: si este aviso desaparece, funcionó. Si no, espera un momento y vuelve a comprobar antes de intentarlo de nuevo."
   },
   "rotationBanner": {
     "body_one": "Dispositivo revocado — la clave del vault debería rotarse ahora, para que el dispositivo revocado pierda acceso al contenido que ya había descifrado. Esto requiere la clave pública sin procesar del {{count}} dispositivo restante (el mismo campo que se muestra durante el emparejamiento — revisa su pantalla \"Mostrar QR para emparejar\").",
@@ -18,7 +20,11 @@
     "rotationFailed": "No se pudo rotar la clave del vault: {{error}}",
     "historyFull": "El dispositivo fue revocado, pero la clave del vault NO se rotó: este vault alcanzó su límite de 1000 publicaciones on-chain y rotar la clave necesita una más. El dispositivo revocado todavía puede leer el contenido ya publicado, y los dispositivos restantes siguen con la clave anterior. Este intento no subió nada y no gastó comisión. Rotar de nuevo requiere un contrato nuevo, que todavía no existe.",
     "rotationReverted": "El dispositivo fue revocado, pero la transacción de rotación de la clave se confirmó en la red y fue revertida. La clave de este dispositivo ya cambió, mientras los otros dispositivos todavía usan la anterior, y el dispositivo revocado aún puede leer el contenido ya publicado. Intentarlo de nuevo sube el vault otra vez (con comisión); posponer deja los dispositivos desincronizados.",
+    "rotationReceiptFailed": "La transacción de rotación se envió, pero no se pudo confirmar el resultado ({{error}}). Puede haberse aplicado o no. La clave de este dispositivo ya cambió; los otros dispositivos solo la reciben si la transacción se aplicó. Esta pantalla no puede decir si se aplicó: revisa la transacción en tu wallet o en un explorador de bloques antes de intentarlo de nuevo, porque intentarlo de nuevo sube el vault otra vez (con comisión).",
     "rotationNotSent": "La rotación de la clave no se envió ({{error}}). La clave de este dispositivo ya cambió, mientras los otros dispositivos todavía usan la anterior, y el dispositivo revocado aún puede leer el contenido ya publicado. Intentarlo de nuevo sube el vault otra vez (con comisión); posponer deja los dispositivos desincronizados."
   },
+  "revokeNotSent": "La solicitud de revocación no se envió ({{error}}). Revisa la lista de dispositivos antes de intentarlo de nuevo.",
+  "revokeReceiptFailed": "La transacción de revocación se envió, pero no se pudo confirmar el resultado ({{error}}). Puede haberse aplicado o no. Mientras permanezcas en esta pestaña, durante unos 3 minutos, esta pantalla sigue releyendo la lista de dispositivos: si el dispositivo aparece como revocado y quedan otros dispositivos, ofrecerá la rotación de la clave del vault. Si sales de esta pestaña o cierras la app antes, o pasan los 3 minutos, la rotación NO se ofrecerá, y si la revocación se aplicó el dispositivo revocado aún puede leer el vault con la clave antigua. Si no aparece como revocado, revisa la lista de nuevo antes de intentarlo de nuevo.",
+  "revokeWindowEnded": "La espera terminó: esta pantalla dejó de releer la lista de dispositivos y ya NO ofrecerá la rotación de la clave del vault para esta revocación. Si el dispositivo aparece ahora como revocado, la revocación se aplicó y puede que aún lea el vault con la clave antigua.",
   "revokeReverted": "La transacción de revocación se confirmó en la red, pero fue revertida, así que este intento no revocó nada. Causas posibles: el dispositivo ya se revocó en otro lugar, o todavía necesita reautorizarse en esta cuenta (mira el aviso de reautorización, si aparece). Revisa la lista de arriba (actualizándose) antes de intentarlo de nuevo."
 }

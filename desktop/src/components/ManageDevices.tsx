@@ -6,7 +6,6 @@ import {
   useReadContract,
   useReadContracts,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,6 +22,12 @@ import { DeviceList } from "./DeviceList";
 import { PairDevice } from "./PairDevice";
 import { DesktopDevice } from "./DesktopDevice";
 import { RedistributeVaultKey } from "./RedistributeVaultKey";
+import { useTxOutcome } from "../hooks/useTxOutcome";
+import { firstLine } from "../utils/firstLine";
+
+// Revogação sem recibo legível: relê a lista de devices a cada 15 s, por 3 min (= prazo do recibo).
+const UNCONFIRMED_REVOKE_POLL_MS = 15_000;
+const UNCONFIRMED_REVOKE_WINDOW_MS = 180_000;
 
 export function ManageDevices() {
   const { t } = useTranslation();
@@ -88,18 +93,38 @@ export function ManageDevices() {
     error: reauthorizeError,
   } = useWriteContract();
 
-  const { isLoading: isReauthorizeConfirming, isSuccess: isReauthorizeSuccess } =
-    useWaitForTransactionReceipt({ hash: reauthorizeTxHash });
+  const reauthorizeOutcome = useTxOutcome(reauthorizeTxHash);
+  const isReauthorizeConfirming = reauthorizeOutcome.status === "pending";
+  const [reauthorizeNote, setReauthorizeNote] = useState<string | null>(null);
+
+  // A nota pertence ao aviso: sem device para reautorizar ele some, e a nota não pode
+  // voltar junto com um aviso futuro.
+  useEffect(() => {
+    if (devicesNeedingReauth.length === 0) setReauthorizeNote(null);
+  }, [devicesNeedingReauth.length]);
 
   useEffect(() => {
-    if (!isReauthorizeSuccess) return;
-    queryClient.invalidateQueries();
-    setTimeout(() => refetchAuthorized(), 3000);
-  }, [isReauthorizeSuccess]);
+    const { status, error } = reauthorizeOutcome;
+    if (status === "success") {
+      queryClient.invalidateQueries();
+      setTimeout(() => refetchAuthorized(), 3000);
+    } else if (status === "reverted" || status === "unknown") {
+      // Reverteu (ex.: já reautorizado em outro lugar) ou não deu para saber: a lista na tela
+      // pode estar velha, e "tentar de novo" reverteria sempre. Relê antes de a pessoa decidir.
+      setReauthorizeNote(
+        status === "reverted"
+          ? t("manageDevices.reauthBanner.reverted")
+          : t("manageDevices.reauthBanner.receiptUnknown", { error }),
+      );
+      queryClient.invalidateQueries();
+      refetchAuthorized();
+    }
+  }, [reauthorizeOutcome.status]);
 
   function handleReauthorize() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress || devicesNeedingReauth.length === 0) return;
+    setReauthorizeNote(null);
 
     // Um só `executeBatch`, uma só confirmação na Ledger — sem re-pareamento
     // físico dos outros devices, o pubkey de cada um já é conhecido on-chain
@@ -124,6 +149,9 @@ export function ManageDevices() {
   // ── Revogar device ────────────────────────────────────────────────────────
   const [revokingPubKey, setRevokingPubKey] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  // Revogação enviada cujo recibo não deu para ler (`unknown`): pode ter valido, e então a
+  // rotação da chave é devida. A tela relê a lista por `UNCONFIRMED_REVOKE_WINDOW_MS`.
+  const [unconfirmedRevoke, setUnconfirmedRevoke] = useState<string | null>(null);
 
   const {
     writeContract: sendRevoke,
@@ -131,19 +159,17 @@ export function ManageDevices() {
     isPending: isRevokePending,
   } = useWriteContract();
 
-  // `isSuccess` quer dizer "recibo obtido", não "transação executada":
-  // um recibo `reverted` também chega aqui (P120). Quem decide é `data.status`.
-  const {
-    isLoading: isRevokeConfirming,
-    isSuccess: isRevokeSuccess,
-    data: revokeReceipt,
-  } = useWaitForTransactionReceipt({ hash: revokeTxHash });
+  // Revert chega como `isError` no wagmi, não como `isSuccess` (P120): `useTxOutcome` já
+  // separa sucesso, revert e "não deu para saber".
+  const revokeOutcome = useTxOutcome(revokeTxHash);
+  const isRevokeConfirming = revokeOutcome.status === "pending";
 
   function handleRevoke(pubKey: string) {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress) return;
     if (rotationPhase !== "idle" || pendingRemaining !== null) return; // evita duas rotações correndo em paralelo
     setRevokeError(null);
+    setUnconfirmedRevoke(null); // uma nova revogação encerra a espera da anterior
     setRevokingPubKey(pubKey);
 
     // Mesma razão da 14.8 em PairDevice/DesktopDevice: msg.sender do
@@ -164,12 +190,21 @@ export function ManageDevices() {
         args: [pubKey as `0x${string}`],
       },
     ]);
-    sendRevoke({
-      address: smartAccountAddress,
-      abi: TRUTHID_ACCOUNT_ABI,
-      functionName: "executeBatch",
-      args: [dest, value, func],
-    });
+    sendRevoke(
+      {
+        address: smartAccountAddress,
+        abi: TRUTHID_ACCOUNT_ABI,
+        functionName: "executeBatch",
+        args: [dest, value, func],
+      },
+      {
+        // Carteira recusou ou falhou ao enviar: sem isto nada aparecia e `revokingPubKey` ficava setado.
+        onError: (e) => {
+          setRevokingPubKey(null);
+          setRevokeError(t("manageDevices.revokeNotSent", { error: firstLine(e) }));
+        },
+      },
+    );
   }
 
   // ── Rotação de DEK, oferecida logo depois da revogação confirmar ──────────
@@ -192,37 +227,80 @@ export function ManageDevices() {
   const [rotationError, setRotationError] = useState<string | null>(null);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
-  const { isSuccess: isRotationSuccess, data: rotationReceipt } =
-    useWaitForTransactionReceipt({ hash: rotationTxHash });
+  const rotationOutcome = useTxOutcome(rotationTxHash);
 
-  useEffect(() => {
-    if (!isRevokeSuccess || !revokingPubKey) return;
-
-    if (revokeReceipt?.status === "reverted") {
-      // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
-      setRevokingPubKey(null);
-      setRevokeError(t("manageDevices.revokeReverted"));
-      queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
-      return;
-    }
-
-    // `devices` ainda reflete o estado antes do refetch (que só roda depois
-    // de um delay) — filtra localmente pra excluir o device que acabou de
-    // ser revogado, mesmo com a leitura on-chain ainda desatualizada.
+  // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
+  // a revogação: o device revogado é excluído localmente.
+  function offerRotationAfterRevoke(revokedPubKey: string) {
     const remaining = devices
-      .filter((d) => !d.revoked && d.pubKey.toLowerCase() !== revokingPubKey.toLowerCase())
+      .filter((d) => !d.revoked && d.pubKey.toLowerCase() !== revokedPubKey.toLowerCase())
       .map((d) => d.pubKey as Address);
 
-    setRevokingPubKey(null);
-    queryClient.invalidateQueries();
-    setTimeout(() => { refetchDevices(); refetchDeviceDetails(); }, 3000);
-
+    setRevokeError(null);
+    setUnconfirmedRevoke(null);
     if (remaining.length > 0) {
       setPendingRemaining(remaining);
       setRawPubkeys({});
       setRotationError(null);
     }
-  }, [isRevokeSuccess]);
+  }
+
+  // Revogação sem recibo legível: relê a lista a cada 15 s por 3 min (o mesmo prazo do recibo).
+  // Se o device aparecer revogado, a rotação é oferecida; passada a janela, não é mais.
+  useEffect(() => {
+    if (!unconfirmedRevoke) return;
+    const poll = setInterval(() => { refetchDevices(); refetchDeviceDetails(); }, UNCONFIRMED_REVOKE_POLL_MS);
+    const stop = setTimeout(() => {
+      clearInterval(poll);
+      setUnconfirmedRevoke(null);
+      // O aviso anterior promete a releitura: passada a janela ele seria falso.
+      setRevokeError(t("manageDevices.revokeWindowEnded"));
+    }, UNCONFIRMED_REVOKE_WINDOW_MS);
+    return () => { clearInterval(poll); clearTimeout(stop); };
+  }, [unconfirmedRevoke]);
+
+  useEffect(() => {
+    if (!unconfirmedRevoke) return;
+    // Leitura parcial (RPC instável, justo quando o recibo falhou) omitiria devices de `remaining`:
+    // eles ficariam sem a chave nova. Espera a próxima releitura completa.
+    const listComplete =
+      !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.every((r) => !!r.result);
+    if (!listComplete) return;
+    const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
+    if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
+  }, [unconfirmedRevoke, deviceResults]);
+
+  useEffect(() => {
+    const { status, error } = revokeOutcome;
+    // `unconfirmedRevoke` cobre o recibo que chega como `success` depois de um `unknown`.
+    const target = revokingPubKey ?? unconfirmedRevoke;
+    if (status === "idle" || status === "pending" || !target) return;
+
+    if (status === "reverted") {
+      // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
+      setRevokingPubKey(null);
+      setUnconfirmedRevoke(null);
+      setRevokeError(t("manageDevices.revokeReverted"));
+      queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
+      return;
+    }
+
+    if (status === "unknown") {
+      // Não deu para saber se valeu: a lista é relida por alguns minutos e, se o device aparecer
+      // revogado, a rotação é oferecida (ver o efeito acima). Reinício do app antes disso perde
+      // a pendência: limite aberto no P120.
+      setRevokingPubKey(null);
+      setUnconfirmedRevoke(target);
+      setRevokeError(t("manageDevices.revokeReceiptFailed", { error }));
+      queryClient.invalidateQueries();
+      return;
+    }
+
+    setRevokingPubKey(null);
+    queryClient.invalidateQueries();
+    setTimeout(() => { refetchDevices(); refetchDeviceDetails(); }, 3000);
+    offerRotationAfterRevoke(target);
+  }, [revokeOutcome.status]);
 
   function handleConfirmRotation() {
     if (!pendingRemaining || !smartAccountAddress) return;
@@ -251,7 +329,7 @@ export function ManageDevices() {
             // texto próprio, e só a 1ª linha do erro do wagmi/viem (o resto é ruído).
             onError: (e) => {
               setRotationError(
-                t("manageDevices.rotationBanner.rotationNotSent", { error: (e?.message || String(e)).split("\n")[0] }),
+                t("manageDevices.rotationBanner.rotationNotSent", { error: firstLine(e) }),
               );
               setRotationPhase("idle");
             },
@@ -265,19 +343,23 @@ export function ManageDevices() {
   }
 
   useEffect(() => {
-    if (isRotationSuccess && rotationReceipt?.status === "reverted") {
-      // Mantém o banner (`pendingRemaining`) para tentar de novo.
+    const { status, error } = rotationOutcome;
+    if (status === "reverted" || status === "unknown") {
+      // Mantém o banner (`pendingRemaining`) para tentar de novo, e libera o Adiar:
+      // sem isto a fase ficava em "confirming" e a pessoa sem saída.
       setRotationPhase("idle");
-      setRotationError(t("manageDevices.rotationBanner.rotationReverted"));
-      return;
-    }
-    if (isRotationSuccess) {
+      setRotationError(
+        status === "reverted"
+          ? t("manageDevices.rotationBanner.rotationReverted")
+          : t("manageDevices.rotationBanner.rotationReceiptFailed", { error }),
+      );
+    } else if (status === "success") {
       setRotationPhase("idle");
       setPendingRemaining(null);
       setRawPubkeys({});
       queryClient.invalidateQueries();
     }
-  }, [isRotationSuccess]);
+  }, [rotationOutcome.status]);
 
   const handleDeviceRegistered = () => {
     refetchDevices();
@@ -302,7 +384,12 @@ export function ManageDevices() {
           </button>
           {isReauthorizeError && (
             <p className="error-text" style={{ marginBottom: 0 }}>
-              {reauthorizeError?.message?.split("\n")[0]}
+              {firstLine(reauthorizeError)}
+            </p>
+          )}
+          {reauthorizeNote && (
+            <p className="error-text" style={{ marginBottom: 0 }}>
+              {reauthorizeNote}
             </p>
           )}
         </div>

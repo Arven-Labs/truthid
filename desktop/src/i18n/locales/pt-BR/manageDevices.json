@@ -5,7 +5,9 @@
     "confirmingWallet": "Confirmando na carteira...",
     "waitingNetwork": "Aguardando a rede...",
     "confirmButton_one": "Reautorizar {{count}} dispositivo",
-    "confirmButton_other": "Reautorizar {{count}} dispositivos"
+    "confirmButton_other": "Reautorizar {{count}} dispositivos",
+    "reverted": "A transação de reautorização foi confirmada na rede, mas foi revertida, então esta tentativa não reautorizou nenhum dispositivo. A lista está sendo atualizada: se este aviso sumir, os dispositivos já estavam reautorizados. Senão, tente de novo.",
+    "receiptUnknown": "A reautorização foi enviada, mas não foi possível confirmar o resultado ({{error}}). A lista está sendo atualizada: se este aviso sumir, funcionou. Senão, espere um pouco e confira de novo antes de tentar de novo."
   },
   "rotationBanner": {
     "body_one": "Dispositivo revogado — a chave do vault deve ser rotacionada agora, para que o dispositivo revogado perca acesso ao conteúdo que já tinha decifrado. Isso exige a chave pública bruta do {{count}} dispositivo restante (o mesmo campo mostrado durante o pareamento — confira a tela \"Mostrar QR para parear\" dele).",
@@ -18,7 +20,11 @@
     "rotationFailed": "Falha ao rotacionar a chave do vault: {{error}}",
     "historyFull": "O dispositivo foi revogado, mas a chave do vault NÃO foi rotacionada: este vault atingiu o limite de 1000 publicações on-chain e rotacionar a chave precisa de mais uma. O dispositivo revogado ainda consegue ler o conteúdo já publicado, e os dispositivos restantes continuam na chave antiga. Esta tentativa não enviou nada e não gastou taxa. Rotacionar de novo exige um contrato novo, que ainda não existe.",
     "rotationReverted": "O dispositivo foi revogado, mas a transação de rotação da chave foi confirmada na rede e revertida. A chave neste dispositivo já mudou, enquanto os outros dispositivos ainda usam a antiga, e o dispositivo revogado ainda consegue ler o conteúdo já publicado. Tentar de novo sobe o vault outra vez (com taxa); adiar deixa os dispositivos dessincronizados.",
+    "rotationReceiptFailed": "A transação de rotação foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada. A chave neste dispositivo já mudou; os outros dispositivos só a recebem se a transação tiver sido aplicada. Esta tela não consegue dizer se ela foi aplicada: confira a transação na sua carteira ou em um explorador de blocos antes de tentar de novo, pois tentar de novo sobe o vault outra vez (com taxa).",
     "rotationNotSent": "A rotação da chave não foi enviada ({{error}}). A chave neste dispositivo já mudou, enquanto os outros dispositivos ainda usam a antiga, e o dispositivo revogado ainda consegue ler o conteúdo já publicado. Tentar de novo sobe o vault outra vez (com taxa); adiar deixa os dispositivos dessincronizados."
   },
+  "revokeNotSent": "O pedido de revogação não foi enviado ({{error}}). Confira a lista de dispositivos antes de tentar de novo.",
+  "revokeReceiptFailed": "A transação de revogação foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido aplicada. Enquanto você ficar nesta aba, por cerca de 3 minutos, esta tela continua relendo a lista de dispositivos: se o dispositivo aparecer como revogado e sobrarem outros dispositivos, ela oferecerá a rotação da chave do vault. Se você sair desta aba ou fechar o app antes, ou passarem os 3 minutos, a rotação NÃO será oferecida, e se a revogação tiver valido o dispositivo revogado ainda lê o vault com a chave antiga. Se ele não aparecer como revogado, confira a lista de novo antes de tentar de novo.",
+  "revokeWindowEnded": "A espera acabou: esta tela parou de reler a lista de dispositivos e NÃO oferecerá mais a rotação da chave do vault para esta revogação. Se o dispositivo agora aparecer como revogado, a revogação valeu e ele pode ainda ler o vault com a chave antiga.",
   "revokeReverted": "A transação de revogação foi confirmada na rede, mas foi revertida, então esta tentativa não revogou nada. Causas possíveis: o dispositivo já foi revogado em outro lugar, ou ele ainda precisa ser reautorizado nesta conta (veja o aviso de reautorização, se aparecer). Confira a lista acima (sendo atualizada) antes de tentar de novo."
 }
