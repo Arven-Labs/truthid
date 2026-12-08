@@ -44,8 +44,8 @@ jobs:
       - name: Vitest
         run: npx vitest run
 
-  # Medição das telas (fatia 0): abre o desktop compilado num navegador sem janela, com o Tauri de mentira e a rede fechada, e imprime
-  # o que o app pediu. Job separado e fora dos checks obrigatórios; as fotos saem como artefato `telas`.
+  # Fotos e jornadas: abre o desktop compilado num navegador sem janela, com o Tauri de mentira e a rede fechada. Job separado e fora
+  # dos checks obrigatórios; as fotos saem como artefato `telas`.
   screens:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,12 +74,17 @@ jobs:
       - name: Chromium
         run: npx playwright-core install --with-deps chromium
 
-      - name: Medição das telas
-        run: npm run e2e:medicao
+      - name: Fotos das telas
+        run: npm run capturas
         env:
           CAPTURAS_DIR: ${{ runner.temp }}/telas
 
-      - name: Fotos das telas
+      - name: Jornadas no navegador
+        run: npm run e2e
+        env:
+          CAPTURAS_DIR: ${{ runner.temp }}/telas
+
+      - name: Enviar as fotos
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:

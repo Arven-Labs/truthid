@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e:medicao": "node e2e/medicao.mjs"
+    "capturas": "node e2e/capturas.mjs",
+    "e2e": "node --test e2e/jornadas.mjs"
   },
   "dependencies": {
     "@noble/curves": "^1.9.7",

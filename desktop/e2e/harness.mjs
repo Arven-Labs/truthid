@@ -64,6 +64,16 @@ export async function launchBrowser() {
   );
 }
 
+/**
+ * Um app sem bloqueio e sem carteira local. `null` NÃO serve de "nada": `useAppLock` faz `setIsLocked(<o que o invoke devolve>)` e
+ * `isLocked === null` é "ainda checando" (tela em branco). Foi o erro da 1ª rodada da medição.
+ */
+export const HANDLERS_BASE = {
+  app_lock_is_enabled: false,
+  local_wallet_exists: false,
+  local_wallet_backup_confirmed: false,
+};
+
 /** O backend de mentira dentro da página: a forma que `@tauri-apps/api` procura, com todo `invoke` entregue ao Node. */
 const BACKEND = `(() => {
   window.__TAURI_INTERNALS__ = {
@@ -87,8 +97,9 @@ const BACKEND = `(() => {
  * (`pageerror`) e `errosDeConsole` (só as primeiras 5 mensagens, cortadas).
  */
 export async function openApp(browser, app, { handlers = {}, semente = {} } = {}) {
-  const context = await browser.newContext({ locale: "pt-BR", viewport: { width: 1100, height: 800 } });
+  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1100, height: 800 } });
   const invokes = new Map();
+  const chamadas = []; // cada invoke com os argumentos que a página mandou, na ordem
   const semHandler = new Set();
   const externos = new Map();
   const excecoes = [];
@@ -103,7 +114,7 @@ export async function openApp(browser, app, { handlers = {}, semente = {} } = {}
   await context.addInitScript(BACKEND);
   await context.addInitScript((itens) => {
     for (const [chave, valor] of Object.entries(itens)) localStorage.setItem(chave, valor);
-  }, semente);
+  }, { "truthid:language": "en", ...semente }); // idioma fixo: as fotos e os textos das jornadas não dependem do navegador
 
   const page = await context.newPage();
   page.on("pageerror", (err) => excecoes.push(String(err.message).slice(0, 200)));
@@ -112,6 +123,7 @@ export async function openApp(browser, app, { handlers = {}, semente = {} } = {}
   });
   await page.exposeFunction("__truthid_invoke", async (cmd, args) => {
     invokes.set(cmd, (invokes.get(cmd) ?? 0) + 1);
+    chamadas.push({ cmd, args });
     const handler = handlers[cmd];
     if (handler === undefined) {
       semHandler.add(cmd);
@@ -120,5 +132,5 @@ export async function openApp(browser, app, { handlers = {}, semente = {} } = {}
     return typeof handler === "function" ? handler(args) : handler;
   });
   await page.goto(app.url);
-  return { page, invokes, semHandler, externos, excecoes, errosDeConsole, close: () => context.close() };
+  return { page, invokes, chamadas, semHandler, externos, excecoes, errosDeConsole, close: () => context.close() };
 }
