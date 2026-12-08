@@ -24,6 +24,11 @@ import { PairDevice } from "./PairDevice";
 import { DesktopDevice } from "./DesktopDevice";
 import { RedistributeVaultKey } from "./RedistributeVaultKey";
 
+// Erro do wagmi/viem é multilinha (Details, Version, link da doc): só a 1ª linha vai à tela.
+function firstLine(e: { message?: string } | null | undefined): string {
+  return (e?.message || String(e)).split("\n")[0];
+}
+
 export function ManageDevices() {
   const { t } = useTranslation();
   const { username, identityId, smartAccountAddress } = useIdentity();
@@ -88,11 +93,20 @@ export function ManageDevices() {
     error: reauthorizeError,
   } = useWriteContract();
 
-  const { isLoading: isReauthorizeConfirming, isSuccess: isReauthorizeSuccess } =
-    useWaitForTransactionReceipt({ hash: reauthorizeTxHash });
+  const {
+    isLoading: isReauthorizeConfirming,
+    isSuccess: isReauthorizeSuccess,
+    data: reauthorizeReceipt,
+  } = useWaitForTransactionReceipt({ hash: reauthorizeTxHash });
+  const [reauthorizeReverted, setReauthorizeReverted] = useState(false);
 
   useEffect(() => {
     if (!isReauthorizeSuccess) return;
+    if (reauthorizeReceipt?.status === "reverted") {
+      // `isSuccess` é só "recibo obtido": o lote reverteu e nenhum device foi reautorizado.
+      setReauthorizeReverted(true);
+      return;
+    }
     queryClient.invalidateQueries();
     setTimeout(() => refetchAuthorized(), 3000);
   }, [isReauthorizeSuccess]);
@@ -100,6 +114,7 @@ export function ManageDevices() {
   function handleReauthorize() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress || devicesNeedingReauth.length === 0) return;
+    setReauthorizeReverted(false);
 
     // Um só `executeBatch`, uma só confirmação na Ledger — sem re-pareamento
     // físico dos outros devices, o pubkey de cada um já é conhecido on-chain
@@ -137,7 +152,16 @@ export function ManageDevices() {
     isLoading: isRevokeConfirming,
     isSuccess: isRevokeSuccess,
     data: revokeReceipt,
+    isError: isRevokeReceiptError,
+    error: revokeReceiptError,
   } = useWaitForTransactionReceipt({ hash: revokeTxHash });
+
+  // Recibo que nunca chega (timeout, tx substituída): sem isto `revokingPubKey` ficava setado.
+  useEffect(() => {
+    if (!isRevokeReceiptError) return;
+    setRevokingPubKey(null);
+    setRevokeError(t("manageDevices.revokeReceiptFailed", { error: firstLine(revokeReceiptError) }));
+  }, [isRevokeReceiptError]);
 
   function handleRevoke(pubKey: string) {
     if (!isConnected) { openConnectModal(); return; }
@@ -164,12 +188,21 @@ export function ManageDevices() {
         args: [pubKey as `0x${string}`],
       },
     ]);
-    sendRevoke({
-      address: smartAccountAddress,
-      abi: TRUTHID_ACCOUNT_ABI,
-      functionName: "executeBatch",
-      args: [dest, value, func],
-    });
+    sendRevoke(
+      {
+        address: smartAccountAddress,
+        abi: TRUTHID_ACCOUNT_ABI,
+        functionName: "executeBatch",
+        args: [dest, value, func],
+      },
+      {
+        // Carteira recusou ou falhou ao enviar: sem isto nada aparecia e `revokingPubKey` ficava setado.
+        onError: (e) => {
+          setRevokingPubKey(null);
+          setRevokeError(t("manageDevices.revokeNotSent", { error: firstLine(e) }));
+        },
+      },
+    );
   }
 
   // ── Rotação de DEK, oferecida logo depois da revogação confirmar ──────────
@@ -192,8 +225,21 @@ export function ManageDevices() {
   const [rotationError, setRotationError] = useState<string | null>(null);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
-  const { isSuccess: isRotationSuccess, data: rotationReceipt } =
-    useWaitForTransactionReceipt({ hash: rotationTxHash });
+  const {
+    isSuccess: isRotationSuccess,
+    data: rotationReceipt,
+    isError: isRotationReceiptError,
+    error: rotationReceiptError,
+  } = useWaitForTransactionReceipt({ hash: rotationTxHash });
+
+  // Recibo que nunca chega: sem isto a fase ficava em "confirming" e o Adiar, desabilitado.
+  useEffect(() => {
+    if (!isRotationReceiptError) return;
+    setRotationPhase("idle");
+    setRotationError(
+      t("manageDevices.rotationBanner.rotationReceiptFailed", { error: firstLine(rotationReceiptError) }),
+    );
+  }, [isRotationReceiptError]);
 
   useEffect(() => {
     if (!isRevokeSuccess || !revokingPubKey) return;
@@ -251,7 +297,7 @@ export function ManageDevices() {
             // texto próprio, e só a 1ª linha do erro do wagmi/viem (o resto é ruído).
             onError: (e) => {
               setRotationError(
-                t("manageDevices.rotationBanner.rotationNotSent", { error: (e?.message || String(e)).split("\n")[0] }),
+                t("manageDevices.rotationBanner.rotationNotSent", { error: firstLine(e) }),
               );
               setRotationPhase("idle");
             },
@@ -303,6 +349,11 @@ export function ManageDevices() {
           {isReauthorizeError && (
             <p className="error-text" style={{ marginBottom: 0 }}>
               {reauthorizeError?.message?.split("\n")[0]}
+            </p>
+          )}
+          {reauthorizeReverted && (
+            <p className="error-text" style={{ marginBottom: 0 }}>
+              {t("manageDevices.reauthBanner.reverted")}
             </p>
           )}
         </div>
