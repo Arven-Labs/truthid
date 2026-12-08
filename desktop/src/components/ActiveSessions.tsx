@@ -127,7 +127,7 @@ export function ActiveSessions() {
     if (isRevokeAllSuccess) {
       setRevokeAllDone(true);
       refetchHashes();
-      refetchSessions();
+      void refetchSessions;
     }
   }, [isRevokeAllSuccess]);
 
