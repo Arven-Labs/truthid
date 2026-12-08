@@ -236,7 +236,6 @@ export function ManageDevices() {
     if (status === "unknown") {
       // Não deu para saber: o texto manda conferir a lista, então ela é relida. Se a revogação
       // valeu, o banner de rotação NÃO abre (o texto diz isso; limite aberto no P120).
-      setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReceiptFailed", { error }));
       queryClient.invalidateQueries();
       return;
