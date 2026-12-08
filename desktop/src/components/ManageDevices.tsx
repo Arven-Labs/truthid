@@ -238,7 +238,6 @@ export function ManageDevices() {
       // valeu, o banner de rotação NÃO abre (o texto diz isso; limite aberto no P120).
       setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReceiptFailed", { error }));
-      queryClient.invalidateQueries();
       return;
     }
 
