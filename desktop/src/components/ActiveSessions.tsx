@@ -162,7 +162,7 @@ export function ActiveSessions() {
         <p className="error-text">{t("activeSessions.revokeAllReverted")}</p>
       )}
       {revokeAllOutcome.status === "unknown" && (
-        <RevokeUnknownNotice error={revokeAllOutcome.error} hash={revokeAllTxHash} />
+        <RevokeUnknownNotice error={revokeAllOutcome.error} hash={revokeOneTxHash} />
       )}
 
       {sessions.length === 0 && (
