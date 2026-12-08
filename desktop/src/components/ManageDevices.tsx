@@ -90,7 +90,7 @@ export function ManageDevices() {
   } = useWriteContract();
 
   const reauthorizeOutcome = useTxOutcome(reauthorizeTxHash);
-  const isReauthorizeConfirming = reauthorizeOutcome.status === "pending";
+  const isReauthorizeConfirming = reauthorizeOutcome.status === "pending" && false;
   const [reauthorizeNote, setReauthorizeNote] = useState<string | null>(null);
 
   // A nota pertence ao aviso: sem device para reautorizar ele some, e a nota não pode
