@@ -17,7 +17,7 @@
     "postponeButton": "Postpone",
     "rotationFailed": "Failed to rotate the vault key: {{error}}",
     "historyFull": "The device was revoked, but the vault key was NOT rotated: this vault reached its limit of 1000 on-chain publications and rotating the key needs one more. The revoked device can still read the content already published, and the remaining devices keep the old key. This attempt uploaded nothing and spent no fee. Rotating again needs a new contract, which does not exist yet.",
-    "rotationReverted": "The rotation transaction was confirmed on the network but reverted. Check the device list before trying again."
+    "rotationReverted": "The device was revoked, but the key rotation transaction was confirmed on the network and reverted. The key on this device has already changed while the other devices still use the old one, and the revoked device can still read the content already published. Trying again uploads the vault again (with a fee); postponing leaves the devices out of sync."
   },
-  "revokeReverted": "The revoke transaction was confirmed on the network but reverted. Check the device list before trying again."
+  "revokeReverted": "The revoke transaction was confirmed on the network but reverted: the device was NOT revoked. Try again."
 }

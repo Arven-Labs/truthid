@@ -202,6 +202,7 @@ export function ManageDevices() {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
       setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReverted"));
+      queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
       return;
     }
 
@@ -236,12 +237,22 @@ export function ManageDevices() {
     buildRotationBatch(remainingActiveDevices, smartAccountAddress)
       .then(({ dest, value, func }) => {
         setRotationPhase("confirming");
-        sendRotation({
-          address: smartAccountAddress,
-          abi: TRUTHID_ACCOUNT_ABI,
-          functionName: "executeBatch",
-          args: [dest, value, func],
-        });
+        sendRotation(
+          {
+            address: smartAccountAddress,
+            abi: TRUTHID_ACCOUNT_ABI,
+            functionName: "executeBatch",
+            args: [dest, value, func],
+          },
+          {
+            // Carteira recusou ou falhou ao enviar: sem isto a fase ficava em
+            // "confirming" e o Adiar, único jeito de sair do banner, ficava desabilitado.
+            onError: (e) => {
+              setRotationError(t("manageDevices.rotationBanner.rotationFailed", { error: String(e) }));
+              setRotationPhase("idle");
+            },
+          },
+        );
       })
       .catch((e) => {
         setRotationError(t(`manageDevices.rotationBanner.${rotationFailureKey(e)}`, { error: String(e) }));
