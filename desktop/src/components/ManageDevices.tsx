@@ -342,7 +342,7 @@ export function ManageDevices() {
           </button>
           {isReauthorizeError && (
             <p className="error-text" style={{ marginBottom: 0 }}>
-              {firstLine(reauthorizeError)}
+              {reauthorizeError?.message?.split("\n")[0]}
             </p>
           )}
           {reauthorizeNote && (
