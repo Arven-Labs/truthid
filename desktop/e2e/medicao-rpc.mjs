@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { decodeFunctionData, multicall3Abi, toFunctionSelector } from "viem";
 
-import * as contratos from "../src/config/contracts.ts";
+import { carregarContratos } from "./contratos.mjs";
 import { HANDLERS_COFRE, HANDLERS_SHELL } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
 
@@ -18,6 +18,7 @@ const saida = process.env.CAPTURAS_DIR ?? path.join(os.tmpdir(), "telas");
 fs.mkdirSync(saida, { recursive: true });
 
 // seletor -> "Contrato.funcao", e endereço -> nome do contrato, tudo dos exports de `contracts.ts` (`X_ADDRESS` e `X_ABI`).
+const contratos = await carregarContratos();
 const funcoes = new Map();
 const nomes = new Map([["0xca11bde05977b3631167028862be2a173976ca11", "Multicall3"]]);
 for (const [chave, valor] of Object.entries(contratos)) {

@@ -61,7 +61,7 @@ jobs:
       - name: Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24 # os scripts e2e importam `src/config/contracts.ts` (type stripping), que o Node 20 não faz
+          node-version: 20
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
