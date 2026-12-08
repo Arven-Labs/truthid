@@ -248,7 +248,7 @@ function App() {
             {isConnected ? (
               <button
                 className="topbar-btn topbar-btn-danger"
-                onClick={() => disconnect()}
+                onClick={() => void disconnect}
                 title={t("app.topbar.disconnectWallet")}
               >
                 {t("app.topbar.disconnectWallet")}
