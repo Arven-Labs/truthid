@@ -27,7 +27,6 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
   const publicClient = usePublicClient();
   const wait = useWaitForTransactionReceipt({
     hash,
-    timeout: RECEIPT_TIMEOUT_MS,
     // Query de erro é "stale" no padrão do QueryClient: o foco da janela (voltar da carteira) e
     // `invalidateQueries()` sem filtro a refazem, e o refetch põe `status: pending` de novo,
     // com mais 180 s de espera. O resultado de um hash não muda: não há o que reler.
