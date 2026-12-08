@@ -218,8 +218,7 @@ export function useVaultPublish(
       || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
     deviceKeyDisabled: deviceKeyPublishState === "publishing"
-      || publishState === "publishing" || isTxPending || isConfirming || justPublished
-      || historyStatus === "full",
+      || publishState === "publishing" || isTxPending || isConfirming || justPublished,
     historyStatus,
     historyRemaining: vaultHistoryRemaining(version),
     deviceKeyPublishState,
