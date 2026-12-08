@@ -410,10 +410,17 @@ describe("MigrateWallet: resultado do recibo (P120 d)", () => {
     expect(screen.queryByRole("button", { name: en.review.tryAgain })).not.toBeInTheDocument(); // premissa: sem erro não há retry
     const firstSend = ctx.mockWriteContract.mock.calls[0][0];
 
+    expect(screen.queryByRole("button", { name: en.cancel })).not.toBeInTheDocument(); // premissa: sem erro, sem saída
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(true);
+
     writeError = new Error("User rejected the request");
     ctx.view.rerender(ctx.render_());
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ctx.mockWriteContract).toHaveBeenCalledTimes(1); // o erro não reenvia sozinho
+    expect(screen.getByRole("button", { name: en.cancel })).toBeEnabled(); // recusou: pode sair
+    expect(ctx.onBusyChange).toHaveBeenLastCalledWith(false); // e o ✕ das Configurações é liberado
+    await userEvent.click(screen.getByRole("button", { name: en.cancel }));
+    expect(ctx.onClose).toHaveBeenCalledOnce();
 
     await userEvent.click(screen.getByRole("button", { name: en.review.tryAgain }));
     expect(resetWrite).toHaveBeenCalledOnce();

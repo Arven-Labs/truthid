@@ -195,10 +195,13 @@ export function MigrateWallet({
   // e não derrubar isso no meio do caminho (achado real, P84 #4): esta tela
   // já não mostra nenhum botão de cancelar durante "confirming" por design,
   // mas o modal externo não sabia disso e fechava tudo incondicionalmente.
+  // Envio recusado ou falho (sem hash): nada está em andamento, então a pessoa pode sair (Cancelar e
+  // ✕ liberados); sem isto a recusa na carteira deixava "Tentar de novo" como única saída.
+  const sendFailed = phase === "confirming" && isError;
   useEffect(() => {
-    onBusyChange?.(phase === "confirming");
+    onBusyChange?.(phase === "confirming" && !sendFailed);
     return () => onBusyChange?.(false);
-  }, [phase, onBusyChange]);
+  }, [phase, sendFailed, onBusyChange]);
 
   // Erro de envio (fase já em "confirming") ou recibo `reverted` (nada mudou): zera o write e
   // deixa o efeito de envio disparar de novo. Depois de `unknown` não há retry.
@@ -353,7 +356,7 @@ export function MigrateWallet({
         {isError && (
           <button type="button" onClick={handleRetry}>{t("migrateWallet.review.tryAgain")}</button>
         )}
-        {phase === "review" && (
+        {(phase === "review" || sendFailed) && (
           <button type="button" onClick={onClose}>{t("migrateWallet.cancel")}</button>
         )}
       </div>
