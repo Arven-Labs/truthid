@@ -237,7 +237,6 @@ export function ManageDevices() {
       .map((d) => d.pubKey as Address);
 
     setRevokeError(null);
-    setUnconfirmedRevoke(null);
     if (remaining.length > 0) {
       setPendingRemaining(remaining);
       setRawPubkeys({});
