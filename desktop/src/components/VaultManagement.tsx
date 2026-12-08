@@ -1208,7 +1208,7 @@ export function VaultManagement() {
       </div>
 
       {/* P92: teto de 1000 publicações do VaultRegistry */}
-      <VaultHistoryNotice status={historyStatus} remaining={historyRemaining} />
+      {historyStatus === "ok" && <VaultHistoryNotice status={historyStatus} remaining={historyRemaining} />}
 
       {/* Status on-chain + botão Enviar */}
       <div className="card" style={{ marginBottom: "1rem" }}>
