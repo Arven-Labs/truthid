@@ -10,5 +10,7 @@
   "sessionRegistered": "✓ Sessão registrada",
   "registerSessionOnChain": "Registrar sessão on-chain",
   "sessionLabel": "Sessão",
-  "registeredCheckActive": "registrada. Confira Sessões ativas para revogar."
+  "registeredCheckActive": "registrada. Confira Sessões ativas para revogar.",
+  "sessionReverted": "A transação da sessão foi confirmada na rede, mas foi revertida, então esta tentativa não registrou a sessão. Causas possíveis incluem a sessão já estar registrada. Sua wallet pagou a taxa de rede desta tentativa. Você pode tentar de novo.",
+  "sessionUnknown": "A sessão foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido registrada, e ainda pode ser confirmada depois. Confira a transação {{hash}} num explorador de blocos antes de registrar de novo."
 }

@@ -10,5 +10,7 @@
   "sessionRegistered": "✓ 会话已注册",
   "registerSessionOnChain": "在链上注册会话",
   "sessionLabel": "会话",
-  "registeredCheckActive": "已注册。可在活跃会话中查看并撤销。"
+  "registeredCheckActive": "已注册。可在活跃会话中查看并撤销。",
+  "sessionReverted": "会话交易已在网络上确认，但被回滚，因此这次尝试没有注册该会话。可能的原因包括该会话已经注册。你的钱包已为这次尝试支付网络手续费。你可以重试。",
+  "sessionUnknown": "会话已发送，但无法确认结果（{{error}}）。它可能已注册，也可能未注册，之后仍可能被确认。重新注册前，请先在区块浏览器中查看交易 {{hash}}。"
 }

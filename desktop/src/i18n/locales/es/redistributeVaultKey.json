@@ -10,5 +10,8 @@
   "confirmInWallet": "Confirmando en la wallet...",
   "waitingForNetwork": "Esperando la red...",
   "sendCurrentKey": "Enviar clave actual",
-  "close": "Cerrar"
+  "close": "Cerrar",
+  "reverted": "La transacción se confirmó en la red, pero fue revertida, así que este intento no actualizó la clave del vault guardada para el dispositivo. Entre las causas posibles está que el dispositivo se haya revocado entretanto. Tu wallet pagó la comisión de red de este intento. Puedes enviarla de nuevo.",
+  "receiptUnknown": "La clave del vault se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que se haya aplicado o no, y aún puede confirmarse más tarde. Revisa esta transacción en un explorador de bloques antes de enviarla de nuevo.",
+  "transactionLabel": "Hash de la transacción:"
 }
