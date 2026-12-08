@@ -5,7 +5,8 @@
     "confirmingWallet": "Confirming in wallet...",
     "waitingNetwork": "Waiting for network...",
     "confirmButton_one": "Reauthorize {{count}} device",
-    "confirmButton_other": "Reauthorize {{count}} devices"
+    "confirmButton_other": "Reauthorize {{count}} devices",
+    "reverted": "The reauthorization transaction was confirmed on the network but reverted, so this attempt did not reauthorize any device. Try again."
   },
   "rotationBanner": {
     "body_one": "Device revoked — the vault key should be rotated now, so the revoked device loses access to content it had already decrypted. This requires the raw public key of the {{count}} remaining device (the same field shown during pairing — check its \"Show QR to pair\" screen).",
@@ -18,7 +19,10 @@
     "rotationFailed": "Failed to rotate the vault key: {{error}}",
     "historyFull": "The device was revoked, but the vault key was NOT rotated: this vault reached its limit of 1000 on-chain publications and rotating the key needs one more. The revoked device can still read the content already published, and the remaining devices keep the old key. This attempt uploaded nothing and spent no fee. Rotating again needs a new contract, which does not exist yet.",
     "rotationReverted": "The device was revoked, but the key rotation transaction was confirmed on the network and reverted. The key on this device has already changed while the other devices still use the old one, and the revoked device can still read the content already published. Trying again uploads the vault again (with a fee); postponing leaves the devices out of sync.",
+    "rotationReceiptFailed": "The rotation transaction was sent, but its confirmation could not be read ({{error}}). It may still have been applied. The key on this device has already changed; the other devices only receive it if the transaction was applied. Check your wallet before trying again, since trying again uploads the vault again (with a fee).",
     "rotationNotSent": "The key rotation was not sent ({{error}}). The key on this device has already changed while the other devices still use the old one, and the revoked device can still read the content already published. Trying again uploads the vault again (with a fee); postponing leaves the devices out of sync."
   },
+  "revokeNotSent": "The revoke request was not sent ({{error}}). Check the device list before trying again.",
+  "revokeReceiptFailed": "The revoke transaction was sent, but its confirmation could not be read ({{error}}). It may still have been applied: check the device list above before trying again.",
   "revokeReverted": "The revoke transaction was confirmed on the network but reverted, so this attempt did not revoke anything. Possible causes: the device was already revoked elsewhere, or it still needs to be reauthorized on this account (see the reauthorization notice, if shown). Check the list above (being refreshed) before trying again."
 }

@@ -62,11 +62,14 @@ const DEVICE_B = "0x00000000000000000000000000000000000000b2";
 const REVOKE_HASH = "0xrevoke";
 const ROTATION_HASH = "0xrotation";
 const ROTATION_HASH_2 = "0xrotation2";
+const REAUTH_HASH = "0xreauth";
 const RAW_PUBKEY_B = "0x04" + "ab".repeat(64);
 
 type Receipt = {
   isLoading: boolean;
   isSuccess: boolean;
+  isError?: boolean;
+  error?: Error;
   data?: { status: "success" | "reverted" };
 };
 
@@ -75,6 +78,9 @@ let receipts: Record<string, Receipt> = {};
 let writeCalls = 0;
 // Hash que a rotação devolve; o teste de repetição o troca para simular a 2ª tentativa.
 let rotationHash = ROTATION_HASH;
+// `authorizedDevices` de cada device (false = precisa de reautorização).
+let authorized: boolean[] = [true, true];
+const sendReauthorize = vi.fn();
 const sendRevoke = vi.fn();
 const sendRotation = vi.fn();
 const invalidateQueries = vi.fn();
@@ -89,6 +95,7 @@ function setupMocks() {
   receipts = {};
   writeCalls = 0;
   rotationHash = ROTATION_HASH;
+  authorized = [true, true];
 
   vi.mocked(useAccount).mockReturnValue({
     address: "0x2222222222222222222222222222222222222222" as `0x${string}`,
@@ -119,7 +126,7 @@ function setupMocks() {
         refetch: vi.fn(),
       };
     }
-    return { data: [{ result: true }, { result: true }], refetch: vi.fn() };
+    return { data: authorized.map((result) => ({ result })), refetch: vi.fn() };
   }) as unknown as typeof useReadContracts);
 
   // Ordem das chamadas no componente: reautorizar, revogar, rotacionar (a ordem é
@@ -128,7 +135,7 @@ function setupMocks() {
   vi.mocked(useWriteContract).mockImplementation((() => {
     const i = writeCalls++ % 3;
     const base = { isPending: false, isError: false, error: null, reset: vi.fn() };
-    if (i === 0) return { ...base, writeContract: vi.fn(), data: undefined };
+    if (i === 0) return { ...base, writeContract: sendReauthorize, data: REAUTH_HASH };
     if (i === 1) return { ...base, writeContract: sendRevoke, data: REVOKE_HASH };
     return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
@@ -155,6 +162,13 @@ const RECEIPT_REVERTED: Receipt = {
   isLoading: false,
   isSuccess: true,
   data: { status: "reverted" },
+};
+// Recibo que nunca chega (timeout, tx substituída, RPC falhando).
+const RECEIPT_ERROR: Receipt = {
+  isLoading: false,
+  isSuccess: false,
+  isError: true,
+  error: new Error("timeout\n\nDetails: ruido do viem"),
 };
 
 // Revoga A com sucesso, digita a chave crua de B e confirma a rotação.
@@ -295,5 +309,82 @@ describe("ManageDevices: recibo da rotação", () => {
       SMART_ACCOUNT,
     );
     expect(sendRotation).not.toHaveBeenCalled();
+  });
+});
+
+describe("ManageDevices: estados presos e silenciosos (P120)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupMocks();
+    vi.mocked(buildRotationBatch).mockResolvedValue({ dest: [], value: [], func: [] } as never);
+  });
+
+  const revokeButton = () => screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0];
+
+  it("revogação: carteira recusa, mostra o erro (1ª linha) e deixa tentar de novo", async () => {
+    sendRevoke.mockImplementationOnce((_args: unknown, opts?: { onError?: (e: Error) => void }) =>
+      opts?.onError?.(new Error("User rejected\n\nDetails: ruido do viem")),
+    );
+    render(<ManageDevices />);
+    await userEvent.click(revokeButton());
+    expect(sendRevoke).toHaveBeenCalledTimes(1); // premissa
+
+    expect(
+      await screen.findByText(en.revokeNotSent.replace("{{error}}", "User rejected")),
+    ).toBeInTheDocument();
+
+    await userEvent.click(revokeButton());
+    expect(sendRevoke).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(en.revokeNotSent.replace("{{error}}", "User rejected"))).not
+      .toBeInTheDocument();
+  });
+
+  it("revogação: recibo com erro mostra o erro e não abre o banner de rotação", async () => {
+    await revokeDeviceA(RECEIPT_ERROR);
+
+    expect(
+      screen.getByText(en.revokeReceiptFailed.replace("{{error}}", "timeout")),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("rotação: recibo com erro volta a idle, mostra o erro e libera Adiar e Confirmar", async () => {
+    const view = await startRotation();
+    receipts[ROTATION_HASH] = RECEIPT_ERROR;
+    view.rerender(<ManageDevices />);
+
+    expect(
+      screen.getByText(en.rotationBanner.rotationReceiptFailed.replace("{{error}}", "timeout")),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: en.rotationBanner.postponeButton })).toBeEnabled();
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
+  });
+
+  it("reautorização: recibo reverted mostra o erro e o aviso de reautorização continua", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    const reauthButton = en.reauthBanner.confirmButton_one.replace("{{count}}", "1");
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    expect(sendReauthorize).toHaveBeenCalledTimes(1); // premissa
+    receipts[REAUTH_HASH] = RECEIPT_REVERTED;
+    view.rerender(<ManageDevices />);
+
+    expect(screen.getByText(en.reauthBanner.reverted)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: reauthButton })).toBeInTheDocument();
+  });
+
+  it("reautorização: recibo success não mostra erro e relê a lista (controle)", async () => {
+    authorized = [false, true];
+    const view = render(<ManageDevices />);
+    const reauthButton = en.reauthBanner.confirmButton_one.replace("{{count}}", "1");
+    await userEvent.click(screen.getByRole("button", { name: reauthButton }));
+    expect(sendReauthorize).toHaveBeenCalledTimes(1); // premissa
+    receipts[REAUTH_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByText(en.reauthBanner.reverted)).not.toBeInTheDocument();
+    expect(invalidateQueries).toHaveBeenCalled();
   });
 });
