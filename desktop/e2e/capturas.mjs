@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { carregarContratos } from "./contratos.mjs";
-import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, MUNDO } from "./fixtures.mjs";
+import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, criarMundo } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
 import { criarRpc } from "./rpc.mjs";
 
@@ -64,7 +64,7 @@ const browser = await launchBrowser();
 const falhas = [];
 try {
   for (const { id, handlers, semente, esperar, abas = [], rpc: comRpc = false } of ESTADOS) {
-    const falso = comRpc ? criarRpc({ abis, mundo: MUNDO }) : null;
+    const falso = comRpc ? criarRpc({ abis, mundo: criarMundo() }) : null;
     const sessao = await openApp(browser, app, { handlers: { ...HANDLERS_BASE, ...handlers }, semente, rpc: falso?.rpc });
     const { page } = sessao;
     await page.getByText(esperar).first().waitFor({ timeout: 15000 });

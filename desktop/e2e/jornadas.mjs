@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { carregarContratos } from "./contratos.mjs";
-import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, MUNDO } from "./fixtures.mjs";
+import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, HASH_SESSAO, criarMundo } from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
 import { criarRpc } from "./rpc.mjs";
 
@@ -22,10 +22,11 @@ const SENHA_CERTA = "senha-certa-123";
 let app;
 let browser;
 let abis;
+let contratos;
 before(async () => {
   app = await serveDist();
   browser = await launchBrowser();
-  const contratos = await carregarContratos();
+  contratos = await carregarContratos();
   abis = Object.entries(contratos).filter(([chave]) => chave.endsWith("_ABI")).map(([, abi]) => abi);
 });
 after(async () => {
@@ -36,7 +37,7 @@ after(async () => {
 /** Abre o app, roda o corpo e falha também se a página lançou exceção. */
 async function jornada(nome, opcoes, corpo) {
   test(nome, async () => {
-    const falso = opcoes.comRpc ? criarRpc({ abis, mundo: MUNDO }) : null;
+    const falso = opcoes.comRpc ? criarRpc({ abis, mundo: criarMundo() }) : null;
     const sessao = await openApp(browser, app, { ...opcoes, handlers: { ...HANDLERS_BASE, ...opcoes.handlers }, rpc: falso?.rpc });
     const foto = async (id) => {
       if (process.env.CAPTURAS_DIR) {
@@ -45,7 +46,7 @@ async function jornada(nome, opcoes, corpo) {
       }
     };
     try {
-      await corpo(sessao, foto);
+      await corpo(sessao, foto, falso);
       assert.deepEqual(sessao.excecoes, [], "a página lançou exceção durante a jornada");
       if (falso) assert.deepEqual([...falso.semResposta], [], "o RPC falso não tinha resposta para algo que a tela pediu");
     } finally {
@@ -147,5 +148,47 @@ await jornada(
     await page.getByRole("button", { name: "Connect wallet", exact: true }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "@ana_teste" }).isVisible(), true, "desconectar a wallet não desloga o nome");
     assert.equal(await page.evaluate(() => localStorage.getItem("truthid:username")), "ana_teste");
+  },
+);
+
+const CONECTADO = { handlers: { ...HANDLERS_SHELL, ...HANDLERS_COFRE, ...HANDLERS_CONECTADO }, semente: {}, comRpc: true };
+
+await jornada(
+  "J5: revogar uma sessão manda revokeSession ao SESSION_REGISTRY e a tela passa a Revoked",
+  CONECTADO,
+  async (sessao, foto, falso) => {
+    const { page } = sessao;
+    await page.getByRole("button", { name: "Active Sessions", exact: true }).click();
+    await page.getByText("Revoke all (1)").waitFor({ timeout: 15000 });
+    assert.equal(await page.getByText("Revoked", { exact: true }).count(), 0, "antes de revogar a sessão está ativa");
+    assert.equal(falso.mundo.enviadas.length, 0, "nada foi enviado antes do clique");
+    await foto("j5-antes");
+
+    await page.getByRole("button", { name: "Revoke", exact: true }).click();
+    await page.getByText("Revoked", { exact: true }).waitFor({ timeout: 20000 });
+    await foto("j5-depois");
+
+    assert.deepEqual(
+      falso.mundo.enviadas.map(({ to, funcao, args }) => ({ to: to.toLowerCase(), funcao, args })),
+      [{ to: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(), funcao: "revokeSession", args: [HASH_SESSAO] }],
+      "o app mandou UMA transação: revokeSession da sessão certa, ao SESSION_REGISTRY",
+    );
+    assert.equal(comando(sessao, "sign_local_wallet_transaction").length, 1, "a wallet local assinou uma vez");
+  },
+);
+
+await jornada(
+  "J6: revogar todas as sessões manda revokeAllSessions e a tela passa a Revoked",
+  CONECTADO,
+  async (sessao, _foto, falso) => {
+    const { page } = sessao;
+    await page.getByRole("button", { name: "Active Sessions", exact: true }).click();
+    await page.getByRole("button", { name: "Revoke all (1)", exact: true }).click();
+    await page.getByText("Revoked", { exact: true }).waitFor({ timeout: 20000 });
+
+    assert.deepEqual(
+      falso.mundo.enviadas.map(({ to, funcao, args }) => ({ to: to.toLowerCase(), funcao, args })),
+      [{ to: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(), funcao: "revokeAllSessions", args: [] }],
+    );
   },
 );

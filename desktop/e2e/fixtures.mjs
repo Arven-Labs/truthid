@@ -20,6 +20,9 @@ export const HANDLERS_CONECTADO = {
   // Neste mundo o desktop já registrou a chave do device (o RPC diz `isDeviceActive`). Sem isto o card "First steps" do painel
   // dizia "registre este desktop" ao lado da aba Devices dizendo "Registered as device".
   device_key_address: "0x1111111111111111111111111111111111111111",
+  // r (32 bytes) + s (32 bytes) + v (1 byte, 27 = 0x1b), o formato de `parseRsvSignature` (evmProviderShared.ts). Valor fixo, SEM chave
+  // por trás: a fake não assina nada, só devolve bytes que o viem consegue serializar.
+  sign_local_wallet_transaction: `0x${"11".repeat(32)}${"22".repeat(32)}1b`,
 };
 
 /**
@@ -27,28 +30,56 @@ export const HANDLERS_CONECTADO = {
  * Cada retorno segue os `outputs` do ABI em `src/config/contracts.ts`. `args` são os argumentos já decodificados.
  */
 const ENDERECO_DEVICE = "0x1111111111111111111111111111111111111111";
-const HASH_SESSAO = "0x00000000000000000000000000000000000000000000000000000000000000aa";
-export const MUNDO = {
-  saldoWei: 12_500_000_000_000_000n, // 0,0125 ETH
-  leituras: {
-    getUsernameByController: () => "ana_teste",
-    getIdentity: () => ({ id: 1n, username: "ana_teste", controller: "0x3333333333333333333333333333333333333333", exists: true }),
-    isDeviceActive: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE,
-    getDevicesByIdentity: () => [ENDERECO_DEVICE],
-    getDevice: () => ({ identityId: 1n, pubKey: ENDERECO_DEVICE, label: "Este desktop", addedAt: 1_780_000_000n, revoked: false, exists: true }),
-    authorizedDevices: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE, // TRUTHID_ACCOUNT_ABI: a smart account autoriza o device
-    getSessionsByIdentity: () => [HASH_SESSAO],
-    getSession: () => ({ identityId: 1n, devicePubKey: ENDERECO_DEVICE, createdAt: 1_780_000_000n, revoked: false, exists: true }),
-    hasVault: () => true,
-    getVault: () => ({
-      cid: "ar://vault-inventado-0000000000000000000000000",
-      contentHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
-      updatedAt: 1_780_000_000n,
-      version: 1n,
-      exists: true,
-    }),
-  },
-};
+export const HASH_SESSAO = "0x00000000000000000000000000000000000000000000000000000000000000aa";
+
+/**
+ * Um mundo NOVO por sessão (cada jornada tem o seu): o estado que as escritas mudam vive dentro da função. `leituras` respondem o
+ * `eth_call`; `escritas` são aplicadas quando o app manda uma transação (`eth_sendRawTransaction`), por NOME de função e com os
+ * argumentos decodificados; `enviadas` guarda o que o app mandou (contrato, função, argumentos), para a jornada conferir a calldata.
+ */
+export function criarMundo() {
+  const sessoes = new Map([[HASH_SESSAO, { revoked: false }]]);
+  const enviadas = [];
+  return {
+    saldoWei: 12_500_000_000_000_000n, // 0,0125 ETH
+    enviadas,
+    leituras: {
+      getUsernameByController: () => "ana_teste",
+      getIdentity: () => ({ id: 1n, username: "ana_teste", controller: "0x3333333333333333333333333333333333333333", exists: true }),
+      isDeviceActive: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE,
+      getDevicesByIdentity: () => [ENDERECO_DEVICE],
+      getDevice: () => ({ identityId: 1n, pubKey: ENDERECO_DEVICE, label: "Este desktop", addedAt: 1_780_000_000n, revoked: false, exists: true }),
+      authorizedDevices: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE, // TRUTHID_ACCOUNT_ABI: a smart account autoriza o device
+      getSessionsByIdentity: () => [...sessoes.keys()],
+      getSession: ([hash]) => ({
+        identityId: 1n,
+        devicePubKey: ENDERECO_DEVICE,
+        createdAt: 1_780_000_000n,
+        revoked: sessoes.get(hash)?.revoked ?? false,
+        exists: sessoes.has(hash),
+      }),
+      hasVault: () => true,
+      getVault: () => ({
+        cid: "ar://vault-inventado-0000000000000000000000000",
+        contentHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
+        updatedAt: 1_780_000_000n,
+        version: 1n,
+        exists: true,
+      }),
+    },
+    escritas: {
+      // SESSION_REGISTRY.revokeSession(bytes32): marca a sessão como revogada (o contrato real também confere o dono; a fake não).
+      revokeSession: ([hash]) => {
+        const sessao = sessoes.get(hash);
+        if (sessao) sessao.revoked = true;
+      },
+      // SESSION_REGISTRY.revokeAllSessions(): revoga todas as sessões da identidade.
+      revokeAllSessions: () => {
+        for (const sessao of sessoes.values()) sessao.revoked = true;
+      },
+    },
+  };
+}
 
 /** Cofre destravado, com 2 entradas. Formato: `VaultLoadAllResult` (VaultManagement.tsx:39) e `VaultEntry` (types.ts:67). */
 const AGORA = 1_780_000_000;
