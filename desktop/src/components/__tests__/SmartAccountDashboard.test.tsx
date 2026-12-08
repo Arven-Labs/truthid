@@ -8,7 +8,12 @@ vi.mock("wagmi", () => ({
   useBalance: vi.fn(),
   useAccount: vi.fn(),
   useWriteContract: vi.fn(),
-  useWaitForTransactionReceipt: vi.fn(),
+}));
+
+// O `WithdrawModal` lê o recibo por este hook (que usa `usePublicClient`, ausente do mock do wagmi
+// acima): o dashboard não exercita o recibo, então o hook fica sempre `idle`.
+vi.mock("../../hooks/useTxOutcome", () => ({
+  useTxOutcome: () => ({ status: "idle" }),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -31,7 +36,6 @@ import {
   useBalance,
   useAccount,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useIdentity } from "../../contexts/IdentityContext";
@@ -78,10 +82,6 @@ function setupMocks({
     isError: false,
     error: null,
   } as ReturnType<typeof useWriteContract>);
-  vi.mocked(useWaitForTransactionReceipt).mockReturnValue({
-    isLoading: false,
-    isSuccess: false,
-  } as ReturnType<typeof useWaitForTransactionReceipt>);
 }
 
 describe("SmartAccountDashboard", () => {

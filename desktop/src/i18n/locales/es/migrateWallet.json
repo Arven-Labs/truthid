@@ -30,7 +30,10 @@
     "confirming": "Confirmando...",
     "rejectedOnWallet": "Rechazado en la wallet.",
     "errorPrefix": "Error: {{message}}",
-    "tryAgain": "Intentar de nuevo"
+    "tryAgain": "Intentar de nuevo",
+    "reverted": "La transacción de migración se confirmó en la red, pero fue revertida: tu identidad, el saldo de tu cuenta TruthID y la wallet que la controla están como antes. Tu wallet pagó la comisión de red de este intento. Puedes intentarlo de nuevo.",
+    "receiptUnknown": "La migración se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que se haya aplicado o no, y aún puede confirmarse más tarde, pero esta pantalla no se actualizará sola. Antes de hacer cualquier otra cosa, revisa esta transacción en un explorador de bloques y revisa qué wallet controla tu identidad. No repitas la migración hasta entonces.",
+    "transactionLabel": "Hash de la transacción:"
   },
   "done": {
     "title": "¡Migración completa! Tu identidad ahora apunta a:",
