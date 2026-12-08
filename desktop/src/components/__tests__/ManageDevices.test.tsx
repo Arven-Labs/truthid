@@ -139,8 +139,10 @@ function setupMocks() {
     return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
 
+  // Sem resultado registrado, o hash fica "idle" (o mock de escrita já devolve hash desde o início;
+  // "pending" desabilitaria os botões de revogar e reautorizar).
   vi.mocked(useTxOutcome).mockImplementation(
-    (hash?: string) => (hash && receipts[hash]) || { status: hash ? "pending" : "idle" },
+    (hash?: string) => (hash && receipts[hash]) || { status: "idle" },
   );
 }
 
