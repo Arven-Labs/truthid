@@ -86,7 +86,7 @@ export function ActiveSessions() {
     if (!isConnected) { openConnectModal(); return; }
     setRevokingHash(hash);
     sendRevokeOne({
-      address: SESSION_REGISTRY_ADDRESS,
+      address: DEVICE_REGISTRY_ADDRESS,
       abi: SESSION_REGISTRY_ABI,
       functionName: "revokeSession",
       args: [hash],
