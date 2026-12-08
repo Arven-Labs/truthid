@@ -69,7 +69,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
   // Sucesso e revert são definitivos para o hash: um refetch que falha (RPC instável) não pode
   // rebaixar "aplicado" para "não sei". Só `unknown` pode ser trocado por um resultado melhor.
   const prior = settled.current?.hash === hash ? settled.current.outcome : null;
-  if (prior && (prior.status === "success" || prior.status === "reverted")) return prior;
+  if (prior && prior.status === "reverted") return prior;
 
   let current: TxOutcome = { status: "pending" };
   if (wait.isSuccess && wait.data) {
