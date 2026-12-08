@@ -250,6 +250,17 @@ describe("useTxOutcome", () => {
     expect(result.current).toEqual({ status: "success" });
   });
 
+  it("unknown não volta a pending quando a query é refeita (a tela não reabre os botões)", async () => {
+    wait({ isError: true, error: new Error("timeout") });
+    getTransactionReceipt.mockRejectedValue(new Error("not found"));
+    const { result, rerender } = renderHook(() => useTxOutcome(HASH));
+    await waitFor(() => expect(result.current.status).toBe("unknown")); // premissa
+
+    wait({ isLoading: true });
+    rerender();
+    expect(result.current).toEqual({ status: "unknown", error: "timeout" });
+  });
+
   it("unknown pode virar success quando o recibo chega depois", async () => {
     wait({ isError: true, error: new Error("timeout") });
     getTransactionReceipt.mockRejectedValue(new Error("not found"));

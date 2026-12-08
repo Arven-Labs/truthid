@@ -77,6 +77,8 @@ let receipts: Record<string, Receipt> = {};
 let writeCalls = 0;
 // Hash que a rotação devolve; o teste de repetição o troca para simular a 2ª tentativa.
 let rotationHash = ROTATION_HASH;
+// Hash da revogação; o `mutate` do wagmi o zera ao enviar de novo (o teste simula com undefined).
+let revokeHash: string | undefined = REVOKE_HASH;
 // `authorizedDevices` de cada device (false = precisa de reautorização).
 let authorized: boolean[] = [true, true];
 // Erro de envio da reautorização (`useWriteContract().error`), null = sem erro.
@@ -97,6 +99,7 @@ function setupMocks() {
   receipts = {};
   writeCalls = 0;
   rotationHash = ROTATION_HASH;
+  revokeHash = REVOKE_HASH;
   authorized = [true, true];
   reauthWriteError = null;
 
@@ -147,7 +150,7 @@ function setupMocks() {
         data: REAUTH_HASH,
       };
     }
-    if (i === 1) return { ...base, writeContract: sendRevoke, data: REVOKE_HASH };
+    if (i === 1) return { ...base, writeContract: sendRevoke, data: revokeHash };
     return { ...base, writeContract: sendRotation, data: rotationHash };
   }) as unknown as typeof useWriteContract);
 
@@ -426,6 +429,36 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
   it("revogação: depois de um revert, um resultado success do mesmo hash não abre o banner (a tentativa já foi encerrada)", async () => {
     const view = await revokeDeviceA(RECEIPT_REVERTED);
     expect(screen.getByText(en.revokeReverted)).toBeInTheDocument(); // premissa
+
+    receipts[REVOKE_HASH] = { status: "pending" };
+    view.rerender(<ManageDevices />);
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+  });
+
+  it("revogação: uma 2ª revogação, com o hash zerado pelo mutate, não abre o banner antes do recibo", async () => {
+    const view = await revokeDeviceA(RECEIPT_OK);
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeInTheDocument(); // premissa
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.postponeButton }));
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument(); // premissa
+    invalidateQueries.mockClear();
+
+    await userEvent.click(revokeButton());
+    expect(sendRevoke).toHaveBeenCalledTimes(2); // premissa
+    revokeHash = undefined; // o mutate zera `data`: o resultado do hash antigo some (idle)
+    view.rerender(<ManageDevices />);
+
+    expect(screen.queryByRole("button", { name: en.rotationBanner.confirmButton })).not.toBeInTheDocument();
+    expect(invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it("revogação: depois de um resultado desconhecido, um success do mesmo hash não abre o banner", async () => {
+    const view = await revokeDeviceA(RECEIPT_UNKNOWN);
+    expect(
+      screen.getByText(en.revokeReceiptFailed.replace("{{error}}", "timeout")),
+    ).toBeInTheDocument(); // premissa
 
     receipts[REVOKE_HASH] = { status: "pending" };
     view.rerender(<ManageDevices />);
