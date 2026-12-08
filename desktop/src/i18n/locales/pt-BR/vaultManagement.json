@@ -76,6 +76,10 @@
   "header": {
     "title": "Vault"
   },
+  "historyNotice": {
+    "warn": "Perto do limite de publicações. Publicações restantes: {{remaining}} de 1000. Cada Enviar usa uma e a contagem nunca zera. Passando do limite é preciso um contrato de registro novo, e ele ainda não existe.",
+    "full": "Limite de publicações atingido (1000 de 1000). O Enviar está desabilitado. O contrato do registro não pode ser alterado; é preciso um contrato novo, e ele ainda não existe."
+  },
   "status": {
     "checkingOnChain": "Verificando status on-chain...",
     "versionPrefix": "Versão ",

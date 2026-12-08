@@ -3,6 +3,7 @@ import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import { VAULT_REGISTRY_ADDRESS, VAULT_REGISTRY_ABI } from "../config/contracts";
 import { executeViaUserOp } from "./userOpExecutor";
+import { ensureVaultHistoryHasRoom } from "./vaultHistoryCheck";
 import type { PublishResult } from "../types";
 import i18n from "../i18n";
 import { PublishStepError, describeUploadError, errorText } from "../utils/publishErrors";
@@ -19,6 +20,9 @@ import { PublishStepError, describeUploadError, errorText } from "../utils/publi
 export async function publishVaultViaDeviceKey(
   smartAccountAddress: Address
 ): Promise<{ transactionHash: Hex }> {
+  // P92: histórico cheio recusa ANTES do upload (pago e sem volta).
+  await ensureVaultHistoryHasRoom(smartAccountAddress);
+
   // Etapa 1: manifesto no Arweave.
   let result: PublishResult;
   try {

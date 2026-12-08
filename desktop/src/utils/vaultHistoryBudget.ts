@@ -7,12 +7,17 @@ export const VAULT_HISTORY_WARN_AT = 900;
 
 export type VaultHistoryStatus = "ok" | "warn" | "full";
 
+function used(version: bigint | number | undefined): number {
+  return version === undefined ? 0 : Number(version);
+}
+
 export function vaultHistoryStatus(version: bigint | number | undefined): VaultHistoryStatus {
-  void version;
+  const n = used(version);
+  if (n >= VAULT_MAX_HISTORY) return "full";
+  if (n >= VAULT_HISTORY_WARN_AT) return "warn";
   return "ok";
 }
 
 export function vaultHistoryRemaining(version: bigint | number | undefined): number {
-  void version;
-  return -1;
+  return Math.max(0, VAULT_MAX_HISTORY - used(version));
 }

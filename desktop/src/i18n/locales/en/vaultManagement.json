@@ -76,6 +76,10 @@
   "header": {
     "title": "Vault"
   },
+  "historyNotice": {
+    "warn": "Almost at the publication limit. Publications left: {{remaining}} of 1000. Each Send uses one and the count never resets. Past the limit a new registry contract is needed, and it does not exist yet.",
+    "full": "Publication limit reached (1000 of 1000). Send is disabled. The registry contract cannot be changed; a new contract is needed, and it does not exist yet."
+  },
   "status": {
     "checkingOnChain": "Checking on-chain status...",
     "versionPrefix": "Version ",
