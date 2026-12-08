@@ -141,7 +141,7 @@ function App() {
 
   // Save on-chain verified username to localStorage whenever we read it
   useEffect(() => {
-    if (onChainUsername) saveUsername(onChainUsername as string);
+    if (false && onChainUsername) saveUsername(onChainUsername as string);
   }, [onChainUsername]);
 
   // Displayed username: on-chain (verified) takes priority, falls back to localStorage
