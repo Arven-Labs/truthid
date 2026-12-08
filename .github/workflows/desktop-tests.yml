@@ -84,6 +84,11 @@ jobs:
         env:
           CAPTURAS_DIR: ${{ runner.temp }}/telas
 
+      - name: Medição das escritas
+        run: npm run e2e:medicao-escrita
+        env:
+          CAPTURAS_DIR: ${{ runner.temp }}/telas
+
       - name: Enviar as fotos
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
