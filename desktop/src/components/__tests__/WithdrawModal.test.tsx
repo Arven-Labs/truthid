@@ -240,11 +240,16 @@ describe("WithdrawModal: resultado do recibo (P120 d)", () => {
   it("carteira recusa o envio: aparece 'Tentar de novo' e o Cancelar fica habilitado (não prende)", async () => {
     const { view, mockWriteContract } = await startWithdrawal();
     expect(screen.getByRole("button", { name: en.cancel })).toBeDisabled(); // premissa: sem erro, preso até a carteira responder
+    // Sem erro não há 'Tentar de novo': com o 1º saque ainda pendente, o reset zeraria o hash e duplicaria o envio.
+    expect(screen.queryByRole("button", { name: en.tryAgain })).not.toBeInTheDocument();
+    const firstSend = mockWriteContract.mock.calls[0][0];
 
     writeError = new Error("User rejected the request");
     view.rerender(
       <WithdrawModal smartAccountAddress={SMART_ACCOUNT_ADDRESS} availableBalance={AVAILABLE_BALANCE} onClose={vi.fn()} />,
     );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockWriteContract).toHaveBeenCalledTimes(1); // o erro não reenvia sozinho
 
     expect(screen.getByRole("button", { name: en.cancel })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: en.tryAgain }));
@@ -255,6 +260,9 @@ describe("WithdrawModal: resultado do recibo (P120 d)", () => {
       <WithdrawModal smartAccountAddress={SMART_ACCOUNT_ADDRESS} availableBalance={AVAILABLE_BALANCE} onClose={vi.fn()} />,
     );
     await waitFor(() => expect(mockWriteContract).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockWriteContract).toHaveBeenCalledTimes(2);
+    expect(mockWriteContract.mock.calls[1][0]).toEqual(firstSend);
   });
 
   it("recibo unknown: mostra o aviso com o hash, sem 'Tentar de novo', e deixa fechar", async () => {
@@ -289,6 +297,7 @@ describe("WithdrawModal: resultado do recibo (P120 d)", () => {
 
     expect(screen.getByRole("button", { name: en.waitingForConfirmation })).toBeDisabled();
     expect(screen.getByRole("button", { name: en.cancel })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: en.tryAgain })).not.toBeInTheDocument();
     expect(screen.queryByText(en.reverted)).not.toBeInTheDocument();
   });
 });

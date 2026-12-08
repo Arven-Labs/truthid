@@ -105,10 +105,12 @@ import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 const TX_HASH = "0xabc0000000000000000000000000000000000000000000000000000000000abc" as const;
 // Estado que o wagmi/`useTxOutcome` entregam; os testes o mudam e re-renderizam.
 let writeData: `0x${string}` | undefined;
+let writeError: Error | null;
 let outcome: TxOutcome;
 const invalidateQueries = vi.fn();
 const resetWrite = vi.fn(() => {
-  writeData = undefined; // como o `reset` do wagmi: zera `data`
+  writeData = undefined; // como o `reset` do wagmi: zera `data` e o erro de envio
+  writeError = null;
   outcome = { status: "idle" };
 });
 
@@ -155,6 +157,7 @@ function setupMocks({
   } as unknown as ReturnType<typeof useQueryClient>);
 
   writeData = undefined;
+  writeError = null;
   outcome = { status: "idle" };
   vi.mocked(useWriteContract).mockImplementation(
     () =>
@@ -162,8 +165,8 @@ function setupMocks({
         writeContract: mockWriteContract,
         data: writeData,
         isPending: false,
-        isError: false,
-        error: null,
+        isError: writeError !== null,
+        error: writeError,
         reset: resetWrite,
       }) as unknown as ReturnType<typeof useWriteContract>,
   );
@@ -402,12 +405,33 @@ describe("MigrateWallet: resultado do recibo (P120 d)", () => {
     expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
   });
 
+  it("carteira recusa o envio: 'Tentar de novo' reenvia a MESMA migração, uma vez só, e o erro não reenvia sozinho", async () => {
+    const ctx = await startMigration();
+    expect(screen.queryByRole("button", { name: en.review.tryAgain })).not.toBeInTheDocument(); // premissa: sem erro não há retry
+    const firstSend = ctx.mockWriteContract.mock.calls[0][0];
+
+    writeError = new Error("User rejected the request");
+    ctx.view.rerender(ctx.render_());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ctx.mockWriteContract).toHaveBeenCalledTimes(1); // o erro não reenvia sozinho
+
+    await userEvent.click(screen.getByRole("button", { name: en.review.tryAgain }));
+    expect(resetWrite).toHaveBeenCalledOnce();
+    // O `reset` do wagmi re-renderiza; o mock só zera as variáveis (a fase já era "confirming").
+    ctx.view.rerender(ctx.render_());
+    await waitFor(() => expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ctx.mockWriteContract).toHaveBeenCalledTimes(2);
+    expect(ctx.mockWriteContract.mock.calls[1][0]).toEqual(firstSend);
+  });
+
   it("recibo pending: botão desabilitado em 'aguardando confirmação' e onBusyChange(true) (controle)", async () => {
     const ctx = await startMigration();
 
     deliver(ctx, { status: "pending" });
 
     expect(screen.getByRole("button", { name: en.review.waitingForConfirmation })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: en.review.tryAgain })).not.toBeInTheDocument();
     expect(screen.queryByText(en.review.reverted)).not.toBeInTheDocument();
     expect(ctx.onBusyChange).toHaveBeenLastCalledWith(true);
   });
