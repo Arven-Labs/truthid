@@ -6,7 +6,6 @@ import {
   useReadContract,
   useReadContracts,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,11 +22,8 @@ import { DeviceList } from "./DeviceList";
 import { PairDevice } from "./PairDevice";
 import { DesktopDevice } from "./DesktopDevice";
 import { RedistributeVaultKey } from "./RedistributeVaultKey";
-
-// Erro do wagmi/viem é multilinha (Details, Version, link da doc): só a 1ª linha vai à tela.
-function firstLine(e: { message?: string } | null | undefined): string {
-  return (e?.message || String(e)).split("\n")[0];
-}
+import { useTxOutcome } from "../hooks/useTxOutcome";
+import { firstLine } from "../utils/firstLine";
 
 export function ManageDevices() {
   const { t } = useTranslation();
@@ -93,28 +89,32 @@ export function ManageDevices() {
     error: reauthorizeError,
   } = useWriteContract();
 
-  const {
-    isLoading: isReauthorizeConfirming,
-    isSuccess: isReauthorizeSuccess,
-    data: reauthorizeReceipt,
-  } = useWaitForTransactionReceipt({ hash: reauthorizeTxHash });
-  const [reauthorizeReverted, setReauthorizeReverted] = useState(false);
+  const reauthorizeOutcome = useTxOutcome(reauthorizeTxHash);
+  const isReauthorizeConfirming = reauthorizeOutcome.status === "pending";
+  const [reauthorizeNote, setReauthorizeNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isReauthorizeSuccess) return;
-    if (reauthorizeReceipt?.status === "reverted") {
-      // `isSuccess` é só "recibo obtido": o lote reverteu e nenhum device foi reautorizado.
-      setReauthorizeReverted(true);
-      return;
+    const { status, error } = reauthorizeOutcome;
+    if (status === "success") {
+      queryClient.invalidateQueries();
+      setTimeout(() => refetchAuthorized(), 3000);
+    } else if (status === "reverted" || status === "unknown") {
+      // Reverteu (ex.: já reautorizado em outro lugar) ou não deu para saber: a lista na tela
+      // pode estar velha, e "tentar de novo" reverteria sempre. Relê antes de a pessoa decidir.
+      setReauthorizeNote(
+        status === "reverted"
+          ? t("manageDevices.reauthBanner.reverted")
+          : t("manageDevices.reauthBanner.receiptUnknown", { error }),
+      );
+      queryClient.invalidateQueries();
+      refetchAuthorized();
     }
-    queryClient.invalidateQueries();
-    setTimeout(() => refetchAuthorized(), 3000);
-  }, [isReauthorizeSuccess]);
+  }, [reauthorizeOutcome.status]);
 
   function handleReauthorize() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress || devicesNeedingReauth.length === 0) return;
-    setReauthorizeReverted(false);
+    setReauthorizeNote(null);
 
     // Um só `executeBatch`, uma só confirmação na Ledger — sem re-pareamento
     // físico dos outros devices, o pubkey de cada um já é conhecido on-chain
@@ -146,22 +146,10 @@ export function ManageDevices() {
     isPending: isRevokePending,
   } = useWriteContract();
 
-  // `isSuccess` quer dizer "recibo obtido", não "transação executada":
-  // um recibo `reverted` também chega aqui (P120). Quem decide é `data.status`.
-  const {
-    isLoading: isRevokeConfirming,
-    isSuccess: isRevokeSuccess,
-    data: revokeReceipt,
-    isError: isRevokeReceiptError,
-    error: revokeReceiptError,
-  } = useWaitForTransactionReceipt({ hash: revokeTxHash });
-
-  // Recibo que nunca chega (timeout, tx substituída): sem isto `revokingPubKey` ficava setado.
-  useEffect(() => {
-    if (!isRevokeReceiptError) return;
-    setRevokingPubKey(null);
-    setRevokeError(t("manageDevices.revokeReceiptFailed", { error: firstLine(revokeReceiptError) }));
-  }, [isRevokeReceiptError]);
+  // Revert chega como `isError` no wagmi, não como `isSuccess` (P120): `useTxOutcome` já
+  // separa sucesso, revert e "não deu para saber".
+  const revokeOutcome = useTxOutcome(revokeTxHash);
+  const isRevokeConfirming = revokeOutcome.status === "pending";
 
   function handleRevoke(pubKey: string) {
     if (!isConnected) { openConnectModal(); return; }
@@ -225,30 +213,26 @@ export function ManageDevices() {
   const [rotationError, setRotationError] = useState<string | null>(null);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
-  const {
-    isSuccess: isRotationSuccess,
-    data: rotationReceipt,
-    isError: isRotationReceiptError,
-    error: rotationReceiptError,
-  } = useWaitForTransactionReceipt({ hash: rotationTxHash });
-
-  // Recibo que nunca chega: sem isto a fase ficava em "confirming" e o Adiar, desabilitado.
-  useEffect(() => {
-    if (!isRotationReceiptError) return;
-    setRotationPhase("idle");
-    setRotationError(
-      t("manageDevices.rotationBanner.rotationReceiptFailed", { error: firstLine(rotationReceiptError) }),
-    );
-  }, [isRotationReceiptError]);
+  const rotationOutcome = useTxOutcome(rotationTxHash);
 
   useEffect(() => {
-    if (!isRevokeSuccess || !revokingPubKey) return;
+    const { status, error } = revokeOutcome;
+    if (status === "idle" || status === "pending" || !revokingPubKey) return;
 
-    if (revokeReceipt?.status === "reverted") {
+    if (status === "reverted") {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
       setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReverted"));
       queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
+      return;
+    }
+
+    if (status === "unknown") {
+      // Não deu para saber: o texto manda conferir a lista, então ela é relida. Se a revogação
+      // valeu, o banner de rotação NÃO abre (o texto diz isso; limite aberto no P120).
+      setRevokingPubKey(null);
+      setRevokeError(t("manageDevices.revokeReceiptFailed", { error }));
+      queryClient.invalidateQueries();
       return;
     }
 
@@ -268,7 +252,7 @@ export function ManageDevices() {
       setRawPubkeys({});
       setRotationError(null);
     }
-  }, [isRevokeSuccess]);
+  }, [revokeOutcome.status]);
 
   function handleConfirmRotation() {
     if (!pendingRemaining || !smartAccountAddress) return;
@@ -311,19 +295,23 @@ export function ManageDevices() {
   }
 
   useEffect(() => {
-    if (isRotationSuccess && rotationReceipt?.status === "reverted") {
-      // Mantém o banner (`pendingRemaining`) para tentar de novo.
+    const { status, error } = rotationOutcome;
+    if (status === "reverted" || status === "unknown") {
+      // Mantém o banner (`pendingRemaining`) para tentar de novo, e libera o Adiar:
+      // sem isto a fase ficava em "confirming" e a pessoa sem saída.
       setRotationPhase("idle");
-      setRotationError(t("manageDevices.rotationBanner.rotationReverted"));
-      return;
-    }
-    if (isRotationSuccess) {
+      setRotationError(
+        status === "reverted"
+          ? t("manageDevices.rotationBanner.rotationReverted")
+          : t("manageDevices.rotationBanner.rotationReceiptFailed", { error }),
+      );
+    } else if (status === "success") {
       setRotationPhase("idle");
       setPendingRemaining(null);
       setRawPubkeys({});
       queryClient.invalidateQueries();
     }
-  }, [isRotationSuccess]);
+  }, [rotationOutcome.status]);
 
   const handleDeviceRegistered = () => {
     refetchDevices();
@@ -351,9 +339,9 @@ export function ManageDevices() {
               {reauthorizeError?.message?.split("\n")[0]}
             </p>
           )}
-          {reauthorizeReverted && (
+          {reauthorizeNote && (
             <p className="error-text" style={{ marginBottom: 0 }}>
-              {t("manageDevices.reauthBanner.reverted")}
+              {reauthorizeNote}
             </p>
           )}
         </div>
