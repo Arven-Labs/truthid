@@ -192,7 +192,6 @@ export function ManageDevices() {
       {
         // Carteira recusou ou falhou ao enviar: sem isto nada aparecia e `revokingPubKey` ficava setado.
         onError: (e) => {
-          setRevokingPubKey(null);
           setRevokeError(t("manageDevices.revokeNotSent", { error: firstLine(e) }));
         },
       },
