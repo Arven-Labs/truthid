@@ -80,7 +80,6 @@ export function WithdrawModal({
   // Só depois de `reverted` (nada saiu): zera o write e deixa o efeito de envio disparar de novo.
   // Depois de `unknown` não há retry, a transação pode ter valido.
   function handleRetry() {
-    txSubmitted.current = false;
     resetTx();
     setStep("confirming");
   }
