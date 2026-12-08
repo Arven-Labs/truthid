@@ -7,6 +7,7 @@ import {
   VAULT_REGISTRY_ABI,
 } from "../config/contracts";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
+import { ensureVaultHistoryHasRoom } from "./vaultHistoryCheck";
 import { base64ToBytes } from "../utils/base64";
 import type { PublishResult } from "../types";
 
@@ -53,7 +54,11 @@ export async function buildRotationBatch(
   remainingActiveDevices: RemainingDevice[],
   smartAccountAddress: Address
 ): Promise<{ dest: Address[]; value: bigint[]; func: Hex[] }> {
-  void smartAccountAddress;
+  // P119: com o histórico do VaultRegistry cheio o `updateVault` do batch
+  // reverte e leva junto os `updateDeviceVaultKey`. Recusa ANTES de gravar a DEK
+  // nova em disco (`rotate_vault_key`) e de subir o manifesto (pago).
+  await ensureVaultHistoryHasRoom(smartAccountAddress);
+
   const newKeyHex = await invoke<string>("generate_vault_key_hex");
 
   const keyUpdateCalls = await Promise.all(
