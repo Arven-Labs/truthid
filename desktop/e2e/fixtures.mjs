@@ -24,6 +24,7 @@ export const HANDLERS_CONECTADO = {
  * Cada retorno segue os `outputs` do ABI em `src/config/contracts.ts`. `args` são os argumentos já decodificados.
  */
 const ENDERECO_DEVICE = "0x1111111111111111111111111111111111111111";
+const HASH_SESSAO = "0x00000000000000000000000000000000000000000000000000000000000000aa";
 export const MUNDO = {
   saldoWei: 12_500_000_000_000_000n, // 0,0125 ETH
   leituras: {
@@ -32,6 +33,9 @@ export const MUNDO = {
     isDeviceActive: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE,
     getDevicesByIdentity: () => [ENDERECO_DEVICE],
     getDevice: () => ({ identityId: 1n, pubKey: ENDERECO_DEVICE, label: "Este desktop", addedAt: 1_780_000_000n, revoked: false, exists: true }),
+    authorizedDevices: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE, // TRUTHID_ACCOUNT_ABI: a smart account autoriza o device
+    getSessionsByIdentity: () => [HASH_SESSAO],
+    getSession: () => ({ identityId: 1n, devicePubKey: ENDERECO_DEVICE, createdAt: 1_780_000_000n, revoked: false, exists: true }),
     hasVault: () => true,
     getVault: () => ({
       cid: "ar://vault-inventado-0000000000000000000000000",

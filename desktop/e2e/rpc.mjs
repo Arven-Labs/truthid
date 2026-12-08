@@ -17,6 +17,10 @@ export function criarRpc({ abis, mundo }) {
 
   /** Devolve o retorno ABI-codificado de uma chamada de contrato do mundo, ou lança. */
   function chamar(data) {
+    // `getEthBalance` do Multicall3 chega também DENTRO de um `aggregate3` (o `useBalance` do wagmi), não só no nível de cima.
+    if (String(data).startsWith("0x4d2301cc")) {
+      return encodeFunctionResult({ abi: multicall3Abi, functionName: "getEthBalance", result: mundo.saldoWei });
+    }
     for (const abi of abis) {
       let decodificado;
       try {
