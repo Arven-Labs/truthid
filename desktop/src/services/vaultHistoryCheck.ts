@@ -56,7 +56,7 @@ export async function ensureVaultHistoryHasRoom(smartAccountAddress: Address): P
   } catch {
     return;
   }
-  if (vaultHistoryStatus(version) === "full") {
+  if (vaultHistoryStatus(version) !== "ok") {
     throw new VaultHistoryFullError(i18n.t("publishErrors.historyFull"));
   }
 }
