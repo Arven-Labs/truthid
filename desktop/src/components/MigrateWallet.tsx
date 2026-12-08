@@ -168,6 +168,7 @@ export function MigrateWallet({
     isOldBalanceLoading,
     txHash,
     isPending,
+    isError, // o `reset` depois de erro de envio só muda este: sem ele o retry não reenvia
     isConfirming,
     writeContract,
     newOwnerAddress,

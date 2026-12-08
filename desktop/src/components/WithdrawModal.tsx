@@ -61,7 +61,9 @@ export function WithdrawModal({
         args: [destination as Address, parseEther(amount), "0x"],
       });
     }
-  }, [step, txHash, isPending, isConfirming, writeContract, smartAccountAddress, destination, amount]);
+    // `isError` está nas dependências para o "Tentar de novo" depois de recusa na carteira: o `reset`
+    // só muda ele (txHash segue vazio, isPending falso), e sem isso o efeito não roda de novo.
+  }, [step, txHash, isPending, isError, isConfirming, writeContract, smartAccountAddress, destination, amount]);
 
   // `success` vale de qualquer passo: um recibo que chega depois de `unknown` ainda conclui.
   useEffect(() => {
