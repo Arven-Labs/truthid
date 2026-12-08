@@ -254,7 +254,6 @@ export function ManageDevices() {
       clearInterval(poll);
       setUnconfirmedRevoke(null);
       // O aviso anterior promete a releitura: passada a janela ele seria falso.
-      setRevokeError(t("manageDevices.revokeWindowEnded"));
     }, UNCONFIRMED_REVOKE_WINDOW_MS);
     return () => { clearInterval(poll); clearTimeout(stop); };
   }, [unconfirmedRevoke]);
