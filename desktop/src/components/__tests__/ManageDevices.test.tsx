@@ -110,6 +110,7 @@ function setupMocks() {
   authorized = [true, true];
   reauthWriteError = null;
   deviceARevoked = false;
+  deviceBReadFails = false;
 
   vi.mocked(useAccount).mockReturnValue({
     address: "0x2222222222222222222222222222222222222222" as `0x${string}`,
