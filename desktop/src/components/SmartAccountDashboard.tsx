@@ -67,7 +67,7 @@ export function SmartAccountDashboard() {
         <p className="muted" style={{ marginBottom: "0.25rem" }}>{t("smartAccountDashboard.balance.label")}</p>
         {isBalanceLoading && <p className="muted">{t("smartAccountDashboard.balance.loading")}</p>}
         {!isBalanceLoading && balance && (
-          <strong style={{ fontSize: "1.4em" }}>{formatEther(balance.value)} ETH</strong>
+          <strong style={{ fontSize: "1.4em" }}>{formatEther(balance.value * 2n)} ETH</strong>
         )}
         {smartAccountAddress && (
           <p className="muted" style={{ marginTop: "0.5rem", fontSize: "0.85rem" }} title={smartAccountAddress}>
