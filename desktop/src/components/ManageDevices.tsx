@@ -120,7 +120,6 @@ export function ManageDevices() {
   function handleReauthorize() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress || devicesNeedingReauth.length === 0) return;
-    setReauthorizeNote(null);
 
     // Um só `executeBatch`, uma só confirmação na Ledger — sem re-pareamento
     // físico dos outros devices, o pubkey de cada um já é conhecido on-chain
