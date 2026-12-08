@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ManageDevices } from "../ManageDevices";
 import en from "../../i18n/locales/en/manageDevices.json";
@@ -89,9 +89,14 @@ const sendRevoke = vi.fn();
 const sendRotation = vi.fn();
 const invalidateQueries = vi.fn();
 
-function device(pubKey: string, label: string) {
+// A lista relida mostra o device A como revogado (a revogação valeu).
+let deviceARevoked = false;
+const refetchDevices = vi.fn();
+const refetchDeviceDetails = vi.fn();
+
+function device(pubKey: string, label: string, revoked = false) {
   return {
-    result: { identityId: 1n, pubKey, label, addedAt: 1n, revoked: false, exists: true },
+    result: { identityId: 1n, pubKey, label, addedAt: 1n, revoked, exists: true },
   };
 }
 
@@ -102,6 +107,7 @@ function setupMocks() {
   revokeHash = REVOKE_HASH;
   authorized = [true, true];
   reauthWriteError = null;
+  deviceARevoked = false;
 
   vi.mocked(useAccount).mockReturnValue({
     address: "0x2222222222222222222222222222222222222222" as `0x${string}`,
@@ -119,7 +125,7 @@ function setupMocks() {
 
   vi.mocked(useReadContract).mockReturnValue({
     data: [DEVICE_A, DEVICE_B],
-    refetch: vi.fn(),
+    refetch: refetchDevices,
   } as unknown as ReturnType<typeof useReadContract>);
 
   // 1ª chamada do componente: detalhes dos devices; 2ª: `authorizedDevices`.
@@ -128,8 +134,8 @@ function setupMocks() {
   }) => {
     if (args.contracts[0]?.functionName === "getDevice") {
       return {
-        data: [device(DEVICE_A, "Phone A"), device(DEVICE_B, "Phone B")],
-        refetch: vi.fn(),
+        data: [device(DEVICE_A, "Phone A", deviceARevoked), device(DEVICE_B, "Phone B")],
+        refetch: refetchDeviceDetails,
       };
     }
     return { data: authorized.map((result) => ({ result })), refetch: refetchAuthorized };
@@ -543,5 +549,115 @@ describe("ManageDevices: estados presos e silenciosos (P120)", () => {
 
     expect(screen.queryByText(en.reauthBanner.reverted)).not.toBeInTheDocument();
     expect(invalidateQueries).toHaveBeenCalled();
+  });
+});
+
+describe("ManageDevices: revogação com resultado desconhecido que valeu (P120, rotação devida)", () => {
+  const POLL_MS = 15_000;
+  const WINDOW_MS = 180_000;
+  const unknownText = () => en.revokeReceiptFailed.replace("{{error}}", "timeout");
+  const rotationConfirm = () => screen.queryByRole("button", { name: en.rotationBanner.confirmButton });
+  const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupMocks();
+    vi.mocked(buildRotationBatch).mockResolvedValue({ dest: [], value: [], func: [] } as never);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Revoga o device A (índice 0) e entrega o resultado `unknown`, já com o relógio falso ligado.
+  async function revokeAThenUnknown() {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const view = render(<ManageDevices />);
+    await user().click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
+    expect(sendRevoke).toHaveBeenCalledTimes(1); // premissa: a revogação foi enviada
+    receipts[REVOKE_HASH] = RECEIPT_UNKNOWN;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa: o aviso está na tela
+    expect(rotationConfirm()).not.toBeInTheDocument(); // premissa: nenhum banner ainda
+    return view;
+  }
+
+  it("a lista relida mostra o device revogado: abre o banner de rotação para os restantes e apaga o erro", async () => {
+    const view = await revokeAThenUnknown();
+
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+
+    expect(rotationConfirm()).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(1); // só o B
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+  });
+
+  it("a lista continua sem mostrar a revogação: não abre o banner e relê a lista a cada 15 s", async () => {
+    await revokeAThenUnknown();
+    refetchDevices.mockClear();
+    refetchDeviceDetails.mockClear();
+
+    await act(async () => { vi.advanceTimersByTime(POLL_MS); });
+    expect(refetchDevices).toHaveBeenCalledTimes(1);
+    expect(refetchDeviceDetails).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTime(POLL_MS); });
+    expect(refetchDevices).toHaveBeenCalledTimes(2);
+
+    expect(rotationConfirm()).not.toBeInTheDocument();
+    expect(screen.getByText(unknownText())).toBeInTheDocument();
+  });
+
+  it("o recibo do mesmo hash chega como success depois: abre o banner sem depender da lista", async () => {
+    const view = await revokeAThenUnknown();
+
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(rotationConfirm()).toBeInTheDocument();
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+  });
+
+  it("para de reler a lista depois de 180 s", async () => {
+    await revokeAThenUnknown();
+    refetchDevices.mockClear();
+
+    await act(async () => { vi.advanceTimersByTime(WINDOW_MS); });
+    const aposJanela = refetchDevices.mock.calls.length;
+    expect(aposJanela).toBeGreaterThan(0); // premissa: houve releitura dentro da janela
+
+    await act(async () => { vi.advanceTimersByTime(4 * POLL_MS); });
+    expect(refetchDevices).toHaveBeenCalledTimes(aposJanela);
+  });
+
+  it("revogar outro device zera a pendência: a lista mostrando o primeiro revogado depois não abre banner", async () => {
+    const view = await revokeAThenUnknown();
+
+    await user().click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[1]);
+    expect(sendRevoke).toHaveBeenCalledTimes(2); // premissa: a 2ª revogação foi enviada
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+
+    expect(rotationConfirm()).not.toBeInTheDocument();
+  });
+
+  it("device já revogado na lista, sem tentativa desconhecida nesta execução: não abre banner (caracterização)", () => {
+    deviceARevoked = true;
+    render(<ManageDevices />);
+
+    expect(screen.getByText("Phone A")).toBeInTheDocument(); // premissa: a tela carregou a lista
+    expect(rotationConfirm()).not.toBeInTheDocument();
+  });
+
+  it("desmontar o componente para a releitura", async () => {
+    const view = await revokeAThenUnknown();
+    refetchDevices.mockClear();
+    await act(async () => { vi.advanceTimersByTime(POLL_MS); });
+    expect(refetchDevices).toHaveBeenCalledTimes(1); // premissa: a releitura estava rodando
+
+    view.unmount();
+    await act(async () => { vi.advanceTimersByTime(4 * POLL_MS); });
+
+    expect(refetchDevices).toHaveBeenCalledTimes(1);
   });
 });
