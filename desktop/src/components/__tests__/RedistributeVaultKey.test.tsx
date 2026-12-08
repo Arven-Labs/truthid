@@ -234,34 +234,61 @@ describe("RedistributeVaultKey (P120)", () => {
 // produz o estado (mock, não prova o produto). Causas: DeviceRegistry.sol:264 e :267-268; no caminho
 // `executeBatch`, TruthIDAccount.sol:331-334 (`NotAuthorized`) vem antes da chamada interna.
 describe("RedistributeVaultKey: texto do revert (P120)", () => {
-  const textos: Record<string, string> = {
-    en: en.reverted,
-    "pt-BR": ptBR.reverted,
-    es: es.reverted,
-    "zh-CN": zhCN.reverted,
-  };
-  const convites: Record<string, RegExp> = {
-    en: /you can send it again/i,
-    "pt-BR": /você pode enviar de novo/i,
-    es: /puedes enviarla de nuevo/i,
-    "zh-CN": /你可以重新发送/,
+  type Trechos = { texto: string; causas: string[]; fechamento: string; minerada: [string, string] };
+  const idiomas: Record<string, Trechos> = {
+    en: {
+      texto: en.reverted,
+      causas: [
+        "the device having been revoked in the meantime",
+        "the connected wallet not being authorized on this account",
+        "this account not controlling the device",
+      ],
+      fechamento: "Check these causes before sending it again.",
+      minerada: [en.receiptUnknown, "the transaction may still be mined later"],
+    },
+    "pt-BR": {
+      texto: ptBR.reverted,
+      causas: [
+        "o dispositivo ter sido revogado nesse meio-tempo",
+        "a wallet conectada não estar autorizada nesta conta",
+        "esta conta não controlar o dispositivo",
+      ],
+      fechamento: "Confira essas causas antes de enviar de novo.",
+      minerada: [ptBR.receiptUnknown, "a transação ainda pode ser minerada depois"],
+    },
+    es: {
+      texto: es.reverted,
+      causas: [
+        "que el dispositivo se haya revocado entretanto",
+        "que la wallet conectada no esté autorizada en esta cuenta",
+        "que esta cuenta no controle el dispositivo",
+      ],
+      fechamento: "Revisa estas causas antes de enviarla de nuevo.",
+      minerada: [es.receiptUnknown, "la transacción aún puede ser minada más tarde"],
+    },
+    "zh-CN": {
+      texto: zhCN.reverted,
+      causas: ["该设备在此期间被撤销", "当前连接的钱包未被授权操作此账户", "此账户不控制该设备"],
+      fechamento: "重新发送前请先排查这些原因。",
+      minerada: [zhCN.receiptUnknown, "该交易之后仍可能被打包"],
+    },
   };
 
-  it("nenhum idioma convida a reenviar", () => {
-    const errados = Object.keys(textos).filter((lang) => convites[lang].test(textos[lang]));
-    expect(errados).toEqual([]);
+  // Acumula os casos que falham, com o idioma e o trecho, em vez de parar no primeiro.
+  const faltando = (trechosDe: (t: Trechos) => [string, string][]) =>
+    Object.entries(idiomas).flatMap(([lang, t]) =>
+      trechosDe(t).filter(([texto, trecho]) => !texto.includes(trecho)).map(([, trecho]) => `${lang}: ${trecho}`),
+    );
+
+  it("cada idioma cita cada causa do revert", () => {
+    expect(faltando((t) => t.causas.map((c) => [t.texto, c]))).toEqual([]);
   });
 
-  it.each([
-    "the device having been revoked in the meantime",
-    "the connected wallet not being authorized on this account",
-    "this account not controlling the device",
-    "Check these causes before sending it again",
-  ])("o texto em inglês traz: %s", (trecho) => {
-    expect(en.reverted).toContain(trecho);
+  it("cada idioma fecha o revert mandando conferir as causas antes de enviar de novo", () => {
+    expect(faltando((t) => [[t.texto, t.fechamento]])).toEqual([]);
   });
 
-  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
-    expect(en.receiptUnknown).toContain("the transaction may still be mined later");
+  it("cada idioma diz do resultado desconhecido só o que a cadeia pode fazer, não a tela", () => {
+    expect(faltando((t) => [t.minerada])).toEqual([]);
   });
 });

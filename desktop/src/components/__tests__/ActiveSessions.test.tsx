@@ -395,20 +395,69 @@ describe("ActiveSessions: revogar todas as sessões (P120)", () => {
 // produz o estado (mock, não prova o produto). A causa vem de `revokeAllSessions` chamar
 // `_getCallerIdentityId` (SessionRegistry.sol:147-148), que reverte com `NotIdentityController`
 // (IdentityResolver.sol:51-53) quando o chamador não é o controller de uma identidade.
-describe("ActiveSessions: texto do revert de 'revogar todas' (P120)", () => {
-  const causa: Record<string, [string, string]> = {
-    en: [en.revokeAllReverted, "the connected wallet not controlling this identity"],
-    "pt-BR": [ptBR.revokeAllReverted, "a wallet conectada não controlar esta identidade"],
-    es: [es.revokeAllReverted, "que la wallet conectada no controle esta identidad"],
-    "zh-CN": [zhCN.revokeAllReverted, "当前连接的钱包不控制此身份"],
+describe("ActiveSessions: textos de revert e de resultado desconhecido (P120)", () => {
+  type Trechos = {
+    todas: string;
+    uma: string;
+    carteira: string;
+    sessaoRevogada: string;
+    fechamento: string;
+    minerada: [string, string];
+  };
+  const idiomas: Record<string, Trechos> = {
+    en: {
+      todas: en.revokeAllReverted,
+      uma: en.revokeOneReverted,
+      carteira: "the connected wallet not controlling this identity",
+      sessaoRevogada: "the session already being revoked",
+      fechamento: "check it before trying again.",
+      minerada: [en.revokeUnknown, "the transaction may still be mined later"],
+    },
+    "pt-BR": {
+      todas: ptBR.revokeAllReverted,
+      uma: ptBR.revokeOneReverted,
+      carteira: "a wallet conectada não controlar esta identidade",
+      sessaoRevogada: "a sessão já estar revogada",
+      fechamento: "confira-a antes de tentar de novo.",
+      minerada: [ptBR.revokeUnknown, "a transação ainda pode ser minerada depois"],
+    },
+    es: {
+      todas: es.revokeAllReverted,
+      uma: es.revokeOneReverted,
+      carteira: "que la wallet conectada no controle esta identidad",
+      sessaoRevogada: "que la sesión ya estuviera revocada",
+      fechamento: "revísala antes de intentarlo de nuevo.",
+      minerada: [es.revokeUnknown, "la transacción aún puede ser minada más tarde"],
+    },
+    "zh-CN": {
+      todas: zhCN.revokeAllReverted,
+      uma: zhCN.revokeOneReverted,
+      carteira: "当前连接的钱包不控制此身份",
+      sessaoRevogada: "该会话已被撤销",
+      fechamento: "重试前请先查看。",
+      minerada: [zhCN.revokeUnknown, "该交易之后仍可能被打包"],
+    },
   };
 
-  it("todos os idiomas citam a carteira conectada que não controla a identidade", () => {
-    const errados = Object.keys(causa).filter((lang) => !causa[lang][0].includes(causa[lang][1]));
-    expect(errados).toEqual([]);
+  // Acumula os casos que falham, com o idioma e o trecho, em vez de parar no primeiro.
+  const faltando = (trechosDe: (t: Trechos) => [string, string][]) =>
+    Object.entries(idiomas).flatMap(([lang, t]) =>
+      trechosDe(t).filter(([texto, trecho]) => !texto.includes(trecho)).map(([, trecho]) => `${lang}: ${trecho}`),
+    );
+
+  it("'revogar todas' cita, em cada idioma, a carteira conectada que não controla a identidade", () => {
+    expect(faltando((t) => [[t.todas, t.carteira]])).toEqual([]);
   });
 
-  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
-    expect(en.revokeUnknown).toContain("the transaction may still be mined later");
+  it("'revogar uma' cita, em cada idioma, a sessão já revogada e a carteira que não controla a identidade", () => {
+    expect(faltando((t) => [[t.uma, t.sessaoRevogada], [t.uma, t.carteira]])).toEqual([]);
+  });
+
+  it("os dois reverts fecham, em cada idioma, mandando conferir a lista antes de tentar de novo", () => {
+    expect(faltando((t) => [[t.todas, t.fechamento], [t.uma, t.fechamento]])).toEqual([]);
+  });
+
+  it("cada idioma diz do resultado desconhecido só o que a cadeia pode fazer, não a tela", () => {
+    expect(faltando((t) => [t.minerada])).toEqual([]);
   });
 });

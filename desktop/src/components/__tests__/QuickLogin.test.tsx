@@ -197,38 +197,96 @@ describe("QuickLogin: registro da sessão on-chain (P120)", () => {
 });
 
 // Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
-// produz o estado (mock, não prova o produto). Cada causa vem de SessionRegistry.sol:98, :107 e :110,
-// :117 e :123-124; o `createSession` repetido com o mesmo login repete o hash (QuickLogin.tsx, `handleCreateSession`).
+// produz o estado (mock, não prova o produto). Causas de `createSession`: SessionRegistry.sol:98
+// (`SessionAlreadyExists`), :107 e :110 (`InvalidSessionSignature`), :116 (`getDevice`, que reverte com
+// `DeviceNotFound` em DeviceRegistry.sol:388-390), :117 (`DeviceNotOwnedByIdentity`: identidade diferente
+// ou device revogado) e :123-124 (`MaxSessionsExceeded`). Registrar de novo com o mesmo login repete o
+// hash (QuickLogin.tsx, `handleCreateSession`: `keccak256(toHex(loginResult.nonce))`).
 describe("QuickLogin: texto do revert (P120)", () => {
-  const textos: Record<string, string> = {
-    en: en.sessionReverted,
-    "pt-BR": ptBR.sessionReverted,
-    es: es.sessionReverted,
-    "zh-CN": zhCN.sessionReverted,
-  };
-  const convites: Record<string, RegExp> = {
-    en: /you can try again/i,
-    "pt-BR": /você pode tentar de novo/i,
-    es: /puedes intentarlo de nuevo/i,
-    "zh-CN": /你可以重试/,
+  type Trechos = { texto: string; causas: string[]; mesmoLogin: string[]; fechamento: string; minerada: [string, string] };
+  const idiomas: Record<string, Trechos> = {
+    en: {
+      texto: en.sessionReverted,
+      causas: [
+        "the session already being registered",
+        "the device not being registered",
+        "the device being revoked or belonging to another identity",
+        "this identity having reached its session limit",
+        "an invalid signature",
+      ],
+      mesmoLogin: [
+        "Registering again with the same login sends the same session and should revert the same way.",
+        "A new login usually brings a new nonce.",
+      ],
+      fechamento: "Check these causes before trying again.",
+      minerada: [en.sessionUnknown, "the transaction may still be mined later"],
+    },
+    "pt-BR": {
+      texto: ptBR.sessionReverted,
+      causas: [
+        "a sessão já estar registrada",
+        "o dispositivo não estar registrado",
+        "o dispositivo estar revogado ou pertencer a outra identidade",
+        "esta identidade ter atingido o limite de sessões",
+        "a assinatura ser inválida",
+      ],
+      mesmoLogin: [
+        "Registrar de novo com o mesmo login envia a mesma sessão e deve reverter do mesmo modo.",
+        "Um novo login normalmente traz um nonce novo.",
+      ],
+      fechamento: "Confira essas causas antes de tentar de novo.",
+      minerada: [ptBR.sessionUnknown, "a transação ainda pode ser minerada depois"],
+    },
+    es: {
+      texto: es.sessionReverted,
+      causas: [
+        "que la sesión ya estuviera registrada",
+        "que el dispositivo no esté registrado",
+        "que el dispositivo esté revocado o pertenezca a otra identidad",
+        "que esta identidad haya alcanzado su límite de sesiones",
+        "que la firma sea inválida",
+      ],
+      mesmoLogin: [
+        "Registrar de nuevo con el mismo login envía la misma sesión y debería revertir del mismo modo.",
+        "Un nuevo login normalmente trae un nonce nuevo.",
+      ],
+      fechamento: "Revisa estas causas antes de intentarlo de nuevo.",
+      minerada: [es.sessionUnknown, "la transacción aún puede ser minada más tarde"],
+    },
+    "zh-CN": {
+      texto: zhCN.sessionReverted,
+      causas: [
+        "该会话已经注册",
+        "该设备未注册",
+        "该设备已被撤销或属于另一个身份",
+        "此身份已达到会话数量上限",
+        "签名无效",
+      ],
+      mesmoLogin: ["使用同一次登录再次注册会发送同一个会话，并且应会以同样方式回滚。", "新的登录通常会带来新的 nonce。"],
+      fechamento: "重试前请先排查这些原因。",
+      minerada: [zhCN.sessionUnknown, "该交易之后仍可能被打包"],
+    },
   };
 
-  it("nenhum idioma convida a repetir o registro", () => {
-    const errados = Object.keys(textos).filter((lang) => convites[lang].test(textos[lang]));
-    expect(errados).toEqual([]);
+  // Acumula os casos que falham, com o idioma e o trecho, em vez de parar no primeiro.
+  const faltando = (trechosDe: (t: Trechos) => [string, string][]) =>
+    Object.entries(idiomas).flatMap(([lang, t]) =>
+      trechosDe(t).filter(([texto, trecho]) => !texto.includes(trecho)).map(([, trecho]) => `${lang}: ${trecho}`),
+    );
+
+  it("cada idioma cita cada causa do revert", () => {
+    expect(faltando((t) => t.causas.map((c) => [t.texto, c]))).toEqual([]);
   });
 
-  it.each([
-    "the device being revoked or belonging to another identity",
-    "this identity having reached its session limit",
-    "an invalid signature",
-    "Registering again with the same login sends the same session",
-    "Check these causes before trying again",
-  ])("o texto em inglês traz: %s", (trecho) => {
-    expect(en.sessionReverted).toContain(trecho);
+  it("cada idioma diz que o mesmo login repete a mesma sessão e que um novo login normalmente traz outro nonce", () => {
+    expect(faltando((t) => t.mesmoLogin.map((f) => [t.texto, f]))).toEqual([]);
   });
 
-  it("o texto em inglês do resultado desconhecido diz o que a cadeia pode fazer, não a tela", () => {
-    expect(en.sessionUnknown).toContain("the transaction may still be mined later");
+  it("cada idioma fecha o revert mandando conferir as causas antes de tentar de novo", () => {
+    expect(faltando((t) => [[t.texto, t.fechamento]])).toEqual([]);
+  });
+
+  it("cada idioma diz do resultado desconhecido só o que a cadeia pode fazer, não a tela", () => {
+    expect(faltando((t) => [t.minerada])).toEqual([]);
   });
 });
