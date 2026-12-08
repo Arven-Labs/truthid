@@ -74,7 +74,7 @@ export function useTxOutcome(hash?: `0x${string}`): TxOutcome {
   let current: TxOutcome = { status: "pending" };
   if (wait.isSuccess && wait.data) {
     current =
-      wait.data.transactionHash.toLowerCase() !== hash.toLowerCase()
+      wait.data.transactionHash.toLowerCase() !== hash
         ? { status: "unknown", error: "replaced" }
         : fromReceiptStatus(wait.data.status);
   } else if (wait.isError && lookup?.hash === hash) {
