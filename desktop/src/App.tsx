@@ -136,7 +136,7 @@ function App() {
     abi: IDENTITY_REGISTRY_ABI,
     functionName: "getUsernameByController",
     args: smartAccountAddress ? [smartAccountAddress] : undefined,
-    query: { enabled: !!smartAccountAddress && !isWrongNetwork },
+    query: { enabled: !!smartAccountAddress && !isWrongNetwork && false },
   });
 
   // Save on-chain verified username to localStorage whenever we read it
