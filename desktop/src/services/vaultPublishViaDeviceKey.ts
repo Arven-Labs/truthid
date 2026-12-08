@@ -20,9 +20,6 @@ import { PublishStepError, describeUploadError, errorText } from "../utils/publi
 export async function publishVaultViaDeviceKey(
   smartAccountAddress: Address
 ): Promise<{ transactionHash: Hex }> {
-  // P92: histórico cheio recusa ANTES do upload (pago e sem volta).
-  await ensureVaultHistoryHasRoom(smartAccountAddress);
-
   // Etapa 1: manifesto no Arweave.
   let result: PublishResult;
   try {
@@ -30,6 +27,8 @@ export async function publishVaultViaDeviceKey(
   } catch (e) {
     throw new PublishStepError("upload", describeUploadError(errorText(e)));
   }
+
+  await ensureVaultHistoryHasRoom(smartAccountAddress);
 
   const callData = encodeFunctionData({
     abi: VAULT_REGISTRY_ABI,
