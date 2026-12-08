@@ -64,7 +64,6 @@ export function LocalWalletBackupGate({
   async function handleConfirmAlreadyDone() {
     setConfirmError(null);
     try {
-      await invoke("confirm_local_wallet_backup");
       onConfirmed();
     } catch (e) {
       setConfirmError(String(e));
