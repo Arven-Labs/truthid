@@ -250,12 +250,22 @@ export function ManageDevices() {
   useEffect(() => {
     if (!unconfirmedRevoke) return;
     const poll = setInterval(() => { refetchDevices(); refetchDeviceDetails(); }, UNCONFIRMED_REVOKE_POLL_MS);
-    const stop = setTimeout(() => { clearInterval(poll); setUnconfirmedRevoke(null); }, UNCONFIRMED_REVOKE_WINDOW_MS);
+    const stop = setTimeout(() => {
+      clearInterval(poll);
+      setUnconfirmedRevoke(null);
+      // O aviso anterior promete a releitura: passada a janela ele seria falso.
+      setRevokeError(t("manageDevices.revokeWindowEnded"));
+    }, UNCONFIRMED_REVOKE_WINDOW_MS);
     return () => { clearInterval(poll); clearTimeout(stop); };
   }, [unconfirmedRevoke]);
 
   useEffect(() => {
     if (!unconfirmedRevoke) return;
+    // Leitura parcial (RPC instável, justo quando o recibo falhou) omitiria devices de `remaining`:
+    // eles ficariam sem a chave nova. Espera a próxima releitura completa.
+    const listComplete =
+      !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.every((r) => !!r.result);
+    if (!listComplete) return;
     const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
     if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
   }, [unconfirmedRevoke, deviceResults]);

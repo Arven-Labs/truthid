@@ -91,6 +91,8 @@ const invalidateQueries = vi.fn();
 
 // A lista relida mostra o device A como revogado (a revogação valeu).
 let deviceARevoked = false;
+// Leitura parcial: a leitura do device B falhou (sem `result`).
+let deviceBReadFails = false;
 const refetchDevices = vi.fn();
 const refetchDeviceDetails = vi.fn();
 
@@ -134,7 +136,10 @@ function setupMocks() {
   }) => {
     if (args.contracts[0]?.functionName === "getDevice") {
       return {
-        data: [device(DEVICE_A, "Phone A", deviceARevoked), device(DEVICE_B, "Phone B")],
+        data: [
+          device(DEVICE_A, "Phone A", deviceARevoked),
+          deviceBReadFails ? { status: "failure", error: new Error("rpc") } : device(DEVICE_B, "Phone B"),
+        ],
         refetch: refetchDeviceDetails,
       };
     }
@@ -640,6 +645,50 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
     view.rerender(<ManageDevices />);
 
     expect(rotationConfirm()).not.toBeInTheDocument();
+  });
+
+  it("passados 180 s: troca o aviso por 'a espera acabou' e uma lista que depois mostra o device revogado não abre banner", async () => {
+    const view = await revokeAThenUnknown();
+
+    await act(async () => { vi.advanceTimersByTime(WINDOW_MS); });
+    expect(screen.getByText(en.revokeWindowEnded)).toBeInTheDocument();
+    expect(screen.queryByText(unknownText())).not.toBeInTheDocument();
+
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices />);
+
+    expect(rotationConfirm()).not.toBeInTheDocument();
+  });
+
+  it("unknown e depois reverted: limpa a espera, para a releitura e a lista revogada não abre banner", async () => {
+    const view = await revokeAThenUnknown();
+
+    receipts[REVOKE_HASH] = RECEIPT_REVERTED;
+    view.rerender(<ManageDevices />);
+    expect(screen.getByText(en.revokeReverted)).toBeInTheDocument(); // premissa: o revert foi tratado
+    refetchDevices.mockClear();
+    deviceARevoked = true;
+    view.rerender(<ManageDevices />);
+    await act(async () => { vi.advanceTimersByTime(2 * POLL_MS); });
+
+    expect(rotationConfirm()).not.toBeInTheDocument();
+    expect(refetchDevices).not.toHaveBeenCalled();
+  });
+
+  it("leitura parcial (a de outro device falhou): não oferece a rotação até a lista vir completa", async () => {
+    const view = await revokeAThenUnknown();
+
+    deviceARevoked = true;
+    deviceBReadFails = true;
+    view.rerender(<ManageDevices />);
+    expect(rotationConfirm()).not.toBeInTheDocument();
+
+    deviceBReadFails = false;
+    view.rerender(<ManageDevices />);
+    expect(rotationConfirm()).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(1);
   });
 
   it("device já revogado na lista, sem tentativa desconhecida nesta execução: não abre banner (caracterização)", () => {
