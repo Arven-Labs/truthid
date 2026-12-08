@@ -43,3 +43,47 @@ jobs:
 
       - name: Vitest
         run: npx vitest run
+
+  # Medição das telas (fatia 0): abre o desktop compilado num navegador sem janela, com o Tauri de mentira e a rede fechada, e imprime
+  # o que o app pediu. Job separado e fora dos checks obrigatórios; as fotos saem como artefato `telas`.
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: desktop
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: npm install
+        run: npm ci --legacy-peer-deps
+
+      - name: Build do frontend
+        run: npx vite build
+
+      - name: Chromium
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Medição das telas
+        run: npm run e2e:medicao
+        env:
+          CAPTURAS_DIR: ${{ runner.temp }}/telas
+
+      - name: Fotos das telas
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas
+          path: ${{ runner.temp }}/telas
+          retention-days: 7
+          overwrite: true
