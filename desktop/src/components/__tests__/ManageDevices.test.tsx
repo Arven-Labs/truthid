@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ManageDevices } from "../ManageDevices";
 import en from "../../i18n/locales/en/manageDevices.json";
@@ -557,7 +557,6 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
   const WINDOW_MS = 180_000;
   const unknownText = () => en.revokeReceiptFailed.replace("{{error}}", "timeout");
   const rotationConfirm = () => screen.queryByRole("button", { name: en.rotationBanner.confirmButton });
-  const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -569,12 +568,13 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
     vi.useRealTimers();
   });
 
-  // Revoga o device A (índice 0) e entrega o resultado `unknown`, já com o relógio falso ligado.
+  // Revoga o device A (índice 0) com timers reais (o `userEvent` trava com o relógio falso do
+  // vitest) e só então liga o relógio falso: a releitura nasce no efeito do `unknown`, depois dele.
   async function revokeAThenUnknown() {
-    vi.useFakeTimers({ shouldAdvanceTime: false });
     const view = render(<ManageDevices />);
-    await user().click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
     expect(sendRevoke).toHaveBeenCalledTimes(1); // premissa: a revogação foi enviada
+    vi.useFakeTimers();
     receipts[REVOKE_HASH] = RECEIPT_UNKNOWN;
     view.rerender(<ManageDevices />);
     expect(screen.getByText(unknownText())).toBeInTheDocument(); // premissa: o aviso está na tela
@@ -633,7 +633,7 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
   it("revogar outro device zera a pendência: a lista mostrando o primeiro revogado depois não abre banner", async () => {
     const view = await revokeAThenUnknown();
 
-    await user().click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[1]);
     expect(sendRevoke).toHaveBeenCalledTimes(2); // premissa: a 2ª revogação foi enviada
     deviceARevoked = true;
     view.rerender(<ManageDevices />);
