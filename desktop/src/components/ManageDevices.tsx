@@ -266,7 +266,7 @@ export function ManageDevices() {
     const listComplete =
       !!devicePubKeys && deviceResults?.length === devicePubKeys.length && deviceResults.every((r) => !!r.result);
     if (!listComplete) return;
-    const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
+    const revoked = devices.find((d) => d.pubKey === unconfirmedRevoke)?.revoked;
     if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
   }, [unconfirmedRevoke, deviceResults]);
 
