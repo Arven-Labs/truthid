@@ -112,7 +112,7 @@ async function responderRpc(route, rpc, chamadasRpc) {
     try {
       return { jsonrpc: "2.0", id: req.id, result: await rpc(req.method, req.params ?? []) };
     } catch (e) {
-      return { jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(e?.message ?? e) } };
+      return { jsonrpc: "2.0", id: req.id, error: { code: e?.code ?? -32000, message: String(e?.message ?? e) } };
     }
   };
   const resposta = Array.isArray(corpo) ? await Promise.all(corpo.map(um)) : await um(corpo);
