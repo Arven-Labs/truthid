@@ -70,6 +70,8 @@ describe("ensureVaultHistoryHasRoom", () => {
     expect(err).toBeInstanceOf(VaultHistoryFullError);
     expect(String(err.message)).toContain("limit of 1000");
     expect(String(err.message)).toContain("Nothing was uploaded");
+    // Os chamadores mostram `String(e)`: não pode virar "Error: ..." nem "VaultHistoryFullError: ...".
+    expect(String(err)).toBe(err.message);
   });
 
   it("acima do teto também recusa", async () => {

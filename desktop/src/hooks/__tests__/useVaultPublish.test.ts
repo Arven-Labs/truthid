@@ -12,11 +12,13 @@ const leituras: { hasVault: boolean | undefined; vault: { version: bigint; cid: 
   vault: undefined,
 };
 
+const refetchVault = vi.fn();
+
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnected: true }),
   useReadContract: (p: { functionName: string }) => ({
     data: p.functionName === "hasVault" ? leituras.hasVault : leituras.vault,
-    refetch: vi.fn(),
+    refetch: p.functionName === "getVault" ? refetchVault : vi.fn(),
   }),
   useWriteContract: () => ({
     writeContract: vi.fn(),
@@ -133,5 +135,32 @@ describe("useVaultPublish — teto de publicações (P92)", () => {
 
     await waitFor(() => expect(result.current.publishError).toBe("histórico cheio"));
     expect(invokeMock).not.toHaveBeenCalledWith("vault_publish");
+  });
+
+  // Sem reler o vault, a tela continuaria achando que há espaço: o aviso e a
+  // trava não apareceriam e cada clique repetiria o mesmo erro.
+  it("recusa pela leitura fresca atualiza o vault em cache", async () => {
+    comVersao(10n);
+    vi.mocked(ensureVaultHistoryHasRoom).mockRejectedValue(new Error("histórico cheio"));
+    refetchVault.mockClear();
+    const { result } = renderHook(() => useVaultPublish(0, () => {}));
+
+    await act(async () => {
+      await result.current.handleEnviar();
+    });
+
+    expect(refetchVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enviar que passa na checagem não relê o vault por causa dela", async () => {
+    comVersao(10n);
+    refetchVault.mockClear();
+    const { result } = renderHook(() => useVaultPublish(0, () => {}));
+
+    await act(async () => {
+      await result.current.handleEnviar();
+    });
+
+    expect(refetchVault).not.toHaveBeenCalled();
   });
 });

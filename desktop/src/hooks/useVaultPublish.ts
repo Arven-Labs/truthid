@@ -143,6 +143,9 @@ export function useVaultPublish(
         try {
           await ensureVaultHistoryHasRoom(smartAccountAddress);
         } catch (e) {
+          // O cache estava velho: atualiza, para o aviso e a trava aparecerem
+          // em vez de o usuário levar o mesmo erro a cada clique.
+          refetchVaultRef();
           setPublishError(errorText(e));
           setPublishState("error");
           return;

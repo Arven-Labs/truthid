@@ -12,7 +12,17 @@ import { vaultHistoryStatus } from "../utils/vaultHistoryBudget";
 
 // P92: recusa publicar quando o histórico on-chain já está cheio, ANTES do
 // upload no Arweave (que é pago e não se desfaz).
-export class VaultHistoryFullError extends Error {}
+export class VaultHistoryFullError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VaultHistoryFullError";
+  }
+
+  // Os chamadores mostram `String(e)`: sem isto apareceria "VaultHistoryFullError: ...".
+  toString(): string {
+    return this.message;
+  }
+}
 
 // Lê a versão atual do vault da identidade que controla `smartAccountAddress`
 // (controller → username → id → getVault; o modal da extensão só tem o
