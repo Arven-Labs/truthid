@@ -251,7 +251,7 @@ export function ManageDevices() {
             // texto próprio, e só a 1ª linha do erro do wagmi/viem (o resto é ruído).
             onError: (e) => {
               setRotationError(
-                t("manageDevices.rotationBanner.rotationNotSent", { error: (e?.message || String(e)).split("\n")[0] }),
+                t("manageDevices.rotationBanner.rotationNotSent", { error: e?.message || String(e) }),
               );
               setRotationPhase("idle");
             },
