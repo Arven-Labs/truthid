@@ -675,9 +675,10 @@ describe("DesktopDevice transaction receipts", () => {
       commitSent(ctx.redraw);
       revealSent(ctx);
       receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      expect(ctx.resetCommit).toHaveBeenCalledTimes(1); // premissa: só o 1º envio zerou até aqui
       await userEvent.click(screen.getByRole("button", { name: REGISTER }));
 
-      expect(ctx.resetCommit).toHaveBeenCalledOnce();
+      expect(ctx.resetCommit).toHaveBeenCalledTimes(2);
     });
 
     it("repeating after a reverted reveal: resets the reveal write", async () => {
@@ -685,9 +686,10 @@ describe("DesktopDevice transaction receipts", () => {
       commitSent(ctx.redraw);
       revealSent(ctx);
       receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+      expect(ctx.resetRegister).toHaveBeenCalledTimes(1); // premissa: só o 1º envio zerou até aqui
       await userEvent.click(screen.getByRole("button", { name: REGISTER }));
 
-      expect(ctx.resetRegister).toHaveBeenCalledOnce();
+      expect(ctx.resetRegister).toHaveBeenCalledTimes(2);
     });
 
     it("repeating after a reverted reveal: stops reading the old reveal receipt", async () => {
