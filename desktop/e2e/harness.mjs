@@ -87,6 +87,9 @@ const BACKEND = `(() => {
     unregisterCallback: () => {},
     convertFileSrc: (p) => p,
   };
+  // \`listen()\` devolve um unlisten que chama isto (@tauri-apps/api 2.12.5, event.js:100); sem ele, desmontar um componente que escuta
+  // lança exceção (foi o que a J3, o logout, mostrou).
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 })();`;
 
 /**
