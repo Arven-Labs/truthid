@@ -123,6 +123,7 @@ export function ManageDevices() {
 
   // ── Revogar device ────────────────────────────────────────────────────────
   const [revokingPubKey, setRevokingPubKey] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const {
     writeContract: sendRevoke,
@@ -130,13 +131,19 @@ export function ManageDevices() {
     isPending: isRevokePending,
   } = useWriteContract();
 
-  const { isLoading: isRevokeConfirming, isSuccess: isRevokeSuccess } =
-    useWaitForTransactionReceipt({ hash: revokeTxHash });
+  // `isSuccess` quer dizer "recibo obtido", não "transação executada":
+  // um recibo `reverted` também chega aqui (P120). Quem decide é `data.status`.
+  const {
+    isLoading: isRevokeConfirming,
+    isSuccess: isRevokeSuccess,
+    data: revokeReceipt,
+  } = useWaitForTransactionReceipt({ hash: revokeTxHash });
 
   function handleRevoke(pubKey: string) {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress) return;
     if (rotationPhase !== "idle" || pendingRemaining !== null) return; // evita duas rotações correndo em paralelo
+    setRevokeError(null);
     setRevokingPubKey(pubKey);
 
     // Mesma razão da 14.8 em PairDevice/DesktopDevice: msg.sender do
@@ -185,10 +192,18 @@ export function ManageDevices() {
   const [rotationError, setRotationError] = useState<string | null>(null);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
-  const { isSuccess: isRotationSuccess } = useWaitForTransactionReceipt({ hash: rotationTxHash });
+  const { isSuccess: isRotationSuccess, data: rotationReceipt } =
+    useWaitForTransactionReceipt({ hash: rotationTxHash });
 
   useEffect(() => {
     if (!isRevokeSuccess || !revokingPubKey) return;
+
+    if (revokeReceipt?.status === "reverted") {
+      // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
+      setRevokingPubKey(null);
+      setRevokeError(t("manageDevices.revokeReverted"));
+      return;
+    }
 
     // `devices` ainda reflete o estado antes do refetch (que só roda depois
     // de um delay) — filtra localmente pra excluir o device que acabou de
@@ -235,6 +250,12 @@ export function ManageDevices() {
   }
 
   useEffect(() => {
+    if (isRotationSuccess && rotationReceipt?.status === "reverted") {
+      // Mantém o banner (`pendingRemaining`) para tentar de novo.
+      setRotationPhase("idle");
+      setRotationError(t("manageDevices.rotationBanner.rotationReverted"));
+      return;
+    }
     if (isRotationSuccess) {
       setRotationPhase("idle");
       setPendingRemaining(null);
@@ -279,6 +300,7 @@ export function ManageDevices() {
         isRevokeConfirming={isRevokeConfirming}
         onRevoke={handleRevoke}
       />
+      {revokeError && <p className="error-text">{revokeError}</p>}
 
       {pendingRemaining && pendingRemaining.length > 0 && (
         <div className="card" style={{ marginBottom: "1rem", borderColor: "var(--warning, #c99a2e)" }}>
