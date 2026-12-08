@@ -203,7 +203,6 @@ export function ManageDevices() {
       setRevokingPubKey(null);
       setRevokeError(t("manageDevices.revokeReverted"));
       queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
-      return;
     }
 
     // `devices` ainda reflete o estado antes do refetch (que só roda depois
