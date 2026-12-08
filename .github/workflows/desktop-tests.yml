@@ -61,7 +61,7 @@ jobs:
       - name: Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24 # os scripts e2e importam `src/config/contracts.ts` (type stripping), que o Node 20 não faz
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
@@ -81,6 +81,11 @@ jobs:
 
       - name: Jornadas no navegador
         run: npm run e2e
+        env:
+          CAPTURAS_DIR: ${{ runner.temp }}/telas
+
+      - name: Medição do RPC
+        run: npm run e2e:medicao-rpc
         env:
           CAPTURAS_DIR: ${{ runner.temp }}/telas
 

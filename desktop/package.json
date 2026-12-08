@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "capturas": "node e2e/capturas.mjs",
-    "e2e": "node --test e2e/jornadas.mjs"
+    "e2e": "node --test e2e/jornadas.mjs",
+    "e2e:medicao-rpc": "node e2e/medicao-rpc.mjs"
   },
   "dependencies": {
     "@noble/curves": "^1.9.7",
