@@ -682,7 +682,7 @@ Desktop→Mobile→Desktop com dados reais. Também não isolado: o segfault de 
 `git2dart` no Linux (o Android funcionou num teste mínimo com outro cenário). Sem cobrança de prazo —
 mesma categoria de P88 e P79-P81.
 
-### P92 — `VaultRegistry.MAX_HISTORY = 1000` num contrato imutável: depois de 1000 publicações a identidade nunca mais publica (Sessão 230) — 🟡 mitigado só no desktop pelo PR #519 (Sessão 201, aguardando merge, CI verde em `6e53bd1`): avisa a partir de 900 e recusa antes do upload; **o contrato novo e a migração seguem em aberto, e o mobile não tem aviso nem trava** (ver P119 para a revogação de device)
+### P92 — `VaultRegistry.MAX_HISTORY = 1000` num contrato imutável: depois de 1000 publicações a identidade nunca mais publica (Sessão 230) — 🟡 mitigado só no desktop pelo PR #519 (Sessão 201, mesclado em 2026-12-08, `2b0e12c`): avisa a partir de 900 e recusa antes do upload; 7 de 8 mutações caíram nos testes previstos, e **a fiação do `VaultHistoryNotice` no `VaultManagement` não tem teste (a M8 sobrevive)**; **o contrato novo e a migração seguem em aberto, e o mobile não tem aviso nem trava** (ver P119 para a revogação de device)
 
 Achado lendo o contrato durante o `/plan` do Git. `updateVault` faz `_vaultHistory.push(cid)` e reverte com
 `MaxHistoryExceeded` ao chegar em 1000; não há função de reset e o contrato não tem proxy. **Já existe hoje**
