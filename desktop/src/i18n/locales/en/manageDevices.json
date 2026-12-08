@@ -15,6 +15,7 @@
     "confirmingWallet": "Confirming in wallet...",
     "confirmButton": "Rotate & redistribute",
     "postponeButton": "Postpone",
-    "rotationFailed": "Failed to rotate the vault key: {{error}}"
+    "rotationFailed": "Failed to rotate the vault key: {{error}}",
+    "historyFull": "The device was revoked, but the vault key was NOT rotated: this vault reached its limit of 1000 on-chain publications and rotating the key needs one more. The revoked device can still read the content already published, and the remaining devices keep the old key. This attempt uploaded nothing and spent no fee. Rotating again needs a new contract, which does not exist yet."
   }
 }

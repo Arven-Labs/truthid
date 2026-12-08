@@ -7,6 +7,7 @@ import {
   VAULT_REGISTRY_ABI,
 } from "../config/contracts";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
+import { ensureVaultHistoryHasRoom, VaultHistoryFullError } from "./vaultHistoryCheck";
 import { base64ToBytes } from "../utils/base64";
 import type { PublishResult } from "../types";
 
@@ -50,8 +51,14 @@ export interface RemainingDevice {
  * transação evita um toque de Ledger por device.
  */
 export async function buildRotationBatch(
-  remainingActiveDevices: RemainingDevice[]
+  remainingActiveDevices: RemainingDevice[],
+  smartAccountAddress: Address
 ): Promise<{ dest: Address[]; value: bigint[]; func: Hex[] }> {
+  // P119: com o histórico do VaultRegistry cheio o `updateVault` do batch
+  // reverte e leva junto os `updateDeviceVaultKey`. Recusa ANTES de gravar a DEK
+  // nova em disco (`rotate_vault_key`) e de subir o manifesto (pago).
+  await ensureVaultHistoryHasRoom(smartAccountAddress);
+
   const newKeyHex = await invoke<string>("generate_vault_key_hex");
 
   const keyUpdateCalls = await Promise.all(
@@ -86,4 +93,11 @@ export async function buildRotationBatch(
   ]);
 
   return { dest, value, func };
+}
+
+// P119: qual texto a tela mostra quando a rotação falha. No teto, a revogação já
+// valeu e a chave NÃO foi trocada: o texto genérico "falha ao rotacionar: <erro>"
+// não diz isso.
+export function rotationFailureKey(e: unknown): "rotationFailed" | "historyFull" {
+  return e instanceof VaultHistoryFullError ? "historyFull" : "rotationFailed";
 }

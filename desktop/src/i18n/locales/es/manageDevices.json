@@ -15,6 +15,7 @@
     "confirmingWallet": "Confirmando en la wallet...",
     "confirmButton": "Rotar y redistribuir",
     "postponeButton": "Posponer",
-    "rotationFailed": "No se pudo rotar la clave del vault: {{error}}"
+    "rotationFailed": "No se pudo rotar la clave del vault: {{error}}",
+    "historyFull": "El dispositivo fue revocado, pero la clave del vault NO se rotó: este vault alcanzó su límite de 1000 publicaciones on-chain y rotar la clave necesita una más. El dispositivo revocado todavía puede leer el contenido ya publicado, y los dispositivos restantes siguen con la clave anterior. Este intento no subió nada y no gastó comisión. Rotar de nuevo requiere un contrato nuevo, que todavía no existe."
   }
 }
