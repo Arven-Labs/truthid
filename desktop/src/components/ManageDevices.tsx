@@ -25,6 +25,10 @@ import { RedistributeVaultKey } from "./RedistributeVaultKey";
 import { useTxOutcome } from "../hooks/useTxOutcome";
 import { firstLine } from "../utils/firstLine";
 
+// Revogação sem recibo legível: relê a lista de devices a cada 15 s, por 3 min (= prazo do recibo).
+const UNCONFIRMED_REVOKE_POLL_MS = 15_000;
+const UNCONFIRMED_REVOKE_WINDOW_MS = 180_000;
+
 export function ManageDevices() {
   const { t } = useTranslation();
   const { username, identityId, smartAccountAddress } = useIdentity();
@@ -145,6 +149,9 @@ export function ManageDevices() {
   // ── Revogar device ────────────────────────────────────────────────────────
   const [revokingPubKey, setRevokingPubKey] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  // Revogação enviada cujo recibo não deu para ler (`unknown`): pode ter valido, e então a
+  // rotação da chave é devida. A tela relê a lista por `UNCONFIRMED_REVOKE_WINDOW_MS`.
+  const [unconfirmedRevoke, setUnconfirmedRevoke] = useState<string | null>(null);
 
   const {
     writeContract: sendRevoke,
@@ -162,6 +169,7 @@ export function ManageDevices() {
     if (!smartAccountAddress) return;
     if (rotationPhase !== "idle" || pendingRemaining !== null) return; // evita duas rotações correndo em paralelo
     setRevokeError(null);
+    setUnconfirmedRevoke(null); // uma nova revogação encerra a espera da anterior
     setRevokingPubKey(pubKey);
 
     // Mesma razão da 14.8 em PairDevice/DesktopDevice: msg.sender do
@@ -221,43 +229,67 @@ export function ManageDevices() {
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
   const rotationOutcome = useTxOutcome(rotationTxHash);
 
+  // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
+  // a revogação: o device revogado é excluído localmente.
+  function offerRotationAfterRevoke(revokedPubKey: string) {
+    const remaining = devices
+      .filter((d) => !d.revoked && d.pubKey.toLowerCase() !== revokedPubKey.toLowerCase())
+      .map((d) => d.pubKey as Address);
+
+    setRevokeError(null);
+    setUnconfirmedRevoke(null);
+    if (remaining.length > 0) {
+      setPendingRemaining(remaining);
+      setRawPubkeys({});
+      setRotationError(null);
+    }
+  }
+
+  // Revogação sem recibo legível: relê a lista a cada 15 s por 3 min (o mesmo prazo do recibo).
+  // Se o device aparecer revogado, a rotação é oferecida; passada a janela, não é mais.
+  useEffect(() => {
+    if (!unconfirmedRevoke) return;
+    const poll = setInterval(() => { refetchDevices(); refetchDeviceDetails(); }, UNCONFIRMED_REVOKE_POLL_MS);
+    const stop = setTimeout(() => { clearInterval(poll); setUnconfirmedRevoke(null); }, UNCONFIRMED_REVOKE_WINDOW_MS);
+    return () => { clearInterval(poll); clearTimeout(stop); };
+  }, [unconfirmedRevoke]);
+
+  useEffect(() => {
+    if (!unconfirmedRevoke) return;
+    const revoked = devices.find((d) => d.pubKey.toLowerCase() === unconfirmedRevoke.toLowerCase())?.revoked;
+    if (revoked) offerRotationAfterRevoke(unconfirmedRevoke);
+  }, [unconfirmedRevoke, deviceResults]);
+
   useEffect(() => {
     const { status, error } = revokeOutcome;
-    if (status === "idle" || status === "pending" || !revokingPubKey) return;
+    // `unconfirmedRevoke` cobre o recibo que chega como `success` depois de um `unknown`.
+    const target = revokingPubKey ?? unconfirmedRevoke;
+    if (status === "idle" || status === "pending" || !target) return;
 
     if (status === "reverted") {
       // Revogação não valeu: sem banner de rotação e sem tratar como concluída.
       setRevokingPubKey(null);
+      setUnconfirmedRevoke(null);
       setRevokeError(t("manageDevices.revokeReverted"));
       queryClient.invalidateQueries(); // a lista na tela pode estar velha (ex.: já revogado em outro lugar)
       return;
     }
 
     if (status === "unknown") {
-      // Não deu para saber: o texto manda conferir a lista, então ela é relida. Se a revogação
-      // valeu, o banner de rotação NÃO abre (o texto diz isso; limite aberto no P120).
+      // Não deu para saber se valeu: a lista é relida por alguns minutos e, se o device aparecer
+      // revogado, a rotação é oferecida (ver o efeito acima). Reinício do app antes disso perde
+      // a pendência: limite aberto no P120.
       setRevokingPubKey(null);
+      setUnconfirmedRevoke(target);
       setRevokeError(t("manageDevices.revokeReceiptFailed", { error }));
       queryClient.invalidateQueries();
       return;
     }
 
-    // `devices` ainda reflete o estado antes do refetch (que só roda depois
-    // de um delay) — filtra localmente pra excluir o device que acabou de
-    // ser revogado, mesmo com a leitura on-chain ainda desatualizada.
-    const remaining = devices
-      .filter((d) => !d.revoked && d.pubKey.toLowerCase() !== revokingPubKey.toLowerCase())
-      .map((d) => d.pubKey as Address);
-
     setRevokingPubKey(null);
     queryClient.invalidateQueries();
     setTimeout(() => { refetchDevices(); refetchDeviceDetails(); }, 3000);
-
-    if (remaining.length > 0) {
-      setPendingRemaining(remaining);
-      setRawPubkeys({});
-      setRotationError(null);
-    }
+    offerRotationAfterRevoke(target);
   }, [revokeOutcome.status]);
 
   function handleConfirmRotation() {
