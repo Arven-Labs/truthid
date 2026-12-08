@@ -167,7 +167,7 @@ export function AppLockGate({
               <p className="error-text">{t("appLockGate.unexpectedError")}</p>
             )}
             <div className="actions-row">
-              <button type="submit" disabled={!password || checking}>
+              <button type="submit" disabled={checking}>
                 {checking ? t("appLockGate.checking") : t("appLockGate.unlockButton")}
               </button>
             </div>
