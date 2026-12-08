@@ -76,7 +76,7 @@ export function SmartAccountDashboard() {
         )}
         <div className="actions-row">
           <button onClick={() => setDepositOpen(true)}>{t("smartAccountDashboard.actions.deposit")}</button>
-          <button onClick={() => setWithdrawOpen(true)} disabled={!balance || balance.value === 0n}>
+          <button onClick={() => setWithdrawOpen(true)} disabled={!balance || balance.value >= 0n}>
             {t("smartAccountDashboard.actions.withdraw")}
           </button>
         </div>
