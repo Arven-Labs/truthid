@@ -127,7 +127,7 @@ export function RedistributeVaultKey({ devices }: { devices: DeviceInfo[] }) {
       </div>
 
       {error && <p className="error-text">{error}</p>}
-      {txOutcome.status === "success" && <p>{t("redistributeVaultKey.keySent")}</p>}
+      {txOutcome.status !== "idle" && txOutcome.status !== "pending" && <p>{t("redistributeVaultKey.keySent")}</p>}
       {/* Os avisos somem quando o envio seguinte zera o hash (`reset` em `handleSend`) ou quando o recibo
           do mesmo hash chega como `success`. Fechar o painel não os apaga: `close` não zera o hash. O
           botão de enviar e o Fechar não são desabilitados por eles. */}
