@@ -313,7 +313,6 @@ export function ManageDevices() {
       );
     } else if (status === "success") {
       setRotationPhase("idle");
-      setPendingRemaining(null);
       setRawPubkeys({});
       queryClient.invalidateQueries();
     }
