@@ -7,8 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-k256 = { version = "0.14", features = ["ecdh", "getrandom"] }
-aes-gcm = "0.10"
+k256 = { version = "0.14", features = ["ecdh"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
 sha2 = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 zeroize = "1"

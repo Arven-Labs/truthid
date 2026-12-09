@@ -3,6 +3,14 @@
 //! Blob: `ephemeral_pub(33, comprimida) || nonce(12) || ciphertext || tag(16)`.
 //! A chave AES é `SHA-256(x do segredo ECDH)`, igual ao Dart e ao TypeScript do SDK.
 //! A API não expõe tipo do `k256`, para cada consumidor manter a sua versão dele.
+//!
+//! Limites conhecidos (o formato é fixo, herdado do Dart e do TypeScript):
+//! - Sem AAD e sem HKDF: a KDF é `SHA-256(x)` sem contexto. Seguro aqui porque a chave efêmera é nova
+//!   a cada mensagem, mas não é o desenho que se escolheria hoje.
+//! - O blob não é único: o ECDH usa só `x`, então trocar o prefixo `02`/`03` da efêmera dá um blob
+//!   diferente que decifra igual. Não use o blob nem o hash dele como identidade.
+//! - Zeragem parcial: a chave AES, a efêmera, o segredo ECDH e o `SecretKey` são zerados; o estado interno
+//!   do `sha2` 0.10 não é, e o texto claro devolvido em `Vec<u8>` fica com o chamador, que deve zerá-lo.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
@@ -52,11 +60,15 @@ impl std::error::Error for EciesError {}
 /// Chave efêmera e nonce novos a cada chamada. O texto claro não tem teto: o chamador limita.
 pub fn encrypt(plaintext: &[u8], recipient_pubkey: &[u8]) -> Result<Vec<u8>, EciesError> {
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce);
+    OsRng
+        .try_fill_bytes(&mut nonce)
+        .map_err(|_| EciesError::EncryptionFailed)?;
     // Amostragem por rejeição: 32 bytes aleatórios só falham fora de [1, n-1] (chance ~2^-128).
     let ephemeral = loop {
         let mut bytes = Zeroizing::new([0u8; 32]);
-        OsRng.fill_bytes(&mut bytes[..]);
+        OsRng
+            .try_fill_bytes(&mut bytes[..])
+            .map_err(|_| EciesError::EncryptionFailed)?;
         if SecretKey::from_slice(&bytes[..]).is_ok() {
             break bytes;
         }
