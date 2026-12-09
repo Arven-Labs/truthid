@@ -417,7 +417,7 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     let signing_key = signing_key_from_priv_bytes(&priv_bytes)?;
 
     // Chave pública não-comprimida: 0x04 + X (32 bytes) + Y (32 bytes) = 65 bytes
-    let pub_point = signing_key.verifying_key().to_sec1_point(false);
+    let pub_point = signing_key.verifying_key().to_sec1_point(true);
     let pub_bytes = pub_point.as_bytes();
 
     // Endereço Ethereum = últimos 20 bytes do keccak256(pubkey sem o prefixo 0x04)
