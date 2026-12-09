@@ -1,4 +1,16 @@
-//! Esqueleto: só a forma da API, sem implementação. Os testes falham por asserção até a implementação entrar.
+//! ECIES do TruthID: secp256k1 ECDH + SHA-256 + AES-256-GCM, só com bytes na entrada e na saída.
+//!
+//! Blob: `ephemeral_pub(33, comprimida) || nonce(12) || ciphertext || tag(16)`.
+//! A chave AES é `SHA-256(x do segredo ECDH)`, igual ao Dart e ao TypeScript do SDK.
+//! A API não expõe tipo do `k256`, para cada consumidor manter a sua versão dele.
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
+use k256::elliptic_curve::sec1::ToSec1Point;
+use k256::{PublicKey, SecretKey};
+use rand_core::{OsRng, RngCore};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 /// Tamanho da chave pública efêmera (SEC1 comprimida) no começo do blob.
 pub const EPHEMERAL_PUBKEY_LEN: usize = 33;
@@ -11,29 +23,99 @@ pub const MIN_BLOB_LEN: usize = EPHEMERAL_PUBKEY_LEN + NONCE_LEN + TAG_LEN;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EciesError {
+    /// O blob tem menos de [`MIN_BLOB_LEN`] bytes.
     BlobTooShort,
+    /// Chave pública que não é um ponto SEC1 válido de 33 ou 65 bytes na curva.
     InvalidPublicKey,
+    /// Segredo que não é um escalar entre 1 e n-1.
     InvalidSecretKey,
+    /// Tag não confere: chave errada, blob adulterado ou lixo. Não distingue a causa.
     DecryptionFailed,
     EncryptionFailed,
 }
 
+impl std::fmt::Display for EciesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BlobTooShort => "blob ECIES curto demais",
+            Self::InvalidPublicKey => "chave pública ECIES inválida",
+            Self::InvalidSecretKey => "chave privada ECIES inválida",
+            Self::DecryptionFailed => "falha ao decifrar o blob ECIES",
+            Self::EncryptionFailed => "falha ao cifrar com ECIES",
+        })
+    }
+}
+
+impl std::error::Error for EciesError {}
+
+/// Cifra `plaintext` para a chave pública SEC1 (33 ou 65 bytes) do destinatário.
+/// Chave efêmera e nonce novos a cada chamada. O texto claro não tem teto: o chamador limita.
 pub fn encrypt(plaintext: &[u8], recipient_pubkey: &[u8]) -> Result<Vec<u8>, EciesError> {
-    encrypt_with(plaintext, recipient_pubkey, &[0u8; 32], &[0u8; NONCE_LEN])
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
+    // Amostragem por rejeição: 32 bytes aleatórios só falham fora de [1, n-1] (chance ~2^-128).
+    let ephemeral = loop {
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(&mut bytes[..]);
+        if SecretKey::from_slice(&bytes[..]).is_ok() {
+            break bytes;
+        }
+    };
+    encrypt_with(plaintext, recipient_pubkey, &ephemeral, &nonce)
 }
 
-pub fn decrypt(_blob: &[u8], _recipient_secret: &[u8; 32]) -> Result<Vec<u8>, EciesError> {
-    Err(EciesError::DecryptionFailed)
+/// Decifra um blob para o segredo (escalar de 32 bytes) do destinatário.
+pub fn decrypt(blob: &[u8], recipient_secret: &[u8; 32]) -> Result<Vec<u8>, EciesError> {
+    if blob.len() < MIN_BLOB_LEN {
+        return Err(EciesError::BlobTooShort);
+    }
+    let secret =
+        SecretKey::from_slice(recipient_secret).map_err(|_| EciesError::InvalidSecretKey)?;
+    let (ephemeral_pub, rest) = blob.split_at(EPHEMERAL_PUBKEY_LEN);
+    let ephemeral_pub =
+        PublicKey::from_sec1_bytes(ephemeral_pub).map_err(|_| EciesError::InvalidPublicKey)?;
+    let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
+
+    let aes_key = derive_aes_key(&secret, &ephemeral_pub);
+    Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&aes_key[..]))
+        .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| EciesError::DecryptionFailed)
 }
 
-/// Costura de teste: a mesma cifra com a chave efêmera e o nonce de entrada, para provar o blob byte a byte.
+/// `SHA-256(x do ECDH)`: nunca o segredo cru como chave AES.
+fn derive_aes_key(secret: &SecretKey, public: &PublicKey) -> Zeroizing<[u8; 32]> {
+    let shared = k256::ecdh::diffie_hellman(secret.to_nonzero_scalar(), public.as_affine());
+    Zeroizing::new(Sha256::digest(shared.raw_secret_bytes().as_slice()).into())
+}
+
+/// A cifra com a chave efêmera e o nonce dados: costura dos testes, para provar o blob byte a byte.
 fn encrypt_with(
-    _plaintext: &[u8],
-    _recipient_pubkey: &[u8],
-    _ephemeral_secret: &[u8; 32],
-    _nonce: &[u8; NONCE_LEN],
+    plaintext: &[u8],
+    recipient_pubkey: &[u8],
+    ephemeral_secret: &[u8; 32],
+    nonce: &[u8; NONCE_LEN],
 ) -> Result<Vec<u8>, EciesError> {
-    Err(EciesError::EncryptionFailed)
+    let recipient =
+        PublicKey::from_sec1_bytes(recipient_pubkey).map_err(|_| EciesError::InvalidPublicKey)?;
+    let ephemeral =
+        SecretKey::from_slice(ephemeral_secret).map_err(|_| EciesError::EncryptionFailed)?;
+
+    let aes_key = derive_aes_key(&ephemeral, &recipient);
+    let ciphertext = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&aes_key[..]))
+        .encrypt(Nonce::from_slice(nonce), plaintext)
+        .map_err(|_| EciesError::EncryptionFailed)?;
+
+    let mut blob = Vec::with_capacity(MIN_BLOB_LEN + plaintext.len());
+    blob.extend_from_slice(
+        ephemeral
+            .public_key()
+            .as_affine()
+            .to_sec1_point(true)
+            .as_bytes(),
+    );
+    blob.extend_from_slice(nonce);
+    blob.extend_from_slice(&ciphertext);
+    Ok(blob)
 }
 
 #[cfg(test)]
