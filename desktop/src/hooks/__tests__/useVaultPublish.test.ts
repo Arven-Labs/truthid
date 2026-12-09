@@ -52,6 +52,10 @@ vi.mock("../../services/vaultPublishViaDeviceKey", () => ({ publishVaultViaDevic
 vi.mock("../../services/vaultHistoryCheck", () => ({ ensureVaultHistoryHasRoom: vi.fn() }));
 
 import i18n from "../../i18n";
+import en from "../../i18n/locales/en/publishErrors.json";
+import ptBR from "../../i18n/locales/pt-BR/publishErrors.json";
+import es from "../../i18n/locales/es/publishErrors.json";
+import zhCN from "../../i18n/locales/zh-CN/publishErrors.json";
 import { ensureVaultHistoryHasRoom } from "../../services/vaultHistoryCheck";
 import { publishVaultViaDeviceKey } from "../../services/vaultPublishViaDeviceKey";
 import { useVaultPublish } from "../useVaultPublish";
@@ -285,6 +289,75 @@ describe("useVaultPublish — resultado da transação (P120)", () => {
 
     expect(onPublished).toHaveBeenCalledTimes(1);
     expect(resetTx).toHaveBeenCalledTimes(1);
+  });
+
+  // I-1 do auditor: depois de `unknown` a transação pode seguir na mempool. Publicar pela device
+  // key (outro espaço de nonce) e depois ela minerar regride o vault (`updateVault` não confere
+  // versão). O Enviar normal fica livre: o nonce do EOA ordena as duas transações.
+  it("resultado desconhecido: trava só o Enviar via device key; o Enviar normal continua livre", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result } = montar();
+
+    expect(result.current.deviceKeyDisabled).toBe(true);
+    expect(result.current.buttonDisabled).toBe(false);
+  });
+
+  it("resultado desconhecido: relê o vault on-chain uma vez", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    montar();
+
+    expect(refetchVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibo reverted não trava a device key (a transação não está mais na mempool)", () => {
+    resultado.current = { status: "reverted" };
+    const { result } = montar();
+
+    expect(result.current.deviceKeyDisabled).toBe(false);
+  });
+
+  it("depois de desconhecido, a versão on-chain mudar destrava a device key", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result, rerender } = montar();
+    expect(result.current.deviceKeyDisabled).toBe(true);
+
+    comVersao(11n);
+    rerender();
+
+    expect(result.current.deviceKeyDisabled).toBe(false);
+  });
+
+  it("depois de desconhecido, um novo envio confirmado destrava a device key", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result, rerender } = montar();
+    expect(result.current.deviceKeyDisabled).toBe(true);
+
+    resultado.current = { status: "success" };
+    rerender();
+
+    expect(result.current.deviceKeyDisabled).toBe(false);
+  });
+
+  it("depois de desconhecido, enquanto a versão não muda e nada confirma, continua travada", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result, rerender } = montar();
+
+    resultado.current = { status: "idle" };
+    rerender();
+    rerender();
+
+    expect(result.current.deviceKeyDisabled).toBe(true);
+  });
+
+  it("o texto de resultado desconhecido existe nas 4 línguas e traz o erro e o hash", () => {
+    const errados: string[] = [];
+    for (const [lingua, json] of Object.entries({ en, ptBR, es, zhCN })) {
+      const texto = (json as Record<string, string>).unknown;
+      if (!texto || !texto.includes("{{error}}") || !texto.includes("{{hash}}")) {
+        errados.push(lingua);
+      }
+    }
+    expect(errados).toEqual([]);
   });
 
   it("esperando e depois aplicada: só no sucesso marca como publicado", () => {
