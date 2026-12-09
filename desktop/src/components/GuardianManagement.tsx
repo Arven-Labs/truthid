@@ -91,13 +91,21 @@ export function GuardianManagement() {
     [connectedAddress, guardians],
   );
 
-  const { data: hasApproved, isLoading: isHasApprovedLoading } = useReadContract({
+  const { data: hasApproved, isLoading: isHasApprovedLoading, refetch: refetchHasApproved } = useReadContract({
     address: RECOVERY_MANAGER_ADDRESS,
     abi: RECOVERY_MANAGER_ABI,
     functionName: "hasGuardianApproved",
     args: proposalStatus === "active" ? [username, connectedAddress as Address] : undefined,
     query: { enabled: proposalStatus === "active" && !!connectedAddress && isGuardian },
   });
+
+  // Depois de um final ruim (revert ou resultado desconhecido) nenhuma das 3 leituras pode ficar
+  // velha: o sucesso invalida tudo, e o texto do aviso manda a pessoa conferir a tela.
+  const refetchAfterBadOutcome = () => {
+    refetchConfig();
+    refetchProposal();
+    refetchHasApproved();
+  };
 
   const { data: timelock } = useReadContract({
     address: RECOVERY_MANAGER_ADDRESS,
@@ -133,8 +141,7 @@ export function GuardianManagement() {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchConfig(); refetchProposal(); }, 3000);
     } else if (configOutcome.status === "reverted" || configOutcome.status === "unknown") {
-      refetchConfig();
-      refetchProposal();
+      refetchAfterBadOutcome();
     }
   }, [configOutcome.status]);
 
@@ -216,7 +223,7 @@ export function GuardianManagement() {
       queryClient.invalidateQueries();
       setTimeout(refetchProposal, 3000);
     } else if (proposeOutcome.status === "reverted" || proposeOutcome.status === "unknown") {
-      refetchProposal();
+      refetchAfterBadOutcome();
     }
   }, [proposeOutcome.status]);
 
@@ -253,7 +260,7 @@ export function GuardianManagement() {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); }, 3000);
     } else if (approveOutcome.status === "reverted" || approveOutcome.status === "unknown") {
-      refetchProposal();
+      refetchAfterBadOutcome();
     }
   }, [approveOutcome.status]);
 
@@ -285,8 +292,7 @@ export function GuardianManagement() {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); refetchConfig(); }, 3000);
     } else if (executeOutcome.status === "reverted" || executeOutcome.status === "unknown") {
-      refetchProposal();
-      refetchConfig();
+      refetchAfterBadOutcome();
     }
   }, [executeOutcome.status]);
 
@@ -320,7 +326,7 @@ export function GuardianManagement() {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); }, 3000);
     } else if (cancelOutcome.status === "reverted" || cancelOutcome.status === "unknown") {
-      refetchProposal();
+      refetchAfterBadOutcome();
     }
   }, [cancelOutcome.status]);
 

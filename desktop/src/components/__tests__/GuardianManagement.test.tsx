@@ -57,6 +57,7 @@ const resets = Array.from({ length: WRITES }, (_, i) =>
 );
 const refetchConfig = vi.fn();
 const refetchProposal = vi.fn();
+const refetchApproved = vi.fn();
 const invalidateQueries = vi.fn();
 
 type Cenario = "semGuardioes" | "semProposta" | "propostaAtiva";
@@ -86,7 +87,7 @@ function setupMocks() {
   txs = Array.from({ length: WRITES }, () => undefined);
   receipts = {};
   cenario = "semGuardioes";
-  [...sends, ...resets, refetchConfig, refetchProposal, invalidateQueries].forEach((f) =>
+  [...sends, ...resets, refetchConfig, refetchProposal, refetchApproved, invalidateQueries].forEach((f) =>
     f.mockClear(),
   );
 
@@ -121,7 +122,9 @@ function setupMocks() {
         refetch: refetchProposal,
       };
     }
-    if (p.functionName === "hasGuardianApproved") return { data: false, isLoading: false };
+    if (p.functionName === "hasGuardianApproved") {
+      return { data: false, isLoading: false, refetch: refetchApproved };
+    }
     return { data: undefined };
   }) as unknown as typeof useReadContract);
 
@@ -164,8 +167,6 @@ type Acao = {
   /** Rótulo do botão em repouso e enquanto a transação está em andamento. */
   repouso: string;
   ocupado: string;
-  /** Leituras que a tela relê depois de um resultado ruim. */
-  relê: { config: number; proposta: number };
 };
 
 const ACOES: Acao[] = [
@@ -175,7 +176,6 @@ const ACOES: Acao[] = [
     cenario: "semGuardioes",
     repouso: en.setGuardiansButton,
     ocupado: en.confirmInWallet,
-    relê: { config: 1, proposta: 1 },
   },
   {
     nome: "propor",
@@ -183,7 +183,6 @@ const ACOES: Acao[] = [
     cenario: "semProposta",
     repouso: en.proposeRecoveryButton,
     ocupado: en.waitingForNetwork,
-    relê: { config: 0, proposta: 1 },
   },
   {
     nome: "aprovar",
@@ -191,7 +190,6 @@ const ACOES: Acao[] = [
     cenario: "propostaAtiva",
     repouso: en.approveRecoveryButton,
     ocupado: en.waitingForNetwork,
-    relê: { config: 0, proposta: 1 },
   },
   {
     nome: "executar",
@@ -199,7 +197,6 @@ const ACOES: Acao[] = [
     cenario: "propostaAtiva",
     repouso: en.executeRecoveryNowButton,
     ocupado: en.waitingForNetwork,
-    relê: { config: 1, proposta: 1 },
   },
   {
     nome: "cancelar",
@@ -207,7 +204,6 @@ const ACOES: Acao[] = [
     cenario: "propostaAtiva",
     repouso: en.cancelProposalButton,
     ocupado: en.processingButton,
-    relê: { config: 0, proposta: 1 },
   },
 ];
 
@@ -244,6 +240,11 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
 
         expect(botao(a.ocupado)).toBeDisabled();
         expect(screen.queryByRole("button", { name: a.repouso })).toBeNull();
+        // Enquanto espera, nada é relido nem invalidado.
+        expect(refetchConfig).not.toHaveBeenCalled();
+        expect(refetchProposal).not.toHaveBeenCalled();
+        expect(refetchApproved).not.toHaveBeenCalled();
+        expect(invalidateQueries).not.toHaveBeenCalled();
       });
 
       it("recibo reverted: um texto só, botão liberado e a tela relê o que a ação mexe", () => {
@@ -254,9 +255,22 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
 
         expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
         expect(botao(a.repouso)).toBeEnabled();
-        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
-        expect(refetchProposal).toHaveBeenCalledTimes(a.relê.proposta);
+        expect(refetchConfig).toHaveBeenCalledTimes(1);
+        expect(refetchProposal).toHaveBeenCalledTimes(1);
+        expect(refetchApproved).toHaveBeenCalledTimes(1);
         expect(invalidateQueries).not.toHaveBeenCalled();
+      });
+
+      it("dois finais ruins seguidos (hash novo entre eles): o aviso e a releitura se repetem", () => {
+        const view = montar(a);
+        resultado(view, a, { status: "reverted" }, a.i + 1);
+        resultado(view, a, { status: "pending" }, a.i + 50);
+        resultado(view, a, { status: "reverted" }, a.i + 100);
+
+        expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        expect(refetchProposal).toHaveBeenCalledTimes(2);
+        expect(refetchConfig).toHaveBeenCalledTimes(2);
+        expect(refetchApproved).toHaveBeenCalledTimes(2);
       });
 
       it("resultado desconhecido: o texto com o erro, botão liberado e a tela relê", () => {
@@ -268,8 +282,9 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         expect(screen.getAllByText(TX_UNKNOWN_COM_ERRO!)).toHaveLength(1);
         expect(screen.queryByText(TX_REVERTED)).toBeNull();
         expect(botao(a.repouso)).toBeEnabled();
-        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
-        expect(refetchProposal).toHaveBeenCalledTimes(a.relê.proposta);
+        expect(refetchConfig).toHaveBeenCalledTimes(1);
+        expect(refetchProposal).toHaveBeenCalledTimes(1);
+        expect(refetchApproved).toHaveBeenCalledTimes(1);
       });
 
       it("depois do erro, um novo envio apaga o texto e volta a esperar", () => {
@@ -296,7 +311,6 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         });
 
         expect(refetchProposal).toHaveBeenCalledTimes(1);
-        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
         expect(screen.queryByText(TX_REVERTED ?? "sem-chave")).toBeNull();
       });
     });
@@ -340,20 +354,41 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
     // Cada âncora é uma causa ou aviso que o texto promete; uma tradução que a perca cai aqui.
     const ancoras: Record<string, { reverted: string[]; unknown: string[] }> = {
       en: {
-        reverted: ["not allowed", "changed in the meantime", "waiting time"],
-        unknown: ["{{error}}", "mined later"],
+        reverted: [
+          "not allowed",
+          "changed in the meantime",
+          "already active",
+          "already has an identity",
+          "waiting time",
+          "gas",
+        ],
+        unknown: ["{{error}}", "mined later", "changes the identity's controller"],
       },
       ptBR: {
-        reverted: ["não pode", "mudou nesse meio-tempo", "tempo de espera"],
-        unknown: ["{{error}}", "minerada depois"],
+        reverted: [
+          "não pode",
+          "mudou nesse meio-tempo",
+          "já há uma proposta de recuperação ativa",
+          "já tem uma identidade",
+          "tempo de espera",
+          "gás",
+        ],
+        unknown: ["{{error}}", "minerada depois", "troca o controlador"],
       },
       es: {
-        reverted: ["no puede", "cambió mientras tanto", "tiempo de espera"],
-        unknown: ["{{error}}", "minarse más tarde"],
+        reverted: [
+          "no puede",
+          "cambió mientras tanto",
+          "ya hay una propuesta de recuperación activa",
+          "ya tiene una identidad",
+          "tiempo de espera",
+          "gas",
+        ],
+        unknown: ["{{error}}", "minarse más tarde", "cambia el controlador"],
       },
       zhCN: {
-        reverted: ["无权", "期间", "等待时间"],
-        unknown: ["{{error}}", "打包"],
+        reverted: ["无权", "期间", "进行中的恢复提案", "已有身份", "等待时间", "gas"],
+        unknown: ["{{error}}", "打包", "更换该身份的控制者"],
       },
     };
 
