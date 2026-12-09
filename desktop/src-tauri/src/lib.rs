@@ -950,7 +950,6 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
         .map_err(|_| "device key must be 32 bytes".to_string())?;
 
     truthid_ecies::decrypt(&blob, &secret).map_err(|e| match e {
-        EciesError::BlobTooShort => "blob too short for ECIES format".to_string(),
         EciesError::InvalidPublicKey => "invalid ephemeral public key".to_string(),
         // `InvalidSecretKey` não chega aqui: `signing_key_from_priv_bytes` já recusou o escalar.
         _ => "ECIES decrypt failed".to_string(),
