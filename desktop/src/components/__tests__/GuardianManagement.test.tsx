@@ -108,7 +108,15 @@ function setupMocks() {
   vi.mocked(useReadContract).mockImplementation(((p: { functionName: string; args?: unknown[] }) => {
     if (p.functionName === "TIMELOCK") return { data: 604_800n };
     // As consultas "como guardião de outra identidade" ficam sem `args` enquanto não há alvo.
-    if (!p.args) return { data: undefined, isLoading: false, refetch: vi.fn() };
+    // Sem proposta ativa a leitura de aprovação do próprio guardião também fica sem `args`, e o
+    // componente chama o `refetch` dela mesmo assim; as outras sem `args` não são lidas pelo teste.
+    if (!p.args) {
+      return {
+        data: undefined,
+        isLoading: false,
+        refetch: p.functionName === "hasGuardianApproved" ? refetchApproved : vi.fn(),
+      };
+    }
     if (p.functionName === "getGuardianConfig") {
       return {
         data: cenario === "semGuardioes" ? CONFIG_VAZIA : CONFIG_UM,
