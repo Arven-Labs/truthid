@@ -164,7 +164,6 @@ export function PairDevice({ onDeviceRegistered }: {
   // recibo: depois de "Cancel" (fase `idle`) um recibo tardio não reabre o aviso. Um commit que
   // não foi `success` nunca dispara o reveal (o efeito do `isCommitSuccess` exige `success`).
   useEffect(() => {
-    if (registerPhase !== "committing") return;
     if (commitOutcome.status === "reverted") {
       setTxProblem({ kind: "commitReverted" });
       setRegisterPhase("idle");
