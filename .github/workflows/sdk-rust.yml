@@ -1,0 +1,51 @@
+name: SDK Rust
+
+# Roda em PR que toca o crate Rust do SDK (sdk/rust) ou este workflow, e sob demanda.
+# Não roda em push na main nem em tag. Hoje só há `truthid-ecies`, o ECIES secp256k1 +
+# SHA-256 + AES-256-GCM compartilhado pelo Desktop, pelo Warden e pelo Anchor.
+on:
+  pull_request:
+    paths:
+      - 'sdk/rust/**'
+      - '.github/workflows/sdk-rust.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: sdk/rust/ecies
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sdk/rust/ecies
+
+      # Os três passos rodam sempre (`!cancelled()`): um erro de formato não pode esconder
+      # o resultado dos testes (o passo que prova o comportamento).
+      - name: Formatação
+        run: cargo fmt --check
+
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Testes
+        if: ${{ !cancelled() }}
+        run: cargo test --locked
