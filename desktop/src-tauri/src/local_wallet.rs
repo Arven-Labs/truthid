@@ -683,4 +683,27 @@ mod tests {
         let v = u8::from_str_radix(&combined[130..132], 16).unwrap();
         assert!(v == 27 || v == 28);
     }
+
+    // Caracterização da subida do `k256` 0.13 -> 0.14: o caminho da wallet local
+    // (`eip191_digest` + `sign_digest_recoverable` + `format_combined_signature`)
+    // contra o MESMO vetor literal de Dart/viem que `lib.rs` já prende em
+    // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`. O digest de
+    // uma mensagem de 32 bytes (o hash) é o do prefixo `\n32` desse vetor. O
+    // `eip191_digest_matches_sign_personal_message_raw_for_same_text` acima só
+    // compara dois caminhos que dependem do mesmo `k256`; este compara com bytes fixos.
+    #[test]
+    fn local_wallet_signature_matches_known_dart_viem_vector() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let hash = Keccak256::digest(b"truthid-14.9.4-known-signature-vector");
+
+        let digest = eip191_digest(&hash);
+        let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
+
+        assert_eq!(
+            format_combined_signature(signature, recovery_id),
+            "0xc957aeb33d6e8289d733442cf9b44fbafc6c1c07fbb71eef974c724cc087dea\
+e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
+51c"
+        );
+    }
 }
