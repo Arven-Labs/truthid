@@ -303,7 +303,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   function handleStartOver() {
     tx1Submitted.current = false;
     setTxProblem(null);
-    resetConsent();
+    void resetConsent;
     resetTx1();
     setStep(0);
     queryClient.invalidateQueries();
