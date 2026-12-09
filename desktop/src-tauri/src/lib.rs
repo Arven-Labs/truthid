@@ -941,7 +941,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
 
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
 
-    let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
+    let priv_bytes = hex::decode(device_priv_hex).map_err(|e| e.to_string())?;
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
     signing_key_from_priv_bytes(&priv_bytes)?;
