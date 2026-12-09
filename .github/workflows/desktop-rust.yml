@@ -57,3 +57,28 @@ jobs:
       # O timeout do job cobre um eventual travamento (ver P25 no PENDING.md).
       - name: Testes unitários
         run: cargo test --lib
+
+  # Advisories do RustSec contra o Cargo.lock do desktop (o do crate truthid-ecies é auditado
+  # em sdk-rust.yml). A ferramenta é compilada do crates.io numa versão fixa, sem ação de
+  # terceiros, como no rust.yml do arca. Sem `--deny warnings`: a árvore do Tauri/GTK tem crates
+  # "unmaintained" que não são nossos; o job falha só por vulnerabilidade, e os avisos ficam no log.
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit
+        run: cargo audit
