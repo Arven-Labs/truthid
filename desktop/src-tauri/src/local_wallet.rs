@@ -94,7 +94,7 @@ pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex"
 pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|_| INVALID_KEY_HEX.to_string())?;
     let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
-    let pub_point = signing_key.verifying_key().to_sec1_point(false);
+    let pub_point = signing_key.verifying_key().to_sec1_point(true);
     let pub_bytes = pub_point.as_bytes();
     let hash = Keccak256::digest(&pub_bytes[1..]);
     Ok(format!("0x{}", hex::encode(&hash[12..])))
