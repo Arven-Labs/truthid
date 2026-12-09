@@ -152,7 +152,6 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   }, [commitOutcome.status]);
 
   useEffect(() => {
-    if (phase !== "registering") return;
     if (registerOutcome.status === "reverted") {
       setTxProblem({ kind: "registerReverted" });
       setPhase("idle");
