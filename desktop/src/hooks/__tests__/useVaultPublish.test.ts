@@ -13,20 +13,31 @@ const leituras: { hasVault: boolean | undefined; vault: { version: bigint; cid: 
 };
 
 const refetchVault = vi.fn();
+const refetchHasVault = vi.fn();
+const resetTx = vi.fn();
+
+// Hash da transação já enviada (o que `useWriteContract` devolve em `data`).
+const HASH = "0x00000000000000000000000000000000000000000000000000000000000000aa" as const;
+const escrita: { hash: `0x${string}` | undefined } = { hash: undefined };
+
+// Resultado que `useTxOutcome` devolve: o mock prova só o que a tela faz com cada estado
+// (o hook em si tem teste próprio, `useTxOutcome.test.ts`).
+const resultado: { current: { status: string; error?: string } } = { current: { status: "idle" } };
+vi.mock("../useTxOutcome", () => ({ useTxOutcome: () => resultado.current }));
 
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnected: true }),
   useReadContract: (p: { functionName: string }) => ({
     data: p.functionName === "hasVault" ? leituras.hasVault : leituras.vault,
-    refetch: p.functionName === "getVault" ? refetchVault : vi.fn(),
+    refetch: p.functionName === "getVault" ? refetchVault : refetchHasVault,
   }),
   useWriteContract: () => ({
     writeContract: vi.fn(),
-    data: undefined,
+    data: escrita.hash,
     isPending: false,
     isError: false,
     error: null,
-    reset: vi.fn(),
+    reset: resetTx,
   }),
   useWaitForTransactionReceipt: () => ({ isLoading: false, isSuccess: false, data: undefined }),
 }));
@@ -41,6 +52,7 @@ vi.mock("../../contexts/WalletModalContext", () => ({
 vi.mock("../../services/vaultPublishViaDeviceKey", () => ({ publishVaultViaDeviceKey: vi.fn() }));
 vi.mock("../../services/vaultHistoryCheck", () => ({ ensureVaultHistoryHasRoom: vi.fn() }));
 
+import i18n from "../../i18n";
 import { ensureVaultHistoryHasRoom } from "../../services/vaultHistoryCheck";
 import { publishVaultViaDeviceKey } from "../../services/vaultPublishViaDeviceKey";
 import { useVaultPublish } from "../useVaultPublish";
@@ -179,5 +191,111 @@ describe("useVaultPublish — teto de publicações (P92)", () => {
     });
 
     expect(refetchVault).not.toHaveBeenCalled();
+  });
+});
+
+// P120: o recibo `reverted` chega como erro no wagmi (não como `isSuccess` com `status`), e sem
+// prazo a espera nunca acaba. O hook lê o resultado por `useTxOutcome`.
+describe("useVaultPublish — resultado da transação (P120)", () => {
+  const onPublished = vi.fn();
+
+  beforeEach(() => {
+    comVersao(10n);
+    escrita.hash = HASH;
+    resultado.current = { status: "idle" };
+    onPublished.mockReset();
+    resetTx.mockReset();
+    refetchVault.mockClear();
+    refetchHasVault.mockClear();
+  });
+
+  function montar() {
+    return renderHook(() => useVaultPublish(0, onPublished));
+  }
+
+  it("transação aplicada: marca como publicado, avisa da propagação e limpa a escrita", () => {
+    resultado.current = { status: "success" };
+    const { result } = montar();
+
+    expect(onPublished).toHaveBeenCalledTimes(1);
+    expect(refetchHasVault).toHaveBeenCalledTimes(1);
+    expect(refetchVault).toHaveBeenCalledTimes(1);
+    expect(result.current.showPropagationNote).toBe(true);
+    expect(result.current.buttonLabel).toBe("Enviado ✓");
+    expect(result.current.publishError).toBeNull();
+    expect(resetTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibo reverted: mostra o erro da etapa 3, não marca como publicado e libera o botão", () => {
+    resultado.current = { status: "reverted" };
+    const { result } = montar();
+
+    const texto = i18n.t("publishErrors.reverted");
+    expect(texto).not.toBe("publishErrors.reverted");
+    expect(result.current.publishError).toContain(texto);
+    expect(result.current.publishError).toContain("3");
+    expect(onPublished).not.toHaveBeenCalled();
+    expect(result.current.showPropagationNote).toBe(false);
+    expect(result.current.buttonDisabled).toBe(false);
+    expect(resetTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("resultado desconhecido: mostra o texto de incerteza com o erro e o hash, sem afirmar que não publicou", () => {
+    resultado.current = { status: "unknown", error: "replaced" };
+    const { result } = montar();
+
+    const texto = i18n.t("publishErrors.unknown", { error: "replaced", hash: HASH });
+    expect(texto).not.toBe("publishErrors.unknown");
+    expect(result.current.publishError).toContain(texto);
+    expect(texto).toContain("replaced");
+    expect(texto).toContain(HASH);
+    expect(result.current.publishError).not.toContain(i18n.t("publishErrors.reverted"));
+    expect(onPublished).not.toHaveBeenCalled();
+    expect(result.current.showPropagationNote).toBe(false);
+    expect(result.current.buttonDisabled).toBe(false);
+    expect(resetTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("esperando o recibo: botão 'Aguardando rede…' e desabilitado, sem erro nem efeito", () => {
+    resultado.current = { status: "pending" };
+    const { result } = montar();
+
+    expect(result.current.buttonLabel).toBe("Aguardando rede...");
+    expect(result.current.buttonDisabled).toBe(true);
+    expect(result.current.deviceKeyDisabled).toBe(true);
+    expect(result.current.publishError).toBeNull();
+    expect(onPublished).not.toHaveBeenCalled();
+    expect(resetTx).not.toHaveBeenCalled();
+  });
+
+  it("nenhuma transação enviada: nada acontece ao montar", () => {
+    escrita.hash = undefined;
+    const { result } = montar();
+
+    expect(onPublished).not.toHaveBeenCalled();
+    expect(resetTx).not.toHaveBeenCalled();
+    expect(result.current.publishError).toBeNull();
+    expect(result.current.buttonDisabled).toBe(false);
+  });
+
+  it("o resultado final é aplicado uma vez só, mesmo com a tela renderizando de novo", () => {
+    resultado.current = { status: "success" };
+    const { rerender } = montar();
+    rerender();
+    rerender();
+
+    expect(onPublished).toHaveBeenCalledTimes(1);
+    expect(resetTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("esperando e depois aplicada: só no sucesso marca como publicado", () => {
+    resultado.current = { status: "pending" };
+    const { rerender } = montar();
+    expect(onPublished).not.toHaveBeenCalled();
+
+    resultado.current = { status: "success" };
+    rerender();
+
+    expect(onPublished).toHaveBeenCalledTimes(1);
   });
 });
