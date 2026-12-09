@@ -328,14 +328,24 @@ describe("useVaultPublish — resultado da transação (P120)", () => {
   });
 
   it("depois de desconhecido, um novo envio confirmado destrava a device key", () => {
-    resultado.current = { status: "unknown", error: "timeout" };
-    const { result, rerender } = montar();
-    expect(result.current.deviceKeyDisabled).toBe(true);
+    // Depois do sucesso o "Enviado ✓" também segura os botões por 3 s (`justPublished`): avança
+    // esse prazo para a asserção medir só a trava.
+    vi.useFakeTimers();
+    try {
+      resultado.current = { status: "unknown", error: "timeout" };
+      const { result, rerender } = montar();
+      expect(result.current.deviceKeyDisabled).toBe(true);
 
-    resultado.current = { status: "success" };
-    rerender();
+      resultado.current = { status: "success" };
+      rerender();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
 
-    expect(result.current.deviceKeyDisabled).toBe(false);
+      expect(result.current.deviceKeyDisabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("depois de desconhecido, enquanto a versão não muda e nada confirma, continua travada", () => {
