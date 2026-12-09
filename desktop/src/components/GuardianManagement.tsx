@@ -104,7 +104,7 @@ export function GuardianManagement() {
   const refetchAfterBadOutcome = () => {
     refetchConfig();
     refetchProposal();
-    refetchHasApproved();
+    void refetchHasApproved;
   };
 
   const { data: timelock } = useReadContract({
