@@ -159,7 +159,6 @@ export function useVaultPublish(
       setPublishState("error");
       setUnknownLocked(true);
       // Primeiro envio: `getVault` só fica habilitado com `hasVault` verdadeiro.
-      refetchHasVault();
       refetchVaultRef();
       resetTx();
     }
