@@ -325,7 +325,7 @@ export function GuardianManagement() {
     if (cancelOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); }, 3000);
-    } else if (cancelOutcome.status === "reverted" || cancelOutcome.status === "unknown") {
+    } else if (cancelOutcome.status !== "idle") {
       refetchAfterBadOutcome();
     }
   }, [cancelOutcome.status]);
