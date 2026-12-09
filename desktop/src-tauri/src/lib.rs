@@ -920,7 +920,6 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
     // A cifra (ECDH, SHA-256 da chave AES, AES-256-GCM, formato do blob) vive em `truthid-ecies`
     // (ADR 0001). Aqui ficam só o hex, o base64 e o texto dos erros.
     let blob = truthid_ecies::encrypt(vault_key, &pubkey_bytes).map_err(|e| match e {
-        EciesError::InvalidPublicKey => "invalid public key".to_string(),
         _ => "ECIES encrypt failed".to_string(),
     })?;
 
