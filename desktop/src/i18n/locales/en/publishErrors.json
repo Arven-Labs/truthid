@@ -11,5 +11,6 @@
   "network": "Could not reach the Arweave network. Check your internet connection and try again. ({{raw}})",
   "reverted": "The transaction was mined but reverted on-chain, so the vault on-chain was not updated.",
   "historyFull": "This vault reached the limit of 1000 on-chain publications, and the registry contract cannot be changed. Nothing was uploaded and no fee was spent. Publishing again needs a new contract, which does not exist yet.",
-  "notConfirmedYet": "The transaction was sent but not confirmed in time. It may still confirm in a minute — check before sending again."
+  "notConfirmedYet": "The transaction was sent but not confirmed in time. It may still confirm in a minute — check before sending again.",
+  "unknown": "The transaction was sent, but its result could not be confirmed ({{error}}). The vault on-chain may or may not have been updated: the transaction may still be mined later, or may have been replaced by another one. Check transaction {{hash}} in a block explorer before sending again. The device-key publish button on this screen stays disabled until the vault version on-chain changes, a new send is confirmed, or you leave this tab."
 }

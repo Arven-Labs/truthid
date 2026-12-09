@@ -11,5 +11,6 @@
   "network": "Não consegui falar com a rede Arweave. Confira sua conexão com a internet e tente de novo. ({{raw}})",
   "reverted": "A transação foi minerada mas reverteu na chain, então o vault on-chain não foi atualizado.",
   "historyFull": "Este vault atingiu o limite de 1000 publicações on-chain, e o contrato do registro não pode ser alterado. Nada foi enviado e nenhuma taxa foi gasta. Para publicar de novo é preciso um contrato novo, que ainda não existe.",
-  "notConfirmedYet": "A transação foi enviada mas não confirmou a tempo. Ela ainda pode confirmar em um minuto — confira antes de enviar de novo."
+  "notConfirmedYet": "A transação foi enviada mas não confirmou a tempo. Ela ainda pode confirmar em um minuto — confira antes de enviar de novo.",
+  "unknown": "A transação foi enviada, mas não deu para confirmar o resultado ({{error}}). O vault on-chain pode ou não ter sido atualizado: a transação ainda pode ser minerada depois, ou ter sido substituída por outra. Confira a transação {{hash}} num explorador de blocos antes de enviar de novo. O botão de envio pela chave do dispositivo desta tela fica desabilitado até a versão do vault na chain mudar, um novo envio ser confirmado ou você sair desta aba."
 }

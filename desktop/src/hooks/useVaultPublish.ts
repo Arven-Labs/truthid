@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useEffect, useRef, useState } from "react";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
+import { useTxOutcome } from "./useTxOutcome";
 import { encodeFunctionData } from "viem";
 import { invoke } from "@tauri-apps/api/core";
 import { useIdentity } from "../contexts/IdentityContext";
@@ -79,8 +80,10 @@ export function useVaultPublish(
     reset: resetTx,
   } = useWriteContract();
 
-  const { isLoading: isConfirming, isSuccess: isTxReceiptReady, data: txReceipt } =
-    useWaitForTransactionReceipt({ hash: txHash });
+  // Recibo `reverted` chega como erro no wagmi, e sem prazo a espera nunca acaba:
+  // `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const txOutcome = useTxOutcome(txHash);
+  const isConfirming = txOutcome.status === "pending";
 
   const { data: hasVault, refetch: refetchHasVault } = useReadContract({
     address: VAULT_REGISTRY_ADDRESS,
@@ -97,6 +100,8 @@ export function useVaultPublish(
     args: [identityId!],
     query: { enabled: !!identityId && !!hasVault },
   });
+
+  const version = (vaultRef as { version?: bigint } | undefined)?.version;
 
   // Roteado via TruthIDAccount.execute() contra a smart account — VaultRegistry
   // só aceita chamadas de quem resolve como controller da identidade (débito #33).
@@ -121,17 +126,52 @@ export function useVaultPublish(
     setPendingUpdate(null);
   }, [pendingUpdate, isConnected, smartAccountAddress]);
 
+  // Depois de `unknown` a transação pode seguir na mempool. Publicar pela device key (outro
+  // espaço de nonce) e ela minerar depois regride o vault: `updateVault` não confere versão.
+  // Trava só o botão de device key desta tela; sai quando a versão on-chain muda, quando um novo
+  // envio confirma ou quando a tela é desmontada. O Enviar normal fica livre: o nonce ordena as duas.
+  // Limites conhecidos: (1) qualquer mudança de versão solta a trava, e ela não distingue "a nossa
+  // transação minerou" de "outro aparelho publicou" (neste caso solta cedo); (2) o modal de edição
+  // pedida pela extensão e a rotação por revogação também publicam pela device key e não a
+  // consultam; (3) o motivo só aparece no `publishError`, que o próximo Enviar apaga; (4) importar
+  // um backup ou um arquivo do Bitwarden (`Settings.tsx`, `onVaultChanged`) remonta a tela
+  // (`App.tsx:404`, `vaultReloadKey`) e também solta a trava, sem sair da aba; (5) uma carga
+  // inicial de `hasVault`/`getVault` que termine depois do `unknown` contaria como mudança de
+  // versão (improvável: o `unknown` vem de um envio com espera de até 180 s; sem teste).
+  const [unknownLocked, setUnknownLocked] = useState(false);
+
   useEffect(() => {
-    if (!isTxReceiptReady) return;
-    if (txReceipt?.status === "reverted") {
+    if (txOutcome.status === "success") {
+      setUnknownLocked(false);
+      markAsPublished();
+      resetTx();
+    } else if (txOutcome.status === "reverted") {
       setPublishError(new PublishStepError("confirm", i18n.t("publishErrors.reverted")).message);
       setPublishState("error");
       resetTx();
-      return;
+    } else if (txOutcome.status === "unknown") {
+      setPublishError(
+        new PublishStepError(
+          "confirm",
+          i18n.t("publishErrors.unknown", { error: txOutcome.error, hash: txHash }),
+        ).message,
+      );
+      setPublishState("error");
+      setUnknownLocked(true);
+      // Primeiro envio: `getVault` só fica habilitado com `hasVault` verdadeiro.
+      refetchHasVault();
+      refetchVaultRef();
+      resetTx();
     }
-    markAsPublished();
-    resetTx();
-  }, [isTxReceiptReady]);
+  }, [txOutcome.status]);
+
+  // `useEffect` roda também na montagem; só uma mudança real de versão solta a trava.
+  const lastVersion = useRef(version);
+  useEffect(() => {
+    if (lastVersion.current === version) return;
+    lastVersion.current = version;
+    setUnknownLocked(false);
+  }, [version]);
 
   async function handleEnviar() {
     setPublishError(null);
@@ -192,7 +232,6 @@ export function useVaultPublish(
     setTimeout(() => setJustPublished(false), 3000);
   }
 
-  const version = (vaultRef as { version?: bigint } | undefined)?.version;
   const historyStatus = vaultHistoryStatus(version);
 
   function buttonLabel(): string {
@@ -217,7 +256,7 @@ export function useVaultPublish(
     buttonDisabled: publishState === "publishing" || isTxPending || isConfirming || justPublished
       || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
-    deviceKeyDisabled: deviceKeyPublishState === "publishing"
+    deviceKeyDisabled: deviceKeyPublishState === "publishing" || unknownLocked
       || publishState === "publishing" || isTxPending || isConfirming || justPublished
       || historyStatus === "full",
     historyStatus,
