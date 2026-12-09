@@ -520,6 +520,10 @@ qualidade técnica e visão; doações diretas, mantidas como complemento de bai
 ### Migração de storage (Filebase/Pinata → Storacha) + Tier facilitado (pago) — desenho completo
 (registrado 2026-08-05, Sessão 184)
 
+> **Nota de 2026-12-09 (decisão do dono, ADR 0008 do `arven`):** a conta e a cobrança deste tier
+> pago serão feitas no repo `arven`, não em `site/` daqui, que fica como esqueleto congelado. O
+> desenho de storage e de metering abaixo continua valendo; só muda onde mora o billing.
+
 **Fonte**: `truthid-storacha-tier-facilitado.md` (raiz do repo), substitui o rascunho anterior
 `migracao-storacha.md`. Continuação direta do brainstorm de Monetização acima — este documento
 destrava o item 7 do roadmap de prioridade (ver `PENDING.md`/histórico de sessões: itens 1-6 pós-
