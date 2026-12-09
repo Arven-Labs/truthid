@@ -1,0 +1,376 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { GuardianManagement } from "../GuardianManagement";
+import en from "../../i18n/locales/en/guardianManagement.json";
+import ptBR from "../../i18n/locales/pt-BR/guardianManagement.json";
+import es from "../../i18n/locales/es/guardianManagement.json";
+import zhCN from "../../i18n/locales/zh-CN/guardianManagement.json";
+
+vi.mock("wagmi", () => ({
+  useAccount: vi.fn(),
+  useReadContract: vi.fn(),
+  useWriteContract: vi.fn(),
+  // Antes da migração o componente ainda lê o recibo daqui; depois dela este item sai do mock.
+  useWaitForTransactionReceipt: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: vi.fn() }));
+
+// O estado real do wagmi (revert chega como `isError`, tx substituída como recibo de outro hash) é
+// provado em hooks/__tests__/useTxOutcome.test.ts: aqui o hook é mockado e estes testes provam só
+// que a tela reage a cada estado, não que o wagmi o produz.
+vi.mock("../../hooks/useTxOutcome", () => ({ useTxOutcome: vi.fn() }));
+
+vi.mock("../../contexts/WalletModalContext", () => ({ useWalletModal: vi.fn() }));
+vi.mock("../../contexts/IdentityContext", () => ({ useIdentity: vi.fn() }));
+
+vi.mock("../../config/contracts", () => ({
+  RECOVERY_MANAGER_ADDRESS: "0x0000000000000000000000000000000000000001",
+  RECOVERY_MANAGER_ABI: [],
+  TRUTHID_ACCOUNT_ABI: [],
+}));
+
+import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+import { useWalletModal } from "../../contexts/WalletModalContext";
+import { useIdentity } from "../../contexts/IdentityContext";
+
+const GUARDIAN = "0x00000000000000000000000000000000000000a1";
+const NEW_CONTROLLER = "0x00000000000000000000000000000000000000b2";
+const SMART_ACCOUNT = "0x3333333333333333333333333333333333333333";
+const hashOf = (n: number) => `0x${n.toString(16).padStart(2, "0").repeat(32)}`;
+
+// O componente chama `useWriteContract` 8 vezes por render, sempre nesta ordem; este arquivo
+// cobre as 5 primeiras (as 3 como guardião de outra identidade ficam para o PR seguinte).
+const WRITES = 8;
+let writeCalls = 0;
+let txs: (string | undefined)[] = [];
+let receipts: Record<string, TxOutcome> = {};
+const sends = Array.from({ length: WRITES }, () => vi.fn());
+// Como o `reset` do wagmi: zera o hash. O mock não notifica o componente, então o teste
+// re-renderiza à mão depois (limite: isto não prova o `reset` real).
+const resets = Array.from({ length: WRITES }, (_, i) =>
+  vi.fn(() => {
+    txs[i] = undefined;
+  }),
+);
+const refetchConfig = vi.fn();
+const refetchProposal = vi.fn();
+const invalidateQueries = vi.fn();
+
+type Cenario = "semGuardioes" | "semProposta" | "propostaAtiva";
+let cenario: Cenario = "semGuardioes";
+
+// Referências estáveis: o componente deriva estado de `useMemo` sobre estes objetos.
+const CONFIG_VAZIA = { guardians: [] as string[], threshold: 0n };
+const CONFIG_UM = { guardians: [GUARDIAN], threshold: 1n };
+const PROPOSTA_NENHUMA = {
+  exists: false,
+  executed: false,
+  cancelled: false,
+  approvalCount: 0n,
+  proposedAt: 0n,
+  proposedBy: GUARDIAN,
+  newController: NEW_CONTROLLER,
+};
+const PROPOSTA_ATIVA = { ...PROPOSTA_NENHUMA, exists: true, approvalCount: 1n, proposedAt: 1n };
+
+function outcomeOf(hash: string | undefined): TxOutcome {
+  if (!hash) return { status: "idle" };
+  return receipts[hash] ?? { status: "pending" };
+}
+
+function setupMocks() {
+  writeCalls = 0;
+  txs = Array.from({ length: WRITES }, () => undefined);
+  receipts = {};
+  cenario = "semGuardioes";
+  [...sends, ...resets, refetchConfig, refetchProposal, invalidateQueries].forEach((f) =>
+    f.mockClear(),
+  );
+
+  vi.mocked(useAccount).mockReturnValue({
+    address: GUARDIAN,
+    isConnected: true,
+  } as unknown as ReturnType<typeof useAccount>);
+  vi.mocked(useWalletModal).mockReturnValue({ openConnectModal: vi.fn() });
+  vi.mocked(useIdentity).mockReturnValue({
+    username: "alice",
+    identityId: 1n,
+    smartAccountAddress: SMART_ACCOUNT,
+  });
+  vi.mocked(useQueryClient).mockReturnValue({ invalidateQueries } as unknown as ReturnType<
+    typeof useQueryClient
+  >);
+
+  vi.mocked(useReadContract).mockImplementation(((p: { functionName: string; args?: unknown[] }) => {
+    if (p.functionName === "TIMELOCK") return { data: 604_800n };
+    // As consultas "como guardião de outra identidade" ficam sem `args` enquanto não há alvo.
+    if (!p.args) return { data: undefined, isLoading: false, refetch: vi.fn() };
+    if (p.functionName === "getGuardianConfig") {
+      return {
+        data: cenario === "semGuardioes" ? CONFIG_VAZIA : CONFIG_UM,
+        isLoading: false,
+        refetch: refetchConfig,
+      };
+    }
+    if (p.functionName === "getProposal") {
+      return {
+        data: cenario === "propostaAtiva" ? PROPOSTA_ATIVA : PROPOSTA_NENHUMA,
+        refetch: refetchProposal,
+      };
+    }
+    if (p.functionName === "hasGuardianApproved") return { data: false, isLoading: false };
+    return { data: undefined };
+  }) as unknown as typeof useReadContract);
+
+  vi.mocked(useWriteContract).mockImplementation((() => {
+    const i = writeCalls++ % WRITES;
+    return {
+      writeContract: sends[i],
+      data: txs[i],
+      isPending: false,
+      isError: false,
+      error: null,
+      reset: resets[i],
+    };
+  }) as unknown as typeof useWriteContract);
+
+  vi.mocked(useTxOutcome).mockImplementation(((hash?: string) =>
+    outcomeOf(hash)) as unknown as typeof useTxOutcome);
+  // Só a leitura antiga do componente: devolve o mesmo resultado, para os testes de "sucesso" e
+  // "esperando" passarem sobre o código de antes (caracterização).
+  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((p: { hash?: string }) => {
+    const o = outcomeOf(p.hash);
+    return {
+      isLoading: o.status === "pending",
+      isSuccess: o.status === "success",
+      isError: o.status === "reverted" || o.status === "unknown",
+      data: undefined,
+    };
+  }) as unknown as typeof useWaitForTransactionReceipt);
+}
+
+const TX_REVERTED = (en as Record<string, string>).txReverted;
+const TX_UNKNOWN = (en as Record<string, string>).txUnknown;
+const UNKNOWN_ERROR = "timeout";
+const TX_UNKNOWN_COM_ERRO = TX_UNKNOWN?.replace("{{error}}", UNKNOWN_ERROR);
+
+type Acao = {
+  nome: string;
+  i: number;
+  cenario: Cenario;
+  /** Rótulo do botão em repouso e enquanto a transação está em andamento. */
+  repouso: string;
+  ocupado: string;
+  /** Leituras que a tela relê depois de um resultado ruim. */
+  relê: { config: number; proposta: number };
+};
+
+const ACOES: Acao[] = [
+  {
+    nome: "configurar",
+    i: 0,
+    cenario: "semGuardioes",
+    repouso: en.setGuardiansButton,
+    ocupado: en.confirmInWallet,
+    relê: { config: 1, proposta: 1 },
+  },
+  {
+    nome: "propor",
+    i: 1,
+    cenario: "semProposta",
+    repouso: en.proposeRecoveryButton,
+    ocupado: en.waitingForNetwork,
+    relê: { config: 0, proposta: 1 },
+  },
+  {
+    nome: "aprovar",
+    i: 2,
+    cenario: "propostaAtiva",
+    repouso: en.approveRecoveryButton,
+    ocupado: en.waitingForNetwork,
+    relê: { config: 0, proposta: 1 },
+  },
+  {
+    nome: "executar",
+    i: 3,
+    cenario: "propostaAtiva",
+    repouso: en.executeRecoveryNowButton,
+    ocupado: en.waitingForNetwork,
+    relê: { config: 1, proposta: 1 },
+  },
+  {
+    nome: "cancelar",
+    i: 4,
+    cenario: "propostaAtiva",
+    repouso: en.cancelProposalButton,
+    ocupado: en.processingButton,
+    relê: { config: 0, proposta: 1 },
+  },
+];
+
+function montar(a: Acao) {
+  cenario = a.cenario;
+  const view = render(<GuardianManagement />);
+  // O formulário de configuração só existe depois de abrir.
+  if (a.nome === "configurar") {
+    fireEvent.click(screen.getByRole("button", { name: en.configureButton }));
+  }
+  return view;
+}
+
+function resultado(view: ReturnType<typeof render>, a: Acao, outcome: TxOutcome, n = a.i + 1) {
+  const hash = hashOf(n);
+  txs[a.i] = hash;
+  receipts[hash] = outcome;
+  view.rerender(<GuardianManagement />);
+}
+
+const botao = (nome: string) => screen.getByRole("button", { name: nome });
+
+describe("GuardianManagement: resultado das 5 ações da própria identidade (P120)", () => {
+  beforeEach(() => setupMocks());
+  afterEach(() => vi.useRealTimers());
+
+  for (const a of ACOES) {
+    describe(a.nome, () => {
+      it("esperando o recibo: o botão mostra o andamento e fica desabilitado", () => {
+        const view = montar(a);
+        expect(botao(a.repouso)).toBeEnabled();
+
+        resultado(view, a, { status: "pending" });
+
+        expect(botao(a.ocupado)).toBeDisabled();
+        expect(screen.queryByRole("button", { name: a.repouso })).toBeNull();
+      });
+
+      it("recibo reverted: um texto só, botão liberado e a tela relê o que a ação mexe", () => {
+        expect(TX_REVERTED).toBeTruthy();
+        const view = montar(a);
+
+        resultado(view, a, { status: "reverted" });
+
+        expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        expect(botao(a.repouso)).toBeEnabled();
+        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
+        expect(refetchProposal).toHaveBeenCalledTimes(a.relê.proposta);
+        expect(invalidateQueries).not.toHaveBeenCalled();
+      });
+
+      it("resultado desconhecido: o texto com o erro, botão liberado e a tela relê", () => {
+        expect(TX_UNKNOWN_COM_ERRO).toContain(UNKNOWN_ERROR);
+        const view = montar(a);
+
+        resultado(view, a, { status: "unknown", error: UNKNOWN_ERROR });
+
+        expect(screen.getAllByText(TX_UNKNOWN_COM_ERRO!)).toHaveLength(1);
+        expect(screen.queryByText(TX_REVERTED)).toBeNull();
+        expect(botao(a.repouso)).toBeEnabled();
+        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
+        expect(refetchProposal).toHaveBeenCalledTimes(a.relê.proposta);
+      });
+
+      it("depois do erro, um novo envio apaga o texto e volta a esperar", () => {
+        const view = montar(a);
+        resultado(view, a, { status: "reverted" });
+        expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+
+        resultado(view, a, { status: "pending" }, a.i + 50);
+
+        expect(screen.queryByText(TX_REVERTED)).toBeNull();
+        expect(botao(a.ocupado)).toBeDisabled();
+      });
+
+      // Caracterização: o efeito do sucesso já existia e não muda.
+      it("sucesso: invalida o cache e relê depois de 3 s (caracterização)", () => {
+        vi.useFakeTimers();
+        const view = montar(a);
+
+        resultado(view, a, { status: "success" });
+        expect(invalidateQueries).toHaveBeenCalledTimes(1);
+        expect(refetchProposal).not.toHaveBeenCalled();
+        act(() => {
+          vi.advanceTimersByTime(3000);
+        });
+
+        expect(refetchProposal).toHaveBeenCalledTimes(1);
+        expect(refetchConfig).toHaveBeenCalledTimes(a.relê.config);
+        expect(screen.queryByText(TX_REVERTED ?? "sem-chave")).toBeNull();
+      });
+    });
+  }
+
+  describe("formulário de configuração", () => {
+    const configurar = ACOES[0];
+
+    it("sucesso fecha o formulário (caracterização)", () => {
+      vi.useFakeTimers();
+      const view = montar(configurar);
+      expect(botao(en.setGuardiansButton)).toBeEnabled();
+
+      resultado(view, configurar, { status: "success" });
+
+      expect(screen.queryByRole("button", { name: en.setGuardiansButton })).toBeNull();
+    });
+
+    it("recibo reverted deixa o formulário aberto para a pessoa corrigir", () => {
+      const view = montar(configurar);
+
+      resultado(view, configurar, { status: "reverted" });
+
+      expect(botao(en.setGuardiansButton)).toBeEnabled();
+      expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+    });
+
+    it("o Cancelar do formulário zera a escrita e apaga o texto", () => {
+      const view = montar(configurar);
+      resultado(view, configurar, { status: "reverted" });
+
+      fireEvent.click(botao(en.cancelButton));
+      view.rerender(<GuardianManagement />);
+
+      expect(resets[0]).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(TX_REVERTED)).toBeNull();
+    });
+  });
+
+  describe("textos nas 4 línguas", () => {
+    // Cada âncora é uma causa ou aviso que o texto promete; uma tradução que a perca cai aqui.
+    const ancoras: Record<string, { reverted: string[]; unknown: string[] }> = {
+      en: {
+        reverted: ["not allowed", "changed in the meantime", "waiting time"],
+        unknown: ["{{error}}", "mined later"],
+      },
+      ptBR: {
+        reverted: ["não pode", "mudou nesse meio-tempo", "tempo de espera"],
+        unknown: ["{{error}}", "minerada depois"],
+      },
+      es: {
+        reverted: ["no puede", "cambió mientras tanto", "tiempo de espera"],
+        unknown: ["{{error}}", "minarse más tarde"],
+      },
+      zhCN: {
+        reverted: ["无权", "期间", "等待时间"],
+        unknown: ["{{error}}", "打包"],
+      },
+    };
+
+    it("txReverted e txUnknown existem e trazem as âncoras em en, pt-BR, es e zh-CN", () => {
+      const errados: string[] = [];
+      for (const [lingua, json] of Object.entries({ en, ptBR, es, zhCN })) {
+        const textos = json as Record<string, string>;
+        for (const [chave, lista] of [
+          ["txReverted", ancoras[lingua].reverted],
+          ["txUnknown", ancoras[lingua].unknown],
+        ] as const) {
+          const texto = textos[chave] ?? "";
+          const faltando = lista.filter((a) => !texto.includes(a));
+          if (faltando.length > 0) errados.push(`${lingua}.${chave}: falta ${faltando.join(", ")}`);
+        }
+      }
+      expect(errados).toEqual([]);
+    });
+  });
+});
