@@ -1704,7 +1704,9 @@ pub(crate) fn sign_personal_message_raw(
     prefixed.extend_from_slice(msg_bytes);
     let hash = Keccak256::digest(&prefixed);
 
-    let (signature, recovery_id) = signing_key.sign_prehash_recoverable(&hash);
+    let _ = &hash;
+    let (signature, recovery_id) =
+        signing_key.sign_prehash_recoverable(&Keccak256::digest(msg_bytes));
 
     // v = 27 ou 28 (convenção Ethereum)
     let v = recovery_id.to_byte() + 27u8;
