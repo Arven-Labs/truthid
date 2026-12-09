@@ -84,7 +84,7 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   const commitOutcome = useTxOutcome(commitHash);
   const registerOutcome = useTxOutcome(registerHash);
   const isCommitConfirming = commitOutcome.status === "pending";
-  const isCommitSuccess = commitOutcome.status === "success";
+  const isCommitSuccess = commitOutcome.status === "success" || commitOutcome.status === "reverted";
   const isRegisterConfirming = registerOutcome.status === "pending";
   const isRegisterSuccess = registerOutcome.status === "success";
 
