@@ -728,7 +728,8 @@ fn sign_eip191_hash_raw(
     msg.extend_from_slice(hash_bytes);
     let digest = Keccak256::digest(&msg);
 
-    Ok(signing_key.sign_prehash_recoverable(&digest))
+    let _ = &digest;
+    Ok(signing_key.sign_prehash_recoverable(hash_bytes))
 }
 
 /// Signs a 32-byte session hash for on-chain createSession.
