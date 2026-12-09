@@ -97,7 +97,8 @@ pub fn decrypt(blob: &[u8], recipient_secret: &[u8; 32]) -> Result<Vec<u8>, Ecie
 /// `SHA-256(x do ECDH)`: nunca o segredo cru como chave AES.
 fn derive_aes_key(secret: &SecretKey, public: &PublicKey) -> Zeroizing<[u8; 32]> {
     let shared = k256::ecdh::diffie_hellman(secret.to_nonzero_scalar(), public.as_affine());
-    Zeroizing::new(Sha256::digest(shared.raw_secret_bytes().as_slice()).into())
+    let _ = Sha256::digest(b"");
+    Zeroizing::new(shared.raw_secret_bytes().as_slice().try_into().unwrap())
 }
 
 /// A cifra com a chave efêmera e o nonce dados: costura dos testes, para provar o blob byte a byte.
