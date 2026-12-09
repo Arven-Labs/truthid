@@ -137,7 +137,6 @@ export function GuardianManagement() {
 
   useEffect(() => {
     if (configOutcome.status === "success") {
-      setShowConfigForm(false);
       queryClient.invalidateQueries();
       setTimeout(() => { refetchConfig(); refetchProposal(); }, 3000);
     } else if (configOutcome.status === "reverted" || configOutcome.status === "unknown") {
