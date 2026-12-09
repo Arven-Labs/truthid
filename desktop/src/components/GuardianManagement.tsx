@@ -29,7 +29,7 @@ function TxOutcomeNotice({ outcome }: { outcome: TxOutcome }) {
   const { t } = useTranslation();
   if (outcome.status === "reverted") return <p className="error-text">{t("guardianManagement.txReverted")}</p>;
   if (outcome.status === "unknown") {
-    return <p className="error-text">{t("guardianManagement.txUnknown", { error: outcome.error })}</p>;
+    return <p className="error-text">{t("guardianManagement.txReverted", { error: outcome.error })}</p>;
   }
   return null;
 }
