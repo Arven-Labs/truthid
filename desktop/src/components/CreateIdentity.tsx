@@ -182,7 +182,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   // 2/4, 3/4 ou 4/4, sem texto e sem saída (P120). Só o passo da própria transação grava o aviso.
   function recordProblem(stage: TxProblem["stage"], outcome: TxOutcome, hash?: `0x${string}`) {
     if (outcome.status !== "reverted" && outcome.status !== "unknown") return;
-    setTxProblem((prev) => prev ?? { stage, kind: outcome.status as TxProblem["kind"], error: outcome.error, hash });
+    setTxProblem({ stage, kind: outcome.status as TxProblem["kind"], error: outcome.error, hash });
   }
 
   useEffect(() => {
