@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'desktop/src-tauri/**'
+      # O desktop usa o crate `truthid-ecies` por `path` (ADR 0001).
+      - 'sdk/rust/**'
       - '.github/workflows/desktop-rust.yml'
   workflow_dispatch:
 

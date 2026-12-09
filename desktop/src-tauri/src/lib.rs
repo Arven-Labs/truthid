@@ -1,9 +1,5 @@
-use aes_gcm::aead::{Aead, AeadCore, KeyInit};
-use aes_gcm::{Aes256Gcm, Key};
 use hkdf::Hkdf;
 use k256::ecdsa::SigningKey;
-use k256::elliptic_curve::ecdh::diffie_hellman;
-use k256::PublicKey;
 use keyring::Entry;
 use rand::rngs::OsRng;
 use serde::Serialize;
@@ -909,7 +905,7 @@ fn generate_vault_key_hex() -> String {
 // pra poder testar o round-trip ECIES sem precisar mockar get_vault_key().
 fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use k256::elliptic_curve::sec1::FromEncodedPoint;
+    use truthid_ecies::EciesError;
 
     let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
     let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| e.to_string())?;
@@ -921,42 +917,12 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
         );
     }
 
-    // Converte os bytes para uma chave pública k256
-    let point = k256::EncodedPoint::from_bytes(&pubkey_bytes).map_err(|e| e.to_string())?;
-    let device_pub = PublicKey::from_encoded_point(&point)
-        .into_option()
-        .ok_or_else(|| "invalid public key".to_string())?;
-
-    // Gera par efêmero
-    let ephemeral_priv = SigningKey::random(&mut OsRng);
-    let ephemeral_pub = ephemeral_priv.verifying_key();
-
-    // ECDH: shared_secret = ephemeral_priv * device_pub
-    let shared = diffie_hellman(ephemeral_priv.as_nonzero_scalar(), device_pub.as_affine());
-    let shared_bytes = shared.raw_secret_bytes();
-
-    // Deriva chave AES do shared secret via SHA-256 — sem isso, a chave AES
-    // era o segredo ECDH cru (32 bytes), diferente da chave que o mobile
-    // deriva (que sempre fez o hash corretamente em decryptVaultKeyFromPairing).
-    // Bug presente desde a Sessão 76: toda vault key entregue via pareamento
-    // falhava na decifra no mobile com erro de MAC, mesmo com o blob correto
-    // on-chain — só descoberto agora testando de ponta a ponta com dados reais.
-    let aes_key_bytes = Sha256::digest(shared_bytes);
-    let aes_key = Key::<Aes256Gcm>::from_slice(&aes_key_bytes);
-
-    // Cifra a vault_key com AES-256-GCM
-    let cipher = Aes256Gcm::new(aes_key);
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-    let ciphertext = cipher
-        .encrypt(&nonce, vault_key)
-        .map_err(|_| "ECIES encrypt failed".to_string())?;
-
-    // Formato do blob: ephemeral_pubkey(33 comprimida) || nonce(12) || ciphertext+tag
-    let ephemeral_bytes = ephemeral_pub.to_encoded_point(true); // comprimida
-    let mut blob = Vec::with_capacity(33 + 12 + ciphertext.len());
-    blob.extend_from_slice(ephemeral_bytes.as_bytes());
-    blob.extend_from_slice(&nonce);
-    blob.extend_from_slice(&ciphertext);
+    // A cifra (ECDH, SHA-256 da chave AES, AES-256-GCM, formato do blob) vive em `truthid-ecies`
+    // (ADR 0001). Aqui ficam só o hex, o base64 e o texto dos erros.
+    let blob = truthid_ecies::encrypt(vault_key, &pubkey_bytes).map_err(|e| match e {
+        EciesError::InvalidPublicKey => "invalid public key".to_string(),
+        _ => "ECIES encrypt failed".to_string(),
+    })?;
 
     Ok(STANDARD.encode(blob))
 }
@@ -971,33 +937,24 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
 // `EciesService.decrypt`/`decryptVaultKeyFromPairing`).
 fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec<u8>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use k256::elliptic_curve::sec1::FromEncodedPoint;
+    use truthid_ecies::EciesError;
 
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
-    if blob.len() < 33 + 12 + 16 {
-        return Err("blob too short for ECIES format".to_string());
-    }
-
-    let ephemeral_pub_bytes = &blob[0..33];
-    let nonce_bytes = &blob[33..45];
-    let ciphertext = &blob[45..];
 
     let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-    let device_priv = signing_key_from_priv_bytes(&priv_bytes)?;
+    // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
+    // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
+    signing_key_from_priv_bytes(&priv_bytes)?;
+    let secret: [u8; 32] = priv_bytes
+        .try_into()
+        .map_err(|_| "device key must be 32 bytes".to_string())?;
 
-    let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).map_err(|e| e.to_string())?;
-    let ephemeral_pub = PublicKey::from_encoded_point(&point)
-        .into_option()
-        .ok_or_else(|| "invalid ephemeral public key".to_string())?;
-
-    let shared = diffie_hellman(device_priv.as_nonzero_scalar(), ephemeral_pub.as_affine());
-    let aes_key_bytes = Sha256::digest(shared.raw_secret_bytes());
-    let aes_key = Key::<Aes256Gcm>::from_slice(&aes_key_bytes);
-    let cipher = Aes256Gcm::new(aes_key);
-
-    cipher
-        .decrypt(nonce_bytes.into(), ciphertext)
-        .map_err(|_| "ECIES decrypt failed".to_string())
+    truthid_ecies::decrypt(&blob, &secret).map_err(|e| match e {
+        EciesError::BlobTooShort => "blob too short for ECIES format".to_string(),
+        EciesError::InvalidPublicKey => "invalid ephemeral public key".to_string(),
+        EciesError::InvalidSecretKey => "invalid device private key".to_string(),
+        _ => "ECIES decrypt failed".to_string(),
+    })
 }
 
 /// Decifra um blob ECIES endereçado a este device (chave privada via
@@ -2185,7 +2142,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes_gcm::aead::Aead;
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Key};
     use k256::ecdsa::SigningKey;
     use k256::elliptic_curve::ecdh::diffie_hellman;
     use k256::elliptic_curve::sec1::FromEncodedPoint;
