@@ -72,15 +72,15 @@ const H3_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 
 // Textos em inglês escritos aqui de propósito: são o contrato do que a pessoa lê.
 const IDENTITY_REVERTED =
-  "The identity transaction (step 2/4) was confirmed on the network but reverted: it did not create the identity. Your wallet still paid the network fee for it. Possible causes (not an exhaustive list): the username is already registered, this smart account already has an identity, or the contract did not accept the consent signature. If the identity already exists, the smart account (step 3/4) and the funding (step 4/4) have NOT been done, and this screen will not do them after Start over. Start over to try again.";
+  "The identity transaction (step 2/4) was confirmed on the network but reverted: it did not create the identity. Your wallet still paid the network fee for it. Possible causes (not an exhaustive list): the username is already registered, this smart account already has an identity, or the contract did not accept the consent signature. If this smart account already has an identity, the smart account (step 3/4) and the funding (step 4/4) may not have been done by this screen, and this screen will not do them after Start over. Start over to try again.";
 const identityUnknown = (error: string) =>
-  `The identity transaction (step 2/4) was sent, but its result could not be confirmed (${error}). The identity may or may not have been created, and the transaction may still be confirmed later, but this screen will not update by itself. The next transactions (steps 3/4 and 4/4) were not sent. Check this transaction in a block explorer before starting over: if the identity was already created, a new attempt may end in a reverted transaction and cost more network fees. Also, if the identity already exists, the smart account (step 3/4) and the funding (step 4/4) have NOT been done, and this screen will not do them after Start over.`;
+  `The identity transaction (step 2/4) was sent, but its result could not be confirmed (${error}). The identity may or may not have been created, and the transaction may still be confirmed later, but this screen will not update by itself. The next transactions (steps 3/4 and 4/4) were not sent. Check this transaction in a block explorer before starting over: if the identity was already created, a new attempt may end in a reverted transaction and cost more network fees. Also, if this smart account already has an identity, the smart account (step 3/4) and the funding (step 4/4) may not have been done by this screen, and this screen will not do them after Start over.`;
 const ACCOUNT_REVERTED =
   "The smart account transaction (step 3/4) was confirmed on the network but reverted: it did not deploy the account. Your wallet still paid the network fee for it. The factory does not reject a repeated request (if the account already exists, it returns it), so its own checks do not explain this revert; not enough gas is one possible cause. Your identity was already created (step 2/4 was confirmed). You can try again.";
 const accountUnknown = (error: string) =>
   `The smart account transaction (step 3/4) was sent, but its result could not be confirmed (${error}). The account may or may not have been deployed, and the transaction may still be confirmed later, but this screen will not update by itself. The funding transfer (step 4/4) was not sent. Sending this step again is safe for the account (if it already exists, the factory returns it instead of creating another one), but costs another network fee. If you want, check this transaction in a block explorer first.`;
 const FUNDING_REVERTED =
-  "The funding transfer (step 4/4) was confirmed on the network but reverted, so no ETH left your wallet through it: you only paid the network fee. Your identity and smart account were already created (steps 2/4 and 3/4 were confirmed). The cause was not determined. Trying again may fail again and cost another network fee. You can try again.";
+  "The funding transfer (step 4/4) was confirmed on the network but reverted, so no ETH left your wallet through it: you only paid the network fee. Your identity and smart account were already created (steps 2/4 and 3/4 were confirmed). The cause was not determined. Trying again may fail again and cost another network fee.";
 const fundingUnknown = (error: string) =>
   `The funding transfer (step 4/4) was sent, but its result could not be confirmed (${error}). It may or may not have gone through, and it may still be confirmed later, but this screen will not update by itself. This screen will not send the transfer again: if the first one was confirmed, sending it again would transfer the ETH twice. Check the transaction below in a block explorer. If it was not confirmed, you can send ETH to your smart account yourself from your wallet.`;
 const FUNDING_UNKNOWN_TITLE = "Identity and smart account created. Funding not confirmed.";
@@ -88,16 +88,16 @@ const FUNDING_UNKNOWN_TITLE = "Identity and smart account created. Funding not c
 // Trechos que cada idioma precisa ter em cada texto (uma causa ou uma garantia por trecho).
 const PARTS: Record<string, Record<string, string[]>> = {
   identityReverted: {
-    en: ["is already registered", "already has an identity", "did not accept the consent signature", "not an exhaustive list", "have NOT been done", "Start over"],
-    "pt-BR": ["já está registrado", "já tem uma identidade", "não aceitou a assinatura de consentimento", "não exaustiva", "NÃO foram feitos", "Recomece"],
-    es: ["ya está registrado", "ya tiene una identidad", "no aceptó la firma de consentimiento", "no exhaustiva", "NO se han hecho", "Empieza de nuevo"],
-    "zh-CN": ["已被注册", "已经有一个身份", "没有接受同意签名", "并非详尽", "尚未完成", "重新开始"],
+    en: ["is already registered", "already has an identity", "did not accept the consent signature", "not an exhaustive list", "may not have been done by this screen", "will not do them after Start over", "Start over to try again"],
+    "pt-BR": ["já está registrado", "já tem uma identidade", "não aceitou a assinatura de consentimento", "não exaustiva", "podem não ter sido feitos por esta tela", "não os fará depois de Recomeçar", "Recomece para tentar de novo"],
+    es: ["ya está registrado", "ya tiene una identidad", "no aceptó la firma de consentimiento", "no exhaustiva", "pueden no haberse hecho desde esta pantalla", "no los hará después de Empezar de nuevo", "Empieza de nuevo para intentarlo"],
+    "zh-CN": ["已被注册", "已经有一个身份", "没有接受同意签名", "并非详尽", "可能并非由此界面完成", "此界面也不会再去完成它们", "请重新开始以重试"],
   },
   identityUnknown: {
-    en: ["steps 3/4 and 4/4) were not sent", "may end in a reverted transaction", "have NOT been done"],
-    "pt-BR": ["etapas 3/4 e 4/4) não foram enviadas", "pode terminar numa transação revertida", "NÃO foram feitos"],
-    es: ["pasos 3/4 y 4/4) no se enviaron", "puede terminar en una transacción revertida", "NO se han hecho"],
-    "zh-CN": ["步骤 3/4 和 4/4）没有发送", "可能以一笔被回滚的交易告终", "尚未完成"],
+    en: ["steps 3/4 and 4/4) were not sent", "may end in a reverted transaction", "may not have been done by this screen", "will not do them after Start over"],
+    "pt-BR": ["etapas 3/4 e 4/4) não foram enviadas", "pode terminar numa transação revertida", "podem não ter sido feitos por esta tela", "não os fará depois de Recomeçar"],
+    es: ["pasos 3/4 y 4/4) no se enviaron", "puede terminar en una transacción revertida", "pueden no haberse hecho desde esta pantalla", "no los hará después de Empezar de nuevo"],
+    "zh-CN": ["步骤 3/4 和 4/4）没有发送", "可能以一笔被回滚的交易告终", "可能并非由此界面完成", "此界面也不会再去完成它们"],
   },
   accountReverted: {
     en: ["if the account already exists, it returns it", "not enough gas"],
@@ -339,11 +339,11 @@ describe("CreateIdentity texts in every language", () => {
     });
   }
 
-  it("identityReverted names the three causes as a non-exhaustive list, that account and funding were not done, and the way out, in en, pt-BR, es and zh-CN", () => {
+  it("identityReverted names the three causes as a non-exhaustive list, that account and funding may not have been done by this screen, and the way out, in en, pt-BR, es and zh-CN", () => {
     expect(missing("identityReverted")).toEqual([]);
   });
 
-  it("identityUnknown says the next steps were not sent, that a new attempt may revert and that the account and funding were not done, in en, pt-BR, es and zh-CN", () => {
+  it("identityUnknown says the next steps were not sent, that a new attempt may revert and that the account and funding may not have been done by this screen, in en, pt-BR, es and zh-CN", () => {
     expect(missing("identityUnknown")).toEqual([]);
   });
 
