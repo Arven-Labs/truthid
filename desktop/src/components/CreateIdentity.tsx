@@ -336,7 +336,11 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
 
   const isFormPending =
     signPending || tx1Pending || tx1Confirming || tx2Pending || tx2Confirming || tx3Pending || tx3Confirming;
-  const canSubmit = step === 0 && isValidFormat && !isTaken && !isFormPending && isFundingValid;
+  // Nome e valor ficam travados enquanto o fluxo anda (passo > 0), não só com algo pendente: o "Try again"
+  // do envio de ETH relê `fundingEth` (um valor inválido cairia em 0.001 em silêncio). "Start over" volta
+  // ao passo 0 e os reabre; os botões de saída não leem `fieldsLocked`.
+  const fieldsLocked = isFormPending || step > 0;
+  const canSubmit = step === 0 &&isValidFormat && !isTaken && !isFormPending && isFundingValid;
 
   if (existingUsername) {
     return (
@@ -429,7 +433,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
           value={username}
           onChange={(e) => setUsername(e.target.value.toLowerCase())}
           placeholder={t("createIdentity.form.usernamePlaceholder")}
-          disabled={isFormPending}
+          disabled={fieldsLocked}
         />
       </div>
 
@@ -449,7 +453,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
           value={fundingEth}
           onChange={(e) => setFundingEth(e.target.value)}
           placeholder={DEFAULT_FUNDING_ETH}
-          disabled={isFormPending}
+          disabled={fieldsLocked}
           style={{ width: "8rem" }}
         />
       </div>
