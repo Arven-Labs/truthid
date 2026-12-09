@@ -80,13 +80,10 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
 
-      # Três advisories sem correção compatível hoje (revisar ao subir o Tauri e o `k256`):
-      # - RUSTSEC-2026-0194 e 0195, `quick-xml` 0.39.4: entra pelo `plist` do Tauri; a correção pede 0.41.
-      # - RUSTSEC-2026-0387, `crypto-bigint` 0.5.5: vem do `k256` 0.13 do desktop (assinatura);
-      #   a correção pede >= 0.7.6, ou seja, subir o `k256` do desktop (mudança major, plano à parte).
+      # Dois advisories sem correção compatível hoje (revisar ao subir o Tauri):
+      # RUSTSEC-2026-0194 e 0195, `quick-xml` 0.39.4: entra pelo `plist` do Tauri; a correção pede 0.41.
       - name: Audit
         run: >-
           cargo audit
           --ignore RUSTSEC-2026-0194
           --ignore RUSTSEC-2026-0195
-          --ignore RUSTSEC-2026-0387

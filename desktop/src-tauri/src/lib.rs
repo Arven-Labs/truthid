@@ -1,7 +1,7 @@
 use hkdf::Hkdf;
 use k256::ecdsa::SigningKey;
+use k256::elliptic_curve::Generate;
 use keyring::Entry;
-use rand::rngs::OsRng;
 use serde::Serialize;
 use sha2::Sha256;
 use sha3::{Digest, Keccak256};
@@ -123,7 +123,7 @@ fn get_or_create_device_key_hex_with(
     after_read();
 
     // Gera nova chave secp256k1
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let hex = hex::encode(signing_key.to_bytes());
     crate::config::set_keyring_or_file(service, account, path, &hex)?;
     Ok(hex)
@@ -395,16 +395,17 @@ fn get_or_create_device_key() -> Result<String, String> {
 
 /// Monta a `SigningKey` a partir dos bytes da chave privada do device.
 ///
-/// `SigningKey::from_bytes(x.into())` panica (generic-array) quando `x` não
-/// tem 32 bytes; um `device.key` truncado ou corrompido virava panic em vez de
-/// `Err`. Esta função recusa o tamanho errado antes. A mensagem de erro traz
-/// só o tamanho, nunca bytes da chave. Para 32 bytes o resultado é o mesmo de
-/// antes.
+/// No `k256` 0.13, `SigningKey::from_bytes(x.into())` panicava (generic-array)
+/// quando `x` não tinha 32 bytes; um `device.key` truncado ou corrompido virava
+/// panic em vez de `Err`. Esta função recusa o tamanho errado antes. A mensagem
+/// de erro traz só o tamanho, nunca bytes da chave. `from_slice` (0.14) também
+/// recusa o tamanho errado com `Err`, mas o texto abaixo é o que o app sempre
+/// devolveu. Para 32 bytes o resultado é o mesmo de antes.
 fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> {
     if priv_bytes.len() != 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
     }
-    SigningKey::from_bytes(priv_bytes.into()).map_err(|e| e.to_string())
+    SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
@@ -416,7 +417,7 @@ fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
     let signing_key = signing_key_from_priv_bytes(&priv_bytes)?;
 
     // Chave pública não-comprimida: 0x04 + X (32 bytes) + Y (32 bytes) = 65 bytes
-    let pub_point = signing_key.verifying_key().to_encoded_point(false);
+    let pub_point = signing_key.verifying_key().to_sec1_point(false);
     let pub_bytes = pub_point.as_bytes();
 
     // Endereço Ethereum = últimos 20 bytes do keccak256(pubkey sem o prefixo 0x04)
@@ -622,7 +623,7 @@ fn reset_invalid_device_key_at_with(
         let _ = entry.delete_password();
     }
 
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let hex = hex::encode(signing_key.to_bytes());
     crate::config::set_keyring_or_file(service, account, path, &hex)?;
     device_address_from_priv_hex(&hex)
@@ -673,7 +674,7 @@ fn device_key_create_in_file_at_with(
     plan_device_key_create_in_file(&keyring, file_exists)?;
     after_read();
 
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let hex = hex::encode(signing_key.to_bytes());
     // Sem substituir: o lock só vale dentro do processo, e outro processo (ou
     // um arquivo criado depois da decisão) não pode ter a chave apagada.
@@ -727,9 +728,7 @@ fn sign_eip191_hash_raw(
     msg.extend_from_slice(hash_bytes);
     let digest = Keccak256::digest(&msg);
 
-    signing_key
-        .sign_prehash_recoverable(&digest)
-        .map_err(|e| e.to_string())
+    Ok(signing_key.sign_prehash_recoverable(&digest))
 }
 
 /// Signs a 32-byte session hash for on-chain createSession.
@@ -1705,9 +1704,7 @@ pub(crate) fn sign_personal_message_raw(
     prefixed.extend_from_slice(msg_bytes);
     let hash = Keccak256::digest(&prefixed);
 
-    let (signature, recovery_id) = signing_key
-        .sign_prehash_recoverable(&hash)
-        .map_err(|e| e.to_string())?;
+    let (signature, recovery_id) = signing_key.sign_prehash_recoverable(&hash);
 
     // v = 27 ou 28 (convenção Ethereum)
     let v = recovery_id.to_byte() + 27u8;
@@ -2153,9 +2150,8 @@ mod tests {
     use aes_gcm::{Aes256Gcm, Key};
     use k256::ecdsa::SigningKey;
     use k256::elliptic_curve::ecdh::diffie_hellman;
-    use k256::elliptic_curve::sec1::FromEncodedPoint;
+    use k256::elliptic_curve::sec1::FromSec1Point;
     use k256::PublicKey;
-    use rand::rngs::OsRng;
 
     // Round-trip completo: cifra com encrypt_bytes_for_device (lado Desktop) e
     // decifra reimplementando exatamente o que decryptVaultKeyFromPairing faz
@@ -2167,11 +2163,11 @@ mod tests {
     // e remove o Sha256::digest de novo) sem que `cargo test` reclame.
     #[test]
     fn encrypt_bytes_for_device_round_trips_with_mobile_side_decryption() {
-        let device_priv = SigningKey::random(&mut OsRng);
+        let device_priv = SigningKey::generate();
         let device_pub_hex = hex::encode(
             device_priv
                 .verifying_key()
-                .to_encoded_point(false) // uncompressed, 65 bytes — mesmo formato que o mobile envia
+                .to_sec1_point(false) // uncompressed, 65 bytes — mesmo formato que o mobile envia
                 .as_bytes(),
         );
         let vault_key = b"0123456789abcdef0123456789abcdef"; // 32 bytes fake vault key
@@ -2186,8 +2182,8 @@ mod tests {
         let nonce_bytes = &blob[33..45];
         let ciphertext = &blob[45..];
 
-        let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).expect("valid point");
-        let ephemeral_pub = PublicKey::from_encoded_point(&point).unwrap();
+        let point = k256::Sec1Point::from_bytes(ephemeral_pub_bytes).expect("valid point");
+        let ephemeral_pub = PublicKey::from_sec1_point(&point).unwrap();
 
         let shared = diffie_hellman(device_priv.as_nonzero_scalar(), ephemeral_pub.as_affine());
         let aes_key_bytes = Sha256::digest(shared.raw_secret_bytes());
@@ -2227,16 +2223,16 @@ mod tests {
 
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         let recipient_priv_bytes = hex::decode(recipient_priv_hex).expect("valid hex");
-        let recipient_priv = SigningKey::from_bytes(recipient_priv_bytes.as_slice().into())
-            .expect("valid private key");
+        let recipient_priv =
+            SigningKey::from_slice(&recipient_priv_bytes).expect("valid private key");
 
         let blob = STANDARD.decode(blob_b64).expect("valid base64");
         let ephemeral_pub_bytes = &blob[0..33];
         let nonce_bytes = &blob[33..45];
         let ciphertext = &blob[45..];
 
-        let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).expect("valid point");
-        let ephemeral_pub = PublicKey::from_encoded_point(&point).unwrap();
+        let point = k256::Sec1Point::from_bytes(ephemeral_pub_bytes).expect("valid point");
+        let ephemeral_pub = PublicKey::from_sec1_point(&point).unwrap();
 
         let shared = diffie_hellman(
             recipient_priv.as_nonzero_scalar(),
@@ -2260,9 +2256,9 @@ mod tests {
     // são funções reais, não reimplementação inline de teste.
     #[test]
     fn decrypt_bytes_for_device_round_trips_with_encrypt_bytes_for_device() {
-        let device_priv = SigningKey::random(&mut OsRng);
+        let device_priv = SigningKey::generate();
         let device_priv_hex = hex::encode(device_priv.to_bytes());
-        let device_pub_hex = hex::encode(device_priv.verifying_key().to_encoded_point(false).as_bytes());
+        let device_pub_hex = hex::encode(device_priv.verifying_key().to_sec1_point(false).as_bytes());
 
         let vault_key = b"0123456789abcdef0123456789abcdef"; // 32 bytes fake vault key
         let blob_b64 = encrypt_bytes_for_device(vault_key, &format!("0x{device_pub_hex}"))
@@ -2300,11 +2296,11 @@ mod tests {
 
     /// (chave privada em hex, pública não comprimida em hex, pública comprimida em hex)
     fn ecies_device() -> (String, String, String) {
-        let key = SigningKey::random(&mut OsRng);
+        let key = SigningKey::generate();
         (
             hex::encode(key.to_bytes()),
-            hex::encode(key.verifying_key().to_encoded_point(false).as_bytes()),
-            hex::encode(key.verifying_key().to_encoded_point(true).as_bytes()),
+            hex::encode(key.verifying_key().to_sec1_point(false).as_bytes()),
+            hex::encode(key.verifying_key().to_sec1_point(true).as_bytes()),
         )
     }
 
@@ -2338,8 +2334,8 @@ mod tests {
                 key
             })
             .find(|key| {
-                let point = k256::EncodedPoint::from_bytes(key).expect("prefixo 02 de 33 bytes");
-                PublicKey::from_encoded_point(&point).into_option().is_none()
+                let point = k256::Sec1Point::from_bytes(key).expect("prefixo 02 de 33 bytes");
+                PublicKey::from_sec1_point(&point).into_option().is_none()
             })
             .expect("algum x pequeno não tem y na curva")
     }
@@ -4865,11 +4861,11 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn device_address_from_priv_hex_matches_the_original_inline_derivation() {
         for _ in 0..8 {
-            let priv_hex = hex::encode(SigningKey::random(&mut OsRng).to_bytes());
+            let priv_hex = hex::encode(SigningKey::generate().to_bytes());
 
             let priv_bytes = hex::decode(&priv_hex).unwrap();
-            let signing_key = SigningKey::from_bytes(priv_bytes.as_slice().into()).unwrap();
-            let pub_point = signing_key.verifying_key().to_encoded_point(false);
+            let signing_key = SigningKey::from_slice(&priv_bytes).unwrap();
+            let pub_point = signing_key.verifying_key().to_sec1_point(false);
             let hash = Keccak256::digest(&pub_point.as_bytes()[1..]);
             let original = format!("0x{}", hex::encode(&hash[12..]));
 

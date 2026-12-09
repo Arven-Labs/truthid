@@ -1,5 +1,5 @@
 use k256::ecdsa::{RecoveryId, Signature, SigningKey};
-use rand::rngs::OsRng;
+use k256::elliptic_curve::Generate;
 use sha3::{Digest, Keccak256};
 
 use crate::wallet_lock::{lock_wallets, WalletGuard};
@@ -94,7 +94,7 @@ pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex"
 pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|_| INVALID_KEY_HEX.to_string())?;
     let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
-    let pub_point = signing_key.verifying_key().to_encoded_point(false);
+    let pub_point = signing_key.verifying_key().to_sec1_point(false);
     let pub_bytes = pub_point.as_bytes();
     let hash = Keccak256::digest(&pub_bytes[1..]);
     Ok(format!("0x{}", hex::encode(&hash[12..])))
@@ -122,9 +122,7 @@ fn sign_digest_recoverable(
     digest: &[u8; 32],
 ) -> Result<(Signature, RecoveryId), String> {
     let signing_key = SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())?;
-    signing_key
-        .sign_prehash_recoverable(digest)
-        .map_err(|e| e.to_string())
+    Ok(signing_key.sign_prehash_recoverable(digest))
 }
 
 fn hex_bytes(s: &str) -> Result<Vec<u8>, String> {
@@ -173,7 +171,7 @@ fn local_wallet_generate_at_with(
     if read_local_wallet_key_locked(&guard, service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
     // O gancho fica colado na gravação: soltar o lock em qualquer ponto entre a
@@ -205,7 +203,7 @@ fn local_wallet_create_in_file_at_with(
 ) -> Result<String, String> {
     let _guard = lock_wallets();
     crate::config::check_create_in_file(service, account, path)?;
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
     after_read();
@@ -664,7 +662,7 @@ mod tests {
         let digest = eip191_digest(b"round trip check");
 
         let (signature, _) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
-        let signing_key = SigningKey::from_bytes(priv_bytes.as_slice().into()).unwrap();
+        let signing_key = SigningKey::from_slice(&priv_bytes).unwrap();
         let verifying_key = signing_key.verifying_key();
 
         assert!(verifying_key.verify_prehash(&digest, &signature).is_ok());
@@ -682,5 +680,56 @@ mod tests {
         assert_eq!(combined.len(), 2 + 64 + 64 + 2);
         let v = u8::from_str_radix(&combined[130..132], 16).unwrap();
         assert!(v == 27 || v == 28);
+    }
+
+    // Auditor do #700 (1g): o vetor literal é uma assinatura só e pode não exercer
+    // a inversão do `recovery_id` quando o `s` bruto é alto. Aqui 64 digests: cada
+    // assinatura tem de recuperar a chave pública (logo o endereço) de `KNOWN_PRIV_HEX`,
+    // o que só acontece se o `v` (0 ou 1) estiver certo; e os dois valores de `v` aparecem.
+    #[test]
+    fn local_wallet_signatures_recover_to_the_known_address() {
+        use k256::ecdsa::VerifyingKey;
+
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let mut errados = Vec::new();
+        let mut vistos = [false; 2];
+        for i in 0u8..64 {
+            let digest = eip191_digest(&[i]);
+            let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
+            vistos[usize::from(recovery_id.to_byte())] = true;
+            let recovered =
+                VerifyingKey::recover_from_prehash(&digest, &signature, recovery_id).unwrap();
+            let point = recovered.to_sec1_point(false);
+            let hash = Keccak256::digest(&point.as_bytes()[1..]);
+            let address = format!("0x{}", hex::encode(&hash[12..]));
+            if address != KNOWN_ADDRESS {
+                errados.push(format!("digest {i}: recuperou {address}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_eq!(vistos, [true, true], "os 64 digests devem exercer v=0 e v=1");
+    }
+
+    // Caracterização da subida do `k256` 0.13 -> 0.14: o caminho da wallet local
+    // (`eip191_digest` + `sign_digest_recoverable` + `format_combined_signature`)
+    // contra o MESMO vetor literal de Dart/viem que `lib.rs` já prende em
+    // `sign_eip191_hash_raw_matches_known_vector_from_dart_and_viem`. O digest de
+    // uma mensagem de 32 bytes (o hash) é o do prefixo `\n32` desse vetor. O
+    // `eip191_digest_matches_sign_personal_message_raw_for_same_text` acima só
+    // compara dois caminhos que dependem do mesmo `k256`; este compara com bytes fixos.
+    #[test]
+    fn local_wallet_signature_matches_known_dart_viem_vector() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let hash = Keccak256::digest(b"truthid-14.9.4-known-signature-vector");
+
+        let digest = eip191_digest(&hash);
+        let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
+
+        assert_eq!(
+            format_combined_signature(signature, recovery_id),
+            "0xc957aeb33d6e8289d733442cf9b44fbafc6c1c07fbb71eef974c724cc087dea\
+e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
+51c"
+        );
     }
 }
