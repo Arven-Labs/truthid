@@ -72,15 +72,15 @@ const H3_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 
 // Textos em inglês escritos aqui de propósito: são o contrato do que a pessoa lê.
 const IDENTITY_REVERTED =
-  "The identity transaction (step 2/4) was confirmed on the network but reverted: it did not create the identity. Your wallet still paid the network fee for it. Possible causes: the username was taken by someone else in the meantime, this smart account already has an identity, or the contract did not accept the consent signature. Start over to try again.";
+  "The identity transaction (step 2/4) was confirmed on the network but reverted: it did not create the identity. Your wallet still paid the network fee for it. Possible causes (not an exhaustive list): the username is already registered, this smart account already has an identity, or the contract did not accept the consent signature. If the identity already exists, the smart account (step 3/4) and the funding (step 4/4) have NOT been done, and this screen will not do them after Start over. Start over to try again.";
 const identityUnknown = (error: string) =>
-  `The identity transaction (step 2/4) was sent, but its result could not be confirmed (${error}). The identity may or may not have been created, and the transaction may still be confirmed later, but this screen will not update by itself. The next transactions (steps 3/4 and 4/4) were not sent. Check this transaction in a block explorer before starting over: if the identity was already created, a new attempt will end in a reverted transaction and cost more network fees.`;
+  `The identity transaction (step 2/4) was sent, but its result could not be confirmed (${error}). The identity may or may not have been created, and the transaction may still be confirmed later, but this screen will not update by itself. The next transactions (steps 3/4 and 4/4) were not sent. Check this transaction in a block explorer before starting over: if the identity was already created, a new attempt may end in a reverted transaction and cost more network fees. Also, if the identity already exists, the smart account (step 3/4) and the funding (step 4/4) have NOT been done, and this screen will not do them after Start over.`;
 const ACCOUNT_REVERTED =
   "The smart account transaction (step 3/4) was confirmed on the network but reverted: it did not deploy the account. Your wallet still paid the network fee for it. The factory does not reject a repeated request (if the account already exists, it returns it), so its own checks do not explain this revert; not enough gas is one possible cause. Your identity was already created (step 2/4 was confirmed). You can try again.";
 const accountUnknown = (error: string) =>
   `The smart account transaction (step 3/4) was sent, but its result could not be confirmed (${error}). The account may or may not have been deployed, and the transaction may still be confirmed later, but this screen will not update by itself. The funding transfer (step 4/4) was not sent. Sending this step again is safe for the account (if it already exists, the factory returns it instead of creating another one), but costs another network fee. If you want, check this transaction in a block explorer first.`;
 const FUNDING_REVERTED =
-  "The funding transfer (step 4/4) was confirmed on the network but reverted, so no ETH left your wallet through it: you only paid the network fee. Your identity and smart account were already created (steps 2/4 and 3/4 were confirmed). The smart account accepts plain ETH transfers without any check, so the likely cause is that the gas limit this app sets for the transfer (30,000) was not enough. You can try again.";
+  "The funding transfer (step 4/4) was confirmed on the network but reverted, so no ETH left your wallet through it: you only paid the network fee. Your identity and smart account were already created (steps 2/4 and 3/4 were confirmed). The cause was not determined. Trying again may fail again and cost another network fee. You can try again.";
 const fundingUnknown = (error: string) =>
   `The funding transfer (step 4/4) was sent, but its result could not be confirmed (${error}). It may or may not have gone through, and it may still be confirmed later, but this screen will not update by itself. This screen will not send the transfer again: if the first one was confirmed, sending it again would transfer the ETH twice. Check the transaction below in a block explorer. If it was not confirmed, you can send ETH to your smart account yourself from your wallet.`;
 const FUNDING_UNKNOWN_TITLE = "Identity and smart account created. Funding not confirmed.";
@@ -88,16 +88,16 @@ const FUNDING_UNKNOWN_TITLE = "Identity and smart account created. Funding not c
 // Trechos que cada idioma precisa ter em cada texto (uma causa ou uma garantia por trecho).
 const PARTS: Record<string, Record<string, string[]>> = {
   identityReverted: {
-    en: ["taken by someone else", "already has an identity", "did not accept the consent signature", "Start over"],
-    "pt-BR": ["tomado por outra pessoa", "já tem uma identidade", "não aceitou a assinatura de consentimento", "Recomece"],
-    es: ["tomó el nombre de usuario", "ya tiene una identidad", "no aceptó la firma de consentimiento", "Empieza de nuevo"],
-    "zh-CN": ["被其他人占用", "已经有一个身份", "没有接受同意签名", "重新开始"],
+    en: ["is already registered", "already has an identity", "did not accept the consent signature", "not an exhaustive list", "have NOT been done", "Start over"],
+    "pt-BR": ["já está registrado", "já tem uma identidade", "não aceitou a assinatura de consentimento", "não exaustiva", "NÃO foram feitos", "Recomece"],
+    es: ["ya está registrado", "ya tiene una identidad", "no aceptó la firma de consentimiento", "no exhaustiva", "NO se han hecho", "Empieza de nuevo"],
+    "zh-CN": ["已被注册", "已经有一个身份", "没有接受同意签名", "并非详尽", "尚未完成", "重新开始"],
   },
   identityUnknown: {
-    en: ["steps 3/4 and 4/4) were not sent", "will end in a reverted transaction"],
-    "pt-BR": ["etapas 3/4 e 4/4) não foram enviadas", "termina numa transação revertida"],
-    es: ["pasos 3/4 y 4/4) no se enviaron", "terminará en una transacción revertida"],
-    "zh-CN": ["步骤 3/4 和 4/4）没有发送", "以一笔被回滚的交易告终"],
+    en: ["steps 3/4 and 4/4) were not sent", "may end in a reverted transaction", "have NOT been done"],
+    "pt-BR": ["etapas 3/4 e 4/4) não foram enviadas", "pode terminar numa transação revertida", "NÃO foram feitos"],
+    es: ["pasos 3/4 y 4/4) no se enviaron", "puede terminar en una transacción revertida", "NO se han hecho"],
+    "zh-CN": ["步骤 3/4 和 4/4）没有发送", "可能以一笔被回滚的交易告终", "尚未完成"],
   },
   accountReverted: {
     en: ["if the account already exists, it returns it", "not enough gas"],
@@ -112,10 +112,10 @@ const PARTS: Record<string, Record<string, string[]>> = {
     "zh-CN": ["工厂合约会返回它而不是再创建一个", "再付一次网络手续费"],
   },
   fundingReverted: {
-    en: ["no ETH left your wallet through it", "30,000"],
-    "pt-BR": ["nenhum ETH saiu da sua wallet", "30.000"],
-    es: ["ningún ETH salió de tu wallet", "30.000"],
-    "zh-CN": ["没有任何 ETH 通过它从你的钱包转出", "30,000"],
+    en: ["no ETH left your wallet through it", "cause was not determined", "cost another network fee"],
+    "pt-BR": ["nenhum ETH saiu da sua wallet", "causa não foi determinada", "mais uma taxa de rede"],
+    es: ["ningún ETH salió de tu wallet", "causa no se determinó", "otra comisión de red"],
+    "zh-CN": ["没有任何 ETH 通过它从你的钱包转出", "原因尚未确定", "再花费一次网络手续费"],
   },
   fundingUnknown: {
     en: ["will not send the transfer again", "transfer the ETH twice"],
@@ -254,6 +254,9 @@ async function startRegistering(funding?: string): Promise<Ctx> {
     await userEvent.clear(field);
     await userEvent.type(field, funding);
   }
+  // premissa: antes de começar os dois campos estão editáveis
+  expect(screen.getByPlaceholderText("choose a username")).toBeEnabled();
+  expect(screen.getByPlaceholderText("0.001")).toBeEnabled();
   await userEvent.click(screen.getByRole("button", { name: "Register identity" }));
   expect(mocks.signConsent).toHaveBeenCalledOnce(); // premissa: o consentimento foi pedido
   return { ...mocks, redraw };
@@ -336,11 +339,11 @@ describe("CreateIdentity texts in every language", () => {
     });
   }
 
-  it("identityReverted names the three causes and the way out, in en, pt-BR, es and zh-CN", () => {
+  it("identityReverted names the three causes as a non-exhaustive list, that account and funding were not done, and the way out, in en, pt-BR, es and zh-CN", () => {
     expect(missing("identityReverted")).toEqual([]);
   });
 
-  it("identityUnknown says the next steps were not sent and that a new attempt can revert, in en, pt-BR, es and zh-CN", () => {
+  it("identityUnknown says the next steps were not sent, that a new attempt may revert and that the account and funding were not done, in en, pt-BR, es and zh-CN", () => {
     expect(missing("identityUnknown")).toEqual([]);
   });
 
@@ -352,7 +355,7 @@ describe("CreateIdentity texts in every language", () => {
     expect(missing("accountUnknown")).toEqual([]);
   });
 
-  it("fundingReverted says no ETH left the wallet and names the 30,000 gas limit, in en, pt-BR, es and zh-CN", () => {
+  it("fundingReverted says no ETH left the wallet, that the cause was not determined and that trying again can cost a fee, in en, pt-BR, es and zh-CN", () => {
     expect(missing("fundingReverted")).toEqual([]);
   });
 
@@ -516,6 +519,7 @@ describe("CreateIdentity identity receipt (step 2/4)", () => {
     receive(H1, { status: "reverted" }, ctx.redraw);
 
     expect(screen.queryByText(IDENTITY_REVERTED)).not.toBeInTheDocument();
+    expect(screen.getByText(identityUnknown("timeout"))).toBeInTheDocument(); // o aviso do unknown segue na tela
   });
 
   it("reverted, then Start over: the message goes away and the form can be submitted again", async () => {
@@ -731,6 +735,7 @@ describe("CreateIdentity account receipt (step 3/4)", () => {
     receive(H2, { status: "reverted" }, ctx.redraw);
 
     expect(screen.queryByText(ACCOUNT_REVERTED)).not.toBeInTheDocument();
+    expect(screen.getByText(accountUnknown("replaced"))).toBeInTheDocument(); // o aviso do unknown segue na tela
   });
 
   it("unknown, then Send step 3/4 again: sends createAccount again and the message goes away", async () => {
@@ -849,6 +854,7 @@ describe("CreateIdentity funding receipt (step 4/4)", () => {
     receive(H3, { status: "reverted" }, ctx.redraw);
 
     expect(screen.queryByText(FUNDING_REVERTED)).not.toBeInTheDocument();
+    expect(screen.getByText(fundingUnknown("timeout"))).toBeInTheDocument(); // o aviso do unknown segue na tela
   });
 
   it("unknown: still offers the vault key setup", async () => {
@@ -857,5 +863,50 @@ describe("CreateIdentity funding receipt (step 4/4)", () => {
     expect(screen.getByText(fundingUnknown("timeout"))).toBeInTheDocument(); // premissa: o aviso está na tela
 
     expect(await screen.findByRole("button", { name: "Setup vault key" })).toBeEnabled();
+  });
+});
+
+// O "Try again" do envio de ETH relê o valor de financiamento do campo, e um valor inválido cairia em
+// 0.001 em silêncio: os dois campos ficam travados enquanto o fluxo anda (passo > 0), não só com algo
+// pendente. O "Start over" volta ao passo 0 e os reabre.
+describe("CreateIdentity form fields while the flow runs", () => {
+  const nameField = () => screen.getByPlaceholderText("choose a username");
+  const fundingField = () => screen.getByPlaceholderText("0.001");
+
+  it("consent requested, nothing pending yet: both fields are disabled", async () => {
+    await startRegistering();
+
+    expect(nameField()).toBeDisabled();
+    expect(fundingField()).toBeDisabled();
+  });
+
+  it("identity transaction reverted: both fields are disabled", async () => {
+    const ctx = await atIdentityReceipt();
+    receive(H1, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByRole("button", { name: "Start over" })).toBeEnabled(); // premissa: o aviso do tx1 está aberto
+
+    expect(nameField()).toBeDisabled();
+    expect(fundingField()).toBeDisabled();
+  });
+
+  it("funding transfer reverted: both fields are disabled", async () => {
+    const ctx = await atFundingReceipt();
+    receive(H3, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled(); // premissa: o aviso do tx3 está aberto
+
+    expect(nameField()).toBeDisabled();
+    expect(fundingField()).toBeDisabled();
+  });
+
+  it("identity transaction reverted, then Start over: both fields are enabled again", async () => {
+    const ctx = await atIdentityReceipt();
+    receive(H1, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByRole("button", { name: "Start over" })).toBeEnabled(); // premissa: o aviso do tx1 está aberto
+    expect(nameField()).toBeDisabled(); // premissa: estavam travados com o aviso
+    expect(fundingField()).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    expect(nameField()).toBeEnabled();
+    expect(fundingField()).toBeEnabled();
   });
 });
