@@ -101,6 +101,8 @@ export function useVaultPublish(
     query: { enabled: !!identityId && !!hasVault },
   });
 
+  const version = (vaultRef as { version?: bigint } | undefined)?.version;
+
   // Roteado via TruthIDAccount.execute() contra a smart account — VaultRegistry
   // só aceita chamadas de quem resolve como controller da identidade (débito #33).
   useEffect(() => {
@@ -124,8 +126,15 @@ export function useVaultPublish(
     setPendingUpdate(null);
   }, [pendingUpdate, isConnected, smartAccountAddress]);
 
+  // Depois de `unknown` a transação pode seguir na mempool. Publicar pela device key (outro
+  // espaço de nonce) e ela minerar depois regride o vault: `updateVault` não confere versão.
+  // Guarda a versão on-chain vista nesse momento; sai quando a versão muda, quando um novo envio
+  // confirma ou quando a tela é desmontada. O Enviar normal fica livre: o nonce ordena as duas.
+  const [unknownLock, setUnknownLock] = useState<{ version: bigint | undefined } | null>(null);
+
   useEffect(() => {
     if (txOutcome.status === "success") {
+      setUnknownLock(null);
       markAsPublished();
       resetTx();
     } else if (txOutcome.status === "reverted") {
@@ -140,9 +149,15 @@ export function useVaultPublish(
         ).message,
       );
       setPublishState("error");
+      setUnknownLock({ version });
+      refetchVaultRef();
       resetTx();
     }
   }, [txOutcome.status]);
+
+  useEffect(() => {
+    if (unknownLock && version !== unknownLock.version) setUnknownLock(null);
+  }, [version]);
 
   async function handleEnviar() {
     setPublishError(null);
@@ -203,7 +218,6 @@ export function useVaultPublish(
     setTimeout(() => setJustPublished(false), 3000);
   }
 
-  const version = (vaultRef as { version?: bigint } | undefined)?.version;
   const historyStatus = vaultHistoryStatus(version);
 
   function buttonLabel(): string {
@@ -228,7 +242,7 @@ export function useVaultPublish(
     buttonDisabled: publishState === "publishing" || isTxPending || isConfirming || justPublished
       || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
-    deviceKeyDisabled: deviceKeyPublishState === "publishing"
+    deviceKeyDisabled: deviceKeyPublishState === "publishing" || unknownLock !== null
       || publishState === "publishing" || isTxPending || isConfirming || justPublished
       || historyStatus === "full",
     historyStatus,
