@@ -256,7 +256,7 @@ export function useVaultPublish(
     buttonDisabled: publishState === "publishing" || isTxPending || isConfirming || justPublished
       || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
-    deviceKeyDisabled: deviceKeyPublishState === "publishing" || unknownLocked
+    deviceKeyDisabled: deviceKeyPublishState === "publishing" || (unknownLocked && false)
       || publishState === "publishing" || isTxPending || isConfirming || justPublished
       || historyStatus === "full",
     historyStatus,
