@@ -178,7 +178,6 @@ export function PairDevice({ onDeviceRegistered }: {
     if (registerPhase !== "registering") return;
     if (registerOutcome.status === "reverted") {
       setTxProblem({ kind: "registerReverted" });
-      setRegisterPhase("idle");
     } else if (registerOutcome.status === "unknown") {
       setTxProblem({ kind: "registerUnknown", error: registerOutcome.error ?? "", hash: registerTxHash });
       setRegisterPhase("idle");
