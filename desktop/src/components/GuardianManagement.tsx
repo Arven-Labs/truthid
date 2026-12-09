@@ -616,7 +616,7 @@ export function GuardianManagement() {
                 ? t("guardianManagement.updateGuardiansButton")
                 : t("guardianManagement.setGuardiansButton")}
             </button>
-            <button onClick={() => { setShowConfigForm(false); resetConfig(); setConfigError(null); }}>
+            <button onClick={() => { setShowConfigForm(false); void resetConfig; setConfigError(null); }}>
               {t("guardianManagement.cancelButton")}
             </button>
           </div>
