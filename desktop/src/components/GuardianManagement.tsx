@@ -856,7 +856,7 @@ export function GuardianManagement() {
             </button>
           </div>
 
-          <TxOutcomeNotice outcome={cancelOutcome} />
+          <TxOutcomeNotice outcome={executeOutcome} />
           {cancelError && <p className="error-text">{cancelError}</p>}
           {isCancelError && (
             <p className="error-text">
