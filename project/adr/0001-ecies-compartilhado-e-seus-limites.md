@@ -8,7 +8,7 @@ O ECIES do TruthID (secp256k1 ECDH, chave AES = `SHA-256(x)`, AES-256-GCM, blob 
 ## Decisão
 Uma só implementação Rust, o crate `truthid-ecies` em `sdk/rust/ecies` (PR #646), com API só de bytes (`encrypt(&[u8], &[u8])`, `decrypt(&[u8], &[u8; 32])`) e `EciesError` próprio. Nenhum tipo do `k256` na assinatura, para warden (k256 0.14), anchor e desktop (0.13) migrarem cada um no seu tempo. O formato é o do Dart e do TS e **não muda**.
 
-Migração em PRs separados, um por repo: desktop, warden, anchor (só `decrypt`).
+Migração em PRs separados, um por repo: desktop, warden, anchor (só `decrypt`). **Desktop migrado** (Sessão 213, PR #672): dependência por `path`, com o volume do `docker-compose.yml` para o contêiner de dev.
 
 ## Alternativas
 - **Crate `ecies` do crates.io (0.2.16):** descartado. Deriva a chave por HKDF-SHA256 sobre (efêmera ‖ ponto) e usa nonce de 16 bytes por padrão: não lê os blobs atuais, e trocar a KDF quebraria Dart, TS e blobs gravados.
