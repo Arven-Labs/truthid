@@ -108,7 +108,7 @@ fn encrypt_with(
     nonce: &[u8; NONCE_LEN],
 ) -> Result<Vec<u8>, EciesError> {
     let recipient =
-        PublicKey::from_sec1_bytes(recipient_pubkey).map_err(|_| EciesError::InvalidPublicKey)?;
+        PublicKey::from_sec1_bytes(recipient_pubkey).map_err(|_| EciesError::EncryptionFailed)?;
     let ephemeral =
         SecretKey::from_slice(ephemeral_secret).map_err(|_| EciesError::EncryptionFailed)?;
 
