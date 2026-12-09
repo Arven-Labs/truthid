@@ -27,7 +27,7 @@ function formatAddress(addr: string) {
 // resultado do hash atual, sem estado próprio: some quando um novo envio começa ou a escrita é zerada.
 function TxOutcomeNotice({ outcome }: { outcome: TxOutcome }) {
   const { t } = useTranslation();
-  if (outcome.status === "reverted") return <p className="error-text">{t("guardianManagement.txReverted")}</p>;
+  if (outcome.status === "reverted") return <p className="error-text">{t("guardianManagement.txUnknown")}</p>;
   if (outcome.status === "unknown") {
     return <p className="error-text">{t("guardianManagement.txUnknown", { error: outcome.error })}</p>;
   }
