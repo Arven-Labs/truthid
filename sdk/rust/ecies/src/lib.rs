@@ -85,7 +85,7 @@ pub fn decrypt(blob: &[u8], recipient_secret: &[u8; 32]) -> Result<Vec<u8>, Ecie
         SecretKey::from_slice(recipient_secret).map_err(|_| EciesError::InvalidSecretKey)?;
     let (ephemeral_pub, rest) = blob.split_at(EPHEMERAL_PUBKEY_LEN);
     let ephemeral_pub =
-        PublicKey::from_sec1_bytes(ephemeral_pub).map_err(|_| EciesError::InvalidPublicKey)?;
+        PublicKey::from_sec1_bytes(ephemeral_pub).map_err(|_| EciesError::DecryptionFailed)?;
     let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
 
     let aes_key = derive_aes_key(&secret, &ephemeral_pub);
