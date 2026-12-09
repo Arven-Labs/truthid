@@ -39,6 +39,8 @@ aes-gcm = "0.10"
 # ECIES (secp256k1 + SHA-256 + AES-256-GCM) compartilhado com warden e anchor (ADR 0001).
 # `path` porque mora no mesmo repo; o docker-compose do desktop monta a pasta (ver o volume lá).
 truthid-ecies = { path = "../../sdk/rust/ecies" }
+# Zera a chave privada do device na decifra ECIES (já estava no Cargo.lock, via aes-gcm e k256).
+zeroize = "1"
 base64 = "0.22"
 # Import de export do Bitwarden (bitwarden_import.rs) — o vault do próprio
 # projeto usa AES-GCM (aes-gcm acima), mas o formato "password protected" do

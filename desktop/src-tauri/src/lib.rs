@@ -938,16 +938,23 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
 fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec<u8>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use truthid_ecies::EciesError;
+    use zeroize::Zeroizing;
 
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
 
-    let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
+    // Os bytes da chave privada (e a cópia de 32 bytes) são zerados ao sair da função.
+    let priv_bytes = Zeroizing::new(
+        hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?,
+    );
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
     signing_key_from_priv_bytes(&priv_bytes)?;
-    let secret: [u8; 32] = priv_bytes
-        .try_into()
-        .map_err(|_| "device key must be 32 bytes".to_string())?;
+    let secret: Zeroizing<[u8; 32]> = Zeroizing::new(
+        priv_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| "device key must be 32 bytes".to_string())?,
+    );
 
     truthid_ecies::decrypt(&blob, &secret).map_err(|e| match e {
         EciesError::BlobTooShort => "blob too short for ECIES format".to_string(),

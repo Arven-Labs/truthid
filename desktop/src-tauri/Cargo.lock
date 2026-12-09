@@ -5327,6 +5327,7 @@ dependencies = [
  "trezor-client",
  "truthid-ecies",
  "webkit2gtk",
+ "zeroize",
 ]
 
 [[package]]
