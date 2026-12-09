@@ -91,7 +91,7 @@ pub fn decrypt(blob: &[u8], recipient_secret: &[u8; 32]) -> Result<Vec<u8>, Ecie
     let aes_key = derive_aes_key(&secret, &ephemeral_pub);
     Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&aes_key[..]))
         .decrypt(Nonce::from_slice(nonce), ciphertext)
-        .map_err(|_| EciesError::DecryptionFailed)
+        .map_err(|_| EciesError::InvalidPublicKey)
 }
 
 /// `SHA-256(x do ECDH)`: nunca o segredo cru como chave AES.
