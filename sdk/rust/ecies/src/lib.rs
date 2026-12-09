@@ -78,9 +78,6 @@ pub fn encrypt(plaintext: &[u8], recipient_pubkey: &[u8]) -> Result<Vec<u8>, Eci
 
 /// Decifra um blob para o segredo (escalar de 32 bytes) do destinatário.
 pub fn decrypt(blob: &[u8], recipient_secret: &[u8; 32]) -> Result<Vec<u8>, EciesError> {
-    if blob.len() < MIN_BLOB_LEN {
-        return Err(EciesError::BlobTooShort);
-    }
     let secret =
         SecretKey::from_slice(recipient_secret).map_err(|_| EciesError::InvalidSecretKey)?;
     let (ephemeral_pub, rest) = blob.split_at(EPHEMERAL_PUBKEY_LEN);
