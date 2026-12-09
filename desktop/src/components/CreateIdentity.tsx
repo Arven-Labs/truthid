@@ -272,7 +272,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       // transfer (21000) instead of a call into `receive()` (~21220 measured).
       // The account's `receive()` is a trivial empty function, so a small
       // fixed margin above the measured cost is safe.
-      fundAccount({ to: smartAccountAddress, value, gas: 30_000n });
+      fundAccount({ to: smartAccountAddress, value, gas: 21_000n });
     }
   }, [tx2Success, step, tx3Hash, tx3Pending, tx3Confirming, fundAccount, smartAccountAddress, fundingEth, attempt]);
 
