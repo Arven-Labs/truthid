@@ -682,6 +682,34 @@ mod tests {
         assert!(v == 27 || v == 28);
     }
 
+    // Auditor do #700 (1g): o vetor literal é uma assinatura só e pode não exercer
+    // a inversão do `recovery_id` quando o `s` bruto é alto. Aqui 64 digests: cada
+    // assinatura tem de recuperar a chave pública (logo o endereço) de `KNOWN_PRIV_HEX`,
+    // o que só acontece se o `v` (0 ou 1) estiver certo; e os dois valores de `v` aparecem.
+    #[test]
+    fn local_wallet_signatures_recover_to_the_known_address() {
+        use k256::ecdsa::VerifyingKey;
+
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let mut errados = Vec::new();
+        let mut vistos = [false; 2];
+        for i in 0u8..64 {
+            let digest = eip191_digest(&[i]);
+            let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
+            vistos[usize::from(recovery_id.to_byte())] = true;
+            let recovered =
+                VerifyingKey::recover_from_prehash(&digest, &signature, recovery_id).unwrap();
+            let point = recovered.to_sec1_point(false);
+            let hash = Keccak256::digest(&point.as_bytes()[1..]);
+            let address = format!("0x{}", hex::encode(&hash[12..]));
+            if address != KNOWN_ADDRESS {
+                errados.push(format!("digest {i}: recuperou {address}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_eq!(vistos, [true, true], "os 64 digests devem exercer v=0 e v=1");
+    }
+
     // Caracterização da subida do `k256` 0.13 -> 0.14: o caminho da wallet local
     // (`eip191_digest` + `sign_digest_recoverable` + `format_combined_signature`)
     // contra o MESMO vetor literal de Dart/viem que `lib.rs` já prende em
