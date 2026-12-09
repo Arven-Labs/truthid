@@ -904,7 +904,7 @@ fn generate_vault_key_hex() -> String {
 // Lógica pura (sem keyring/filesystem) extraída de encrypt_vault_key_for_device
 // pra poder testar o round-trip ECIES sem precisar mockar get_vault_key().
 fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use base64::{engine::general_purpose::URL_SAFE as STANDARD, Engine as _};
     use truthid_ecies::EciesError;
 
     let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
