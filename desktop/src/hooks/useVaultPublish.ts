@@ -170,7 +170,6 @@ export function useVaultPublish(
   useEffect(() => {
     if (lastVersion.current === version) return;
     lastVersion.current = version;
-    setUnknownLocked(false);
   }, [version]);
 
   async function handleEnviar() {
