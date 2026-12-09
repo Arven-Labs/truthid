@@ -214,7 +214,7 @@ export function GuardianManagement() {
     error: proposeWriteError,
   } = useWriteContract();
 
-  const proposeOutcome = useTxOutcome(proposeTxHash);
+  const proposeOutcome = useTxOutcome(proposeTxHash && configTxHash);
   const isProposeConfirming = proposeOutcome.status === "pending";
 
   useEffect(() => {
