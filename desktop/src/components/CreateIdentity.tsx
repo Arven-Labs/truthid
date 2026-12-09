@@ -126,7 +126,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   const tx2Confirming = tx2Outcome.status === "pending";
   const tx2Success = tx2Outcome.status === "success" && txProblem?.stage !== 2;
   const tx3Confirming = tx3Outcome.status === "pending";
-  const tx3Success = tx3Outcome.status === "success" && txProblem?.stage !== 3;
+  const tx3Success = tx3Outcome.status === "success";
 
   // ── Vault key derivation ──────────────────────────────────────────────────
   const [vaultKeyDerived, setVaultKeyDerived] = useState(false);
