@@ -144,7 +144,6 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
     if (phase !== "committing") return;
     if (commitOutcome.status === "reverted") {
       setTxProblem({ kind: "commitReverted" });
-      setPhase("idle");
     } else if (commitOutcome.status === "unknown") {
       setTxProblem({ kind: "commitUnknown", error: commitOutcome.error ?? "" });
       setPhase("idle");
