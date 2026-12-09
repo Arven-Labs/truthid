@@ -122,7 +122,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   const [attempt, setAttempt] = useState(0);
 
   const tx1Confirming = tx1Outcome.status === "pending";
-  const tx1Success = tx1Outcome.status === "success" && txProblem?.stage !== 1;
+  const tx1Success = tx1Outcome.status === "success";
   const tx2Confirming = tx2Outcome.status === "pending";
   const tx2Success = tx2Outcome.status === "success" && txProblem?.stage !== 2;
   const tx3Confirming = tx3Outcome.status === "pending";
