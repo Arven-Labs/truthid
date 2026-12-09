@@ -161,7 +161,6 @@ export function useVaultPublish(
       // Primeiro envio: `getVault` só fica habilitado com `hasVault` verdadeiro.
       refetchHasVault();
       refetchVaultRef();
-      resetTx();
     }
   }, [txOutcome.status]);
 
