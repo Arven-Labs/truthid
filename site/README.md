@@ -1,9 +1,15 @@
 # TruthID — Site
 
+> **Esqueleto congelado (2026-12-09).** Conta, planos e cobrança da organização moram no repo
+> `arven` (ADR 0008 dele: o `arven` é o único dono). Este `site/` **não ganha billing nem plano
+> novo**. Quando o gatilho do ADR 0004 do `arven` disparar, a conta e a cobrança do TruthID
+> entram por lá; o `Customer` e o `Identity` daqui são insumo para a escolha da stack dele
+> (P-05), não base já decidida.
+
 Site do TruthID: conta (`Customer`) e, no futuro, billing pro tier pago opt-in (ver
-`../project/ROADMAP.md`, seção "Migração de storage + Tier facilitado"). Este v1 é só o
-esqueleto — login via Google OAuth criando um `Customer` de verdade. Sem billing, sem bootstrap
-de identidade TruthID ainda.
+`../project/ROADMAP.md`, seção "Migração de storage + Tier facilitado"; o billing, pelo aviso
+acima, será feito no `arven`). Este v1 é só o esqueleto — login via Google OAuth criando um
+`Customer` de verdade. Sem billing, sem bootstrap de identidade TruthID ainda.
 
 - `backend/` — Ruby on Rails (API-only), OmniAuth como fonte de verdade do login.
 - `frontend/` — Next.js (App Router, TypeScript, Tailwind).
