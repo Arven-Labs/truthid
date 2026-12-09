@@ -1,12 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useWriteContract } from "wagmi";
 import { keccak256, encodePacked, encodeFunctionData, isAddress, type Hex } from "viem";
 import { invoke } from "@tauri-apps/api/core";
 import { DEVICE_REGISTRY_ADDRESS, DEVICE_REGISTRY_ABI, TRUTHID_ACCOUNT_ABI } from "../config/contracts";
 import { useWalletModal } from "../contexts/WalletModalContext";
 import { useIdentity } from "../contexts/IdentityContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
+import { useTxOutcome } from "../hooks/useTxOutcome";
+
+// Aviso de um recibo que não deu `success` (P120). Texto e causa de cada um em `pairDevice.json`.
+type TxProblem = {
+  kind: "commitReverted" | "commitUnknown" | "registerReverted" | "registerUnknown";
+  error?: string;
+  hash?: string;
+};
+
+const TX_PROBLEM_TEXT = {
+  commitReverted: "pairDevice.commitReverted",
+  commitUnknown: "pairDevice.commitUnknown",
+  registerReverted: "pairDevice.registerReverted",
+  registerUnknown: "pairDevice.registerUnknown",
+} as const;
 
 // Este componente:
 // 1. Mostra um campo pra colar o endereço que o celular exibe (tela "Mostrar
@@ -73,10 +88,18 @@ export function PairDevice({ onDeviceRegistered }: {
     reset: resetRegister,
   } = useWriteContract();
 
-  const { isLoading: isCommitConfirming, isSuccess: isCommitSuccess } =
-    useWaitForTransactionReceipt({ hash: commitTxHash });
-  const { isLoading: isRegisterConfirming, isSuccess: isRegisterSuccess } =
-    useWaitForTransactionReceipt({ hash: registerTxHash });
+  // Recibo `reverted` chega como erro no wagmi (não como `isSuccess`) e, sem prazo, o recibo espera
+  // para sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const commitOutcome = useTxOutcome(commitTxHash);
+  const registerOutcome = useTxOutcome(registerTxHash);
+  const isCommitConfirming = commitOutcome.status === "pending";
+  const isCommitSuccess = commitOutcome.status === "success";
+  const isRegisterConfirming = registerOutcome.status === "pending";
+  const isRegisterSuccess = registerOutcome.status === "success";
+
+  // Aviso do recibo que reverteu ou não deu para ler. Vive aqui (não derivado do recibo) porque
+  // "Cancel" e um novo "Register device" o apagam: ver `closePairing` e `handleRegister`.
+  const [txProblem, setTxProblem] = useState<TxProblem | null>(null);
 
   const isRegisterPendingAny = isCommitPending || isRegisterPending;
   const isRegisterConfirmingAny = isCommitConfirming || isRegisterConfirming;
@@ -136,8 +159,35 @@ export function PairDevice({ onDeviceRegistered }: {
     if (isCommitError || isRegisterError) setRegisterPhase("idle");
   }, [isCommitError, isRegisterError]);
 
+  // Recibo que reverteu ou não deu para ler: o wagmi lança nos dois e a fase ficava presa em
+  // "committing"/"registering" com o botão desabilitado (P120). Só vale na fase do próprio
+  // recibo: depois de "Cancel" (fase `idle`) um recibo tardio não reabre o aviso. Um commit que
+  // não foi `success` nunca dispara o reveal (o efeito do `isCommitSuccess` exige `success`).
+  useEffect(() => {
+    if (registerPhase !== "committing") return;
+    if (commitOutcome.status === "reverted") {
+      setTxProblem({ kind: "commitReverted" });
+      setRegisterPhase("idle");
+    } else if (commitOutcome.status === "unknown") {
+      setTxProblem({ kind: "commitUnknown", error: commitOutcome.error ?? "" });
+      setRegisterPhase("idle");
+    }
+  }, [commitOutcome.status]);
+
+  useEffect(() => {
+    if (registerPhase !== "registering") return;
+    if (registerOutcome.status === "reverted") {
+      setTxProblem({ kind: "registerReverted" });
+      setRegisterPhase("idle");
+    } else if (registerOutcome.status === "unknown") {
+      setTxProblem({ kind: "registerUnknown", error: registerOutcome.error ?? "", hash: registerTxHash });
+      setRegisterPhase("idle");
+    }
+  }, [registerOutcome.status]);
+
   function closePairing() {
     setIsOpen(false);
+    setTxProblem(null);
     setAddressInput("");
     setEncryptionKey("");
     setLabelInput("");
@@ -176,6 +226,7 @@ export function PairDevice({ onDeviceRegistered }: {
     if (!smartAccountAddress || !isAddress(addressInput) || !labelInput) return;
 
     setVaultKeyProblem(null);
+    setTxProblem(null);
     setIsPreparing(true);
     const encrypted = await prepareEncryptedVaultKey();
     setIsPreparing(false);
@@ -288,6 +339,16 @@ export function PairDevice({ onDeviceRegistered }: {
             ? t("pairDevice.rejectedOnLedger")
             : t("pairDevice.errorPrefix", { message: pairError?.message?.split("\n")[0] })}
         </p>
+      )}
+      {txProblem && (
+        <>
+          <p className="error-text">{t(TX_PROBLEM_TEXT[txProblem.kind], { error: txProblem.error })}</p>
+          {txProblem.hash && (
+            <p className="muted">
+              {t("pairDevice.transactionLabel")} <code className="address">{txProblem.hash}</code>
+            </p>
+          )}
+        </>
       )}
       <div className="actions-row">
         <button

@@ -16,5 +16,10 @@
   "cancel": "Cancelar",
   "vaultKeyMissing": "Sin la clave de cifrado, el dispositivo se registraría sin acceso al Vault. Pega la clave de cifrado que muestra el teléfono (Devices → Show encryption key).",
   "vaultKeyFailed": "No se pudo cifrar la clave del Vault para este dispositivo: {{message}}",
-  "allowNoVaultKey": "Registrar de todos modos, sin acceso al Vault (puedes enviar la clave después con \"Redistribute vault key\")"
+  "allowNoVaultKey": "Registrar de todos modos, sin acceso al Vault (puedes enviar la clave después con \"Redistribute vault key\")",
+  "commitReverted": "La primera transacción (1/2) se confirmó en la red, pero fue revertida: no registró nada. Tu wallet pagó igualmente la comisión de red de esta transacción. Si lo intentas de nuevo y vuelve a fallar, las causas posibles son: la wallet conectada no es la propietaria de tu cuenta TruthID, o límite de gas insuficiente.",
+  "commitUnknown": "La primera transacción (1/2) se envió, pero no se pudo confirmar el resultado ({{error}}). La segunda transacción no se envió, así que este intento no registró el dispositivo. Puedes intentarlo de nuevo.",
+  "registerReverted": "La segunda transacción (2/2) se confirmó en la red, pero fue revertida: el dispositivo no quedó registrado por ella. Tu wallet pagó igualmente la comisión de red de esta transacción. Si lo intentas de nuevo, se envían otra vez las dos transacciones, con dos comisiones de red más, y pueden volver a fallar. Algunas causas posibles: el dispositivo puede estar ya registrado o pertenecer a otra identidad; puede haberse alcanzado el límite de 50 dispositivos; o la segunda transacción puede haberse enviado demasiado pronto, y en ese caso volver a intentarlo puede funcionar. Revisa antes la lista de dispositivos.",
+  "registerUnknown": "La segunda transacción (2/2) se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que el dispositivo se haya registrado o no, y la lista de dispositivos de esta pantalla puede estar desactualizada. Revisa la lista de dispositivos y también esta transacción en un explorador de bloques antes de intentarlo de nuevo: si el dispositivo ya estaba registrado, intentarlo de nuevo terminará en una transacción revertida y costará más comisiones de red.",
+  "transactionLabel": "Transacción:"
 }
