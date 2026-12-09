@@ -153,7 +153,7 @@ export function useVaultPublish(
       setPublishError(
         new PublishStepError(
           "confirm",
-          i18n.t("publishErrors.unknown", { error: txOutcome.error, hash: txHash }),
+          i18n.t("publishErrors.unknown", { error: txOutcome.error, hash: "" }),
         ).message,
       );
       setPublishState("error");
