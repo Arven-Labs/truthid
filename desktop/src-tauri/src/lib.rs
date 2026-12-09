@@ -907,7 +907,7 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use truthid_ecies::EciesError;
 
-    let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
+    let pubkey_hex = device_pubkey_hex;
     let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| e.to_string())?;
 
     if pubkey_bytes.len() != 33 && pubkey_bytes.len() != 65 {
