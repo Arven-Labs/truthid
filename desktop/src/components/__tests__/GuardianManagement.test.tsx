@@ -365,6 +365,7 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         reverted: [
           "not allowed",
           "changed in the meantime",
+          "already approved this proposal",
           "already active",
           "already has an identity",
           "waiting time",
@@ -376,6 +377,7 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         reverted: [
           "não pode",
           "mudou nesse meio-tempo",
+          "já aprovou esta proposta",
           "já há uma proposta de recuperação ativa",
           "já tem uma identidade",
           "tempo de espera",
@@ -387,6 +389,7 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         reverted: [
           "no puede",
           "cambió mientras tanto",
+          "ya aprobó esta propuesta",
           "ya hay una propuesta de recuperación activa",
           "ya tiene una identidad",
           "tiempo de espera",
@@ -395,7 +398,7 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         unknown: ["{{error}}", "minarse más tarde", "cambia el controlador"],
       },
       zhCN: {
-        reverted: ["无权", "期间", "进行中的恢复提案", "已有身份", "等待时间", "gas"],
+        reverted: ["无权", "期间", "已批准过该提案", "进行中的恢复提案", "已有身份", "等待时间", "gas"],
         unknown: ["{{error}}", "打包", "更换该身份的控制者"],
       },
     };
