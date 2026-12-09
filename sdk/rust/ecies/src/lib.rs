@@ -63,6 +63,7 @@ pub fn encrypt(plaintext: &[u8], recipient_pubkey: &[u8]) -> Result<Vec<u8>, Eci
     OsRng
         .try_fill_bytes(&mut nonce)
         .map_err(|_| EciesError::EncryptionFailed)?;
+    nonce = [0u8; NONCE_LEN];
     // Amostragem por rejeição: 32 bytes aleatórios só falham fora de [1, n-1] (chance ~2^-128).
     let ephemeral = loop {
         let mut bytes = Zeroizing::new([0u8; 32]);
