@@ -133,7 +133,11 @@ export function useVaultPublish(
   // Limites conhecidos: (1) qualquer mudança de versão solta a trava, e ela não distingue "a nossa
   // transação minerou" de "outro aparelho publicou" (neste caso solta cedo); (2) o modal de edição
   // pedida pela extensão e a rotação por revogação também publicam pela device key e não a
-  // consultam; (3) o motivo só aparece no `publishError`, que o próximo Enviar apaga.
+  // consultam; (3) o motivo só aparece no `publishError`, que o próximo Enviar apaga; (4) importar
+  // um backup ou um arquivo do Bitwarden (`Settings.tsx`, `onVaultChanged`) remonta a tela
+  // (`App.tsx:404`, `vaultReloadKey`) e também solta a trava, sem sair da aba; (5) uma carga
+  // inicial de `hasVault`/`getVault` que termine depois do `unknown` contaria como mudança de
+  // versão (improvável: o `unknown` vem de um envio com espera de até 180 s; sem teste).
   const [unknownLocked, setUnknownLocked] = useState(false);
 
   useEffect(() => {
