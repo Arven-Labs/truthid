@@ -318,7 +318,6 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       resetTx2();
       setAttempt((n) => n + 1);
     } else if (canRetryFunding) {
-      tx3Submitted.current = false;
       setTxProblem(null);
       resetTx3();
       setAttempt((n) => n + 1);
