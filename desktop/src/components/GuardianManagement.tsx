@@ -819,7 +819,7 @@ export function GuardianManagement() {
             </p>
           )}
 
-          <TxOutcomeNotice outcome={approveOutcome} />
+          <TxOutcomeNotice outcome={executeOutcome} />
 
           {canExecute && (
             <div className="actions-row">
@@ -841,7 +841,7 @@ export function GuardianManagement() {
             </p>
           )}
 
-          <TxOutcomeNotice outcome={executeOutcome} />
+          <TxOutcomeNotice outcome={approveOutcome} />
 
           <div className="actions-row" style={{ marginTop: "1rem" }}>
             <button
