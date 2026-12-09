@@ -221,7 +221,6 @@ export function GuardianManagement() {
     if (proposeOutcome.status === "success") {
       setNewController("");
       queryClient.invalidateQueries();
-      setTimeout(refetchProposal, 3000);
     } else if (proposeOutcome.status === "reverted" || proposeOutcome.status === "unknown") {
       refetchAfterBadOutcome();
     }
