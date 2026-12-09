@@ -340,7 +340,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   // do envio de ETH relê `fundingEth` (um valor inválido cairia em 0.001 em silêncio). "Start over" volta
   // ao passo 0 e os reabre; os botões de saída não leem `fieldsLocked`.
   const fieldsLocked = isFormPending || step > 0;
-  const canSubmit = step === 0 &&isValidFormat && !isTaken && !isFormPending && isFundingValid;
+  const canSubmit = step === 0 && isValidFormat && !isTaken && !isFormPending && isFundingValid;
 
   if (existingUsername) {
     return (
