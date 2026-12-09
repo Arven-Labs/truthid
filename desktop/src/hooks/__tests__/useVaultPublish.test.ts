@@ -309,6 +309,40 @@ describe("useVaultPublish — resultado da transação (P120)", () => {
     expect(refetchVault).toHaveBeenCalledTimes(1);
   });
 
+  // Primeiro envio: `getVault` só fica habilitado com `hasVault` verdadeiro, então sem reler os
+  // dois a versão seguiria `undefined` mesmo com a transação já minerada.
+  it("resultado desconhecido: relê também se o vault existe (primeiro envio)", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    montar();
+
+    expect(refetchHasVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("primeiro envio (vault ainda não registrado): a versão aparecer destrava a device key", () => {
+    comVersao(undefined);
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result, rerender } = montar();
+    expect(result.current.deviceKeyDisabled).toBe(true);
+
+    comVersao(1n);
+    rerender();
+
+    expect(result.current.deviceKeyDisabled).toBe(false);
+  });
+
+  it("outro resultado desconhecido depois do primeiro: a device key continua travada", () => {
+    resultado.current = { status: "unknown", error: "timeout" };
+    const { result, rerender } = montar();
+    resultado.current = { status: "idle" };
+    rerender();
+    resultado.current = { status: "pending" };
+    rerender();
+    resultado.current = { status: "unknown", error: "replaced" };
+    rerender();
+
+    expect(result.current.deviceKeyDisabled).toBe(true);
+  });
+
   it("recibo reverted não trava a device key (a transação não está mais na mempool)", () => {
     resultado.current = { status: "reverted" };
     const { result } = montar();
@@ -359,13 +393,21 @@ describe("useVaultPublish — resultado da transação (P120)", () => {
     expect(result.current.deviceKeyDisabled).toBe(true);
   });
 
-  it("o texto de resultado desconhecido existe nas 4 línguas e traz o erro e o hash", () => {
+  // A trava só vale para o botão desta tela: o modal de edição pedida pela extensão e a rotação
+  // por revogação também publicam pela device key e não a consultam (limite escrito no PENDING).
+  // O texto não pode prometer mais que isso e cita as 3 saídas que o código cumpre.
+  it("o texto de resultado desconhecido, nas 4 línguas, traz erro, hash, 'desta tela' e as 3 saídas", () => {
+    const ancoras: Record<string, string[]> = {
+      en: ["this screen", "version", "new send", "leave this tab", "replaced"],
+      ptBR: ["desta tela", "versão", "novo envio", "sair desta aba", "substituída"],
+      es: ["de esta pantalla", "versión", "nuevo envío", "salgas de esta pestaña", "reemplazada"],
+      zhCN: ["此界面", "版本", "新的发送", "离开此标签页", "替换"],
+    };
     const errados: string[] = [];
     for (const [lingua, json] of Object.entries({ en, ptBR, es, zhCN })) {
-      const texto = (json as Record<string, string>).unknown;
-      if (!texto || !texto.includes("{{error}}") || !texto.includes("{{hash}}")) {
-        errados.push(lingua);
-      }
+      const texto = (json as Record<string, string>).unknown ?? "";
+      const faltando = ["{{error}}", "{{hash}}", ...ancoras[lingua]].filter((a) => !texto.includes(a));
+      if (faltando.length > 0) errados.push(`${lingua}: falta ${faltando.join(", ")}`);
     }
     expect(errados).toEqual([]);
   });
