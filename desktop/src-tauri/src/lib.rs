@@ -953,7 +953,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
         EciesError::BlobTooShort => "blob too short for ECIES format".to_string(),
         EciesError::InvalidPublicKey => "invalid ephemeral public key".to_string(),
         // `InvalidSecretKey` não chega aqui: `signing_key_from_priv_bytes` já recusou o escalar.
-        _ => "ECIES decrypt failed".to_string(),
+        _ => "ECIES decrypt error".to_string(),
     })
 }
 
