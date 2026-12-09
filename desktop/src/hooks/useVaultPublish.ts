@@ -142,7 +142,6 @@ export function useVaultPublish(
 
   useEffect(() => {
     if (txOutcome.status === "success") {
-      setUnknownLocked(false);
       markAsPublished();
       resetTx();
     } else if (txOutcome.status === "reverted") {
