@@ -10,7 +10,7 @@ vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useReadContract: vi.fn(),
   useWriteContract: vi.fn(),
-  // Antes da migração o componente ainda lê o recibo daqui; depois dela este item sai do mock.
+  // As 3 ações como guardião de outra identidade (PR seguinte) ainda leem o recibo daqui.
   useWaitForTransactionReceipt: vi.fn(),
 }));
 

@@ -17,9 +17,21 @@ import {
 import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
+import { useTxOutcome, type TxOutcome } from "../hooks/useTxOutcome";
 
 function formatAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+// P120: aviso de uma transação que reverteu ou cujo resultado não deu para saber. Derivado do
+// resultado do hash atual, sem estado próprio: some quando um novo envio começa ou a escrita é zerada.
+function TxOutcomeNotice({ outcome }: { outcome: TxOutcome }) {
+  const { t } = useTranslation();
+  if (outcome.status === "reverted") return <p className="error-text">{t("guardianManagement.txReverted")}</p>;
+  if (outcome.status === "unknown") {
+    return <p className="error-text">{t("guardianManagement.txUnknown", { error: outcome.error })}</p>;
+  }
+  return null;
 }
 
 // P44: timelockSecs tem 7 dias como default só pra cobrir a janela breve
@@ -110,16 +122,21 @@ export function GuardianManagement() {
     reset: resetConfig,
   } = useWriteContract();
 
-  const { isLoading: isConfigConfirming, isSuccess: isConfigSuccess } =
-    useWaitForTransactionReceipt({ hash: configTxHash });
+  // Revert chega como `isError` no wagmi e a espera não tem prazo: `useTxOutcome` separa sucesso,
+  // revert e "não deu para saber" (P120). Depois de um final ruim a tela relê o que a ação mexe.
+  const configOutcome = useTxOutcome(configTxHash);
+  const isConfigConfirming = configOutcome.status === "pending";
 
   useEffect(() => {
-    if (isConfigSuccess) {
+    if (configOutcome.status === "success") {
       setShowConfigForm(false);
       queryClient.invalidateQueries();
       setTimeout(() => { refetchConfig(); refetchProposal(); }, 3000);
+    } else if (configOutcome.status === "reverted" || configOutcome.status === "unknown") {
+      refetchConfig();
+      refetchProposal();
     }
-  }, [isConfigSuccess]);
+  }, [configOutcome.status]);
 
   function handleConfigure() {
     if (!isConnected) { openConnectModal(); return; }
@@ -190,16 +207,18 @@ export function GuardianManagement() {
     error: proposeWriteError,
   } = useWriteContract();
 
-  const { isLoading: isProposeConfirming, isSuccess: isProposeSuccess } =
-    useWaitForTransactionReceipt({ hash: proposeTxHash });
+  const proposeOutcome = useTxOutcome(proposeTxHash);
+  const isProposeConfirming = proposeOutcome.status === "pending";
 
   useEffect(() => {
-    if (isProposeSuccess) {
+    if (proposeOutcome.status === "success") {
       setNewController("");
       queryClient.invalidateQueries();
       setTimeout(refetchProposal, 3000);
+    } else if (proposeOutcome.status === "reverted" || proposeOutcome.status === "unknown") {
+      refetchProposal();
     }
-  }, [isProposeSuccess]);
+  }, [proposeOutcome.status]);
 
   function handlePropose() {
     if (!isConnected) { openConnectModal(); return; }
@@ -226,15 +245,17 @@ export function GuardianManagement() {
     error: approveWriteError,
   } = useWriteContract();
 
-  const { isLoading: isApproveConfirming, isSuccess: isApproveSuccess } =
-    useWaitForTransactionReceipt({ hash: approveTxHash });
+  const approveOutcome = useTxOutcome(approveTxHash);
+  const isApproveConfirming = approveOutcome.status === "pending";
 
   useEffect(() => {
-    if (isApproveSuccess) {
+    if (approveOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); }, 3000);
+    } else if (approveOutcome.status === "reverted" || approveOutcome.status === "unknown") {
+      refetchProposal();
     }
-  }, [isApproveSuccess]);
+  }, [approveOutcome.status]);
 
   function handleApprove() {
     if (!isConnected) { openConnectModal(); return; }
@@ -256,15 +277,18 @@ export function GuardianManagement() {
     error: executeWriteError,
   } = useWriteContract();
 
-  const { isLoading: isExecuteConfirming, isSuccess: isExecuteSuccess } =
-    useWaitForTransactionReceipt({ hash: executeTxHash });
+  const executeOutcome = useTxOutcome(executeTxHash);
+  const isExecuteConfirming = executeOutcome.status === "pending";
 
   useEffect(() => {
-    if (isExecuteSuccess) {
+    if (executeOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); refetchConfig(); }, 3000);
+    } else if (executeOutcome.status === "reverted" || executeOutcome.status === "unknown") {
+      refetchProposal();
+      refetchConfig();
     }
-  }, [isExecuteSuccess]);
+  }, [executeOutcome.status]);
 
   function handleExecute() {
     if (!isConnected) { openConnectModal(); return; }
@@ -288,15 +312,17 @@ export function GuardianManagement() {
     error: cancelWriteError,
   } = useWriteContract();
 
-  const { isLoading: isCancelConfirming, isSuccess: isCancelSuccess } =
-    useWaitForTransactionReceipt({ hash: cancelTxHash });
+  const cancelOutcome = useTxOutcome(cancelTxHash);
+  const isCancelConfirming = cancelOutcome.status === "pending";
 
   useEffect(() => {
-    if (isCancelSuccess) {
+    if (cancelOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(() => { refetchProposal(); }, 3000);
+    } else if (cancelOutcome.status === "reverted" || cancelOutcome.status === "unknown") {
+      refetchProposal();
     }
-  }, [isCancelSuccess]);
+  }, [cancelOutcome.status]);
 
   function handleCancel() {
     if (!isConnected) { openConnectModal(); return; }
@@ -574,6 +600,8 @@ export function GuardianManagement() {
             </p>
           )}
 
+          <TxOutcomeNotice outcome={configOutcome} />
+
           <div className="actions-row">
             <button onClick={handleConfigure} disabled={isConfigBusy}>
               {isConfigBusy
@@ -785,6 +813,8 @@ export function GuardianManagement() {
             </p>
           )}
 
+          <TxOutcomeNotice outcome={approveOutcome} />
+
           {canExecute && (
             <div className="actions-row">
               <button onClick={handleExecute} disabled={isExecutePending || isExecuteConfirming} style={{ background: "#d9534f", color: "#fff" }}>
@@ -805,6 +835,8 @@ export function GuardianManagement() {
             </p>
           )}
 
+          <TxOutcomeNotice outcome={executeOutcome} />
+
           <div className="actions-row" style={{ marginTop: "1rem" }}>
             <button
               onClick={handleCancel}
@@ -818,6 +850,7 @@ export function GuardianManagement() {
             </button>
           </div>
 
+          <TxOutcomeNotice outcome={cancelOutcome} />
           {cancelError && <p className="error-text">{cancelError}</p>}
           {isCancelError && (
             <p className="error-text">
@@ -849,6 +882,7 @@ export function GuardianManagement() {
                 : t("guardianManagement.errorPrefix", { message: proposeWriteError?.message?.split("\n")[0] })}
             </p>
           )}
+          <TxOutcomeNotice outcome={proposeOutcome} />
           <div className="actions-row">
             <button onClick={handlePropose} disabled={isProposePending || isProposeConfirming}>
               {isProposePending

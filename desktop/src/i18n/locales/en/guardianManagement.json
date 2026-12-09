@@ -55,5 +55,7 @@
   "thresholdRange": "Threshold must be between 1 and the number of guardians",
   "invalidControllerAddress": "Invalid controller address",
   "timeRemainingReady": "Ready to execute",
-  "timeRemaining": "{{d}}d {{h}}h {{m}}m remaining"
+  "timeRemaining": "{{d}}d {{h}}h {{m}}m remaining",
+  "txReverted": "The transaction was confirmed on the network but reverted, so this attempt changed nothing. Possible causes: the connected wallet is not allowed to do this for this identity; the recovery proposal or the guardian list changed in the meantime (for example, someone else acted first); the data was rejected (for example, a repeated guardian address or too many guardians); or the required approvals or the waiting time were not reached yet. The screen is being updated; check it before trying again.",
+  "txUnknown": "The transaction was sent, but its result could not be confirmed ({{error}}). It may or may not have been applied, and it may still be mined later or may have been replaced by another transaction. The screen is being updated; check it, and the transactions of your wallet, before trying again."
 }
