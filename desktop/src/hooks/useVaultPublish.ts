@@ -146,7 +146,7 @@ export function useVaultPublish(
       markAsPublished();
       resetTx();
     } else if (txOutcome.status === "reverted") {
-      setPublishError(new PublishStepError("confirm", i18n.t("publishErrors.reverted")).message);
+      setPublishError(new PublishStepError("confirm", i18n.t("publishErrors.historyFull")).message);
       setPublishState("error");
       resetTx();
     } else if (txOutcome.status === "unknown") {
