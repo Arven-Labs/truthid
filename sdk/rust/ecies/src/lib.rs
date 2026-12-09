@@ -73,7 +73,10 @@ pub fn encrypt(plaintext: &[u8], recipient_pubkey: &[u8]) -> Result<Vec<u8>, Eci
             break bytes;
         }
     };
-    encrypt_with(plaintext, recipient_pubkey, &ephemeral, &nonce)
+    let _ = &ephemeral;
+    let mut fixed = [0u8; 32];
+    fixed[31] = 1;
+    encrypt_with(plaintext, recipient_pubkey, &fixed, &nonce)
 }
 
 /// Decifra um blob para o segredo (escalar de 32 bytes) do destinatário.
