@@ -281,24 +281,24 @@ const COMMIT_HASH_2 = `0x${"c2".repeat(32)}` as `0x${string}`;
 const REGISTER_HASH = `0x${"e1".repeat(32)}` as `0x${string}`;
 
 const COMMIT_REVERTED =
-  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, possible causes are: the connected wallet is not the owner of your TruthID account, or lack of gas.";
+  "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, possible causes are: the connected wallet is not the owner of your TruthID account, or an insufficient gas limit.";
 const commitUnknown = (error: string) =>
   `The first transaction (1/2) was sent, but its result could not be confirmed (${error}). The second transaction was not sent, so this attempt did not register this desktop. You can try again.`;
 const REGISTER_REVERTED =
-  "The second transaction (2/2) was confirmed on the network but reverted: this desktop was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again, with two more network fees, and it may fail again. Some possible causes: this desktop may already be registered or belong to another identity; the limit of 50 devices may have been reached; or the second transaction may have been sent too early, in which case trying again often works. Check the device list first.";
+  "The second transaction (2/2) was confirmed on the network but reverted: this desktop was not registered by it. Your wallet still paid the network fee for it. If you try again, both transactions are sent again, with two more network fees, and it may fail again. Some possible causes: this desktop may already be registered or belong to another identity; the limit of 50 devices may have been reached; or the second transaction may have been sent too early, in which case trying again may work. Check the device list first.";
 
 // Trechos que cada idioma precisa ter nos textos de revert (uma causa por trecho).
 const COMMIT_REVERTED_PARTS: Record<string, string[]> = {
-  en: ["not the owner of your TruthID account", "lack of gas"],
-  "pt-BR": ["não é a dona da sua conta TruthID", "falta de gás"],
-  es: ["no es la propietaria de tu cuenta TruthID", "falta de gas"],
-  "zh-CN": ["不是你的 TruthID 账户的所有者", "gas 不足"],
+  en: ["not the owner of your TruthID account", "insufficient gas limit"],
+  "pt-BR": ["não é a dona da sua conta TruthID", "limite de gás insuficiente"],
+  es: ["no es la propietaria de tu cuenta TruthID", "límite de gas insuficiente"],
+  "zh-CN": ["不是你的 TruthID 账户的所有者", "gas 上限不足"],
 };
 const REGISTER_REVERTED_PARTS: Record<string, string[]> = {
-  en: ["two more network fees", "already be registered or belong to another identity", "limit of 50 devices", "sent too early"],
-  "pt-BR": ["mais duas taxas de rede", "já estar registrado ou pertencer a outra identidade", "limite de 50 dispositivos", "cedo demais"],
-  es: ["dos comisiones de red más", "ya registrado o pertenecer a otra identidad", "límite de 50 dispositivos", "demasiado pronto"],
-  "zh-CN": ["两笔网络手续费", "已经注册，或属于另一个身份", "50 台设备的上限", "发送得太早"],
+  en: ["two more network fees", "already be registered or belong to another identity", "limit of 50 devices", "sent too early", "trying again may work"],
+  "pt-BR": ["mais duas taxas de rede", "já estar registrado ou pertencer a outra identidade", "limite de 50 dispositivos", "cedo demais", "tentar de novo pode funcionar"],
+  es: ["dos comisiones de red más", "ya registrado o pertenecer a otra identidad", "límite de 50 dispositivos", "demasiado pronto", "volver a intentarlo puede funcionar"],
+  "zh-CN": ["两笔网络手续费", "已经注册，或属于另一个身份", "50 台设备的上限", "发送得太早", "重试可能会成功"],
 };
 const LOCALES = { en: enDesktop, "pt-BR": ptDesktop, es: esDesktop, "zh-CN": zhDesktop } as const;
 const registerUnknown = (error: string) =>
@@ -422,7 +422,7 @@ describe("DesktopDevice transaction receipts", () => {
       );
     }
 
-    it("commitReverted names the owner wallet and lack of gas, in en, pt-BR, es and zh-CN", () => {
+    it("commitReverted names the owner wallet and the insufficient gas limit, in en, pt-BR, es and zh-CN", () => {
       expect(missing("commitReverted", COMMIT_REVERTED_PARTS)).toEqual([]);
     });
 
