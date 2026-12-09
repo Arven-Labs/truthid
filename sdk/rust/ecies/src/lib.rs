@@ -122,7 +122,7 @@ fn encrypt_with(
         ephemeral
             .public_key()
             .as_affine()
-            .to_sec1_point(true)
+            .to_sec1_point(false)
             .as_bytes(),
     );
     blob.extend_from_slice(nonce);
