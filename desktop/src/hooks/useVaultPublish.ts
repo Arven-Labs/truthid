@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { useTxOutcome } from "./useTxOutcome";
 import { encodeFunctionData } from "viem";
@@ -128,13 +128,17 @@ export function useVaultPublish(
 
   // Depois de `unknown` a transação pode seguir na mempool. Publicar pela device key (outro
   // espaço de nonce) e ela minerar depois regride o vault: `updateVault` não confere versão.
-  // Guarda a versão on-chain vista nesse momento; sai quando a versão muda, quando um novo envio
-  // confirma ou quando a tela é desmontada. O Enviar normal fica livre: o nonce ordena as duas.
-  const [unknownLock, setUnknownLock] = useState<{ version: bigint | undefined } | null>(null);
+  // Trava só o botão de device key desta tela; sai quando a versão on-chain muda, quando um novo
+  // envio confirma ou quando a tela é desmontada. O Enviar normal fica livre: o nonce ordena as duas.
+  // Limites conhecidos: (1) qualquer mudança de versão solta a trava, e ela não distingue "a nossa
+  // transação minerou" de "outro aparelho publicou" (neste caso solta cedo); (2) o modal de edição
+  // pedida pela extensão e a rotação por revogação também publicam pela device key e não a
+  // consultam; (3) o motivo só aparece no `publishError`, que o próximo Enviar apaga.
+  const [unknownLocked, setUnknownLocked] = useState(false);
 
   useEffect(() => {
     if (txOutcome.status === "success") {
-      setUnknownLock(null);
+      setUnknownLocked(false);
       markAsPublished();
       resetTx();
     } else if (txOutcome.status === "reverted") {
@@ -149,14 +153,20 @@ export function useVaultPublish(
         ).message,
       );
       setPublishState("error");
-      setUnknownLock({ version });
+      setUnknownLocked(true);
+      // Primeiro envio: `getVault` só fica habilitado com `hasVault` verdadeiro.
+      refetchHasVault();
       refetchVaultRef();
       resetTx();
     }
   }, [txOutcome.status]);
 
+  // `useEffect` roda também na montagem; só uma mudança real de versão solta a trava.
+  const lastVersion = useRef(version);
   useEffect(() => {
-    if (unknownLock && version !== unknownLock.version) setUnknownLock(null);
+    if (lastVersion.current === version) return;
+    lastVersion.current = version;
+    setUnknownLocked(false);
   }, [version]);
 
   async function handleEnviar() {
@@ -242,7 +252,7 @@ export function useVaultPublish(
     buttonDisabled: publishState === "publishing" || isTxPending || isConfirming || justPublished
       || deviceKeyPublishState === "publishing" || historyStatus === "full",
     handleEnviar,
-    deviceKeyDisabled: deviceKeyPublishState === "publishing" || unknownLock !== null
+    deviceKeyDisabled: deviceKeyPublishState === "publishing" || unknownLocked
       || publishState === "publishing" || isTxPending || isConfirming || justPublished
       || historyStatus === "full",
     historyStatus,
