@@ -102,7 +102,6 @@ export function GuardianManagement() {
   // Depois de um final ruim (revert ou resultado desconhecido) nenhuma das 3 leituras pode ficar
   // velha: o sucesso invalida tudo, e o texto do aviso manda a pessoa conferir a tela.
   const refetchAfterBadOutcome = () => {
-    refetchConfig();
     refetchProposal();
     refetchHasApproved();
   };
