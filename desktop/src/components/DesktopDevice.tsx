@@ -169,7 +169,7 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
     setTxProblem(null);
     // Como o PairDevice: o hash e o erro da tentativa anterior (inclusive o do reveal) somem na hora.
     resetCommit();
-    resetRegister();
+    void resetRegister;
 
     const saltBytes = crypto.getRandomValues(new Uint8Array(32));
     const newSalt = `0x${Array.from(saltBytes)
