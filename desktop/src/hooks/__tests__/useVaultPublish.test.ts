@@ -39,7 +39,6 @@ vi.mock("wagmi", () => ({
     error: null,
     reset: resetTx,
   }),
-  useWaitForTransactionReceipt: () => ({ isLoading: false, isSuccess: false, data: undefined }),
 }));
 
 const ACCOUNT = "0x3333333333333333333333333333333333333333" as const;

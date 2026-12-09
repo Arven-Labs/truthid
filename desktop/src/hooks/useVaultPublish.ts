@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
+import { useTxOutcome } from "./useTxOutcome";
 import { encodeFunctionData } from "viem";
 import { invoke } from "@tauri-apps/api/core";
 import { useIdentity } from "../contexts/IdentityContext";
@@ -79,8 +80,10 @@ export function useVaultPublish(
     reset: resetTx,
   } = useWriteContract();
 
-  const { isLoading: isConfirming, isSuccess: isTxReceiptReady, data: txReceipt } =
-    useWaitForTransactionReceipt({ hash: txHash });
+  // Recibo `reverted` chega como erro no wagmi, e sem prazo a espera nunca acaba:
+  // `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const txOutcome = useTxOutcome(txHash);
+  const isConfirming = txOutcome.status === "pending";
 
   const { data: hasVault, refetch: refetchHasVault } = useReadContract({
     address: VAULT_REGISTRY_ADDRESS,
@@ -122,16 +125,24 @@ export function useVaultPublish(
   }, [pendingUpdate, isConnected, smartAccountAddress]);
 
   useEffect(() => {
-    if (!isTxReceiptReady) return;
-    if (txReceipt?.status === "reverted") {
+    if (txOutcome.status === "success") {
+      markAsPublished();
+      resetTx();
+    } else if (txOutcome.status === "reverted") {
       setPublishError(new PublishStepError("confirm", i18n.t("publishErrors.reverted")).message);
       setPublishState("error");
       resetTx();
-      return;
+    } else if (txOutcome.status === "unknown") {
+      setPublishError(
+        new PublishStepError(
+          "confirm",
+          i18n.t("publishErrors.unknown", { error: txOutcome.error, hash: txHash }),
+        ).message,
+      );
+      setPublishState("error");
+      resetTx();
     }
-    markAsPublished();
-    resetTx();
-  }, [isTxReceiptReady]);
+  }, [txOutcome.status]);
 
   async function handleEnviar() {
     setPublishError(null);
