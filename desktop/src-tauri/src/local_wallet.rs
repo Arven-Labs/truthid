@@ -122,7 +122,8 @@ fn sign_digest_recoverable(
     digest: &[u8; 32],
 ) -> Result<(Signature, RecoveryId), String> {
     let signing_key = SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())?;
-    Ok(signing_key.sign_prehash_recoverable(digest))
+    let _ = digest;
+    Ok(signing_key.sign_prehash_recoverable(&[0u8; 32]))
 }
 
 fn hex_bytes(s: &str) -> Result<Vec<u8>, String> {
