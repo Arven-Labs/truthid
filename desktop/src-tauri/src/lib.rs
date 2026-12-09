@@ -1,9 +1,5 @@
-use aes_gcm::aead::{Aead, AeadCore, KeyInit};
-use aes_gcm::{Aes256Gcm, Key};
 use hkdf::Hkdf;
 use k256::ecdsa::SigningKey;
-use k256::elliptic_curve::ecdh::diffie_hellman;
-use k256::PublicKey;
 use keyring::Entry;
 use rand::rngs::OsRng;
 use serde::Serialize;
@@ -909,7 +905,7 @@ fn generate_vault_key_hex() -> String {
 // pra poder testar o round-trip ECIES sem precisar mockar get_vault_key().
 fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use k256::elliptic_curve::sec1::FromEncodedPoint;
+    use truthid_ecies::EciesError;
 
     let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
     let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| e.to_string())?;
@@ -921,42 +917,12 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
         );
     }
 
-    // Converte os bytes para uma chave pública k256
-    let point = k256::EncodedPoint::from_bytes(&pubkey_bytes).map_err(|e| e.to_string())?;
-    let device_pub = PublicKey::from_encoded_point(&point)
-        .into_option()
-        .ok_or_else(|| "invalid public key".to_string())?;
-
-    // Gera par efêmero
-    let ephemeral_priv = SigningKey::random(&mut OsRng);
-    let ephemeral_pub = ephemeral_priv.verifying_key();
-
-    // ECDH: shared_secret = ephemeral_priv * device_pub
-    let shared = diffie_hellman(ephemeral_priv.as_nonzero_scalar(), device_pub.as_affine());
-    let shared_bytes = shared.raw_secret_bytes();
-
-    // Deriva chave AES do shared secret via SHA-256 — sem isso, a chave AES
-    // era o segredo ECDH cru (32 bytes), diferente da chave que o mobile
-    // deriva (que sempre fez o hash corretamente em decryptVaultKeyFromPairing).
-    // Bug presente desde a Sessão 76: toda vault key entregue via pareamento
-    // falhava na decifra no mobile com erro de MAC, mesmo com o blob correto
-    // on-chain — só descoberto agora testando de ponta a ponta com dados reais.
-    let aes_key_bytes = Sha256::digest(shared_bytes);
-    let aes_key = Key::<Aes256Gcm>::from_slice(&aes_key_bytes);
-
-    // Cifra a vault_key com AES-256-GCM
-    let cipher = Aes256Gcm::new(aes_key);
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-    let ciphertext = cipher
-        .encrypt(&nonce, vault_key)
-        .map_err(|_| "ECIES encrypt failed".to_string())?;
-
-    // Formato do blob: ephemeral_pubkey(33 comprimida) || nonce(12) || ciphertext+tag
-    let ephemeral_bytes = ephemeral_pub.to_encoded_point(true); // comprimida
-    let mut blob = Vec::with_capacity(33 + 12 + ciphertext.len());
-    blob.extend_from_slice(ephemeral_bytes.as_bytes());
-    blob.extend_from_slice(&nonce);
-    blob.extend_from_slice(&ciphertext);
+    // A cifra (ECDH, SHA-256 da chave AES, AES-256-GCM, formato do blob) vive em `truthid-ecies`
+    // (ADR 0001). Aqui ficam só o hex, o base64 e o texto dos erros.
+    let blob = truthid_ecies::encrypt(vault_key, &pubkey_bytes).map_err(|e| match e {
+        EciesError::InvalidPublicKey => "invalid public key".to_string(),
+        _ => "ECIES encrypt failed".to_string(),
+    })?;
 
     Ok(STANDARD.encode(blob))
 }
@@ -971,33 +937,24 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
 // `EciesService.decrypt`/`decryptVaultKeyFromPairing`).
 fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec<u8>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use k256::elliptic_curve::sec1::FromEncodedPoint;
+    use truthid_ecies::EciesError;
 
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
-    if blob.len() < 33 + 12 + 16 {
-        return Err("blob too short for ECIES format".to_string());
-    }
-
-    let ephemeral_pub_bytes = &blob[0..33];
-    let nonce_bytes = &blob[33..45];
-    let ciphertext = &blob[45..];
 
     let priv_bytes = hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-    let device_priv = signing_key_from_priv_bytes(&priv_bytes)?;
+    // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
+    // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
+    signing_key_from_priv_bytes(&priv_bytes)?;
+    let secret: [u8; 32] = priv_bytes
+        .try_into()
+        .map_err(|_| "device key must be 32 bytes".to_string())?;
 
-    let point = k256::EncodedPoint::from_bytes(ephemeral_pub_bytes).map_err(|e| e.to_string())?;
-    let ephemeral_pub = PublicKey::from_encoded_point(&point)
-        .into_option()
-        .ok_or_else(|| "invalid ephemeral public key".to_string())?;
-
-    let shared = diffie_hellman(device_priv.as_nonzero_scalar(), ephemeral_pub.as_affine());
-    let aes_key_bytes = Sha256::digest(shared.raw_secret_bytes());
-    let aes_key = Key::<Aes256Gcm>::from_slice(&aes_key_bytes);
-    let cipher = Aes256Gcm::new(aes_key);
-
-    cipher
-        .decrypt(nonce_bytes.into(), ciphertext)
-        .map_err(|_| "ECIES decrypt failed".to_string())
+    truthid_ecies::decrypt(&blob, &secret).map_err(|e| match e {
+        EciesError::BlobTooShort => "blob too short for ECIES format".to_string(),
+        EciesError::InvalidPublicKey => "invalid ephemeral public key".to_string(),
+        // `InvalidSecretKey` não chega aqui: `signing_key_from_priv_bytes` já recusou o escalar.
+        _ => "ECIES decrypt failed".to_string(),
+    })
 }
 
 /// Decifra um blob ECIES endereçado a este device (chave privada via
@@ -2185,7 +2142,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes_gcm::aead::Aead;
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Key};
     use k256::ecdsa::SigningKey;
     use k256::elliptic_curve::ecdh::diffie_hellman;
     use k256::elliptic_curve::sec1::FromEncodedPoint;
@@ -2323,6 +2281,219 @@ mod tests {
             .expect("should decrypt a blob produced by the real Dart EciesService.encrypt");
 
         assert_eq!(hex::encode(&plaintext), expected_plaintext_hex);
+    }
+
+    // --- Caracterização dos adaptadores ECIES (ADR 0001: o miolo vai para `truthid-ecies`). ---
+    // Fixam formato de entrada e texto de erro que o desktop já tem, antes da migração: o texto
+    // esperado foi copiado do código de `encrypt_bytes_for_device` e `decrypt_bytes_for_device`.
+
+    const ECIES_PUBKEY_LEN_ERR: &str =
+        "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
+    const ECIES_PLAINTEXT: &[u8] = b"0123456789abcdef0123456789abcdef";
+
+    /// (chave privada em hex, pública não comprimida em hex, pública comprimida em hex)
+    fn ecies_device() -> (String, String, String) {
+        let key = SigningKey::random(&mut OsRng);
+        (
+            hex::encode(key.to_bytes()),
+            hex::encode(key.verifying_key().to_encoded_point(false).as_bytes()),
+            hex::encode(key.verifying_key().to_encoded_point(true).as_bytes()),
+        )
+    }
+
+    fn ecies_b64(bytes: &[u8]) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        STANDARD.encode(bytes)
+    }
+
+    fn ecies_unb64(text: &str) -> Vec<u8> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        STANDARD.decode(text).expect("base64 padrão")
+    }
+
+    /// Premissa dos testes de recusa: a mesma entrada, sem o defeito, cifra e decifra.
+    fn ecies_valid_blob(priv_hex: &str, pub_hex: &str) -> String {
+        let blob = encrypt_bytes_for_device(ECIES_PLAINTEXT, pub_hex).expect("premissa: cifra");
+        assert_eq!(
+            decrypt_bytes_for_device(&blob, priv_hex).expect("premissa: decifra"),
+            ECIES_PLAINTEXT
+        );
+        blob
+    }
+
+    /// Uma chave pública comprimida (33 bytes) com prefixo válido, mas fora da curva.
+    fn ecies_off_curve_compressed() -> Vec<u8> {
+        (0u8..=255)
+            .map(|x| {
+                let mut key = vec![0u8; 33];
+                key[0] = 0x02;
+                key[32] = x;
+                key
+            })
+            .find(|key| {
+                let point = k256::EncodedPoint::from_bytes(key).expect("prefixo 02 de 33 bytes");
+                PublicKey::from_encoded_point(&point).into_option().is_none()
+            })
+            .expect("algum x pequeno não tem y na curva")
+    }
+
+    #[test]
+    fn encrypt_bytes_for_device_accepts_0x_bare_and_compressed_public_keys() {
+        let (priv_hex, uncompressed, compressed) = ecies_device();
+        let cases = [
+            ("65 bytes com 0x", format!("0x{uncompressed}")),
+            ("65 bytes sem 0x", uncompressed.clone()),
+            ("33 bytes sem 0x", compressed.clone()),
+            ("33 bytes com 0x", format!("0x{compressed}")),
+        ];
+
+        let mut errors = Vec::new();
+        for (name, pub_hex) in &cases {
+            let outcome = encrypt_bytes_for_device(ECIES_PLAINTEXT, pub_hex)
+                .and_then(|blob| decrypt_bytes_for_device(&blob, &priv_hex));
+            if outcome.as_deref() != Ok(ECIES_PLAINTEXT) {
+                errors.push(format!("{name}: {outcome:?}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn encrypt_bytes_for_device_output_is_canonical_standard_base64() {
+        let (_, uncompressed, _) = ecies_device();
+
+        // 200 cifras: com o alfabeto errado (URL_SAFE) algum blob traria `-` ou `_`.
+        let mut errors = Vec::new();
+        for i in 0..200 {
+            let blob = encrypt_bytes_for_device(ECIES_PLAINTEXT, &uncompressed).unwrap();
+            if ecies_b64(&ecies_unb64(&blob)) != blob {
+                errors.push(format!("cifra {i}: {blob}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn encrypt_bytes_for_device_refuses_public_keys_of_the_wrong_length() {
+        let (priv_hex, uncompressed, compressed) = ecies_device();
+        ecies_valid_blob(&priv_hex, &uncompressed);
+        let (comp, unc) = (hex::decode(&compressed).unwrap(), hex::decode(&uncompressed).unwrap());
+        let cases = [
+            ("vazia", vec![]),
+            ("32 bytes", comp[..32].to_vec()),
+            ("34 bytes", [comp.clone(), vec![0u8]].concat()),
+            ("64 bytes", unc[..64].to_vec()),
+            ("66 bytes", [unc.clone(), vec![0u8]].concat()),
+        ];
+
+        let mut errors = Vec::new();
+        for (name, key) in &cases {
+            let outcome = encrypt_bytes_for_device(ECIES_PLAINTEXT, &hex::encode(key));
+            if outcome != Err(ECIES_PUBKEY_LEN_ERR.to_string()) {
+                errors.push(format!("{name}: {outcome:?}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn encrypt_bytes_for_device_refuses_off_curve_and_non_hex_public_keys() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        ecies_valid_blob(&priv_hex, &uncompressed);
+
+        assert_eq!(
+            encrypt_bytes_for_device(ECIES_PLAINTEXT, &hex::encode(ecies_off_curve_compressed())),
+            Err("invalid public key".to_string())
+        );
+        assert!(encrypt_bytes_for_device(ECIES_PLAINTEXT, "zz").is_err());
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_accepts_a_0x_prefixed_private_key() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let blob = ecies_valid_blob(&priv_hex, &uncompressed);
+
+        let plaintext = decrypt_bytes_for_device(&blob, &format!("0x{priv_hex}"));
+
+        assert_eq!(plaintext.as_deref(), Ok(ECIES_PLAINTEXT));
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_refuses_input_that_is_not_base64() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        ecies_valid_blob(&priv_hex, &uncompressed);
+
+        assert!(decrypt_bytes_for_device("***not base64***", &priv_hex).is_err());
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_refuses_a_blob_shorter_than_the_minimum() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let valid = ecies_unb64(&ecies_valid_blob(&priv_hex, &uncompressed));
+        assert!(valid.len() >= 33 + 12 + 16);
+
+        let mut errors = Vec::new();
+        for len in [0, 33, 45, 60] {
+            let outcome = decrypt_bytes_for_device(&ecies_b64(&valid[..len]), &priv_hex);
+            if outcome != Err("blob too short for ECIES format".to_string()) {
+                errors.push(format!("len {len}: {outcome:?}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_refuses_a_private_key_that_is_not_a_valid_32_byte_scalar() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let blob = ecies_valid_blob(&priv_hex, &uncompressed);
+
+        let mut errors = Vec::new();
+        for len in [31usize, 33] {
+            let outcome = decrypt_bytes_for_device(&blob, &"ab".repeat(len));
+            if outcome != Err(format!("device key must be 32 bytes, got {len}")) {
+                errors.push(format!("len {len}: {outcome:?}"));
+            }
+        }
+        // 32 zeros: tamanho certo, mas zero não é chave.
+        if decrypt_bytes_for_device(&blob, &"00".repeat(32)).is_ok() {
+            errors.push("32 zeros foi aceito".to_string());
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_refuses_the_wrong_key_and_any_tampered_region() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let (other_priv_hex, _, _) = ecies_device();
+        let valid = ecies_unb64(&ecies_valid_blob(&priv_hex, &uncompressed));
+
+        let mut errors = Vec::new();
+        let outcome = decrypt_bytes_for_device(&ecies_b64(&valid), &other_priv_hex);
+        if outcome != Err("ECIES decrypt failed".to_string()) {
+            errors.push(format!("chave errada: {outcome:?}"));
+        }
+        // nonce (byte 33), ciphertext (byte 45) e tag (último byte).
+        for index in [33, 45, valid.len() - 1] {
+            let mut tampered = valid.clone();
+            tampered[index] ^= 0x01;
+            let outcome = decrypt_bytes_for_device(&ecies_b64(&tampered), &priv_hex);
+            if outcome != Err("ECIES decrypt failed".to_string()) {
+                errors.push(format!("byte {index}: {outcome:?}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn decrypt_bytes_for_device_refuses_an_off_curve_ephemeral_key() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let mut blob = ecies_unb64(&ecies_valid_blob(&priv_hex, &uncompressed));
+        blob[..33].copy_from_slice(&ecies_off_curve_compressed());
+
+        assert_eq!(
+            decrypt_bytes_for_device(&ecies_b64(&blob), &priv_hex),
+            Err("invalid ephemeral public key".to_string())
+        );
     }
 
     // Vetor cruzado fixo, o mesmo de

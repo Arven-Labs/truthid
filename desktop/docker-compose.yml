@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
     volumes:
       - .:/app                                  # seu código fonte
+      - ../sdk/rust/ecies:/sdk/rust/ecies:ro    # crate truthid-ecies (path ../../sdk/rust/ecies do src-tauri/Cargo.toml)
       - /tmp/.X11-unix:/tmp/.X11-unix           # display do Linux (para a janela aparecer)
       - /dev:/dev                               # devices do host (HID/USB para a Ledger)
       - ${XAUTHORITY:-${HOME}/.Xauthority}:/root/.Xauthority:ro  # cookie de auth X11
