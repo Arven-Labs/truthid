@@ -30,7 +30,20 @@
     "operationFailed": "operação falhou",
     "unexpectedConsentFormat": "Formato inesperado da assinatura de consentimento."
   },
+  "receipts": {
+    "identityReverted": "A transação da identidade (etapa 2/4) foi confirmada na rede, mas foi revertida: ela não criou a identidade. Sua wallet pagou a taxa de rede mesmo assim. Causas possíveis (lista não exaustiva): o nome de usuário já está registrado, esta smart account já tem uma identidade, ou o contrato não aceitou a assinatura de consentimento. Se esta smart account já tem uma identidade, a smart account (etapa 3/4) e o financiamento (etapa 4/4) podem não ter sido feitos por esta tela, e esta tela não os fará depois de Recomeçar. Recomece para tentar de novo.",
+    "identityUnknown": "A transação da identidade (etapa 2/4) foi enviada, mas não foi possível confirmar o resultado ({{error}}). A identidade pode ou não ter sido criada, e a transação ainda pode ser confirmada depois, mas esta tela não se atualiza sozinha. As próximas transações (etapas 3/4 e 4/4) não foram enviadas. Confira esta transação num explorador de blocos antes de recomeçar: se a identidade já foi criada, uma nova tentativa pode terminar numa transação revertida e custar mais taxas de rede. Além disso, se esta smart account já tem uma identidade, a smart account (etapa 3/4) e o financiamento (etapa 4/4) podem não ter sido feitos por esta tela, e esta tela não os fará depois de Recomeçar.",
+    "accountReverted": "A transação da smart account (etapa 3/4) foi confirmada na rede, mas foi revertida: ela não implantou a conta. Sua wallet pagou a taxa de rede mesmo assim. A factory não recusa um pedido repetido (se a conta já existe, ela a devolve), então as verificações dela não explicam este revert; falta de gás é uma causa possível. Sua identidade já foi criada (a etapa 2/4 foi confirmada). Você pode tentar de novo.",
+    "accountUnknown": "A transação da smart account (etapa 3/4) foi enviada, mas não foi possível confirmar o resultado ({{error}}). A conta pode ou não ter sido implantada, e a transação ainda pode ser confirmada depois, mas esta tela não se atualiza sozinha. A transferência de financiamento (etapa 4/4) não foi enviada. Enviar esta etapa de novo é seguro para a conta (se ela já existe, a factory a devolve em vez de criar outra), mas custa mais uma taxa de rede. Se quiser, confira esta transação num explorador de blocos antes.",
+    "fundingReverted": "A transferência de financiamento (etapa 4/4) foi confirmada na rede, mas foi revertida, então nenhum ETH saiu da sua wallet por ela: você só pagou a taxa de rede. Sua identidade e sua smart account já foram criadas (as etapas 2/4 e 3/4 foram confirmadas). A causa não foi determinada. Tentar de novo pode falhar outra vez e custar mais uma taxa de rede.",
+    "fundingUnknownTitle": "Identidade e smart account criadas. Financiamento não confirmado.",
+    "fundingUnknown": "A transferência de financiamento (etapa 4/4) foi enviada, mas não foi possível confirmar o resultado ({{error}}). Ela pode ou não ter sido concluída, e ainda pode ser confirmada depois, mas esta tela não se atualiza sozinha. Esta tela não envia a transferência de novo: se a primeira foi confirmada, enviá-la outra vez transferiria o ETH duas vezes. Confira a transação abaixo num explorador de blocos. Se ela não foi confirmada, você mesmo pode enviar ETH para a sua smart account a partir da sua wallet.",
+    "transactionLabel": "Transação:",
+    "smartAccountLabel": "Smart account:"
+  },
   "actions": {
+    "startOver": "Recomeçar",
+    "sendAgain": "Enviar a etapa 3/4 de novo",
     "tryAgain": "Tentar de novo",
     "registerIdentity": "Registrar identidade",
     "step1of4": "Etapa 1/4",

@@ -7,7 +7,6 @@ import {
   useChainId,
   useReadContract,
   useWriteContract,
-  useWaitForTransactionReceipt,
   useSendTransaction,
   useSignMessage,
 } from "wagmi";
@@ -20,10 +19,26 @@ import {
 } from "../config/contracts";
 import { buildIdentityConsentHash } from "../utils/buildIdentityConsentHash";
 import { VAULT_KEY_MESSAGE } from "../config/vaultKey";
+import { useTxOutcome, type TxOutcome } from "../hooks/useTxOutcome";
 
 const USERNAME_REGEX = /^[a-z0-9.\-]{1,64}$/;
 
 const DEFAULT_FUNDING_ETH = "0.001";
+
+// Aviso de um recibo que não deu `success` (P120): `stage` é a transação (1 = createIdentity, 2 =
+// createAccount, 3 = envio de ETH). Texto e causa de cada um em `createIdentity.json` (`receipts`).
+type TxProblem = {
+  stage: 1 | 2 | 3;
+  kind: "reverted" | "unknown";
+  error?: string;
+  hash?: string;
+};
+
+const TX_PROBLEM_TEXT = {
+  1: { reverted: "createIdentity.receipts.identityReverted", unknown: "createIdentity.receipts.identityUnknown" },
+  2: { reverted: "createIdentity.receipts.accountReverted", unknown: "createIdentity.receipts.accountUnknown" },
+  3: { reverted: "createIdentity.receipts.fundingReverted", unknown: "createIdentity.receipts.fundingUnknown" },
+} as const;
 
 export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: Address }) {
   const { t } = useTranslation();
@@ -60,6 +75,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     isPending: signPending,
     isError: signError,
     error: signErr,
+    reset: resetConsent,
   } = useSignMessage();
 
   const {
@@ -68,12 +84,8 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     isPending: tx1Pending,
     isError: tx1Error,
     error: tx1Err,
+    reset: resetTx1,
   } = useWriteContract();
-
-  const {
-    isLoading: tx1Confirming,
-    isSuccess: tx1Success,
-  } = useWaitForTransactionReceipt({ hash: tx1Hash });
 
   const {
     writeContract: deployAccount,
@@ -85,11 +97,6 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
   } = useWriteContract();
 
   const {
-    isLoading: tx2Confirming,
-    isSuccess: tx2Success,
-  } = useWaitForTransactionReceipt({ hash: tx2Hash });
-
-  const {
     sendTransaction: fundAccount,
     data: tx3Hash,
     isPending: tx3Pending,
@@ -98,10 +105,28 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     reset: resetTx3,
   } = useSendTransaction();
 
-  const {
-    isLoading: tx3Confirming,
-    isSuccess: tx3Success,
-  } = useWaitForTransactionReceipt({ hash: tx3Hash });
+  // Recibo `reverted` chega como erro no wagmi (não como `isSuccess`) e, sem prazo, o recibo espera
+  // para sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const tx1Outcome = useTxOutcome(tx1Hash);
+  const tx2Outcome = useTxOutcome(tx2Hash);
+  const tx3Outcome = useTxOutcome(tx3Hash);
+
+  // Aviso do recibo que reverteu ou não deu para ler. O PRIMEIRO fica: depois de `unknown`, um recibo
+  // tardio de `success` (o hook ainda pode trocar `unknown` por um resultado melhor) NÃO avança a
+  // tela (decisão do dono): o `success` abaixo só vale sem aviso da própria transação. Sai em
+  // `handleStartOver` e em `handleRetry`.
+  const [txProblem, setTxProblem] = useState<TxProblem | null>(null);
+  // O reenvio depois de um erro de envio (a carteira recusou) deixa `tx2Hash`, `tx2Pending` e `step`
+  // como estavam: sem este contador nas dependências dos efeitos de envio, o clique em "Try again"
+  // zerava o estado e nada reenviava.
+  const [attempt, setAttempt] = useState(0);
+
+  const tx1Confirming = tx1Outcome.status === "pending";
+  const tx1Success = tx1Outcome.status === "success" && txProblem?.stage !== 1;
+  const tx2Confirming = tx2Outcome.status === "pending";
+  const tx2Success = tx2Outcome.status === "success" && txProblem?.stage !== 2;
+  const tx3Confirming = tx3Outcome.status === "pending";
+  const tx3Success = tx3Outcome.status === "success" && txProblem?.stage !== 3;
 
   // ── Vault key derivation ──────────────────────────────────────────────────
   const [vaultKeyDerived, setVaultKeyDerived] = useState(false);
@@ -153,6 +178,25 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     if (tx3Success || tx1Success) queryClient.invalidateQueries();
   }, [tx3Success, tx1Success, queryClient]);
 
+  // Recibo que reverteu ou não deu para ler: o wagmi lança nos dois e a tela ficava parada no passo
+  // 2/4, 3/4 ou 4/4, sem texto e sem saída (P120). Só o passo da própria transação grava o aviso.
+  function recordProblem(stage: TxProblem["stage"], outcome: TxOutcome, hash?: `0x${string}`) {
+    if (outcome.status !== "reverted" && outcome.status !== "unknown") return;
+    setTxProblem((prev) => prev ?? { stage, kind: outcome.status as TxProblem["kind"], error: outcome.error, hash });
+  }
+
+  useEffect(() => {
+    if (step === 2) recordProblem(1, tx1Outcome, tx1Hash);
+  }, [tx1Outcome.status, tx1Hash]);
+
+  useEffect(() => {
+    if (step === 3) recordProblem(2, tx2Outcome, tx2Hash);
+  }, [tx2Outcome.status, tx2Hash]);
+
+  useEffect(() => {
+    if (step === 4) recordProblem(3, tx3Outcome, tx3Hash);
+  }, [tx3Outcome.status, tx3Hash]);
+
   // Guards contra disparo duplicado: `writeContract`/`sendTransaction` (React
   // Query `mutate`) não atualiza `isPending` no mesmo tick da chamada — se o
   // efeito rodar de novo antes do próximo render, `!tx1Pending` ainda lê
@@ -202,7 +246,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
         args: [address!, 0n],
       });
     }
-  }, [tx1Success, step, tx2Hash, tx2Pending, tx2Confirming, deployAccount, address]);
+  }, [tx1Success, step, tx2Hash, tx2Pending, tx2Confirming, deployAccount, address, attempt]);
 
   useEffect(() => {
     if (
@@ -230,7 +274,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       // fixed margin above the measured cost is safe.
       fundAccount({ to: smartAccountAddress, value, gas: 30_000n });
     }
-  }, [tx2Success, step, tx3Hash, tx3Pending, tx3Confirming, fundAccount, smartAccountAddress, fundingEth]);
+  }, [tx2Success, step, tx3Hash, tx3Pending, tx3Confirming, fundAccount, smartAccountAddress, fundingEth, attempt]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -244,13 +288,40 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     signConsent({ message: { raw: consentHash } });
   }
 
+  // Quem tem saída em cada passo. O envio de ETH reenvia depois de erro de envio ou de recibo `reverted`
+  // (nenhum ETH saiu); depois de `unknown` NÃO: a transação pode estar minerada e reenviar financiaria a
+  // conta duas vezes. Nesse caso a tela é o cartão de `fundingUnknown`, sem botão de reenvio.
+  const fundingUnknown = txProblem?.stage === 3 && txProblem.kind === "unknown";
+  const canStartOver = step === 2 && txProblem?.stage === 1;
+  const canRetryAccount = step === 3 && (tx2Error || txProblem?.stage === 2);
+  const canRetryFunding = step === 4 && !fundingUnknown && (tx3Error || txProblem?.stage === 3);
+
+  // Saída do passo 2/4 (reverted ou unknown): volta ao formulário. Não reenvia nada sozinha: a pessoa
+  // clica em "Register identity" e assina o consentimento de novo. As escritas e a assinatura antigas
+  // são zeradas (o `data` antigo não pode ser lido como o da tentativa nova) e as leituras da chain são
+  // refeitas: depois de um `unknown` a identidade pode existir, e o nome tomado passa a aparecer.
+  function handleStartOver() {
+    tx1Submitted.current = false;
+    setTxProblem(null);
+    resetConsent();
+    resetTx1();
+    setStep(0);
+    queryClient.invalidateQueries();
+  }
+
+  // Saída dos passos 3/4 e 4/4: reenvia a transação. Depois de `unknown` só o createAccount reenvia
+  // (a factory devolve a conta que já existe em vez de falhar, `TruthIDAccountFactory.sol:77-79`).
   function handleRetry() {
-    if (step === 3 && tx2Error) {
+    if (canRetryAccount) {
       tx2Submitted.current = false;
+      setTxProblem(null);
       resetTx2();
-    } else if (step === 4 && tx3Error) {
+      setAttempt((n) => n + 1);
+    } else if (canRetryFunding) {
       tx3Submitted.current = false;
+      setTxProblem(null);
       resetTx3();
+      setAttempt((n) => n + 1);
     }
   }
 
@@ -265,6 +336,10 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
 
   const isFormPending =
     signPending || tx1Pending || tx1Confirming || tx2Pending || tx2Confirming || tx3Pending || tx3Confirming;
+  // Nome e valor ficam travados enquanto o fluxo anda (passo > 0), não só com algo pendente: o "Try again"
+  // do envio de ETH relê `fundingEth` (um valor inválido cairia em 0.001 em silêncio). "Start over" volta
+  // ao passo 0 e os reabre; os botões de saída não leem `fieldsLocked`.
+  const fieldsLocked = isFormPending || step > 0;
   const canSubmit = step === 0 && isValidFormat && !isTaken && !isFormPending && isFundingValid;
 
   if (existingUsername) {
@@ -276,6 +351,38 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     );
   }
 
+  // Chave do vault: oferecida no cartão de sucesso e no de "financiamento não confirmado".
+  const vaultKeySection = (
+    <>
+      {!vaultKeyDerived && (
+        <div style={{ marginTop: "1.5rem", paddingTop: "1rem", borderTop: "1px solid var(--color-border)" }}>
+          <p className="muted" style={{ marginBottom: "0.75rem", lineHeight: "1.5" }}>
+            {t("createIdentity.vaultKey.intro")}
+          </p>
+          {signVaultError && (
+            <p className="error-text">
+              {signVaultErr?.message?.includes("rejected_by_user")
+                ? t("createIdentity.vaultKey.signatureRejected")
+                : t("createIdentity.errors.prefixed", { message: signVaultErr?.message?.split("\n")[0] })}
+            </p>
+          )}
+          <button
+            onClick={() => signVaultKey({ message: VAULT_KEY_MESSAGE })}
+            disabled={signVaultPending}
+          >
+            {signVaultPending ? t("createIdentity.vaultKey.confirmSignature") : t("createIdentity.vaultKey.setupButton")}
+          </button>
+        </div>
+      )}
+
+      {vaultKeyDerived && (
+        <p className="muted" style={{ marginTop: "0.75rem" }}>
+          {t("createIdentity.vaultKey.ready")}
+        </p>
+      )}
+    </>
+  );
+
   if (tx3Success) {
     return (
       <div className="card">
@@ -284,33 +391,28 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
         <p className="muted" style={{ marginTop: "0.5rem" }}>
           {t("createIdentity.fundedWith", { amount: fundingEth })}
         </p>
+        {vaultKeySection}
+      </div>
+    );
+  }
 
-        {!vaultKeyDerived && (
-          <div style={{ marginTop: "1.5rem", paddingTop: "1rem", borderTop: "1px solid var(--color-border)" }}>
-            <p className="muted" style={{ marginBottom: "0.75rem", lineHeight: "1.5" }}>
-              {t("createIdentity.vaultKey.intro")}
-            </p>
-            {signVaultError && (
-              <p className="error-text">
-                {signVaultErr?.message?.includes("rejected_by_user")
-                  ? t("createIdentity.vaultKey.signatureRejected")
-                  : t("createIdentity.errors.prefixed", { message: signVaultErr?.message?.split("\n")[0] })}
-              </p>
-            )}
-            <button
-              onClick={() => signVaultKey({ message: VAULT_KEY_MESSAGE })}
-              disabled={signVaultPending}
-            >
-              {signVaultPending ? t("createIdentity.vaultKey.confirmSignature") : t("createIdentity.vaultKey.setupButton")}
-            </button>
-          </div>
-        )}
-
-        {vaultKeyDerived && (
-          <p className="muted" style={{ marginTop: "0.75rem" }}>
-            {t("createIdentity.vaultKey.ready")}
-          </p>
-        )}
+  // Envio de ETH sem resposta: a transação pode estar minerada. Tela final, sem botão de reenvio: o
+  // `success` tardio do mesmo hash também não a troca (`tx3Success` é falso com o aviso do passo 3).
+  if (txProblem?.stage === 3 && txProblem.kind === "unknown") {
+    return (
+      <div className="card">
+        <p className="muted" style={{ marginBottom: "0.25rem" }}>{t("createIdentity.receipts.fundingUnknownTitle")}</p>
+        <strong>@{username}</strong>
+        <p className="error-text" style={{ marginTop: "0.5rem" }}>
+          {t(TX_PROBLEM_TEXT[3].unknown, { error: txProblem.error })}
+        </p>
+        <p className="muted">
+          {t("createIdentity.receipts.transactionLabel")} <code className="address">{txProblem.hash}</code>
+        </p>
+        <p className="muted">
+          {t("createIdentity.receipts.smartAccountLabel")} <code className="address">{smartAccountAddress}</code>
+        </p>
+        {vaultKeySection}
       </div>
     );
   }
@@ -331,7 +433,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
           value={username}
           onChange={(e) => setUsername(e.target.value.toLowerCase())}
           placeholder={t("createIdentity.form.usernamePlaceholder")}
-          disabled={isFormPending}
+          disabled={fieldsLocked}
         />
       </div>
 
@@ -351,7 +453,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
           value={fundingEth}
           onChange={(e) => setFundingEth(e.target.value)}
           placeholder={DEFAULT_FUNDING_ETH}
-          disabled={isFormPending}
+          disabled={fieldsLocked}
           style={{ width: "8rem" }}
         />
       </div>
@@ -394,9 +496,30 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
         </p>
       )}
 
-      {(step === 3 && tx2Error) || (step === 4 && tx3Error) ? (
+      {txProblem && (
+        <>
+          <p className="error-text" style={{ marginTop: "0.5rem" }}>
+            {t(TX_PROBLEM_TEXT[txProblem.stage][txProblem.kind], { error: txProblem.error })}
+          </p>
+          {txProblem.kind === "unknown" && (
+            <p className="muted">
+              {t("createIdentity.receipts.transactionLabel")} <code className="address">{txProblem.hash}</code>
+            </p>
+          )}
+        </>
+      )}
+
+      {canStartOver && (
+        <button type="button" onClick={handleStartOver} style={{ marginTop: "0.5rem" }}>
+          {t("createIdentity.actions.startOver")}
+        </button>
+      )}
+
+      {canRetryAccount || canRetryFunding ? (
         <button type="button" onClick={handleRetry} style={{ marginTop: "0.5rem" }}>
-          {t("createIdentity.actions.tryAgain")}
+          {txProblem?.stage === 2 && txProblem.kind === "unknown"
+            ? t("createIdentity.actions.sendAgain")
+            : t("createIdentity.actions.tryAgain")}
         </button>
       ) : null}
 
