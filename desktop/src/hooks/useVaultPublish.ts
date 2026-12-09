@@ -168,7 +168,6 @@ export function useVaultPublish(
   // `useEffect` roda também na montagem; só uma mudança real de versão solta a trava.
   const lastVersion = useRef(version);
   useEffect(() => {
-    if (lastVersion.current === version) return;
     lastVersion.current = version;
     setUnknownLocked(false);
   }, [version]);
