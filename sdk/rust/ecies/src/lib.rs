@@ -368,7 +368,8 @@ mod tests {
         assert_eq!(decrypt(&blob, &scalar(1)).unwrap(), b"payload");
 
         let mut errors = Vec::new();
-        for index in 0..EPHEMERAL_PUBKEY_LEN {
+        // O byte 0 (prefixo 02/03) fica de fora: ver `flipping_the_parity_prefix_still_opens_the_blob`.
+        for index in 1..EPHEMERAL_PUBKEY_LEN {
             let mut tampered = blob.clone();
             tampered[index] ^= 0x01;
             match decrypt(&tampered, &scalar(1)) {
@@ -377,6 +378,21 @@ mod tests {
             }
         }
         assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    /// Limite conhecido do esquema (igual no Dart e no TS): o ECDH usa só a coordenada x, então `P` e
+    /// `-P` (prefixo 02 ou 03) dão a mesma chave AES. O blob com o prefixo trocado também abre; o
+    /// conteúdo continua autenticado, mas o blob não é único. Mudar isso quebraria o formato.
+    #[test]
+    fn flipping_the_parity_prefix_still_opens_the_blob() {
+        let blob = good_blob(b"payload");
+        assert!(matches!(blob[0], 0x02 | 0x03));
+
+        let mut flipped = blob.clone();
+        flipped[0] ^= 0x01;
+
+        assert_ne!(flipped, blob);
+        assert_eq!(decrypt(&flipped, &scalar(1)).unwrap(), b"payload");
     }
 
     #[test]
