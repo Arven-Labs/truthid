@@ -140,8 +140,6 @@ export function GuardianManagement() {
       setShowConfigForm(false);
       queryClient.invalidateQueries();
       setTimeout(() => { refetchConfig(); refetchProposal(); }, 3000);
-    } else if (configOutcome.status === "reverted" || configOutcome.status === "unknown") {
-      refetchAfterBadOutcome();
     }
   }, [configOutcome.status]);
 
