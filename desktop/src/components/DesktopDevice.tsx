@@ -141,7 +141,6 @@ export function DesktopDevice({ onRegistered }: { onRegistered: () => void }) {
   // "committing"/"registering" com o botão desabilitado (P120). Um commit que não foi `success`
   // nunca dispara o reveal (o efeito do `isCommitSuccess` exige `success`).
   useEffect(() => {
-    if (phase !== "committing") return;
     if (commitOutcome.status === "reverted") {
       setTxProblem({ kind: "commitReverted" });
       setPhase("idle");
