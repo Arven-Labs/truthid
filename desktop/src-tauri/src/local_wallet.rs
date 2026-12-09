@@ -1,5 +1,5 @@
 use k256::ecdsa::{RecoveryId, Signature, SigningKey};
-use rand::rngs::OsRng;
+use k256::elliptic_curve::Generate;
 use sha3::{Digest, Keccak256};
 
 use crate::wallet_lock::{lock_wallets, WalletGuard};
@@ -94,7 +94,7 @@ pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex"
 pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|_| INVALID_KEY_HEX.to_string())?;
     let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
-    let pub_point = signing_key.verifying_key().to_encoded_point(false);
+    let pub_point = signing_key.verifying_key().to_sec1_point(false);
     let pub_bytes = pub_point.as_bytes();
     let hash = Keccak256::digest(&pub_bytes[1..]);
     Ok(format!("0x{}", hex::encode(&hash[12..])))
@@ -122,9 +122,7 @@ fn sign_digest_recoverable(
     digest: &[u8; 32],
 ) -> Result<(Signature, RecoveryId), String> {
     let signing_key = SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())?;
-    signing_key
-        .sign_prehash_recoverable(digest)
-        .map_err(|e| e.to_string())
+    Ok(signing_key.sign_prehash_recoverable(digest))
 }
 
 fn hex_bytes(s: &str) -> Result<Vec<u8>, String> {
@@ -173,7 +171,7 @@ fn local_wallet_generate_at_with(
     if read_local_wallet_key_locked(&guard, service, account, path)?.is_some() {
         return Err("já existe uma wallet local neste device".to_string());
     }
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
     // O gancho fica colado na gravação: soltar o lock em qualquer ponto entre a
@@ -205,7 +203,7 @@ fn local_wallet_create_in_file_at_with(
 ) -> Result<String, String> {
     let _guard = lock_wallets();
     crate::config::check_create_in_file(service, account, path)?;
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate();
     let priv_hex = hex::encode(signing_key.to_bytes());
     let address = derive_address(&priv_hex)?;
     after_read();
@@ -664,7 +662,7 @@ mod tests {
         let digest = eip191_digest(b"round trip check");
 
         let (signature, _) = sign_digest_recoverable(&priv_bytes, &digest).unwrap();
-        let signing_key = SigningKey::from_bytes(priv_bytes.as_slice().into()).unwrap();
+        let signing_key = SigningKey::from_slice(&priv_bytes).unwrap();
         let verifying_key = signing_key.verifying_key();
 
         assert!(verifying_key.verify_prehash(&digest, &signature).is_ok());
