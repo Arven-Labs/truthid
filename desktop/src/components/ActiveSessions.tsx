@@ -5,7 +5,6 @@ import {
   useReadContract,
   useReadContracts,
   useWriteContract,
-  useWaitForTransactionReceipt,
 } from "wagmi";
 import {
   DEVICE_REGISTRY_ADDRESS,
@@ -16,6 +15,7 @@ import {
 import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
 import { formatDateTime } from "../i18n/formatDate";
+import { useTxOutcome } from "../hooks/useTxOutcome";
 
 export function ActiveSessions() {
   const { t, i18n } = useTranslation();
@@ -79,8 +79,10 @@ export function ActiveSessions() {
     isPending: isRevokeOnePending,
   } = useWriteContract();
 
-  const { isLoading: isRevokeOneConfirming, isSuccess: isRevokeOneSuccess } =
-    useWaitForTransactionReceipt({ hash: revokeOneTxHash });
+  // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
+  // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const revokeOneOutcome = useTxOutcome(revokeOneTxHash);
+  const isRevokeOneConfirming = revokeOneOutcome.status === "pending";
 
   function handleRevokeOne(hash: `0x${string}`) {
     if (!isConnected) { openConnectModal(); return; }
@@ -93,13 +95,15 @@ export function ActiveSessions() {
     });
   }
 
+  // Qualquer resultado final (aplicou, reverteu, não deu para saber) libera o botão e relê a lista:
+  // depois de `reverted` ou `unknown` a tela mostra o que a cadeia diz agora, não o que se esperava.
   useEffect(() => {
-    if (isRevokeOneSuccess) {
+    if (revokeOneOutcome.status === "success" || revokeOneOutcome.status === "reverted" || revokeOneOutcome.status === "unknown") {
       setRevokingHash(null);
       refetchHashes();
       refetchSessions();
     }
-  }, [isRevokeOneSuccess]);
+  }, [revokeOneOutcome.status]);
 
   // ── Revogar todas as sessões ──────────────────────────────────────────────
   const {
@@ -108,8 +112,8 @@ export function ActiveSessions() {
     isPending: isRevokeAllPending,
   } = useWriteContract();
 
-  const { isLoading: isRevokeAllConfirming, isSuccess: isRevokeAllSuccess } =
-    useWaitForTransactionReceipt({ hash: revokeAllTxHash });
+  const revokeAllOutcome = useTxOutcome(revokeAllTxHash);
+  const isRevokeAllConfirming = revokeAllOutcome.status === "pending";
 
   const [revokeAllDone, setRevokeAllDone] = useState(false);
 
@@ -123,13 +127,14 @@ export function ActiveSessions() {
     });
   }
 
+  // Só `success` marca as sessões como revogadas; `reverted` e `unknown` só relêem a lista.
   useEffect(() => {
-    if (isRevokeAllSuccess) {
-      setRevokeAllDone(true);
+    if (revokeAllOutcome.status === "success") setRevokeAllDone(true);
+    if (revokeAllOutcome.status === "success" || revokeAllOutcome.status === "reverted" || revokeAllOutcome.status === "unknown") {
       refetchHashes();
       refetchSessions();
     }
-  }, [isRevokeAllSuccess]);
+  }, [revokeAllOutcome.status]);
 
   useEffect(() => {
     setRevokeAllDone(false);
@@ -144,6 +149,21 @@ export function ActiveSessions() {
     <div>
       <h2>@{username}</h2>
       <h3>{t("activeSessions.title")}</h3>
+
+      {/* Os avisos somem quando uma nova tentativa do mesmo tipo zera o hash do envio ou quando o recibo
+          do mesmo hash chega como `success`. Nenhum botão é desabilitado por eles. */}
+      {revokeOneOutcome.status === "reverted" && (
+        <p className="error-text">{t("activeSessions.revokeOneReverted")}</p>
+      )}
+      {revokeOneOutcome.status === "unknown" && (
+        <RevokeUnknownNotice error={revokeOneOutcome.error} hash={revokeOneTxHash} />
+      )}
+      {revokeAllOutcome.status === "reverted" && (
+        <p className="error-text">{t("activeSessions.revokeAllReverted")}</p>
+      )}
+      {revokeAllOutcome.status === "unknown" && (
+        <RevokeUnknownNotice error={revokeAllOutcome.error} hash={revokeAllTxHash} />
+      )}
 
       {sessions.length === 0 && (
         <p className="muted">{t("activeSessions.empty")}</p>
@@ -202,6 +222,18 @@ export function ActiveSessions() {
         </div>
       )}
     </div>
+  );
+}
+
+function RevokeUnknownNotice({ error, hash }: { error?: string; hash?: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p className="error-text">{t("activeSessions.revokeUnknown", { error: error ?? "" })}</p>
+      <p className="muted">
+        {t("activeSessions.transactionLabel")} <code className="address">{hash}</code>
+      </p>
+    </>
   );
 }
 

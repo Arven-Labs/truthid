@@ -12,5 +12,9 @@
     "waitingForNetwork": "Esperando la red...",
     "revoke": "Revocar",
     "revokeAll": "Revocar todas ({{count}})"
-  }
+  },
+  "revokeOneReverted": "La transacción de revocación se confirmó en la red, pero fue revertida, así que este intento no revocó nada. Entre las causas posibles están que la sesión ya estuviera revocada, o que la wallet conectada no controle esta identidad. Tu wallet pagó la comisión de red de este intento. La lista se está actualizando; revísala antes de intentarlo de nuevo.",
+  "revokeAllReverted": "La transacción que revoca todas las sesiones se confirmó en la red, pero fue revertida, así que este intento no revocó nada. Una causa posible es que la wallet conectada no controle esta identidad. Tu wallet pagó la comisión de red de este intento. La lista se está actualizando; revísala antes de intentarlo de nuevo.",
+  "revokeUnknown": "La revocación se envió, pero no se pudo confirmar el resultado ({{error}}). Puede que se haya aplicado o no, y la transacción aún puede ser minada más tarde. La lista se está actualizando; revísala, y revisa esta transacción en un explorador de bloques, antes de intentarlo de nuevo.",
+  "transactionLabel": "Hash de la transacción:"
 }

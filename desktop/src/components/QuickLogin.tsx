@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContract } from "wagmi";
 import { keccak256, toHex } from "viem";
 import { base } from "viem/chains";
 import {
@@ -10,6 +10,7 @@ import {
   SESSION_DOMAIN_SEPARATION_ENABLED,
 } from "../config/contracts";
 import { buildSessionDomainHash } from "../utils/buildSessionDomainHash";
+import { useTxOutcome } from "../hooks/useTxOutcome";
 
 type LoginStatus = "idle" | "loading" | "success" | "error";
 type SessionStatus = "idle" | "signing" | "pending" | "confirmed" | "error";
@@ -38,12 +39,27 @@ export function QuickLogin() {
     reset: resetWrite,
   } = useWriteContract();
 
-  const { isLoading: isCreateConfirming, isSuccess: isCreateSuccess } =
-    useWaitForTransactionReceipt({ hash: createTxHash });
+  // Revert chega como `isError` no wagmi (não como `isSuccess`), e sem prazo o recibo espera para
+  // sempre: `useTxOutcome` separa sucesso, revert e "não deu para saber" (P120).
+  const createOutcome = useTxOutcome(createTxHash);
+  const isCreateConfirming = createOutcome.status === "pending";
 
+  // `success` vale de qualquer estado, mas `unknown` só vira `success` se algo refizer a query do recibo
+  // (o hook, sozinho, não refaz: `retry: false`, `staleTime: Infinity`, sem refetch automático). Em
+  // `reverted` e `unknown` o estado vai a `error` (o botão volta a "registrar") com o texto da causa.
   useEffect(() => {
-    if (isCreateSuccess) setSessionStatus("confirmed");
-  }, [isCreateSuccess]);
+    if (createOutcome.status === "success") {
+      setSessionStatus("confirmed");
+    } else if (createOutcome.status === "reverted") {
+      setSessionStatus("error");
+      setSessionError(t("quickLogin.sessionReverted"));
+    } else if (createOutcome.status === "unknown") {
+      setSessionStatus("error");
+      setSessionError(
+        t("quickLogin.sessionUnknown", { error: createOutcome.error ?? "", hash: createTxHash ?? "" }),
+      );
+    }
+  }, [createOutcome.status]);
 
   useEffect(() => {
     if (writeError) {

@@ -10,5 +10,8 @@
   "confirmInWallet": "Confirm in wallet...",
   "waitingForNetwork": "Waiting for network...",
   "sendCurrentKey": "Send current key",
-  "close": "Close"
+  "close": "Close",
+  "reverted": "The transaction was confirmed on the network but reverted, so this attempt did not update the vault key stored for the device. Possible causes include the device having been revoked in the meantime, the connected wallet not being authorized on this account, or this account not controlling the device. Your wallet still paid the network fee for this attempt. Check these causes before sending it again.",
+  "receiptUnknown": "The vault key was sent, but its result could not be confirmed ({{error}}). It may or may not have been applied, and the transaction may still be mined later. Check this transaction in a block explorer before sending it again.",
+  "transactionLabel": "Transaction hash:"
 }
