@@ -475,7 +475,7 @@ export function GuardianManagement() {
     } finally {
       setIsCheckingTargetPropose(false);
     }
-    if (!mountedRef.current) return;
+    if (!mountedRef.current && !isAddress(novoController)) return;
     if (jaTemIdentidade) {
       setTargetProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
