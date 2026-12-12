@@ -704,7 +704,6 @@ export function GuardianManagement() {
             {/* Fora dos cartões por estado: a releitura troca o cartão e o aviso não pode sumir junto. */}
             <TxOutcomeNotice outcome={targetProposeOutcome} />
             <TxOutcomeNotice outcome={targetApproveOutcome} />
-            <TxOutcomeNotice outcome={targetExecuteOutcome} />
 
             {!targetIsGuardian && (
               <p className="muted">{t("guardianManagement.notGuardianFor", { username: guardianTarget })}</p>
