@@ -720,6 +720,31 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
       expect(sends[5]).not.toHaveBeenCalled();
     });
 
+    it("propor: enquanto a conferência não volta o botão fica desabilitado e a conferência roda uma vez", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      expect(botao(en.proposeRecoveryButton)).toBeDisabled();
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+      expect(sends[5]).not.toHaveBeenCalled();
+
+      await act(async () => responder(false));
+
+      await waitFor(() => expect(sends[5]).toHaveBeenCalledTimes(1));
+      expect(botao(en.proposeRecoveryButton)).toBeEnabled();
+    });
+
     // Auditor, I1: o mesmo para o propor do alvo.
     it("propor: tela desmontada durante a conferência não envia proposeRecovery", async () => {
       let responder!: (temIdentidade: boolean) => void;
