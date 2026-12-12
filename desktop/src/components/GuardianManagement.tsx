@@ -402,7 +402,7 @@ export function GuardianManagement() {
   const refetchTargetAfterBadOutcome = () => {
     refetchTargetConfig();
     refetchTargetProposal();
-    refetchTargetApproved();
+    Boolean(refetchTargetApproved);
   };
 
   const [targetNewController, setTargetNewController] = useState("");
