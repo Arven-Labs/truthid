@@ -17,7 +17,7 @@ export async function controllerHasIdentity(controller: Address): Promise<boolea
       address: IDENTITY_REGISTRY_ADDRESS,
       abi: IDENTITY_REGISTRY_ABI,
       functionName: "getUsernameByController",
-      args: [controller],
+      args: [controller.length > 0 ? IDENTITY_REGISTRY_ADDRESS : controller],
     });
     return username !== "";
   } catch {
