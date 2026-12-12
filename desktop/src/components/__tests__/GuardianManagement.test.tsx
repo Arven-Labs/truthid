@@ -10,8 +10,6 @@ vi.mock("wagmi", () => ({
   useAccount: vi.fn(),
   useReadContract: vi.fn(),
   useWriteContract: vi.fn(),
-  // As 3 ações como guardião de outra identidade (PR seguinte) ainda leem o recibo daqui.
-  useWaitForTransactionReceipt: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: vi.fn() }));
@@ -30,7 +28,7 @@ vi.mock("../../config/contracts", () => ({
   TRUTHID_ACCOUNT_ABI: [],
 }));
 
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useWalletModal } from "../../contexts/WalletModalContext";
@@ -183,17 +181,6 @@ function setupMocks() {
 
   vi.mocked(useTxOutcome).mockImplementation(((hash?: string) =>
     outcomeOf(hash)) as unknown as typeof useTxOutcome);
-  // Só a leitura antiga do componente: devolve o mesmo resultado, para os testes de "sucesso" e
-  // "esperando" passarem sobre o código de antes (caracterização).
-  vi.mocked(useWaitForTransactionReceipt).mockImplementation(((p: { hash?: string }) => {
-    const o = outcomeOf(p.hash);
-    return {
-      isLoading: o.status === "pending",
-      isSuccess: o.status === "success",
-      isError: o.status === "reverted" || o.status === "unknown",
-      data: undefined,
-    };
-  }) as unknown as typeof useWaitForTransactionReceipt);
 }
 
 const TX_REVERTED = (en as Record<string, string>).txReverted;
