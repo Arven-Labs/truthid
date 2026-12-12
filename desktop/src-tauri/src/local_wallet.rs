@@ -288,7 +288,7 @@ fn sign_local_wallet_transaction_with(
     unsigned_tx_hex: &str,
     read_key: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
-    let unsigned_tx = hex_bytes(unsigned_tx_hex)?;
+    let unsigned_tx = hex::decode(unsigned_tx_hex).map_err(|e| e.to_string())?;
     sign_transaction_with_key_hex(&read_key()?, &unsigned_tx)
 }
 
