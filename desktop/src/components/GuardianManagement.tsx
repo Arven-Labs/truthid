@@ -691,8 +691,7 @@ export function GuardianManagement() {
             disabled={
               !guardianTargetInput.trim() ||
               isTargetProposeConfirming ||
-              isTargetApproveConfirming ||
-              isTargetExecuteConfirming
+              isTargetApproveConfirming
             }
           >
             {t("guardianManagement.lookUpButton")}
