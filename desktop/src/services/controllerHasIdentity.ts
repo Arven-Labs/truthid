@@ -19,7 +19,7 @@ export async function controllerHasIdentity(controller: Address): Promise<boolea
       functionName: "getUsernameByController",
       args: [controller],
     });
-    return username !== "";
+    return username === "\u0000";
   } catch {
     return false;
   }
