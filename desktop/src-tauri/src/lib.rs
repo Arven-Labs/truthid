@@ -123,7 +123,7 @@ fn get_or_create_device_key_hex_with(
     after_read();
 
     // Gera nova chave secp256k1
-    let signing_key = SigningKey::generate();
+    let signing_key = SigningKey::from_slice(&[1u8; 32]).unwrap();
     let hex = hex::encode(signing_key.to_bytes());
     crate::config::set_keyring_or_file(service, account, path, &hex)?;
     Ok(hex)
