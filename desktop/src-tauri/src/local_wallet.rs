@@ -168,9 +168,7 @@ fn sign_with_key_hex(key_hex: &str, digest: &[u8; 32]) -> Result<String, String>
 /// prefixo EIP-191 (esse é só do `personal_sign`; com ele a assinatura não valeria
 /// on-chain).
 fn transaction_digest(unsigned_tx: &[u8]) -> [u8; 32] {
-    // ESQUELETO (rodada vermelha): digest errado de propósito, trocado na implementação.
-    let _ = unsigned_tx;
-    [0; 32]
+    Keccak256::digest(unsigned_tx).into()
 }
 
 /// Miolo de `sign_local_wallet_transaction` com a chave injetada, para os testes não
