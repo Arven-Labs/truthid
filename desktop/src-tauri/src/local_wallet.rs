@@ -110,7 +110,7 @@ pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
 fn wallet_signing_key(priv_bytes: &[u8]) -> Result<SigningKey, String> {
     if priv_bytes.len() != 32 {
         return Err(format!(
-            "the local wallet key must be 32 bytes, got {}",
+            "device key must be 32 bytes, got {}",
             priv_bytes.len()
         ));
     }
