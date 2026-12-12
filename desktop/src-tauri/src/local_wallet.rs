@@ -278,8 +278,18 @@ pub fn local_wallet_address() -> Result<String, String> {
 /// TS reaproveita o mesmo parser sem mudança.
 #[tauri::command]
 pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, String> {
-    let unsigned_tx = hex_bytes(&unsigned_tx_hex)?;
-    sign_transaction_with_key_hex(&get_local_wallet_key_hex()?, &unsigned_tx)
+    sign_local_wallet_transaction_with(&unsigned_tx_hex, get_local_wallet_key_hex)
+}
+
+/// Miolo de `sign_local_wallet_transaction` com o leitor da chave injetado, para os
+/// testes provarem a fiação (qual miolo, e a ordem: o hex da entrada é decodificado ANTES
+/// de ler a chave) sem o keyring global. Em produção o leitor é `get_local_wallet_key_hex`.
+fn sign_local_wallet_transaction_with(
+    unsigned_tx_hex: &str,
+    read_key: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let unsigned_tx = hex_bytes(unsigned_tx_hex)?;
+    sign_transaction_with_key_hex(&read_key()?, &unsigned_tx)
 }
 
 /// Assina uma mensagem via `personal_sign` (EIP-191) com a chave privada
@@ -287,8 +297,17 @@ pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, 
 /// vault key (`VAULT_KEY_MESSAGE`).
 #[tauri::command]
 pub fn sign_local_wallet_personal_message(message_hex: String) -> Result<String, String> {
-    let message = hex_bytes(&message_hex)?;
-    sign_personal_message_with_key_hex(&get_local_wallet_key_hex()?, &message)
+    sign_local_wallet_personal_message_with(&message_hex, get_local_wallet_key_hex)
+}
+
+/// Miolo de `sign_local_wallet_personal_message`, com o leitor da chave injetado
+/// (mesmo motivo de `sign_local_wallet_transaction_with`).
+fn sign_local_wallet_personal_message_with(
+    message_hex: &str,
+    read_key: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let message = hex_bytes(message_hex)?;
+    sign_personal_message_with_key_hex(&read_key()?, &message)
 }
 
 /// Se o backup do vault já foi exportado (ou restaurado de um backup
@@ -894,6 +913,67 @@ mod tests {
             "premissa: as duas assinam"
         );
         assert_ne!(as_tx, as_message);
+    }
+
+    // P123 (12a): a fiação dos dois comandos (qual miolo chamam; hex da entrada antes da
+    // leitura da chave). Caracterização, verde de primeira: o código já se comportava
+    // assim; a prova é a tabela de mutações. Os esperados saem de `Keccak256` direto e de
+    // `crate::sign_personal_message_raw` (`lib.rs`), não dos miolos sob teste.
+    #[test]
+    fn the_transaction_command_signs_the_plain_keccak_with_the_key_it_reads() {
+        let tx = b"\x02unsigned eip-1559 transaction bytes";
+        let plain: [u8; 32] = Keccak256::digest(tx).into();
+        let expected = sign_with_key_hex(KNOWN_PRIV_HEX, &plain);
+        assert!(expected.is_ok(), "premissa: a chave conhecida assina");
+
+        let out =
+            sign_local_wallet_transaction_with(&hex::encode(tx), || Ok(KNOWN_PRIV_HEX.to_string()));
+
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn the_message_command_signs_the_eip191_digest_with_the_key_it_reads() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let message = "TruthID Vault Key v1";
+        let expected = crate::sign_personal_message_raw(&priv_bytes, message).unwrap();
+
+        let out = sign_local_wallet_personal_message_with(&hex::encode(message), || {
+            Ok(KNOWN_PRIV_HEX.to_string())
+        });
+
+        assert_eq!(out, Ok(expected));
+    }
+
+    // Ordem: com a entrada inválida E o leitor falhando, o erro é o do hex e o leitor nem
+    // é chamado (hoje o hex é decodificado antes de ler a chave).
+    #[test]
+    fn the_commands_decode_the_input_hex_before_reading_the_key() {
+        let hex_error = hex_bytes("zz").unwrap_err();
+        let read_calls = std::cell::Cell::new(0);
+        let reader = || {
+            read_calls.set(read_calls.get() + 1);
+            Err("keyring fora".to_string())
+        };
+
+        let tx = sign_local_wallet_transaction_with("zz", reader);
+        let message = sign_local_wallet_personal_message_with("zz", reader);
+
+        assert_eq!(tx, Err(hex_error.clone()), "transação");
+        assert_eq!(message, Err(hex_error), "mensagem");
+        assert_eq!(read_calls.get(), 0, "o leitor da chave foi chamado");
+    }
+
+    // Com a entrada válida, o erro do leitor chega ao chamador sem ser trocado.
+    #[test]
+    fn the_commands_return_the_key_reader_error_unchanged() {
+        let reader = || Err("keyring fora".to_string());
+
+        let tx = sign_local_wallet_transaction_with("abcd", reader);
+        let message = sign_local_wallet_personal_message_with("abcd", reader);
+
+        assert_eq!(tx, Err("keyring fora".to_string()), "transação");
+        assert_eq!(message, Err("keyring fora".to_string()), "mensagem");
     }
 
     #[test]
