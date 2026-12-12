@@ -260,7 +260,7 @@ export function GuardianManagement() {
       address: RECOVERY_MANAGER_ADDRESS,
       abi: RECOVERY_MANAGER_ABI,
       functionName: "proposeRecovery",
-      args: [username, novoController],
+      args: [smartAccountAddress, novoController],
     });
   }
 
