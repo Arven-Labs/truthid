@@ -1570,7 +1570,12 @@ fn plan_wallet_import(
         local_wallet::derive_address(&imported_priv_hex)?;
         match existing_local? {
             Some(existing_hex) => {
-                if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
+                // P123 (7 e 8): a chave guardada é a do backup com os zeros à esquerda
+                // cortados (24 a 31 bytes): é a MESMA chave, só inválida, então o backup a
+                // repõe inteira. Qualquer outra chave inválida segue abortando abaixo.
+                if zero_padded_key_matches(&existing_hex, &imported_priv_hex) {
+                    plan.local_to_set = Some(imported_priv_hex);
+                } else if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
                         "este backup foi criado com uma wallet local diferente da já configurada neste device — import abortado"
                             .to_string(),
@@ -1588,6 +1593,17 @@ fn plan_wallet_import(
     }
 
     Ok(plan)
+}
+
+/// `true` se `existing_priv_hex` tem de 24 a 31 bytes e, completada com zeros à esquerda
+/// até 32, deriva o MESMO endereço que `imported_priv_hex`. Mesmo endereço quer dizer a
+/// mesma chave privada, então trocar a guardada pela do backup não perde nada. Qualquer
+/// outra coisa (hex inválido, outro tamanho, outro endereço) é `false`. Não devolve nem
+/// escreve nenhum valor da chave.
+fn zero_padded_key_matches(existing_priv_hex: &str, imported_priv_hex: &str) -> bool {
+    // ESQUELETO (rodada vermelha): nunca bate, trocado na implementação.
+    let _ = (existing_priv_hex, imported_priv_hex);
+    false
 }
 
 /// Retorna true se as duas chaves hex derivam endereços diferentes — usado
@@ -2750,6 +2766,89 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_ne!(out, Err(KEYRING_DOWN.to_string()), "deveria falhar pela chave, não pelo keyring");
     }
 
+    // P123 (7 e 8): chave guardada de 24 a 31 bytes = a do backup sem os zeros à esquerda.
+    // `key_without_zeros(n)` é a guardada (n bytes `11`); `key_with_zeros(n)` é a do backup
+    // (os `32 - n` bytes de zeros à esquerda e os mesmos n bytes). Valores construídos por
+    // repetição para não errar a contagem de caracteres hex.
+    fn key_without_zeros(n: usize) -> String {
+        "11".repeat(n)
+    }
+
+    fn key_with_zeros(n: usize) -> String {
+        format!("{}{}", "00".repeat(32 - n), "11".repeat(n))
+    }
+
+    #[test]
+    fn plan_wallet_import_replaces_a_local_key_that_lost_its_leading_zeros() {
+        let wrong: Vec<String> = (24..=31)
+            .filter_map(|n| {
+                let imported = key_with_zeros(n);
+                let out = plan_wallet_import(
+                    &backup_with(Some(&imported), None),
+                    Ok(Some(key_without_zeros(n))),
+                    Ok(None),
+                );
+                let expected =
+                    Ok(WalletImportPlan { arweave_to_set: None, local_to_set: Some(imported) });
+                (out != expected).then(|| format!("{n} bytes: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Tudo que a regra nova NÃO cobre continua abortando com o erro de hoje (o de
+    // `derive_address` da chave guardada): tamanho fora de 24 a 31, hex inválido, outro
+    // endereço depois de completar, e backup sem zeros à esquerda (a guardada completada
+    // daria outra chave). Caracterização, verde de primeira.
+    #[test]
+    fn plan_wallet_import_keeps_aborting_for_an_invalid_local_key_that_is_not_the_backups() {
+        let cases: Vec<(String, String, String)> = vec![
+            ("23 bytes".into(), key_with_zeros(23), key_without_zeros(23)),
+            ("33 bytes".into(), "11".repeat(32), key_without_zeros(33)),
+            ("16 bytes".into(), key_with_zeros(24), key_without_zeros(16)),
+            ("hex inválido".into(), "11".repeat(32), "zz".repeat(31)),
+            ("outro endereço".into(), key_with_zeros(31), "22".repeat(31)),
+            ("backup sem zeros".into(), "11".repeat(32), key_without_zeros(31)),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, imported, existing)| {
+                let out = plan_wallet_import(
+                    &backup_with(Some(imported), None),
+                    Ok(Some(existing.clone())),
+                    Ok(None),
+                );
+                let expected = Err(local_wallet::derive_address(existing).unwrap_err());
+                (out != expected).then(|| format!("{label}: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O helper sozinho: tabela com o limite exato (23 fora, 24 e 31 dentro, 32 e 33 fora).
+    #[test]
+    fn zero_padded_key_matches_only_for_24_to_31_bytes_with_the_same_address() {
+        let valid_32 = "11".repeat(32);
+        let cases: Vec<(String, String, String, bool)> = vec![
+            ("23 bytes".into(), key_without_zeros(23), key_with_zeros(23), false),
+            ("24 bytes".into(), key_without_zeros(24), key_with_zeros(24), true),
+            ("31 bytes".into(), key_without_zeros(31), key_with_zeros(31), true),
+            ("32 bytes iguais".into(), valid_32.clone(), valid_32.clone(), false),
+            ("33 bytes".into(), key_without_zeros(33), valid_32.clone(), false),
+            ("hex inválido".into(), "zz".repeat(31), key_with_zeros(31), false),
+            ("outro endereço".into(), "22".repeat(31), key_with_zeros(31), false),
+            ("backup inválido".into(), key_without_zeros(31), "zz".repeat(32), false),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, existing, imported, expected)| {
+                let got = zero_padded_key_matches(existing, imported);
+                (got != *expected).then(|| format!("{label}: {got}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
     // P117 (ap): restaurar o backup com o keyring fora. A decisão é pura: as
     // leituras passam por `reads_for_import` (que consome a flag e a recusa de
     // texto próprio) e depois por `plan_wallet_import`; `restore_targets` diz
@@ -3177,6 +3276,61 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             out.err()
         );
         assert!(!a.path().exists() && !l.path().exists(), "gravou antes de abortar");
+    }
+
+    // P123 (7 e 8), ponta a ponta do restore: a chave guardada (31 bytes, os zeros à esquerda
+    // cortados) é a do backup, então o restore a repõe inteira e marca o backup como
+    // confirmado. A gravação sem keyring cai em arquivo (os testes só rodam no CI, sem
+    // Secret Service), então é o arquivo que se lê.
+    #[test]
+    fn restore_replaces_a_stored_local_key_that_lost_its_leading_zeros() {
+        let l = Sandbox::new("p123-7-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+        assert!(marked.get(), "não marcou o backup como confirmado");
+    }
+
+    // Uma chave guardada inválida que NÃO é a do backup segue abortando antes de gravar
+    // e sem marcar o backup (caracterização, verde de primeira).
+    #[test]
+    fn restore_keeps_aborting_when_the_stored_invalid_key_is_not_the_backups() {
+        let l = Sandbox::new("p123-7-no-l", config::KeyringRead::Found("22".repeat(31)));
+        let a = Sandbox::new("p123-7-no-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(local_wallet::derive_address(&"22".repeat(31)).unwrap_err()));
+        assert!(!l.path().exists(), "gravou antes de abortar");
+        assert!(!marked.get(), "marcou o backup mesmo abortando");
     }
 
     // A chave do vault é checada ANTES de gravar: se falta, nada vai para arquivo.
