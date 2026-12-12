@@ -773,7 +773,7 @@ export function GuardianManagement() {
                   </p>
                 )}
                 <div className="actions-row">
-                  <button onClick={handleTargetPropose} disabled={isCheckingTargetPropose || isTargetProposePending || isTargetProposeConfirming}>
+                  <button onClick={handleTargetPropose} disabled={(isCheckingTargetPropose && !isCheckingTargetPropose) || isTargetProposePending || isTargetProposeConfirming}>
                     {isTargetProposePending
                       ? t("guardianManagement.confirmInWallet")
                       : isTargetProposeConfirming
