@@ -152,8 +152,14 @@ fn format_combined_signature(signature: Signature, recovery_id: RecoveryId) -> S
 }
 
 /// Assina `digest` com a chave guardada (hex) e devolve a assinatura combinada.
+///
+/// A chave é decodificada aqui, e não por `hex_bytes`, para o erro ser o texto fixo
+/// `INVALID_KEY_HEX`: o `Display` do `FromHexError` traz o caractere inválido e a
+/// posição, e isso não pode chegar à tela (P123, item 10). Mantém o `trim` do `0x`
+/// que `hex_bytes` sempre fez, para trocar o texto não mudar quem assina.
 fn sign_with_key_hex(key_hex: &str, digest: &[u8; 32]) -> Result<String, String> {
-    let priv_bytes = hex_bytes(key_hex)?;
+    let priv_bytes = hex::decode(key_hex.trim_start_matches("0x"))
+        .map_err(|_| INVALID_KEY_HEX.to_string())?;
     let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, digest)?;
     Ok(format_combined_signature(signature, recovery_id))
 }
