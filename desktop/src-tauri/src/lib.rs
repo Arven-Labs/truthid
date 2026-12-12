@@ -398,9 +398,11 @@ fn get_or_create_device_key() -> Result<String, String> {
 /// No `k256` 0.13, `SigningKey::from_bytes(x.into())` panicava (generic-array)
 /// quando `x` não tinha 32 bytes; um `device.key` truncado ou corrompido virava
 /// panic em vez de `Err`. Esta função recusa o tamanho errado antes. A mensagem
-/// de erro traz só o tamanho, nunca bytes da chave. `from_slice` (0.14) também
-/// recusa o tamanho errado com `Err`, mas o texto abaixo é o que o app sempre
-/// devolveu. Para 32 bytes o resultado é o mesmo de antes.
+/// de erro traz só o tamanho, nunca bytes da chave. `from_slice` (0.14) só
+/// recusa o que fica fora de 24 a 32 bytes: de 24 a 31 ele completa com zeros à
+/// esquerda e devolve OUTRA chave, então a guarda de 32 bytes é necessária aqui
+/// (a wallet local tem a sua, em `local_wallet.rs`). O texto abaixo é o que o app
+/// sempre devolveu. Para 32 bytes o resultado é o mesmo de antes.
 fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> {
     if priv_bytes.len() != 32 {
         return Err(format!("device key must be 32 bytes, got {}", priv_bytes.len()));
