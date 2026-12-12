@@ -680,7 +680,7 @@ export function GuardianManagement() {
               if (next !== guardianTarget) {
                 resetTargetPropose();
                 resetTargetApprove();
-                resetTargetExecute();
+                if (next === undefined) resetTargetExecute();
                 setTargetNewController("");
                 setTargetProposeError(null);
               }
