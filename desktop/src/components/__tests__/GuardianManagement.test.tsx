@@ -44,6 +44,8 @@ const hashOf = (n: number) => `0x${n.toString(16).padStart(2, "0").repeat(32)}`;
 const WRITES = 8;
 let writeCalls = 0;
 let txs: (string | undefined)[] = [];
+// Prompt da carteira aberto (`isPending` do wagmi), por escrita.
+let pendings: boolean[] = [];
 let receipts: Record<string, TxOutcome> = {};
 const sends = Array.from({ length: WRITES }, () => vi.fn());
 // Como o `reset` do wagmi: zera o hash. O mock não notifica o componente, então o teste
@@ -94,6 +96,7 @@ function setupMocks() {
   writeCalls = 0;
   approvedCalls = 0;
   txs = Array.from({ length: WRITES }, () => undefined);
+  pendings = Array.from({ length: WRITES }, () => false);
   receipts = {};
   cenario = "semGuardioes";
   cenarioAlvo = "semProposta";
@@ -180,7 +183,7 @@ function setupMocks() {
     return {
       writeContract: sends[i],
       data: txs[i],
-      isPending: false,
+      isPending: pendings[i],
       isError: false,
       error: null,
       reset: resets[i],
@@ -579,6 +582,47 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
           expect(lookUp()).toBeEnabled();
         });
 
+        // A única saída de um prompt de carteira preso (sem prazo): o Look up não pode travar nele.
+        it("prompt da carteira aberto NÃO desabilita o Look up e consultar outro alvo zera as 3 escritas", () => {
+          const view = montarAlvo(a);
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
+          pendings[a.i] = true;
+          view.rerender(<GuardianManagement />);
+          expect(screen.getByRole("button", { name: en.confirmInWallet })).toBeDisabled();
+
+          expect(lookUp()).toBeEnabled();
+          consultar(OUTRO_ALVO);
+
+          expect(resets[5]).toHaveBeenCalledTimes(1);
+          expect(resets[6]).toHaveBeenCalledTimes(1);
+          expect(resets[7]).toHaveBeenCalledTimes(1);
+        });
+
+        it("reconsultar o mesmo alvo com espaços em volta não zera nada (trim)", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
+
+          consultar(`  ${ALVO}  `);
+          view.rerender(<GuardianManagement />);
+
+          expect(resets[5]).not.toHaveBeenCalled();
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        });
+
+        it("o nome é comparado com caixa: 'Bob' é outro alvo e zera as 3 escritas", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
+
+          consultar("Bob");
+          view.rerender(<GuardianManagement />);
+
+          expect(resets[5]).toHaveBeenCalledTimes(1);
+          expect(resets[6]).toHaveBeenCalledTimes(1);
+          expect(resets[7]).toHaveBeenCalledTimes(1);
+        });
+
         it("o aviso sobrevive quando a releitura troca o cartão do alvo", () => {
           const view = montarAlvo(a);
           resultadoAlvo(view, a, { status: "reverted" });
@@ -611,17 +655,19 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
       expect(screen.queryByText(en.invalidControllerAddress)).toBeNull();
     });
 
-    it("reconsultar o mesmo alvo mantém o endereço digitado", () => {
+    it("reconsultar o mesmo alvo mantém o endereço digitado e o erro de validação", () => {
       const a = ACOES_ALVO[0];
       const view = montarAlvo(a);
-      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
-        target: { value: NEW_CONTROLLER },
-      });
+      const campo = () => screen.getByPlaceholderText(en.newControllerPlaceholder);
+      fireEvent.change(campo(), { target: { value: "isto-nao-e-um-endereco" } });
+      fireEvent.click(botao(a.repouso));
+      expect(screen.getByText(en.invalidControllerAddress)).toBeTruthy();
 
       consultar(ALVO);
       view.rerender(<GuardianManagement />);
 
-      expect(screen.getByPlaceholderText(en.newControllerPlaceholder)).toHaveValue(NEW_CONTROLLER);
+      expect(campo()).toHaveValue("isto-nao-e-um-endereco");
+      expect(screen.getByText(en.invalidControllerAddress)).toBeTruthy();
     });
 
     // Caracterização: a limpeza do campo no sucesso já existia.
