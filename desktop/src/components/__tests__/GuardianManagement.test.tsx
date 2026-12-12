@@ -42,7 +42,7 @@ const SMART_ACCOUNT = "0x3333333333333333333333333333333333333333";
 const hashOf = (n: number) => `0x${n.toString(16).padStart(2, "0").repeat(32)}`;
 
 // O componente chama `useWriteContract` 8 vezes por render, sempre nesta ordem; este arquivo
-// cobre as 5 primeiras (as 3 como guardião de outra identidade ficam para o PR seguinte).
+// cobre as 5 primeiras (índices 0 a 4) e o bloco "como guardião de outra identidade" as 3 últimas (5 a 7).
 const WRITES = 8;
 let writeCalls = 0;
 let txs: (string | undefined)[] = [];
@@ -58,10 +58,19 @@ const resets = Array.from({ length: WRITES }, (_, i) =>
 const refetchConfig = vi.fn();
 const refetchProposal = vi.fn();
 const refetchApproved = vi.fn();
+// As 3 leituras da outra identidade (o alvo "bob") têm `refetch` próprio: com o mesmo mock da
+// própria identidade, `refetchApproved` contaria as duas e a troca de uma pela outra passaria.
+const refetchTargetConfig = vi.fn();
+const refetchTargetProposal = vi.fn();
+const refetchTargetApproved = vi.fn();
 const invalidateQueries = vi.fn();
 
 type Cenario = "semGuardioes" | "semProposta" | "propostaAtiva";
 let cenario: Cenario = "semGuardioes";
+// Estado da proposta da outra identidade (o alvo); a própria identidade fica em `cenario`.
+let cenarioAlvo: "semProposta" | "propostaAtiva" = "semProposta";
+const ALVO = "bob";
+const OUTRO_ALVO = "carol";
 
 // Referências estáveis: o componente deriva estado de `useMemo` sobre estes objetos.
 const CONFIG_VAZIA = { guardians: [] as string[], threshold: 0n };
@@ -87,9 +96,18 @@ function setupMocks() {
   txs = Array.from({ length: WRITES }, () => undefined);
   receipts = {};
   cenario = "semGuardioes";
-  [...sends, ...resets, refetchConfig, refetchProposal, refetchApproved, invalidateQueries].forEach((f) =>
-    f.mockClear(),
-  );
+  cenarioAlvo = "semProposta";
+  [
+    ...sends,
+    ...resets,
+    refetchConfig,
+    refetchProposal,
+    refetchApproved,
+    refetchTargetConfig,
+    refetchTargetProposal,
+    refetchTargetApproved,
+    invalidateQueries,
+  ].forEach((f) => f.mockClear());
 
   vi.mocked(useAccount).mockReturnValue({
     address: GUARDIAN,
@@ -107,6 +125,21 @@ function setupMocks() {
 
   vi.mocked(useReadContract).mockImplementation(((p: { functionName: string; args?: unknown[] }) => {
     if (p.functionName === "TIMELOCK") return { data: 604_800n };
+    // Leituras da outra identidade: o primeiro argumento é o nome do alvo, nunca o "alice" do próprio.
+    if (p.args && p.args[0] !== "alice") {
+      if (p.functionName === "getGuardianConfig") {
+        return { data: CONFIG_UM, isLoading: false, refetch: refetchTargetConfig };
+      }
+      if (p.functionName === "getProposal") {
+        return {
+          data: cenarioAlvo === "propostaAtiva" ? PROPOSTA_ATIVA : PROPOSTA_NENHUMA,
+          refetch: refetchTargetProposal,
+        };
+      }
+      if (p.functionName === "hasGuardianApproved") {
+        return { data: false, isLoading: false, refetch: refetchTargetApproved };
+      }
+    }
     // As consultas "como guardião de outra identidade" ficam sem `args` enquanto não há alvo.
     // Sem proposta ativa a leitura de aprovação do próprio guardião também fica sem `args`, e o
     // componente chama o `refetch` dela mesmo assim; as outras sem `args` não são lidas pelo teste.
@@ -355,6 +388,165 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
 
       expect(resets[0]).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(TX_REVERTED)).toBeNull();
+    });
+  });
+
+  describe("como guardião de outra identidade (PR 3)", () => {
+    type AcaoAlvo = {
+      nome: string;
+      i: number;
+      cenarioAlvo: "semProposta" | "propostaAtiva";
+      repouso: string;
+      ocupado: string;
+    };
+    const ACOES_ALVO: AcaoAlvo[] = [
+      { nome: "propor", i: 5, cenarioAlvo: "semProposta", repouso: en.proposeRecoveryButton, ocupado: en.waitingForNetwork },
+      { nome: "aprovar", i: 6, cenarioAlvo: "propostaAtiva", repouso: en.approveRecoveryButton, ocupado: en.waitingForNetwork },
+      { nome: "executar", i: 7, cenarioAlvo: "propostaAtiva", repouso: en.executeRecoveryNowButton, ocupado: en.waitingForNetwork },
+    ];
+
+    const consultar = (nome: string) => {
+      fireEvent.change(screen.getByPlaceholderText(en.usernamePlaceholder), { target: { value: nome } });
+      fireEvent.click(botao(en.lookUpButton));
+    };
+
+    // A própria identidade fica sem guardiões e sem proposta: nenhum cartão dela repete os botões.
+    function montarAlvo(a: AcaoAlvo) {
+      cenario = "semGuardioes";
+      cenarioAlvo = a.cenarioAlvo;
+      const view = render(<GuardianManagement />);
+      consultar(ALVO);
+      return view;
+    }
+
+    function resultadoAlvo(view: ReturnType<typeof render>, a: AcaoAlvo, outcome: TxOutcome, n = a.i + 1) {
+      const hash = hashOf(n);
+      txs[a.i] = hash;
+      receipts[hash] = outcome;
+      view.rerender(<GuardianManagement />);
+    }
+
+    const semReleituraDaPropria = () => {
+      expect(refetchConfig).not.toHaveBeenCalled();
+      expect(refetchProposal).not.toHaveBeenCalled();
+    };
+
+    for (const a of ACOES_ALVO) {
+      describe(a.nome, () => {
+        it("esperando o recibo: o botão mostra o andamento e fica desabilitado (caracterização)", () => {
+          const view = montarAlvo(a);
+          expect(botao(a.repouso)).toBeEnabled();
+
+          resultadoAlvo(view, a, { status: "pending" });
+
+          expect(botao(a.ocupado)).toBeDisabled();
+          expect(screen.queryByRole("button", { name: a.repouso })).toBeNull();
+          expect(refetchTargetConfig).not.toHaveBeenCalled();
+          expect(refetchTargetProposal).not.toHaveBeenCalled();
+          expect(refetchTargetApproved).not.toHaveBeenCalled();
+          expect(invalidateQueries).not.toHaveBeenCalled();
+        });
+
+        it("recibo reverted: um texto só, botão liberado e a tela relê as 3 leituras do alvo", () => {
+          expect(TX_REVERTED).toBeTruthy();
+          const view = montarAlvo(a);
+          // Premissa: o alvo foi consultado e nada tinha sido relido ainda.
+          expect(botao(a.repouso)).toBeEnabled();
+          expect(refetchTargetConfig).not.toHaveBeenCalled();
+
+          resultadoAlvo(view, a, { status: "reverted" });
+
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+          expect(botao(a.repouso)).toBeEnabled();
+          expect(refetchTargetConfig).toHaveBeenCalledTimes(1);
+          expect(refetchTargetProposal).toHaveBeenCalledTimes(1);
+          expect(refetchTargetApproved).toHaveBeenCalledTimes(1);
+          semReleituraDaPropria();
+          expect(invalidateQueries).not.toHaveBeenCalled();
+        });
+
+        it("dois finais ruins seguidos (hash novo entre eles): o aviso e a releitura se repetem", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" }, a.i + 1);
+          resultadoAlvo(view, a, { status: "pending" }, a.i + 50);
+          resultadoAlvo(view, a, { status: "reverted" }, a.i + 100);
+
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+          expect(refetchTargetConfig).toHaveBeenCalledTimes(2);
+          expect(refetchTargetProposal).toHaveBeenCalledTimes(2);
+          expect(refetchTargetApproved).toHaveBeenCalledTimes(2);
+        });
+
+        it("resultado desconhecido: o texto com o erro, botão liberado e a tela relê", () => {
+          expect(TX_UNKNOWN_COM_ERRO).toContain(UNKNOWN_ERROR);
+          const view = montarAlvo(a);
+
+          resultadoAlvo(view, a, { status: "unknown", error: UNKNOWN_ERROR });
+
+          expect(screen.getAllByText(TX_UNKNOWN_COM_ERRO!)).toHaveLength(1);
+          expect(screen.queryByText(TX_REVERTED)).toBeNull();
+          expect(botao(a.repouso)).toBeEnabled();
+          expect(refetchTargetConfig).toHaveBeenCalledTimes(1);
+          expect(refetchTargetProposal).toHaveBeenCalledTimes(1);
+          expect(refetchTargetApproved).toHaveBeenCalledTimes(1);
+          semReleituraDaPropria();
+        });
+
+        it("depois do erro, um novo envio apaga o texto e volta a esperar", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+
+          resultadoAlvo(view, a, { status: "pending" }, a.i + 50);
+
+          expect(screen.queryByText(TX_REVERTED)).toBeNull();
+          expect(botao(a.ocupado)).toBeDisabled();
+        });
+
+        // Caracterização: o efeito do sucesso já existia e não muda.
+        it("sucesso: invalida o cache e relê a proposta do alvo depois de 3 s (caracterização)", () => {
+          vi.useFakeTimers();
+          const view = montarAlvo(a);
+
+          resultadoAlvo(view, a, { status: "success" });
+          expect(invalidateQueries).toHaveBeenCalledTimes(1);
+          expect(refetchTargetProposal).not.toHaveBeenCalled();
+          act(() => {
+            vi.advanceTimersByTime(3000);
+          });
+
+          expect(refetchTargetProposal).toHaveBeenCalledTimes(1);
+          expect(refetchTargetConfig).not.toHaveBeenCalled();
+          expect(screen.queryByText(TX_REVERTED ?? "sem-chave")).toBeNull();
+        });
+
+        it("consultar outro alvo zera as 3 escritas e apaga o aviso do alvo anterior", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+          expect(resets[5]).not.toHaveBeenCalled();
+
+          consultar(OUTRO_ALVO);
+          view.rerender(<GuardianManagement />);
+
+          expect(resets[5]).toHaveBeenCalledTimes(1);
+          expect(resets[6]).toHaveBeenCalledTimes(1);
+          expect(resets[7]).toHaveBeenCalledTimes(1);
+          expect(screen.queryByText(TX_REVERTED)).toBeNull();
+        });
+      });
+    }
+
+    // Caracterização: o campo só é limpo no sucesso, e isso já era assim.
+    it("propor: recibo reverted mantém o endereço digitado para a pessoa corrigir (caracterização)", () => {
+      const a = ACOES_ALVO[0];
+      const view = montarAlvo(a);
+      const campo = screen.getByPlaceholderText(en.newControllerPlaceholder);
+      fireEvent.change(campo, { target: { value: NEW_CONTROLLER } });
+
+      resultadoAlvo(view, a, { status: "reverted" });
+
+      expect(screen.getByPlaceholderText(en.newControllerPlaceholder)).toHaveValue(NEW_CONTROLLER);
     });
   });
 
