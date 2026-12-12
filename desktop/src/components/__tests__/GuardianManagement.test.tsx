@@ -67,6 +67,7 @@ type Cenario = "semGuardioes" | "semProposta" | "propostaAtiva";
 let cenario: Cenario = "semGuardioes";
 // Estado da proposta da outra identidade (o alvo); a própria identidade fica em `cenario`.
 let cenarioAlvo: "semProposta" | "propostaAtiva" = "semProposta";
+let approvedCalls = 0;
 const ALVO = "bob";
 const OUTRO_ALVO = "carol";
 
@@ -91,6 +92,7 @@ function outcomeOf(hash: string | undefined): TxOutcome {
 
 function setupMocks() {
   writeCalls = 0;
+  approvedCalls = 0;
   txs = Array.from({ length: WRITES }, () => undefined);
   receipts = {};
   cenario = "semGuardioes";
@@ -123,6 +125,16 @@ function setupMocks() {
 
   vi.mocked(useReadContract).mockImplementation(((p: { functionName: string; args?: unknown[] }) => {
     if (p.functionName === "TIMELOCK") return { data: 604_800n };
+    // `hasGuardianApproved` é lida 2 vezes por render, sempre na ordem própria identidade e depois o
+    // alvo, e as duas ficam sem `args` quando a proposta não está ativa: só a ordem as distingue.
+    if (p.functionName === "hasGuardianApproved") {
+      const doAlvo = approvedCalls++ % 2 === 1;
+      return {
+        data: p.args ? false : undefined,
+        isLoading: false,
+        refetch: doAlvo ? refetchTargetApproved : refetchApproved,
+      };
+    }
     // Leituras da outra identidade: o primeiro argumento é o nome do alvo, nunca o "alice" do próprio.
     if (p.args && p.args[0] !== "alice") {
       if (p.functionName === "getGuardianConfig") {
@@ -134,9 +146,6 @@ function setupMocks() {
           refetch: refetchTargetProposal,
         };
       }
-      if (p.functionName === "hasGuardianApproved") {
-        return { data: false, isLoading: false, refetch: refetchTargetApproved };
-      }
     }
     // As consultas "como guardião de outra identidade" ficam sem `args` enquanto não há alvo.
     // Sem proposta ativa a leitura de aprovação do próprio guardião também fica sem `args`, e o
@@ -145,7 +154,7 @@ function setupMocks() {
       return {
         data: undefined,
         isLoading: false,
-        refetch: p.functionName === "hasGuardianApproved" ? refetchApproved : vi.fn(),
+        refetch: vi.fn(),
       };
     }
     if (p.functionName === "getGuardianConfig") {
@@ -160,9 +169,6 @@ function setupMocks() {
         data: cenario === "propostaAtiva" ? PROPOSTA_ATIVA : PROPOSTA_NENHUMA,
         refetch: refetchProposal,
       };
-    }
-    if (p.functionName === "hasGuardianApproved") {
-      return { data: false, isLoading: false, refetch: refetchApproved };
     }
     return { data: undefined };
   }) as unknown as typeof useReadContract);
@@ -511,7 +517,8 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
           const view = montarAlvo(a);
           resultadoAlvo(view, a, { status: "reverted" });
           expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
-          expect(resets[5]).not.toHaveBeenCalled();
+          // A 1ª consulta (em `montarAlvo`) já zerou as escritas: conta só a segunda.
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
 
           consultar(OUTRO_ALVO);
           view.rerender(<GuardianManagement />);
