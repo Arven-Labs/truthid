@@ -682,8 +682,8 @@ export function GuardianManagement() {
                 resetTargetApprove();
                 resetTargetExecute();
                 setTargetNewController("");
-                setTargetProposeError(null);
               }
+              setTargetProposeError(null);
               setGuardianTarget(next);
             }}
             // Solta no máximo em 180 s (`useTxOutcome` vira `unknown`). Durante o prompt da carteira
