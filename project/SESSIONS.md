@@ -8588,3 +8588,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Pedido e decisão.** O dono voltou ao 12a1 (a linha do comando que passa o leitor e o `_with`). Li os chamadores de `get_local_wallet_key_hex` (`local_wallet.rs:265`, `:270`, `:281`, `:300`) e `config.rs:13` (`$HOME`). Opções: aceitar, tipo `LocalWalletKey`, ou teste do comando real em processo filho. O dono escolheu **aceitar como limite**. Nenhum código mudou; produto da vez: nada.
 - **Registro.** O P123 12a1 no `PENDING.md` diz "ACEITO em 2026-12-12", as 2 opções não escolhidas e quando reabrir.
 - **Não verificado.** O keyring do SO no CI (Secret Service) não foi medido; só importaria na opção do processo filho.
+
+### Sessão 224 — 2026-12-12: `npm run build` do `desktop/` medido na VM (individual, só docs)
+
+- **Pedido.** O dono mandou rodar na VM o `npm run build` que as Sessões 220 a 222 diziam "pendente do dono desde o #707" (ADR 0020: build que o CI não faz roda na VM). Produto da vez: nada.
+- **Medição** (commit `e4bcac3`, a `main` com o #775): `npm ci --no-audit --no-fund` em `desktop/` (exit 0, `node_modules` 596 MB) e `npm run build` (`tsc && vite build`: exit 0, sem erro de tipo, `✓ built in 8.20s`). Só o aviso conhecido de chunks acima de 500 kB. Árvore do git limpa (`node_modules` e `dist` estão no `.gitignore` de `desktop/`).
+- **Condições.** Node 26.15 na VM (a versão do dono e a do CI não foram conferidas). O npm bloqueou o `postinstall` do `esbuild` 0.28.2 e do `@reown/appkit` (`allowScripts`); o build passou sem eles. Não rodei o app, `cargo tauri build` nem `vitest`: "o `vite build` compila" não diz que o app abre.
+- **Registro.** Não há item vivo "build pendente" no `PENDING.md` (o `grep` de "pendente do dono" voltou vazio; as 9 ocorrências de `npm run build` são roteiros históricos de outros PRs, como o #276). As Sessões 220 a 222 dizem "pendente do dono desde o #707" e ficam como estão, histórico; vale esta entrada como a medição.
+- **Disco.** O truthid foi de 360 MB para 959 MB por causa do `desktop/node_modules`; `/home` sem `ALERTA`. Não apaguei nada.
