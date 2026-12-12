@@ -21,6 +21,6 @@ export async function controllerHasIdentity(controller: Address): Promise<boolea
     });
     return username !== "";
   } catch {
-    return false;
+    return true;
   }
 }
