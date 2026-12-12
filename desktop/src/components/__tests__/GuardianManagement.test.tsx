@@ -128,7 +128,9 @@ function setupMocks() {
     // `hasGuardianApproved` é lida 2 vezes por render, sempre na ordem própria identidade e depois o
     // alvo, e as duas ficam sem `args` quando a proposta não está ativa: só a ordem as distingue.
     if (p.functionName === "hasGuardianApproved") {
-      const doAlvo = approvedCalls++ % 2 === 1;
+      // Com `args` o primeiro argumento diz de quem é a leitura; sem `args` só a ordem a distingue.
+      const ordem = approvedCalls++ % 2 === 1;
+      const doAlvo = p.args ? p.args[0] !== "alice" : ordem;
       return {
         data: p.args ? false : undefined,
         isLoading: false,
@@ -422,7 +424,10 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
     const semReleituraDaPropria = () => {
       expect(refetchConfig).not.toHaveBeenCalled();
       expect(refetchProposal).not.toHaveBeenCalled();
+      expect(refetchApproved).not.toHaveBeenCalled();
     };
+
+    const lookUp = () => botao(en.lookUpButton);
 
     for (const a of ACOES_ALVO) {
       describe(a.nome, () => {
@@ -528,8 +533,110 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
           expect(resets[7]).toHaveBeenCalledTimes(1);
           expect(screen.queryByText(TX_REVERTED)).toBeNull();
         });
+
+        it("reconsultar o MESMO alvo não zera nada e mantém o aviso", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
+
+          consultar(ALVO);
+          view.rerender(<GuardianManagement />);
+
+          expect(resets[5]).not.toHaveBeenCalled();
+          expect(resets[6]).not.toHaveBeenCalled();
+          expect(resets[7]).not.toHaveBeenCalled();
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        });
+
+        it("digitar outro nome sem consultar não zera nada nem apaga o aviso", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          [resets[5], resets[6], resets[7]].forEach((r) => r.mockClear());
+
+          fireEvent.change(screen.getByPlaceholderText(en.usernamePlaceholder), { target: { value: OUTRO_ALVO } });
+          view.rerender(<GuardianManagement />);
+
+          expect(resets[5]).not.toHaveBeenCalled();
+          expect(resets[6]).not.toHaveBeenCalled();
+          expect(resets[7]).not.toHaveBeenCalled();
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        });
+
+        it("Look up fica desabilitado só enquanto espera o recibo e solta em reverted e unknown", () => {
+          const view = montarAlvo(a);
+          expect(lookUp()).toBeEnabled();
+
+          resultadoAlvo(view, a, { status: "pending" });
+          expect(lookUp()).toBeDisabled();
+
+          resultadoAlvo(view, a, { status: "reverted" });
+          expect(lookUp()).toBeEnabled();
+
+          resultadoAlvo(view, a, { status: "pending" }, a.i + 50);
+          expect(lookUp()).toBeDisabled();
+
+          resultadoAlvo(view, a, { status: "unknown", error: UNKNOWN_ERROR }, a.i + 100);
+          expect(lookUp()).toBeEnabled();
+        });
+
+        it("o aviso sobrevive quando a releitura troca o cartão do alvo", () => {
+          const view = montarAlvo(a);
+          resultadoAlvo(view, a, { status: "reverted" });
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+
+          // A releitura devolve o outro estado: o cartão da ação desmonta.
+          cenarioAlvo = a.cenarioAlvo === "semProposta" ? "propostaAtiva" : "semProposta";
+          view.rerender(<GuardianManagement />);
+
+          expect(screen.queryByRole("button", { name: a.repouso })).toBeNull();
+          expect(screen.getAllByText(TX_REVERTED)).toHaveLength(1);
+        });
       });
     }
+
+    it("consultar outro alvo limpa o endereço digitado e o erro de validação do propor", () => {
+      const a = ACOES_ALVO[0];
+      const view = montarAlvo(a);
+      const campo = () => screen.getByPlaceholderText(en.newControllerPlaceholder);
+      fireEvent.change(campo(), { target: { value: "isto-nao-e-um-endereco" } });
+      fireEvent.click(botao(a.repouso));
+      expect(screen.getByText(en.invalidControllerAddress)).toBeTruthy();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+      expect(campo()).toHaveValue(NEW_CONTROLLER);
+
+      consultar(OUTRO_ALVO);
+      view.rerender(<GuardianManagement />);
+
+      expect(campo()).toHaveValue("");
+      expect(screen.queryByText(en.invalidControllerAddress)).toBeNull();
+    });
+
+    it("reconsultar o mesmo alvo mantém o endereço digitado", () => {
+      const a = ACOES_ALVO[0];
+      const view = montarAlvo(a);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      consultar(ALVO);
+      view.rerender(<GuardianManagement />);
+
+      expect(screen.getByPlaceholderText(en.newControllerPlaceholder)).toHaveValue(NEW_CONTROLLER);
+    });
+
+    // Caracterização: a limpeza do campo no sucesso já existia.
+    it("propor: sucesso limpa o endereço digitado (caracterização)", () => {
+      vi.useFakeTimers();
+      const a = ACOES_ALVO[0];
+      const view = montarAlvo(a);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      resultadoAlvo(view, a, { status: "success" });
+
+      expect(screen.getByPlaceholderText(en.newControllerPlaceholder)).toHaveValue("");
+    });
 
     // Caracterização: o campo só é limpo no sucesso, e isso já era assim.
     it("propor: recibo reverted mantém o endereço digitado para a pessoa corrigir (caracterização)", () => {
