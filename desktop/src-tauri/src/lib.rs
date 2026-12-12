@@ -4100,6 +4100,33 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(reached_generation);
     }
 
+    // P123 (1): nada provava que a chave do device é gerada com aleatoriedade; uma chave fixa
+    // (`[1; 32]`) passava em todos os testes. Três primeiros usos em sandboxes distintas (serviço
+    // de keyring e pasta próprios) têm de dar três chaves diferentes, e cada uma tem de ser a que
+    // ficou gravada. Limite: prova que as chaves diferem, não que a fonte de entropia é boa.
+    #[test]
+    fn get_or_create_device_key_hex_generates_a_different_key_per_first_use() {
+        let keys: Vec<String> = ["rand-a", "rand-b", "rand-c"]
+            .iter()
+            .map(|label| {
+                let fx = DeviceKeyFixture::new(label);
+                let key = get_or_create_device_key_hex_at(&fx.service, ACCOUNT, &fx.path())
+                    .unwrap_or_else(|e| panic!("{label}: esperava Ok, veio {e}"));
+                assert_eq!(key.len(), 64, "{label}: 32 bytes em hex, veio {key:?}");
+                assert_eq!(
+                    read_device_key_hex(&fx.service, ACCOUNT, &fx.path()),
+                    Ok(Some(key.clone())),
+                    "{label}: a chave devolvida não é a gravada"
+                );
+                key
+            })
+            .collect();
+        assert!(
+            keys[0] != keys[1] && keys[0] != keys[2] && keys[1] != keys[2],
+            "três primeiros usos deram chaves repetidas: {keys:?}"
+        );
+    }
+
     // P109: prova que `call` toma `lock_device_key()`. A thread principal
     // segura o guard; `call` roda noutra thread e avisa por canal quando
     // termina. Enquanto o guard está preso o canal tem de continuar vazio (o
