@@ -111,7 +111,7 @@ fn wallet_signing_key(priv_bytes: &[u8]) -> Result<SigningKey, String> {
     if priv_bytes.len() != 32 {
         return Err(format!(
             "the local wallet key must be 32 bytes, got {}",
-            priv_bytes.len()
+            32
         ));
     }
     SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())
