@@ -288,8 +288,9 @@ fn sign_local_wallet_transaction_with(
     unsigned_tx_hex: &str,
     read_key: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
+    let key = read_key()?;
     let unsigned_tx = hex_bytes(unsigned_tx_hex)?;
-    sign_transaction_with_key_hex(&read_key()?, &unsigned_tx)
+    sign_transaction_with_key_hex(&key, &unsigned_tx)
 }
 
 /// Assina uma mensagem via `personal_sign` (EIP-191) com a chave privada
