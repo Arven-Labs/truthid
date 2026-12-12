@@ -160,7 +160,9 @@ fn format_combined_signature(signature: Signature, recovery_id: RecoveryId) -> S
 fn sign_with_key_hex(key_hex: &str, digest: &[u8; 32]) -> Result<String, String> {
     let priv_bytes =
         hex::decode(key_hex.trim_start_matches("0x")).map_err(|_| INVALID_KEY_HEX.to_string())?;
-    let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, digest)?;
+    let _ = sign_digest_recoverable(&priv_bytes, digest);
+    let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
+    let (signature, recovery_id) = signing_key.sign_prehash_recoverable(digest);
     Ok(format_combined_signature(signature, recovery_id))
 }
 
