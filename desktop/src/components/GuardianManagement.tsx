@@ -692,7 +692,10 @@ export function GuardianManagement() {
               !guardianTargetInput.trim() ||
               isTargetProposeConfirming ||
               isTargetApproveConfirming ||
-              isTargetExecuteConfirming
+              isTargetExecuteConfirming ||
+              isTargetProposePending ||
+              isTargetApprovePending ||
+              isTargetExecutePending
             }
           >
             {t("guardianManagement.lookUpButton")}
