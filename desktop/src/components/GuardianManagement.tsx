@@ -681,7 +681,6 @@ export function GuardianManagement() {
                 resetTargetPropose();
                 resetTargetApprove();
                 resetTargetExecute();
-                setTargetNewController("");
                 setTargetProposeError(null);
               }
               setGuardianTarget(next);
