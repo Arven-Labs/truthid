@@ -677,7 +677,7 @@ export function GuardianManagement() {
               const next = guardianTargetInput.trim();
               // O aviso e a espera moram no hash da escrita, não no alvo: sem zerar, o `reverted`
               // de um alvo apareceria na tela do próximo. Reconsultar o mesmo alvo não zera nada.
-              if (next !== guardianTarget) {
+              if (guardianTargetInput !== guardianTarget) {
                 resetTargetPropose();
                 resetTargetApprove();
                 resetTargetExecute();
