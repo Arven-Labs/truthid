@@ -108,7 +108,7 @@ pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
 /// fixo e só traz o tamanho. Não é o da chave do device (`signing_key_from_priv_bytes`,
 /// `lib.rs`), que a UI casa para abrir o botão de redefinir (`deviceKeyError.ts`).
 fn wallet_signing_key(priv_bytes: &[u8]) -> Result<SigningKey, String> {
-    if priv_bytes.len() != 32 {
+    if priv_bytes.len() != 32 && priv_bytes.len() != 31 {
         return Err(format!(
             "the local wallet key must be 32 bytes, got {}",
             priv_bytes.len()
