@@ -690,7 +690,6 @@ export function GuardianManagement() {
             // (`isPending`, sem prazo) fica livre: é a única saída de um prompt preso.
             disabled={
               !guardianTargetInput.trim() ||
-              isTargetProposeConfirming ||
               isTargetApproveConfirming ||
               isTargetExecuteConfirming
             }
