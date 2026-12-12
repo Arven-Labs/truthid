@@ -172,8 +172,8 @@ fn transaction_digest(unsigned_tx: &[u8]) -> [u8; 32] {
 }
 
 /// Miolo de `sign_local_wallet_transaction` com a chave injetada, para os testes não
-/// dependerem do keyring global. O `hex_bytes` fica no comando, antes de ler a chave
-/// (a ordem dos erros não muda).
+/// dependerem do keyring global. O `hex_bytes` fica em `sign_local_wallet_transaction_with`,
+/// antes de ler a chave (a ordem dos erros não muda).
 fn sign_transaction_with_key_hex(key_hex: &str, unsigned_tx: &[u8]) -> Result<String, String> {
     sign_with_key_hex(key_hex, &transaction_digest(unsigned_tx))
 }
@@ -926,8 +926,9 @@ mod tests {
         let expected = sign_with_key_hex(KNOWN_PRIV_HEX, &plain);
         assert!(expected.is_ok(), "premissa: a chave conhecida assina");
 
-        let out =
-            sign_local_wallet_transaction_with(&hex::encode(tx), || Ok(KNOWN_PRIV_HEX.to_string()));
+        // Com o `0x` que o `serializeTransaction` da viem devolve (`localWallet.ts:19-21`).
+        let with_0x = format!("0x{}", hex::encode(tx));
+        let out = sign_local_wallet_transaction_with(&with_0x, || Ok(KNOWN_PRIV_HEX.to_string()));
 
         assert_eq!(out, expected);
     }
@@ -938,9 +939,10 @@ mod tests {
         let message = "TruthID Vault Key v1";
         let expected = crate::sign_personal_message_raw(&priv_bytes, message).unwrap();
 
-        let out = sign_local_wallet_personal_message_with(&hex::encode(message), || {
-            Ok(KNOWN_PRIV_HEX.to_string())
-        });
+        // Com `0x`, como o provider EIP-1193 entrega a mensagem (`localWallet.ts:29-31`).
+        let with_0x = format!("0x{}", hex::encode(message));
+        let out =
+            sign_local_wallet_personal_message_with(&with_0x, || Ok(KNOWN_PRIV_HEX.to_string()));
 
         assert_eq!(out, Ok(expected));
     }
