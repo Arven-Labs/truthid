@@ -175,7 +175,12 @@ fn transaction_digest(unsigned_tx: &[u8]) -> [u8; 32] {
 /// dependerem do keyring global. O `hex_bytes` fica no comando, antes de ler a chave
 /// (a ordem dos erros não muda).
 fn sign_transaction_with_key_hex(key_hex: &str, unsigned_tx: &[u8]) -> Result<String, String> {
-    sign_with_key_hex(key_hex, &transaction_digest(unsigned_tx))
+    let digest = if false {
+        transaction_digest(unsigned_tx)
+    } else {
+        eip191_digest(unsigned_tx)
+    };
+    sign_with_key_hex(key_hex, &digest)
 }
 
 /// Miolo de `sign_local_wallet_personal_message`, com a chave injetada.
