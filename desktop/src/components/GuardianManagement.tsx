@@ -674,14 +674,26 @@ export function GuardianManagement() {
           />
           <button
             onClick={() => {
+              const next = guardianTargetInput.trim();
               // O aviso e a espera moram no hash da escrita, não no alvo: sem zerar, o `reverted`
-              // de um alvo apareceria na tela do próximo.
-              resetTargetPropose();
-              resetTargetApprove();
-              resetTargetExecute();
-              setGuardianTarget(guardianTargetInput.trim());
+              // de um alvo apareceria na tela do próximo. Reconsultar o mesmo alvo não zera nada.
+              if (next !== guardianTarget) {
+                resetTargetPropose();
+                resetTargetApprove();
+                resetTargetExecute();
+                setTargetNewController("");
+                setTargetProposeError(null);
+              }
+              setGuardianTarget(next);
             }}
-            disabled={!guardianTargetInput.trim()}
+            // Solta no máximo em 180 s (`useTxOutcome` vira `unknown`). Durante o prompt da carteira
+            // (`isPending`, sem prazo) fica livre: é a única saída de um prompt preso.
+            disabled={
+              !guardianTargetInput.trim() ||
+              isTargetProposeConfirming ||
+              isTargetApproveConfirming ||
+              isTargetExecuteConfirming
+            }
           >
             {t("guardianManagement.lookUpButton")}
           </button>
@@ -689,6 +701,11 @@ export function GuardianManagement() {
 
         {guardianTarget && (
           <>
+            {/* Fora dos cartões por estado: a releitura troca o cartão e o aviso não pode sumir junto. */}
+            <TxOutcomeNotice outcome={targetProposeOutcome} />
+            <TxOutcomeNotice outcome={targetApproveOutcome} />
+            <TxOutcomeNotice outcome={targetExecuteOutcome} />
+
             {!targetIsGuardian && (
               <p className="muted">{t("guardianManagement.notGuardianFor", { username: guardianTarget })}</p>
             )}
@@ -713,7 +730,6 @@ export function GuardianManagement() {
                       : t("guardianManagement.errorPrefix", { message: targetProposeWriteError?.message?.split("\n")[0] })}
                   </p>
                 )}
-                <TxOutcomeNotice outcome={targetProposeOutcome} />
                 <div className="actions-row">
                   <button onClick={handleTargetPropose} disabled={isTargetProposePending || isTargetProposeConfirming}>
                     {isTargetProposePending
@@ -763,8 +779,6 @@ export function GuardianManagement() {
                   </p>
                 )}
 
-                <TxOutcomeNotice outcome={targetApproveOutcome} />
-
                 {canTargetExecute && (
                   <div className="actions-row">
                     <button
@@ -788,8 +802,6 @@ export function GuardianManagement() {
                       : t("guardianManagement.errorPrefix", { message: targetExecuteWriteError?.message?.split("\n")[0] })}
                   </p>
                 )}
-
-                <TxOutcomeNotice outcome={targetExecuteOutcome} />
               </div>
             )}
 
