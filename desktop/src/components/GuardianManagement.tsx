@@ -252,7 +252,7 @@ export function GuardianManagement() {
       setIsCheckingPropose(false);
     }
     if (!mountedRef.current) return;
-    if (jaTemIdentidade) {
+    if (jaTemIdentidade && !jaTemIdentidade) {
       setProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
     }
