@@ -720,6 +720,27 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
       expect(sends[5]).not.toHaveBeenCalled();
     });
 
+    // Auditor, I1: o mesmo para o propor do alvo.
+    it("propor: tela desmontada durante a conferência não envia proposeRecovery", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      const view = montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+      await act(async () => responder(false));
+
+      expect(sends[5]).not.toHaveBeenCalled();
+    });
+
     // Caracterização: com o endereço livre o propor do alvo envia, como antes.
     it("propor: endereço livre envia proposeRecovery para o alvo (caracterização)", async () => {
       montarAlvo(ACOES_ALVO[0]);
@@ -790,6 +811,26 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
         expect.objectContaining({ functionName: "proposeRecovery", args: ["alice", OUTRO_ENDERECO] }),
       );
       expect(screen.queryByText(en.controllerAlreadyHasIdentity)).toBeNull();
+    });
+
+    // Auditor, I1: a conferência é assíncrona; com a tela desmontada (painel recolhido) a carteira
+    // não pode abrir o prompt de um propor que a pessoa já deixou para trás.
+    it("tela desmontada durante a conferência não envia proposeRecovery", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      const view = montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+      await act(async () => responder(false));
+
+      expect(sends[1]).not.toHaveBeenCalled();
     });
 
     it("enquanto a conferência não volta o botão fica desabilitado e a conferência roda uma vez", async () => {
