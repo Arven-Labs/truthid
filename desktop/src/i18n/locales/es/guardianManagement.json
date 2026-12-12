@@ -54,6 +54,7 @@
   "invalidAddresses": "Una o más direcciones no son válidas",
   "thresholdRange": "El umbral debe estar entre 1 y el número de guardianes",
   "invalidControllerAddress": "Dirección de controlador no válida",
+  "controllerAlreadyHasIdentity": "Esta dirección ya controla una identidad. Una recuperación hacia ella no podría completarse, así que la propuesta no se envió. Usa una dirección sin identidad.",
   "timeRemainingReady": "Listo para ejecutar",
   "timeRemaining": "{{d}}d {{h}}h {{m}}m restantes",
   "txReverted": "La transacción se confirmó en la red pero revirtió, así que este intento no cambió nada (la comisión se gastó igualmente). Causas posibles: la wallet conectada no puede hacer esto en esta identidad; la propuesta de recuperación o la lista de guardianes cambió mientras tanto (por ejemplo, otra persona actuó primero, o esta wallet ya aprobó esta propuesta), o ya hay una propuesta de recuperación activa, lo que impide cambiar los guardianes; los datos fueron rechazados (por ejemplo, una dirección de guardián repetida, demasiados guardianes, una dirección cero o un nuevo controlador que ya tiene una identidad); aún no se alcanzaron las aprobaciones requeridas o el tiempo de espera; o el gas no fue suficiente. Se pidió una nueva lectura de la pantalla; revísala antes de intentar de nuevo.",

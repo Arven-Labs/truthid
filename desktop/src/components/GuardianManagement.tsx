@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
@@ -13,6 +13,7 @@ import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { useTxOutcome, type TxOutcome } from "../hooks/useTxOutcome";
+import { controllerHasIdentity } from "../services/controllerHasIdentity";
 
 function formatAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -51,6 +52,16 @@ export function GuardianManagement() {
   const { address: connectedAddress, isConnected } = useAccount();
   const { openConnectModal } = useWalletModal();
   const queryClient = useQueryClient();
+
+  // P120 (limite 17): o propor espera a conferência de identidade antes de enviar; se a tela foi
+  // desmontada nesse meio-tempo (painel recolhido), a carteira não abre o prompt de uma ação deixada para trás.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // ── Reads ──────────────────────────────────────────────────────────────────
 
@@ -222,18 +233,34 @@ export function GuardianManagement() {
     }
   }, [proposeOutcome.status]);
 
-  function handlePropose() {
+  // P120 (limite 17): a conferência de identidade é assíncrona; o botão fica desabilitado até ela voltar.
+  const [isCheckingPropose, setIsCheckingPropose] = useState(false);
+
+  async function handlePropose() {
     if (!isConnected) { openConnectModal(); return; }
     setProposeError(null);
-    if (!isAddress(newController.trim())) {
+    const novoController = newController.trim();
+    if (!isAddress(novoController)) {
       setProposeError(t("guardianManagement.invalidControllerAddress"));
+      return;
+    }
+    setIsCheckingPropose(true);
+    let jaTemIdentidade: boolean;
+    try {
+      jaTemIdentidade = await controllerHasIdentity(novoController);
+    } finally {
+      setIsCheckingPropose(false);
+    }
+    if (!mountedRef.current) return;
+    if (jaTemIdentidade) {
+      setProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
     }
     sendPropose({
       address: RECOVERY_MANAGER_ADDRESS,
       abi: RECOVERY_MANAGER_ABI,
       functionName: "proposeRecovery",
-      args: [username, newController.trim() as Address],
+      args: [username, novoController],
     });
   }
 
@@ -430,19 +457,34 @@ export function GuardianManagement() {
     }
   }, [targetProposeOutcome.status]);
 
-  function handleTargetPropose() {
+  const [isCheckingTargetPropose, setIsCheckingTargetPropose] = useState(false);
+
+  async function handleTargetPropose() {
     if (!isConnected) { openConnectModal(); return; }
     if (!guardianTarget) return;
     setTargetProposeError(null);
-    if (!isAddress(targetNewController.trim())) {
+    const novoController = targetNewController.trim();
+    if (!isAddress(novoController)) {
       setTargetProposeError(t("guardianManagement.invalidControllerAddress"));
+      return;
+    }
+    setIsCheckingTargetPropose(true);
+    let jaTemIdentidade: boolean;
+    try {
+      jaTemIdentidade = await controllerHasIdentity(novoController);
+    } finally {
+      setIsCheckingTargetPropose(false);
+    }
+    if (!mountedRef.current) return;
+    if (jaTemIdentidade) {
+      setTargetProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
     }
     sendTargetPropose({
       address: RECOVERY_MANAGER_ADDRESS,
       abi: RECOVERY_MANAGER_ABI,
       functionName: "proposeRecovery",
-      args: [guardianTarget, targetNewController.trim() as Address],
+      args: [guardianTarget, novoController],
     });
   }
 
@@ -731,7 +773,7 @@ export function GuardianManagement() {
                   </p>
                 )}
                 <div className="actions-row">
-                  <button onClick={handleTargetPropose} disabled={isTargetProposePending || isTargetProposeConfirming}>
+                  <button onClick={handleTargetPropose} disabled={isCheckingTargetPropose || isTargetProposePending || isTargetProposeConfirming}>
                     {isTargetProposePending
                       ? t("guardianManagement.confirmInWallet")
                       : isTargetProposeConfirming
@@ -929,7 +971,7 @@ export function GuardianManagement() {
           )}
           <TxOutcomeNotice outcome={proposeOutcome} />
           <div className="actions-row">
-            <button onClick={handlePropose} disabled={isProposePending || isProposeConfirming}>
+            <button onClick={handlePropose} disabled={isCheckingPropose || isProposePending || isProposeConfirming}>
               {isProposePending
                 ? t("guardianManagement.confirmInWallet")
                 : isProposeConfirming

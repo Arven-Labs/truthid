@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { GuardianManagement } from "../GuardianManagement";
 import en from "../../i18n/locales/en/guardianManagement.json";
 import ptBR from "../../i18n/locales/pt-BR/guardianManagement.json";
@@ -19,6 +19,10 @@ vi.mock("@tanstack/react-query", () => ({ useQueryClient: vi.fn() }));
 // que a tela reage a cada estado, não que o wagmi o produz.
 vi.mock("../../hooks/useTxOutcome", () => ({ useTxOutcome: vi.fn() }));
 
+// P120 (limite 17): a leitura do IdentityRegistry é provada em services/__tests__/controllerHasIdentity.test.ts;
+// aqui ela é mockada e estes testes provam só o que a tela faz com a resposta (mock, não prova o contrato).
+vi.mock("../../services/controllerHasIdentity", () => ({ controllerHasIdentity: vi.fn() }));
+
 vi.mock("../../contexts/WalletModalContext", () => ({ useWalletModal: vi.fn() }));
 vi.mock("../../contexts/IdentityContext", () => ({ useIdentity: vi.fn() }));
 
@@ -31,6 +35,7 @@ vi.mock("../../config/contracts", () => ({
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
+import { controllerHasIdentity } from "../../services/controllerHasIdentity";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
 
@@ -111,6 +116,10 @@ function setupMocks() {
     refetchTargetApproved,
     invalidateQueries,
   ].forEach((f) => f.mockClear());
+
+  // Por padrão o endereço novo não tem identidade; os testes do limite 17 trocam a resposta.
+  vi.mocked(controllerHasIdentity).mockReset();
+  vi.mocked(controllerHasIdentity).mockResolvedValue(false);
 
   vi.mocked(useAccount).mockReturnValue({
     address: GUARDIAN,
@@ -694,6 +703,182 @@ describe("GuardianManagement: resultado das 5 ações da própria identidade (P1
       resultadoAlvo(view, a, { status: "reverted" });
 
       expect(screen.getByPlaceholderText(en.newControllerPlaceholder)).toHaveValue(NEW_CONTROLLER);
+    });
+
+    // P120, limite 17: o propor do alvo confere, antes de assinar, se o endereço novo já tem identidade.
+    it("propor: endereço que já tem identidade mostra o erro e não chama proposeRecovery", async () => {
+      vi.mocked(controllerHasIdentity).mockResolvedValue(true);
+      montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      expect(await screen.findByText(en.controllerAlreadyHasIdentity)).toBeTruthy();
+      expect(controllerHasIdentity).toHaveBeenCalledWith(NEW_CONTROLLER);
+      expect(sends[5]).not.toHaveBeenCalled();
+    });
+
+    it("propor: enquanto a conferência não volta o botão fica desabilitado e a conferência roda uma vez", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      expect(botao(en.proposeRecoveryButton)).toBeDisabled();
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+      expect(sends[5]).not.toHaveBeenCalled();
+
+      await act(async () => responder(false));
+
+      await waitFor(() => expect(sends[5]).toHaveBeenCalledTimes(1));
+      expect(botao(en.proposeRecoveryButton)).toBeEnabled();
+    });
+
+    // Auditor, I1: o mesmo para o propor do alvo.
+    it("propor: tela desmontada durante a conferência não envia proposeRecovery", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      const view = montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+      await act(async () => responder(false));
+
+      expect(sends[5]).not.toHaveBeenCalled();
+    });
+
+    // Caracterização: com o endereço livre o propor do alvo envia, como antes.
+    it("propor: endereço livre envia proposeRecovery para o alvo (caracterização)", async () => {
+      montarAlvo(ACOES_ALVO[0]);
+      fireEvent.change(screen.getByPlaceholderText(en.newControllerPlaceholder), {
+        target: { value: NEW_CONTROLLER },
+      });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      await waitFor(() => expect(sends[5]).toHaveBeenCalledTimes(1));
+      expect(sends[5]).toHaveBeenCalledWith(
+        expect.objectContaining({ functionName: "proposeRecovery", args: [ALVO, NEW_CONTROLLER] }),
+      );
+      expect(screen.queryByText(en.controllerAlreadyHasIdentity)).toBeNull();
+    });
+  });
+
+  // P120, limite 17: o propor da própria identidade confere, antes de assinar, se o endereço novo
+  // já tem identidade (o contrato aceitaria a proposta e o executeRecovery travaria depois).
+  describe("propor para um endereço que já tem identidade (limite 17)", () => {
+    const campo = () => screen.getByPlaceholderText(en.newControllerPlaceholder);
+    const OUTRO_ENDERECO = "0x00000000000000000000000000000000000000c3";
+
+    function montarPropor() {
+      cenario = "semProposta";
+      return render(<GuardianManagement />);
+    }
+
+    it("endereço que já tem identidade mostra o erro e não chama proposeRecovery", async () => {
+      vi.mocked(controllerHasIdentity).mockResolvedValue(true);
+      montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      expect(await screen.findByText(en.controllerAlreadyHasIdentity)).toBeTruthy();
+      expect(controllerHasIdentity).toHaveBeenCalledWith(NEW_CONTROLLER);
+      expect(sends[1]).not.toHaveBeenCalled();
+    });
+
+    // Caracterização: com o endereço livre o propor envia, como antes.
+    it("endereço livre envia proposeRecovery com o nome e o endereço (caracterização)", async () => {
+      montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      await waitFor(() => expect(sends[1]).toHaveBeenCalledTimes(1));
+      expect(sends[1]).toHaveBeenCalledWith(
+        expect.objectContaining({ functionName: "proposeRecovery", args: ["alice", NEW_CONTROLLER] }),
+      );
+      expect(screen.queryByText(en.controllerAlreadyHasIdentity)).toBeNull();
+    });
+
+    it("depois do erro, outro endereço livre envia e o erro some", async () => {
+      vi.mocked(controllerHasIdentity).mockResolvedValue(true);
+      montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(await screen.findByText(en.controllerAlreadyHasIdentity)).toBeTruthy();
+
+      vi.mocked(controllerHasIdentity).mockResolvedValue(false);
+      fireEvent.change(campo(), { target: { value: OUTRO_ENDERECO } });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      await waitFor(() => expect(sends[1]).toHaveBeenCalledTimes(1));
+      expect(sends[1]).toHaveBeenCalledWith(
+        expect.objectContaining({ functionName: "proposeRecovery", args: ["alice", OUTRO_ENDERECO] }),
+      );
+      expect(screen.queryByText(en.controllerAlreadyHasIdentity)).toBeNull();
+    });
+
+    // Auditor, I1: a conferência é assíncrona; com a tela desmontada (painel recolhido) a carteira
+    // não pode abrir o prompt de um propor que a pessoa já deixou para trás.
+    it("tela desmontada durante a conferência não envia proposeRecovery", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      const view = montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+      await act(async () => responder(false));
+
+      expect(sends[1]).not.toHaveBeenCalled();
+    });
+
+    it("enquanto a conferência não volta o botão fica desabilitado e a conferência roda uma vez", async () => {
+      let responder!: (temIdentidade: boolean) => void;
+      vi.mocked(controllerHasIdentity).mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          responder = resolve;
+        }),
+      );
+      montarPropor();
+      fireEvent.change(campo(), { target: { value: NEW_CONTROLLER } });
+
+      fireEvent.click(botao(en.proposeRecoveryButton));
+
+      expect(botao(en.proposeRecoveryButton)).toBeDisabled();
+      fireEvent.click(botao(en.proposeRecoveryButton));
+      expect(controllerHasIdentity).toHaveBeenCalledTimes(1);
+      expect(sends[1]).not.toHaveBeenCalled();
+
+      await act(async () => responder(false));
+
+      await waitFor(() => expect(sends[1]).toHaveBeenCalledTimes(1));
+      expect(botao(en.proposeRecoveryButton)).toBeEnabled();
     });
   });
 
