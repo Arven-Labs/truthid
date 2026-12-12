@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
@@ -52,6 +52,16 @@ export function GuardianManagement() {
   const { address: connectedAddress, isConnected } = useAccount();
   const { openConnectModal } = useWalletModal();
   const queryClient = useQueryClient();
+
+  // P120 (limite 17): o propor espera a conferência de identidade antes de enviar; se a tela foi
+  // desmontada nesse meio-tempo (painel recolhido), a carteira não abre o prompt de uma ação deixada para trás.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // ── Reads ──────────────────────────────────────────────────────────────────
 
@@ -241,6 +251,7 @@ export function GuardianManagement() {
     } finally {
       setIsCheckingPropose(false);
     }
+    if (!mountedRef.current) return;
     if (jaTemIdentidade) {
       setProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
@@ -464,6 +475,7 @@ export function GuardianManagement() {
     } finally {
       setIsCheckingTargetPropose(false);
     }
+    if (!mountedRef.current) return;
     if (jaTemIdentidade) {
       setTargetProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
