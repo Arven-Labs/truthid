@@ -93,11 +93,16 @@ pub(crate) const INVALID_KEY_HEX: &str = "the local wallet key is not valid hex"
 /// Extraída aqui como função pura testável com uma chave conhecida.
 pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
     let priv_bytes = hex::decode(priv_hex).map_err(|_| INVALID_KEY_HEX.to_string())?;
-    let signing_key = SigningKey::from_slice(&priv_bytes).map_err(|e| e.to_string())?;
+    let signing_key = wallet_signing_key(&priv_bytes)?;
     let pub_point = signing_key.verifying_key().to_sec1_point(false);
     let pub_bytes = pub_point.as_bytes();
     let hash = Keccak256::digest(&pub_bytes[1..]);
     Ok(format!("0x{}", hex::encode(&hash[12..])))
+}
+
+/// Monta a chave de assinatura da wallet local a partir dos bytes crus.
+fn wallet_signing_key(priv_bytes: &[u8]) -> Result<SigningKey, String> {
+    SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())
 }
 
 /// Prefixa e hasheia uma mensagem no formato EIP-191 `personal_sign`
@@ -121,7 +126,7 @@ fn sign_digest_recoverable(
     priv_bytes: &[u8],
     digest: &[u8; 32],
 ) -> Result<(Signature, RecoveryId), String> {
-    let signing_key = SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())?;
+    let signing_key = wallet_signing_key(priv_bytes)?;
     Ok(signing_key.sign_prehash_recoverable(digest))
 }
 
@@ -642,6 +647,80 @@ mod tests {
         let digest = eip191_digest(b"wrong length key check");
 
         assert!(sign_digest_recoverable(&priv_bytes[..16], &digest).is_err());
+    }
+
+    // P123 (2): `from_slice` (0.14) completa com zeros à esquerda uma chave de 24 a
+    // 31 bytes (`MIN_SIZE = 24`), então um arquivo truncado no fim virava OUTRA chave,
+    // com outro endereço, sem erro. `0x11` repetido é escalar válido em qualquer
+    // tamanho: só a guarda de tamanho pode recusar. 33 é o vizinho de cima (o
+    // `from_slice` o recusa, mas com outro texto). O texto esperado é escrito aqui,
+    // não lido do código: é ele que a UI não pode confundir com o da chave do device.
+    const WRONG_SIZES: [usize; 9] = [24, 25, 26, 27, 28, 29, 30, 31, 33];
+
+    fn wrong_size_text(n: usize) -> String {
+        format!("the local wallet key must be 32 bytes, got {n}")
+    }
+
+    #[test]
+    fn derive_address_rejects_keys_that_from_slice_would_zero_pad() {
+        let wrong: Vec<String> = WRONG_SIZES
+            .iter()
+            .filter_map(|&n| {
+                let out = derive_address(&"11".repeat(n));
+                (out != Err(wrong_size_text(n))).then(|| format!("{n} bytes: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    #[test]
+    fn sign_digest_recoverable_rejects_keys_that_from_slice_would_zero_pad() {
+        let digest = eip191_digest(b"zero padded key check");
+        let wrong: Vec<String> = WRONG_SIZES
+            .iter()
+            .filter_map(
+                |&n| match sign_digest_recoverable(&vec![0x11u8; n], &digest) {
+                    Err(e) if e == wrong_size_text(n) => None,
+                    Err(e) => Some(format!("{n} bytes: erro diferente: {e}")),
+                    Ok(_) => Some(format!("{n} bytes: aceitou")),
+                },
+            )
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O texto é fixo e só traz o tamanho: sem bytes da chave e sem o texto da
+    // chave do device, que a UI casa para abrir o botão de redefinir
+    // (`deviceKeyError.ts`, `INVALID_DEVICE_KEY`). Os tamanhos incluem os que o
+    // `from_slice` já recusava (16 e 40), porque a guarda vem antes dele.
+    #[test]
+    fn wallet_key_size_error_is_fixed_and_not_the_device_key_text() {
+        let digest = eip191_digest(b"size error text check");
+        let mut wrong: Vec<String> = Vec::new();
+        for n in [16usize, 24, 31, 33, 40] {
+            let errors = [
+                ("derive_address", derive_address(&"7e".repeat(n)).err()),
+                (
+                    "sign_digest_recoverable",
+                    sign_digest_recoverable(&vec![0x7eu8; n], &digest).err(),
+                ),
+            ];
+            for (name, err) in errors {
+                let Some(err) = err else {
+                    wrong.push(format!("{name} {n} bytes: aceitou"));
+                    continue;
+                };
+                if err != wrong_size_text(n) {
+                    wrong.push(format!("{name} {n} bytes: texto {err:?}"));
+                }
+                if err.contains("device key must be 32 bytes") || err.contains("7e") {
+                    wrong.push(format!(
+                        "{name} {n} bytes: texto da UI do device ou eco: {err:?}"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
     }
 
     #[test]
