@@ -478,7 +478,6 @@ export function GuardianManagement() {
     if (!mountedRef.current) return;
     if (jaTemIdentidade) {
       setTargetProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
-      return;
     }
     sendTargetPropose({
       address: RECOVERY_MANAGER_ADDRESS,
