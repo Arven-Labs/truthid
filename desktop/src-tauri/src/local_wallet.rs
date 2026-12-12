@@ -151,6 +151,13 @@ fn format_combined_signature(signature: Signature, recovery_id: RecoveryId) -> S
     format!("0x{}{:02x}", hex::encode(signature.to_bytes()), v)
 }
 
+/// Assina `digest` com a chave guardada (hex) e devolve a assinatura combinada.
+fn sign_with_key_hex(key_hex: &str, digest: &[u8; 32]) -> Result<String, String> {
+    let priv_bytes = hex_bytes(key_hex)?;
+    let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, digest)?;
+    Ok(format_combined_signature(signature, recovery_id))
+}
+
 /// Gera uma chave secp256k1 nova, salva na custódia local e retorna o
 /// endereço Ethereum derivado. Erro se já existir uma wallet local — gerar
 /// de novo sobrescreveria silenciosamente uma identidade já controlada por
@@ -247,10 +254,8 @@ pub fn local_wallet_address() -> Result<String, String> {
 #[tauri::command]
 pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, String> {
     let unsigned_tx = hex_bytes(&unsigned_tx_hex)?;
-    let priv_bytes = hex_bytes(&get_local_wallet_key_hex()?)?;
     let digest: [u8; 32] = Keccak256::digest(&unsigned_tx).into();
-    let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest)?;
-    Ok(format_combined_signature(signature, recovery_id))
+    sign_with_key_hex(&get_local_wallet_key_hex()?, &digest)
 }
 
 /// Assina uma mensagem via `personal_sign` (EIP-191) com a chave privada
@@ -259,10 +264,8 @@ pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, 
 #[tauri::command]
 pub fn sign_local_wallet_personal_message(message_hex: String) -> Result<String, String> {
     let message = hex_bytes(&message_hex)?;
-    let priv_bytes = hex_bytes(&get_local_wallet_key_hex()?)?;
     let digest = eip191_digest(&message);
-    let (signature, recovery_id) = sign_digest_recoverable(&priv_bytes, &digest)?;
-    Ok(format_combined_signature(signature, recovery_id))
+    sign_with_key_hex(&get_local_wallet_key_hex()?, &digest)
 }
 
 /// Se o backup do vault já foi exportado (ou restaurado de um backup
@@ -732,6 +735,69 @@ mod tests {
                 }
             }
         }
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // P123 (10): `hex_bytes` devolvia `e.to_string()` do `FromHexError`, que no `hex`
+    // 0.4.3 é `Invalid character 'Q' at position 2`: uma chave guardada inválida vazava
+    // o caractere e a posição ao assinar. O texto tem de ser o fixo de `derive_address`.
+    // O texto esperado é o da constante: a igualdade exata é o que esconde o eco.
+    #[test]
+    fn sign_with_key_hex_hides_the_invalid_key_character() {
+        let digest = eip191_digest(b"invalid key text check");
+        let cases = [
+            "11Q1".to_string(),
+            "111".to_string(),
+            "zz".repeat(32),
+            format!("0x{}", "zz".repeat(32)),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|key| {
+                let out = sign_with_key_hex(key, &digest);
+                (out != Err(INVALID_KEY_HEX.to_string())).then(|| format!("{key:?}: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Caracterização (verde de primeira): a chave de teste conhecida assina igual à
+    // `crate::sign_personal_message_raw` (`lib.rs`, validada contra vetores do Dart/viem),
+    // uma implementação independente: comparar com a própria função não provaria nada.
+    #[test]
+    fn sign_with_key_hex_matches_sign_personal_message_raw_for_a_valid_key() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let message = "TruthID Vault Key v1";
+        let expected = crate::sign_personal_message_raw(&priv_bytes, message).unwrap();
+        let digest = eip191_digest(message.as_bytes());
+
+        assert_eq!(sign_with_key_hex(KNOWN_PRIV_HEX, &digest), Ok(expected));
+    }
+
+    // Caracterização: o `trim` do `0x` da chave continua como era (trocar o texto do
+    // erro não pode mudar quem assina).
+    #[test]
+    fn sign_with_key_hex_accepts_a_0x_prefixed_key() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let message = "TruthID Vault Key v1";
+        let expected = crate::sign_personal_message_raw(&priv_bytes, message).unwrap();
+        let digest = eip191_digest(message.as_bytes());
+
+        let prefixed = format!("0x{KNOWN_PRIV_HEX}");
+        assert_eq!(sign_with_key_hex(&prefixed, &digest), Ok(expected));
+    }
+
+    // Caracterização: o caminho novo passa pela guarda de 32 bytes do item 2.
+    #[test]
+    fn sign_with_key_hex_refuses_a_key_of_the_wrong_size() {
+        let digest = eip191_digest(b"wrong size key check");
+        let wrong: Vec<String> = WRONG_SIZES
+            .iter()
+            .filter_map(|&n| {
+                let out = sign_with_key_hex(&"11".repeat(n), &digest);
+                (out != Err(wrong_size_text(n))).then(|| format!("{n} bytes: {out:?}"))
+            })
+            .collect();
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
     }
 
