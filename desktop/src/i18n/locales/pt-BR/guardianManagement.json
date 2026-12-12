@@ -54,6 +54,7 @@
   "invalidAddresses": "Um ou mais endereços são inválidos",
   "thresholdRange": "O limite deve estar entre 1 e o número de guardiões",
   "invalidControllerAddress": "Endereço de controlador inválido",
+  "controllerAlreadyHasIdentity": "Este endereço já controla uma identidade. Uma recuperação para ele não poderia ser concluída, então a proposta não foi enviada. Use um endereço sem identidade.",
   "timeRemainingReady": "Pronto para executar",
   "timeRemaining": "{{d}}d {{h}}h {{m}}min restantes",
   "txReverted": "A transação foi confirmada na rede, mas reverteu, então esta tentativa não mudou nada (a taxa foi gasta mesmo assim). Causas possíveis: a carteira conectada não pode fazer isso nesta identidade; a proposta de recuperação ou a lista de guardiões mudou nesse meio-tempo (por exemplo, outra pessoa agiu antes, ou esta carteira já aprovou esta proposta), ou já há uma proposta de recuperação ativa, o que impede trocar os guardiões; os dados foram recusados (por exemplo, um endereço de guardião repetido, guardiões demais, um endereço zero ou um novo controlador que já tem uma identidade); as aprovações exigidas ou o tempo de espera ainda não foram atingidos; ou o gás não foi suficiente. Uma nova leitura da tela foi pedida; confira antes de tentar de novo.",
