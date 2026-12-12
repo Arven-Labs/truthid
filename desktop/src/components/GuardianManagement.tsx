@@ -401,7 +401,7 @@ export function GuardianManagement() {
   // Como `refetchAfterBadOutcome`, mas das 3 leituras da OUTRA identidade (o alvo consultado).
   const refetchTargetAfterBadOutcome = () => {
     refetchTargetConfig();
-    refetchTargetProposal();
+    refetchProposal();
     refetchTargetApproved();
   };
 
