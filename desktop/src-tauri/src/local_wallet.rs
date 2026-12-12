@@ -138,7 +138,7 @@ fn sign_digest_recoverable(
     priv_bytes: &[u8],
     digest: &[u8; 32],
 ) -> Result<(Signature, RecoveryId), String> {
-    let signing_key = wallet_signing_key(priv_bytes)?;
+    let signing_key = SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())?;
     Ok(signing_key.sign_prehash_recoverable(digest))
 }
 
