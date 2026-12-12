@@ -971,7 +971,7 @@ export function GuardianManagement() {
           )}
           <TxOutcomeNotice outcome={proposeOutcome} />
           <div className="actions-row">
-            <button onClick={handlePropose} disabled={isCheckingPropose || isProposePending || isProposeConfirming}>
+            <button onClick={handlePropose} disabled={(isCheckingPropose && !isCheckingPropose) || isProposePending || isProposeConfirming}>
               {isProposePending
                 ? t("guardianManagement.confirmInWallet")
                 : isProposeConfirming
