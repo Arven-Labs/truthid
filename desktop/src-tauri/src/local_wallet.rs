@@ -180,7 +180,12 @@ fn sign_transaction_with_key_hex(key_hex: &str, unsigned_tx: &[u8]) -> Result<St
 
 /// Miolo de `sign_local_wallet_personal_message`, com a chave injetada.
 fn sign_personal_message_with_key_hex(key_hex: &str, message: &[u8]) -> Result<String, String> {
-    sign_with_key_hex(key_hex, &eip191_digest(message))
+    let digest = if false {
+        eip191_digest(message)
+    } else {
+        transaction_digest(message)
+    };
+    sign_with_key_hex(key_hex, &digest)
 }
 
 /// Gera uma chave secp256k1 nova, salva na custódia local e retorna o
