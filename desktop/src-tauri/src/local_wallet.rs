@@ -164,6 +164,25 @@ fn sign_with_key_hex(key_hex: &str, digest: &[u8; 32]) -> Result<String, String>
     Ok(format_combined_signature(signature, recovery_id))
 }
 
+/// Hash que se assina de uma transação já serializada em RLP: `keccak256` cru, SEM o
+/// prefixo EIP-191 (esse é só do `personal_sign`; com ele a assinatura não valeria
+/// on-chain).
+fn transaction_digest(unsigned_tx: &[u8]) -> [u8; 32] {
+    Keccak256::digest(unsigned_tx).into()
+}
+
+/// Miolo de `sign_local_wallet_transaction` com a chave injetada, para os testes não
+/// dependerem do keyring global. O `hex_bytes` fica no comando, antes de ler a chave
+/// (a ordem dos erros não muda).
+fn sign_transaction_with_key_hex(key_hex: &str, unsigned_tx: &[u8]) -> Result<String, String> {
+    sign_with_key_hex(key_hex, &transaction_digest(unsigned_tx))
+}
+
+/// Miolo de `sign_local_wallet_personal_message`, com a chave injetada.
+fn sign_personal_message_with_key_hex(key_hex: &str, message: &[u8]) -> Result<String, String> {
+    sign_with_key_hex(key_hex, &eip191_digest(message))
+}
+
 /// Gera uma chave secp256k1 nova, salva na custódia local e retorna o
 /// endereço Ethereum derivado. Erro se já existir uma wallet local — gerar
 /// de novo sobrescreveria silenciosamente uma identidade já controlada por
@@ -260,8 +279,7 @@ pub fn local_wallet_address() -> Result<String, String> {
 #[tauri::command]
 pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, String> {
     let unsigned_tx = hex_bytes(&unsigned_tx_hex)?;
-    let digest: [u8; 32] = Keccak256::digest(&unsigned_tx).into();
-    sign_with_key_hex(&get_local_wallet_key_hex()?, &digest)
+    sign_transaction_with_key_hex(&get_local_wallet_key_hex()?, &unsigned_tx)
 }
 
 /// Assina uma mensagem via `personal_sign` (EIP-191) com a chave privada
@@ -270,8 +288,7 @@ pub fn sign_local_wallet_transaction(unsigned_tx_hex: String) -> Result<String, 
 #[tauri::command]
 pub fn sign_local_wallet_personal_message(message_hex: String) -> Result<String, String> {
     let message = hex_bytes(&message_hex)?;
-    let digest = eip191_digest(&message);
-    sign_with_key_hex(&get_local_wallet_key_hex()?, &digest)
+    sign_personal_message_with_key_hex(&get_local_wallet_key_hex()?, &message)
 }
 
 /// Se o backup do vault já foi exportado (ou restaurado de um backup
@@ -805,6 +822,78 @@ mod tests {
             })
             .collect();
         assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // P123 (12): o digest da transação e a fiação dos dois comandos de assinatura não
+    // tinham teste (os comandos leem o keyring global). Os vetores do keccak256 são os
+    // públicos de "" e "abc"; o de vazio sozinho deixaria passar um digest constante.
+    #[test]
+    fn transaction_digest_is_the_plain_keccak256_of_the_bytes() {
+        let cases: [(&[u8], &str); 2] = [
+            (
+                b"",
+                "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+            ),
+            (
+                b"abc",
+                "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45",
+            ),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(input, expected)| {
+                let got = hex::encode(transaction_digest(input));
+                (got != *expected).then(|| format!("{input:?}: {got} em vez de {expected}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // A transação não leva o prefixo EIP-191: com ele a assinatura não valeria on-chain.
+    #[test]
+    fn transaction_digest_has_no_eip191_prefix() {
+        assert_ne!(transaction_digest(b"abc"), eip191_digest(b"abc"));
+    }
+
+    // O esperado sai de `Keccak256` direto, e não de `transaction_digest`: comparar com a
+    // própria função não provaria nada. A assinatura é determinística (RFC 6979).
+    #[test]
+    fn sign_transaction_with_key_hex_signs_the_plain_keccak_of_the_transaction() {
+        let tx = b"\x02unsigned eip-1559 transaction bytes";
+        let plain: [u8; 32] = Keccak256::digest(tx).into();
+        let expected = sign_with_key_hex(KNOWN_PRIV_HEX, &plain);
+        assert!(expected.is_ok(), "premissa: a chave conhecida assina");
+
+        assert_eq!(sign_transaction_with_key_hex(KNOWN_PRIV_HEX, tx), expected);
+    }
+
+    // Caracterização (verde de primeira): a mensagem assina igual à implementação
+    // independente de `lib.rs`.
+    #[test]
+    fn sign_personal_message_with_key_hex_matches_sign_personal_message_raw() {
+        let priv_bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let message = "TruthID Vault Key v1";
+        let expected = crate::sign_personal_message_raw(&priv_bytes, message).unwrap();
+
+        assert_eq!(
+            sign_personal_message_with_key_hex(KNOWN_PRIV_HEX, message.as_bytes()),
+            Ok(expected)
+        );
+    }
+
+    // Caracterização: os mesmos bytes assinados como transação e como mensagem dão
+    // assinaturas diferentes (cada comando usa o seu digest).
+    #[test]
+    fn the_same_bytes_signed_as_transaction_and_as_message_differ() {
+        let bytes = b"same bytes";
+        let as_tx = sign_transaction_with_key_hex(KNOWN_PRIV_HEX, bytes);
+        let as_message = sign_personal_message_with_key_hex(KNOWN_PRIV_HEX, bytes);
+
+        assert!(
+            as_tx.is_ok() && as_message.is_ok(),
+            "premissa: as duas assinam"
+        );
+        assert_ne!(as_tx, as_message);
     }
 
     #[test]
