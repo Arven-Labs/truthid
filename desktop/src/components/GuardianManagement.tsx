@@ -13,6 +13,7 @@ import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { useTxOutcome, type TxOutcome } from "../hooks/useTxOutcome";
+import { controllerHasIdentity } from "../services/controllerHasIdentity";
 
 function formatAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -222,18 +223,33 @@ export function GuardianManagement() {
     }
   }, [proposeOutcome.status]);
 
-  function handlePropose() {
+  // P120 (limite 17): a conferência de identidade é assíncrona; o botão fica desabilitado até ela voltar.
+  const [isCheckingPropose, setIsCheckingPropose] = useState(false);
+
+  async function handlePropose() {
     if (!isConnected) { openConnectModal(); return; }
     setProposeError(null);
-    if (!isAddress(newController.trim())) {
+    const novoController = newController.trim();
+    if (!isAddress(novoController)) {
       setProposeError(t("guardianManagement.invalidControllerAddress"));
+      return;
+    }
+    setIsCheckingPropose(true);
+    let jaTemIdentidade: boolean;
+    try {
+      jaTemIdentidade = await controllerHasIdentity(novoController);
+    } finally {
+      setIsCheckingPropose(false);
+    }
+    if (jaTemIdentidade) {
+      setProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
     }
     sendPropose({
       address: RECOVERY_MANAGER_ADDRESS,
       abi: RECOVERY_MANAGER_ABI,
       functionName: "proposeRecovery",
-      args: [username, newController.trim() as Address],
+      args: [username, novoController],
     });
   }
 
@@ -430,19 +446,33 @@ export function GuardianManagement() {
     }
   }, [targetProposeOutcome.status]);
 
-  function handleTargetPropose() {
+  const [isCheckingTargetPropose, setIsCheckingTargetPropose] = useState(false);
+
+  async function handleTargetPropose() {
     if (!isConnected) { openConnectModal(); return; }
     if (!guardianTarget) return;
     setTargetProposeError(null);
-    if (!isAddress(targetNewController.trim())) {
+    const novoController = targetNewController.trim();
+    if (!isAddress(novoController)) {
       setTargetProposeError(t("guardianManagement.invalidControllerAddress"));
+      return;
+    }
+    setIsCheckingTargetPropose(true);
+    let jaTemIdentidade: boolean;
+    try {
+      jaTemIdentidade = await controllerHasIdentity(novoController);
+    } finally {
+      setIsCheckingTargetPropose(false);
+    }
+    if (jaTemIdentidade) {
+      setTargetProposeError(t("guardianManagement.controllerAlreadyHasIdentity"));
       return;
     }
     sendTargetPropose({
       address: RECOVERY_MANAGER_ADDRESS,
       abi: RECOVERY_MANAGER_ABI,
       functionName: "proposeRecovery",
-      args: [guardianTarget, targetNewController.trim() as Address],
+      args: [guardianTarget, novoController],
     });
   }
 
@@ -731,7 +761,7 @@ export function GuardianManagement() {
                   </p>
                 )}
                 <div className="actions-row">
-                  <button onClick={handleTargetPropose} disabled={isTargetProposePending || isTargetProposeConfirming}>
+                  <button onClick={handleTargetPropose} disabled={isCheckingTargetPropose || isTargetProposePending || isTargetProposeConfirming}>
                     {isTargetProposePending
                       ? t("guardianManagement.confirmInWallet")
                       : isTargetProposeConfirming
@@ -929,7 +959,7 @@ export function GuardianManagement() {
           )}
           <TxOutcomeNotice outcome={proposeOutcome} />
           <div className="actions-row">
-            <button onClick={handlePropose} disabled={isProposePending || isProposeConfirming}>
+            <button onClick={handlePropose} disabled={isCheckingPropose || isProposePending || isProposeConfirming}>
               {isProposePending
                 ? t("guardianManagement.confirmInWallet")
                 : isProposeConfirming
