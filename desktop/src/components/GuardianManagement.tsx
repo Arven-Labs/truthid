@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import {
-  useAccount,
-  useReadContract,
-  useWriteContract,
-  useWaitForTransactionReceipt,
-} from "wagmi";
+import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { isAddress, type Address } from "viem";
 import {
@@ -363,7 +358,7 @@ export function GuardianManagement() {
   const [guardianTargetInput, setGuardianTargetInput] = useState("");
   const [guardianTarget, setGuardianTarget] = useState<string | null>(null);
 
-  const { data: targetGuardianConfig } = useReadContract({
+  const { data: targetGuardianConfig, refetch: refetchTargetConfig } = useReadContract({
     address: RECOVERY_MANAGER_ADDRESS,
     abi: RECOVERY_MANAGER_ABI,
     functionName: "getGuardianConfig",
@@ -391,13 +386,24 @@ export function GuardianManagement() {
     return "active";
   }, [targetProposal]);
 
-  const { data: targetHasApproved, isLoading: isTargetHasApprovedLoading } = useReadContract({
+  const {
+    data: targetHasApproved,
+    isLoading: isTargetHasApprovedLoading,
+    refetch: refetchTargetApproved,
+  } = useReadContract({
     address: RECOVERY_MANAGER_ADDRESS,
     abi: RECOVERY_MANAGER_ABI,
     functionName: "hasGuardianApproved",
     args: targetProposalStatus === "active" && guardianTarget ? [guardianTarget, connectedAddress as Address] : undefined,
     query: { enabled: targetProposalStatus === "active" && !!connectedAddress && targetIsGuardian && !!guardianTarget },
   });
+
+  // Como `refetchAfterBadOutcome`, mas das 3 leituras da OUTRA identidade (o alvo consultado).
+  const refetchTargetAfterBadOutcome = () => {
+    refetchTargetConfig();
+    refetchTargetProposal();
+    refetchTargetApproved();
+  };
 
   const [targetNewController, setTargetNewController] = useState("");
   const [targetProposeError, setTargetProposeError] = useState<string | null>(null);
@@ -408,18 +414,21 @@ export function GuardianManagement() {
     isPending: isTargetProposePending,
     isError: isTargetProposeError,
     error: targetProposeWriteError,
+    reset: resetTargetPropose,
   } = useWriteContract();
 
-  const { isLoading: isTargetProposeConfirming, isSuccess: isTargetProposeSuccess } =
-    useWaitForTransactionReceipt({ hash: targetProposeTxHash });
+  const targetProposeOutcome = useTxOutcome(targetProposeTxHash);
+  const isTargetProposeConfirming = targetProposeOutcome.status === "pending";
 
   useEffect(() => {
-    if (isTargetProposeSuccess) {
+    if (targetProposeOutcome.status === "success") {
       setTargetNewController("");
       queryClient.invalidateQueries();
       setTimeout(refetchTargetProposal, 3000);
+    } else if (targetProposeOutcome.status === "reverted" || targetProposeOutcome.status === "unknown") {
+      refetchTargetAfterBadOutcome();
     }
-  }, [isTargetProposeSuccess]);
+  }, [targetProposeOutcome.status]);
 
   function handleTargetPropose() {
     if (!isConnected) { openConnectModal(); return; }
@@ -443,17 +452,20 @@ export function GuardianManagement() {
     isPending: isTargetApprovePending,
     isError: isTargetApproveError,
     error: targetApproveWriteError,
+    reset: resetTargetApprove,
   } = useWriteContract();
 
-  const { isLoading: isTargetApproveConfirming, isSuccess: isTargetApproveSuccess } =
-    useWaitForTransactionReceipt({ hash: targetApproveTxHash });
+  const targetApproveOutcome = useTxOutcome(targetApproveTxHash);
+  const isTargetApproveConfirming = targetApproveOutcome.status === "pending";
 
   useEffect(() => {
-    if (isTargetApproveSuccess) {
+    if (targetApproveOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(refetchTargetProposal, 3000);
+    } else if (targetApproveOutcome.status === "reverted" || targetApproveOutcome.status === "unknown") {
+      refetchTargetAfterBadOutcome();
     }
-  }, [isTargetApproveSuccess]);
+  }, [targetApproveOutcome.status]);
 
   function handleTargetApprove() {
     if (!isConnected) { openConnectModal(); return; }
@@ -482,17 +494,20 @@ export function GuardianManagement() {
     isPending: isTargetExecutePending,
     isError: isTargetExecuteError,
     error: targetExecuteWriteError,
+    reset: resetTargetExecute,
   } = useWriteContract();
 
-  const { isLoading: isTargetExecuteConfirming, isSuccess: isTargetExecuteSuccess } =
-    useWaitForTransactionReceipt({ hash: targetExecuteTxHash });
+  const targetExecuteOutcome = useTxOutcome(targetExecuteTxHash);
+  const isTargetExecuteConfirming = targetExecuteOutcome.status === "pending";
 
   useEffect(() => {
-    if (isTargetExecuteSuccess) {
+    if (targetExecuteOutcome.status === "success") {
       queryClient.invalidateQueries();
       setTimeout(refetchTargetProposal, 3000);
+    } else if (targetExecuteOutcome.status === "reverted" || targetExecuteOutcome.status === "unknown") {
+      refetchTargetAfterBadOutcome();
     }
-  }, [isTargetExecuteSuccess]);
+  }, [targetExecuteOutcome.status]);
 
   function handleTargetExecute() {
     if (!isConnected) { openConnectModal(); return; }
@@ -658,8 +673,27 @@ export function GuardianManagement() {
             style={{ flex: 1 }}
           />
           <button
-            onClick={() => setGuardianTarget(guardianTargetInput.trim())}
-            disabled={!guardianTargetInput.trim()}
+            onClick={() => {
+              const next = guardianTargetInput.trim();
+              // O aviso e a espera moram no hash da escrita, não no alvo: sem zerar, o `reverted`
+              // de um alvo apareceria na tela do próximo. Reconsultar o mesmo alvo não zera nada.
+              if (next !== guardianTarget) {
+                resetTargetPropose();
+                resetTargetApprove();
+                resetTargetExecute();
+                setTargetNewController("");
+                setTargetProposeError(null);
+              }
+              setGuardianTarget(next);
+            }}
+            // Solta no máximo em 180 s (`useTxOutcome` vira `unknown`). Durante o prompt da carteira
+            // (`isPending`, sem prazo) fica livre: é a única saída de um prompt preso.
+            disabled={
+              !guardianTargetInput.trim() ||
+              isTargetProposeConfirming ||
+              isTargetApproveConfirming ||
+              isTargetExecuteConfirming
+            }
           >
             {t("guardianManagement.lookUpButton")}
           </button>
@@ -667,6 +701,11 @@ export function GuardianManagement() {
 
         {guardianTarget && (
           <>
+            {/* Fora dos cartões por estado: a releitura troca o cartão e o aviso não pode sumir junto. */}
+            <TxOutcomeNotice outcome={targetProposeOutcome} />
+            <TxOutcomeNotice outcome={targetApproveOutcome} />
+            <TxOutcomeNotice outcome={targetExecuteOutcome} />
+
             {!targetIsGuardian && (
               <p className="muted">{t("guardianManagement.notGuardianFor", { username: guardianTarget })}</p>
             )}
