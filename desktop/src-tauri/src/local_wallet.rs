@@ -101,7 +101,19 @@ pub(crate) fn derive_address(priv_hex: &str) -> Result<String, String> {
 }
 
 /// Monta a chave de assinatura da wallet local a partir dos bytes crus.
+///
+/// Recusa tudo que não tem 32 bytes ANTES do `from_slice`: ele completa com zeros
+/// à esquerda uma entrada de 24 a 31 bytes (`MIN_SIZE`), e uma chave truncada no
+/// fim viraria OUTRA chave, com outro endereço, sem erro (P123, item 2). O texto é
+/// fixo e só traz o tamanho. Não é o da chave do device (`signing_key_from_priv_bytes`,
+/// `lib.rs`), que a UI casa para abrir o botão de redefinir (`deviceKeyError.ts`).
 fn wallet_signing_key(priv_bytes: &[u8]) -> Result<SigningKey, String> {
+    if priv_bytes.len() != 32 {
+        return Err(format!(
+            "the local wallet key must be 32 bytes, got {}",
+            priv_bytes.len()
+        ));
+    }
     SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())
 }
 
@@ -605,11 +617,11 @@ mod tests {
 
     // P84 #7: antes disso, uma chave hex válida mas de tamanho errado
     // panicava (`GenericArray`'s `.into()` fazia `assert_eq!` no tamanho)
-    // em vez de retornar `Err` — `SigningKey::from_slice` valida o tamanho
-    // sozinho. 16 bytes e 40 bytes ficam fora do intervalo 24..32 que
-    // `from_slice` aceita com zero-padding, então os dois têm que rejeitar
-    // de verdade. Construído por repetição pra não depender de contar
-    // caracteres hex à mão.
+    // em vez de retornar `Err`. 16 bytes e 40 bytes ficam fora do intervalo
+    // 24..32 que `from_slice` aceita com zero-padding, então já eram recusados
+    // por ele; de 24 a 31 só a guarda de `wallet_signing_key` recusa (P123 item
+    // 2, `derive_address_rejects_keys_that_from_slice_would_zero_pad`).
+    // Construído por repetição pra não depender de contar caracteres hex à mão.
     #[test]
     fn derive_address_rejects_wrong_length_key() {
         let too_short = "11".repeat(16); // 16 bytes
