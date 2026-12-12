@@ -307,7 +307,8 @@ fn sign_local_wallet_personal_message_with(
     read_key: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
     let message = hex_bytes(message_hex)?;
-    sign_personal_message_with_key_hex(&read_key()?, &message)
+    let key = read_key().map_err(|_| "chave indisponivel".to_string())?;
+    sign_personal_message_with_key_hex(&key, &message)
 }
 
 /// Se o backup do vault já foi exportado (ou restaurado de um backup
