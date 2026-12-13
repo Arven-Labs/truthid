@@ -375,7 +375,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
             <p className="error-text">
               {isVaultKeyRefusedError(vaultKeyError)
                 ? t("createIdentity.vaultKey.refused")
-                : describeSystemError(vaultKeyError)}
+                : describeSystemError(vaultKeyError) && vaultKeyError}
             </p>
           )}
           <button
