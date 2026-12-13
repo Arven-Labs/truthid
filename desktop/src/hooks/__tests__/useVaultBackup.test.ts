@@ -463,7 +463,7 @@ describe("useVaultBackup restore refusals", () => {
       // fixo, sem o tamanho (P123 7).
       [
         "the local wallet key must be 32 bytes, got 31",
-        /A backup exported after the key broke carries the same broken key/,
+        /carries the same broken key\. Only a backup made before the key broke can repair it, and only when the stored key just lost its leading zeros/,
       ],
       ["the local wallet key is not valid hex", /A backup exported after the key broke/],
     ];

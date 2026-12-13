@@ -65,7 +65,8 @@ const RESTORE_REFUSED_INVALID_ARWEAVE =
 // o tamanho). Só ele abre a tela "chave inválida" (P123 9): um erro de LEITURA (keyring que
 // não respondeu na 2ª vez) não prova que a chave seja inválida, e essa tela manda apagá-la.
 // Fora do alcance: o `from_slice` de uma chave de 32 bytes fora do intervalo (0 ou >= n),
-// cujo texto não foi lido; essa chave segue no "intro", como antes.
+// cujo erro é "signature error" (ecdsa 0.17.0 `signing.rs:95-98`, signature 3.0.0
+// `error.rs:74-77`, lido, não rodado); essa chave segue no "intro", como antes.
 const INVALID_LOCAL_WALLET_KEY = /the local wallet key (must be 32 bytes, got \d+|is not valid hex)/;
 
 export function isInvalidLocalWalletKeyError(message: string): boolean {
