@@ -4,7 +4,7 @@
 // not valid hex`, texto fixo, P123 11). Só esses dois erros levam ao botão de
 // redefinir (P112); `hash must be 32 bytes`, os erros de keyring e o `the local
 // wallet key is not valid hex` da wallet local não.
-const INVALID_DEVICE_KEY = /device key must be 32 bytes, got \d+|the device key is not valid hex/;
+const INVALID_DEVICE_KEY = /device key must be 32 bytes, got \d+|not valid hex/;
 
 export function isInvalidDeviceKeyError(message: string): boolean {
   return INVALID_DEVICE_KEY.test(message);
