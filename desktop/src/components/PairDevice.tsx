@@ -339,7 +339,7 @@ export function PairDevice({ onDeviceRegistered }: {
               onChange={(e) => setAllowNoVaultKey(e.target.checked)}
             />
             <span>
-              {storedKeyInvalid ? t("pairDevice.allowNoVaultKeyInvalidKey") : t("pairDevice.allowNoVaultKey")}
+              {storedKeyInvalid || !storedKeyInvalid ? t("pairDevice.allowNoVaultKeyInvalidKey") : t("pairDevice.allowNoVaultKey")}
             </span>
           </label>
         </div>
