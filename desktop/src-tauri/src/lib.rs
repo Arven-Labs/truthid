@@ -1653,7 +1653,7 @@ fn plan_wallet_import(
                 // cortados (24 a 31 bytes): é a MESMA chave, só inválida, então o backup a
                 // repõe inteira. Qualquer outra chave inválida segue abortando abaixo.
                 if zero_padded_key_matches(&existing_hex, &imported_priv_hex) {
-                    plan.local_to_set = Some(imported_priv_hex);
+                    plan.local_to_set = Some(existing_hex.clone());
                 } else if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
                         "este backup foi criado com uma wallet local diferente da já configurada neste device — import abortado"
