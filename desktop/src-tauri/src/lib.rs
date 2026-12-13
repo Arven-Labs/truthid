@@ -5384,7 +5384,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn device_address_from_priv_hex_rejects_non_hex() {
         assert!(device_address_from_priv_hex("not_hex").is_err());
-        assert!(device_address_from_priv_hex(&format!("0x{KNOWN_PRIV_HEX}")).is_err());
+        // P123 11a: `0x` + hex válido é a mesma chave e passa (ver
+        // `device_address_from_priv_hex_accepts_a_0x_prefix_and_a_bom`); `0x` + não-hex não.
+        assert!(device_address_from_priv_hex("0xnot_hex").is_err());
+        assert!(device_address_from_priv_hex(&format!("0x0x{KNOWN_PRIV_HEX}")).is_err());
     }
 
     // Antes desta função a derivação usava `.as_slice().into()` direto, que
