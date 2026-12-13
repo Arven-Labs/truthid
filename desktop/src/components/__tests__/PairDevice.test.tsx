@@ -457,6 +457,33 @@ describe("PairDevice", () => {
     },
   );
 
+  it("without an encryption key: the 'register anyway' label is the usual text, not the invalid-key one", async () => {
+    setupMocks();
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+
+    expect(invoke).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).toBeInTheDocument();
+  });
+
+  // Só se afirma o que a tentativa acabou de ver: apagada a chave de criptografia, o app nem lê a chave
+  // guardada, então volta ao rótulo de sempre (decisão de leitura, não de produto: ver PENDING 11c5).
+  it("invalid stored key, then the encryption key is cleared: the label goes back to the usual text", async () => {
+    setupMocks();
+    vi.mocked(invoke).mockRejectedValue("the vault key is not valid hex");
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByPlaceholderText("0x03... or 0x04..."));
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+  });
+
   it("the label goes back to the usual text when the next attempt fails for another reason", async () => {
     setupMocks();
     vi.mocked(invoke).mockRejectedValueOnce("the vault key is not valid hex");
@@ -587,7 +614,7 @@ describe("PairDevice", () => {
 
     it("allowNoVaultKeyInvalidKey has the full text in en, pt-BR, es and zh-CN", () => {
       const wrong = Object.entries(LOCALES)
-        .filter(([lang, strings]) => (strings as Record<string, string>).allowNoVaultKeyInvalidKey !== ALLOW_INVALID_KEY_BY_LANG[lang])
+        .filter(([lang, strings]) => strings.allowNoVaultKeyInvalidKey !== ALLOW_INVALID_KEY_BY_LANG[lang])
         .map(([lang]) => lang);
       expect(wrong).toEqual([]);
     });
