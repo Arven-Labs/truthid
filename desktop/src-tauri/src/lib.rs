@@ -967,9 +967,9 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
 
     // Os bytes da chave privada (e a cópia de 32 bytes) são zerados ao sair da função.
-    let priv_bytes = Zeroizing::new(
-        decode_device_key_hex(device_priv_hex.trim_start_matches("0x"))?,
-    );
+    // O helper já tira BOM, espaço e UM `0x`/`0X`; um `trim_start_matches("0x")` antes dele
+    // aceitava aqui chaves que o endereço, a assinatura e o reset recusam (P123 11a).
+    let priv_bytes = Zeroizing::new(decode_device_key_hex(device_priv_hex)?);
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
     signing_key_from_priv_bytes(&priv_bytes)?;
