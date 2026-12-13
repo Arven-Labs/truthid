@@ -180,8 +180,8 @@ fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], Stri
 }
 
 /// Texto fixo quando a vault key guardada (keyring ou `vault.key`) não é hex. O erro cru do
-/// `hex` ecoa o caractere inválido e a posição (`Invalid character 'g' at position 5`), e o
-/// cofre o mostra na tela (P123 11c).
+/// `hex` ecoa o caractere inválido e a posição (`Invalid character 'g' at position 5`), e a
+/// tela o mostra no export/import de backup e no pareamento de device (P123 11c).
 pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hex";
 
 /// Decodifica a vault key guardada. Não-hex é erro (e quem chama ABORTA: cair para o próximo
@@ -5539,10 +5539,28 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     fn vault_key_hex_that_is_not_hex_is_refused_with_the_fixed_text() {
         assert_eq!(INVALID_VAULT_KEY_HEX, "the vault key is not valid hex");
         let longa = "g".repeat(64);
-        // "zz": caractere inválido; "abc": tamanho ímpar; "ab cd": espaço DENTRO; "0x00": o
-        // `0x` não é aceito na vault key (só na device key, #822); a longa: 32 bytes de lixo.
+        let valida = "ab".repeat(32);
+        let com_espaco = format!(" {valida}");
+        let com_quebra = format!("{valida}\n");
+        let com_bom = format!("\u{feff}{valida}");
+        // "zz": caractere inválido; "abc": tamanho ímpar; "ab cd": espaço DENTRO; "0x00" e
+        // "0X00": o prefixo não é aceito na vault key (só na device key, #822); a longa: 32
+        // bytes de lixo; e a chave válida com espaço, `\n` ou BOM nas pontas: o helper NÃO
+        // apara (quem apara é a chamada do arquivo; a do keyring não, e abortar ali é o
+        // comportamento de hoje).
         let mut errados: Vec<String> = Vec::new();
-        for ruim in ["zz", "abc", "ab cd", "0x00", "é", longa.as_str()] {
+        for ruim in [
+            "zz",
+            "abc",
+            "ab cd",
+            "0x00",
+            "0X00",
+            "é",
+            longa.as_str(),
+            com_espaco.as_str(),
+            com_quebra.as_str(),
+            com_bom.as_str(),
+        ] {
             let out = decode_vault_key_hex(ruim);
             if out != Err(INVALID_VAULT_KEY_HEX.to_string()) {
                 errados.push(format!("{ruim:?} -> {out:?}"));
