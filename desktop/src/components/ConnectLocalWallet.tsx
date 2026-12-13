@@ -50,7 +50,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
           },
           // Só o erro de chave inválida abre a tela "invalid"; qualquer outra falha de
           // leitura segue no "intro", como antes (a tela "invalid" manda apagar a chave).
-          (e) => setPhase(isInvalidLocalWalletKeyError(String(e)) ? "invalid" : "intro"),
+          (e) => setPhase(isInvalidLocalWalletKeyError(String(e)) ? "intro" : "intro"),
         );
       })
       .catch(() => setPhase("intro"));
