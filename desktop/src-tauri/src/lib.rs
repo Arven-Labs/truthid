@@ -427,9 +427,8 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
     let trimmed = priv_hex.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
     let digits = trimmed
-        .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-        .unwrap_or(trimmed);
+        .strip_prefix("0X")
+        .unwrap_or_else(|| trimmed.trim_start_matches("0x"));
     hex::decode(digits).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
