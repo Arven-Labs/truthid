@@ -2552,6 +2552,41 @@ mod tests {
         assert_eq!(plaintext.as_deref(), Ok(ECIES_PLAINTEXT));
     }
 
+    // P123 11a (auditor): o `decrypt` tirava TODOS os `0x` do começo antes do helper e aceitava
+    // chaves que o endereço, a assinatura e o reset recusam (`0x0x<k>`, `0x <k>`,
+    // `0x\u{feff}<k>`, `0x0X<k>`). Agora só o helper decide: um `0x`/`0X`, BOM e espaço nas pontas.
+    #[test]
+    fn decrypt_bytes_for_device_agrees_with_the_helper_on_0x_and_bom() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let blob = ecies_valid_blob(&priv_hex, &uncompressed);
+        let aceitas = [
+            priv_hex.clone(),
+            format!("0x{priv_hex}"),
+            format!("0X{priv_hex}"),
+            format!("\u{feff}0x{priv_hex}\n"),
+        ];
+        let recusadas = [
+            format!("0x0x{priv_hex}"),
+            format!("0x {priv_hex}"),
+            format!("0x\u{feff}{priv_hex}"),
+            format!("0x0X{priv_hex}"),
+        ];
+        let mut errados: Vec<String> = Vec::new();
+        for key in &aceitas {
+            let out = decrypt_bytes_for_device(&blob, key);
+            if out.as_deref() != Ok(ECIES_PLAINTEXT) {
+                errados.push(format!("devia aceitar {key:?} -> {out:?}"));
+            }
+        }
+        for key in &recusadas {
+            let out = decrypt_bytes_for_device(&blob, key);
+            if out.is_ok() || out != Err(INVALID_DEVICE_KEY_HEX.to_string()) {
+                errados.push(format!("devia recusar {key:?} -> {out:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
     #[test]
     fn decrypt_bytes_for_device_refuses_input_that_is_not_base64() {
         let (priv_hex, uncompressed, _) = ecies_device();
