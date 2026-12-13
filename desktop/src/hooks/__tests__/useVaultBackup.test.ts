@@ -443,6 +443,21 @@ describe("useVaultBackup restore refusals", () => {
         "the Arweave wallet in this backup is not a valid key, so nothing was restored",
         /damaged or is not a valid key/,
       ],
+      // P123 (7 e 8): as 3 recusas de gravação da chave local, com o texto exato do Rust
+      // (`IMPORT_LOCAL_WALLET_*`, lib.rs). O fragmento esperado é só do texto novo (os
+      // textos do Rust repetem frases como "OS keyring kept the invalid local wallet key").
+      [
+        "backup restore refused: the local wallet key on this device is not one this backup can replace (another key, an unreadable wallet file, or the OS keyring changed state), so the local wallet key was not written",
+        /Part of the restore may already be done, such as the Arweave wallet/,
+      ],
+      [
+        "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied",
+        /left in the local_wallet\.key file, in plain text/,
+      ],
+      [
+        "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again",
+        /Check the wallet on the connect screen/,
+      ],
     ];
     for (const [raw, expected] of cases) {
       invokeMock.mockReset();

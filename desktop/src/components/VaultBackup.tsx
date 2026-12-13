@@ -4,7 +4,10 @@ import { useVaultBackup } from "../hooks/useVaultBackup";
 import { PartialBackupConfirm } from "./PartialBackupConfirm";
 import { RestoreWalletsConfirm } from "./RestoreWalletsConfirm";
 
-export function VaultBackup({ onImported }: { onImported?: () => void } = {}) {
+// ESQUELETO (rodada vermelha): `importOnly` ainda é ignorado, trocado na implementação.
+export function VaultBackup({
+  onImported,
+}: { onImported?: () => void; importOnly?: boolean } = {}) {
   const { t } = useTranslation();
   const {
     exportState,

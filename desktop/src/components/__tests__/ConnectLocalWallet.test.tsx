@@ -9,14 +9,16 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 const saveMock = vi.fn();
+const openMock = vi.fn();
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: (...args: unknown[]) => saveMock(...args),
-  open: vi.fn(),
+  open: (...args: unknown[]) => openMock(...args),
 }));
 
+const readFileMock = vi.fn();
 vi.mock("@tauri-apps/plugin-fs", () => ({
   writeFile: vi.fn(),
-  readFile: vi.fn(),
+  readFile: (...args: unknown[]) => readFileMock(...args),
 }));
 
 const connectAsyncMock = vi.fn();
@@ -288,5 +290,110 @@ describe("ConnectLocalWallet", () => {
     render(<ConnectLocalWallet onBack={vi.fn()} />);
 
     expect(await screen.findByRole("button", { name: "Create local wallet" })).toBeInTheDocument();
+  });
+});
+
+// P123 (7 e 9): `local_wallet_exists` é true (a chave LÊ) e `local_wallet_address` falha
+// (a chave não é válida). A tela diz a causa com texto fixo e oferece só o import.
+// O erro de `derive_address` traz o tamanho da chave guardada: não vai para a tela.
+const INVALID_KEY_ERROR = "invalid private key: must be 32 bytes, got 31";
+const INVALID_TITLE = "The local wallet key can't be used";
+
+describe("ConnectLocalWallet with a stored key that is not valid", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    connectAsyncMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  // `address` rejeita até o import terminar; com `afterImport` ele passa a responder.
+  function mockInvalidKey(afterImport: "valid" | "still-invalid") {
+    let imported = false;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "local_wallet_exists") return Promise.resolve(true);
+      if (cmd === "local_wallet_address") {
+        return imported && afterImport === "valid"
+          ? Promise.resolve(ADDRESS)
+          : Promise.reject(INVALID_KEY_ERROR);
+      }
+      if (cmd === "vault_import_backup") {
+        imported = true;
+        return Promise.resolve();
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+  }
+
+  async function importBackup() {
+    await userEvent.type(
+      document.querySelector('input[type="password"]') as HTMLInputElement,
+      "backup-pw",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Choose file and import" }));
+  }
+
+  it("says the key can't be used, without the raw error, the create button or any export", async () => {
+    mockInvalidKey("valid");
+
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+
+    expect(await screen.findByRole("heading", { name: INVALID_TITLE })).toBeInTheDocument();
+    expect(screen.queryByText(/must be 32 bytes/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create local wallet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export backup" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose file and import" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("local_wallet_generate");
+  });
+
+  it("goes back from this screen", async () => {
+    mockInvalidKey("valid");
+    const onBack = vi.fn();
+    render(<ConnectLocalWallet onBack={onBack} />);
+    await screen.findByRole("heading", { name: INVALID_TITLE });
+
+    await userEvent.click(screen.getByRole("button", { name: /Back/ }));
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Back enabled while the import is waiting for the file dialog", async () => {
+    mockInvalidKey("valid");
+    openMock.mockReturnValue(new Promise(() => {}));
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+    await screen.findByRole("heading", { name: INVALID_TITLE });
+
+    await importBackup();
+
+    expect(await screen.findByRole("button", { name: "Importing..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Back/ })).toBeEnabled();
+  });
+
+  it("re-reads the wallet after the import and shows the existing-wallet screen with its address", async () => {
+    mockInvalidKey("valid");
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+    await screen.findByRole("heading", { name: INVALID_TITLE });
+
+    await importBackup();
+
+    expect(await screen.findByText(ADDRESS)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Wallet found on this device" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: INVALID_TITLE })).not.toBeInTheDocument();
+  });
+
+  it("stays on this screen if the key is still not valid after the import", async () => {
+    mockInvalidKey("still-invalid");
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+    await screen.findByRole("heading", { name: INVALID_TITLE });
+
+    await importBackup();
+
+    expect(await screen.findByText(/Backup imported/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: INVALID_TITLE })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
   });
 });
