@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   isAppLockConflictError,
   isInvalidDeviceKeyError,
+  isInvalidLocalWalletKeyError,
   isKeyringUnavailableError,
   isRestoreWalletUnreadableError,
+  restoreRefusalKey,
 } from "../deviceKeyError";
 
 // Texto de `APP_LOCK_CONFLICT_ERROR` (app_lock.rs:25-30), copiado do literal
@@ -62,6 +64,74 @@ describe("isInvalidDeviceKeyError", () => {
     "",
   ])("não confunde %j com chave do device inválida", (message) => {
     expect(isInvalidDeviceKeyError(message)).toBe(false);
+  });
+});
+
+// P123 (7 e 8): as 3 recusas de gravação da chave local do restore, com o texto exato do
+// Rust (`IMPORT_LOCAL_WALLET_*`, lib.rs). Cada uma tem a sua chave de tradução.
+describe("restoreRefusalKey (recusas da chave local)", () => {
+  const CHANGED =
+    "backup restore refused: the local wallet key on this device is not one this backup can replace (another key, an unreadable wallet file, or the OS keyring changed state), so the local wallet key was not written";
+  const NOT_APPLIED =
+    "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
+  const NOT_CONFIRMED =
+    "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again";
+
+  it("devolve a chave de cada recusa, como vem do Rust", () => {
+    const wrong: string[] = [];
+    const cases: [string, string][] = [
+      [CHANGED, "localKeyChanged"],
+      [NOT_APPLIED, "localKeyNotApplied"],
+      [NOT_CONFIRMED, "localKeyNotConfirmed"],
+    ];
+    for (const [raw, expected] of cases) {
+      const got = restoreRefusalKey(raw);
+      if (got !== expected) wrong.push(`${raw.slice(0, 60)} -> ${String(got)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // Erro de `derive_address` (local_wallet.rs): a recusa mais comum, vem da chave guardada
+  // ou da do backup, sem prefixo. Antes aparecia crua, com o tamanho da chave.
+  it.each([
+    "the local wallet key must be 32 bytes, got 31",
+    "the local wallet key must be 32 bytes, got 33",
+    "the local wallet key is not valid hex",
+  ])("devolve localKeyInvalid para %j", (raw) => {
+    expect(restoreRefusalKey(raw)).toBe("localKeyInvalid");
+  });
+
+  it.each([
+    "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists",
+    "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+    "the OS keyring kept something else",
+    "the local wallet key must be 32 bytes",
+    "wrong password",
+    "",
+  ])("não confunde %j com uma recusa da chave local", (message) => {
+    expect(restoreRefusalKey(message)).toBeNull();
+  });
+});
+
+// O erro de `derive_address` que decide a tela "chave inválida" (P123 9): só a chave
+// inválida, nunca um erro de leitura (keyring que não respondeu).
+describe("isInvalidLocalWalletKeyError", () => {
+  it.each([
+    "the local wallet key must be 32 bytes, got 31",
+    "the local wallet key must be 32 bytes, got 16",
+    "the local wallet key is not valid hex",
+  ])("reconhece %j", (message) => {
+    expect(isInvalidLocalWalletKeyError(message)).toBe(true);
+  });
+
+  it.each([
+    "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+    "no local wallet found",
+    "the local wallet key must be 32 bytes",
+    "boom",
+    "",
+  ])("não confunde %j com chave inválida", (message) => {
+    expect(isInvalidLocalWalletKeyError(message)).toBe(false);
   });
 });
 

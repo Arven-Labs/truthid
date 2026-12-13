@@ -206,3 +206,52 @@ describe("VaultBackup restore to file", () => {
     expect(importPasswordInput(container).disabled).toBe(true);
   });
 });
+
+// P123 (9): a tela da wallet local com a chave inválida embute só o import. O export
+// copia a chave sem validar (P123 8) e geraria um backup que o import recusa.
+describe("VaultBackup importOnly", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("shows only the import card: no title, no export, one password field", () => {
+    const { container } = render(<VaultBackup importOnly />);
+
+    expect(screen.getByRole("button", { name: "Choose file and import" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Import" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Export" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export backup" })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('input[type="password"]')).toHaveLength(1);
+  });
+
+  it("imports with the only password field and calls onImported", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const onImported = vi.fn();
+    const { container } = render(<VaultBackup importOnly onImported={onImported} />);
+
+    await userEvent.type(container.querySelector('input[type="password"]')!, "backup-pw");
+    await userEvent.click(screen.getByRole("button", { name: "Choose file and import" }));
+
+    expect(await screen.findByText(/Backup imported/)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "backup-pw",
+    });
+    expect(onImported).toHaveBeenCalledTimes(1);
+  });
+
+  // Controle (caracterização): sem a prop o componente é o de sempre.
+  it("keeps the export card and the title without the prop", () => {
+    const { container } = render(<VaultBackup />);
+
+    expect(screen.getByRole("heading", { name: "Backup" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export backup" })).toBeInTheDocument();
+    expect(container.querySelectorAll('input[type="password"]')).toHaveLength(3);
+  });
+});

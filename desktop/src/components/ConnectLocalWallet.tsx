@@ -5,10 +5,11 @@ import { useConnect } from "wagmi";
 import { localWallet } from "../connectors/localWallet";
 import { LocalWalletBackupGate } from "./LocalWalletBackupGate";
 import { describeSystemError } from "../utils/systemErrors";
-import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { isInvalidLocalWalletKeyError, isKeyringUnavailableError } from "../utils/deviceKeyError";
 import { CreateKeyInFile } from "./CreateKeyInFile";
+import { VaultBackup } from "./VaultBackup";
 
-type Phase = "checking" | "intro" | "existing" | "created" | "connecting";
+type Phase = "checking" | "intro" | "existing" | "invalid" | "created" | "connecting";
 
 // Wallet local embutida (P78, pedaço 1) — cria e conecta uma chave gerada
 // só neste device, sem Ledger/Trezor/WalletConnect. Espelha a estrutura de
@@ -31,19 +32,32 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
   const [creating, setCreating] = useState(false);
   const [keyringDown, setKeyringDown] = useState(false);
 
-  useEffect(() => {
-    invoke<boolean>("local_wallet_exists")
+  // Lê a wallet local deste device. `exists` é true quando a chave LÊ do keyring ou do
+  // arquivo, não quando é válida: se o endereço não sai, a chave guardada não serve (truncada,
+  // editada à mão) e a tela "invalid" diz isso, em vez de cair no "intro" (P123, 7 e 9). O erro
+  // cru não vai para a tela: ele traz o tamanho da chave guardada.
+  function readLocalWallet() {
+    return invoke<boolean>("local_wallet_exists")
       .then((exists) => {
         if (!exists) {
           setPhase("intro");
           return;
         }
-        return invoke<string>("local_wallet_address").then((addr) => {
-          setAddress(addr);
-          setPhase("existing");
-        });
+        return invoke<string>("local_wallet_address").then(
+          (addr) => {
+            setAddress(addr);
+            setPhase("existing");
+          },
+          // Só o erro de chave inválida abre a tela "invalid"; qualquer outra falha de
+          // leitura segue no "intro", como antes (a tela "invalid" manda apagar a chave).
+          (e) => setPhase(isInvalidLocalWalletKeyError(String(e)) ? "invalid" : "intro"),
+        );
       })
       .catch(() => setPhase("intro"));
+  }
+
+  useEffect(() => {
+    void readLocalWallet();
   }, []);
 
   async function handleCreate() {
@@ -116,6 +130,16 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
               ? t("connectLocalWallet.connecting")
               : t("connectLocalWallet.existing.connectButton")}
           </button>
+        </>
+      )}
+
+      {phase === "invalid" && (
+        <>
+          <h2 className="local-wallet-connect-title">{t("connectLocalWallet.invalid.title")}</h2>
+          <div className="local-wallet-error-box">{t("connectLocalWallet.invalid.body")}</div>
+          {/* Só o import: o export copiaria a chave inválida (P123 8). Depois de importar, lê
+              a wallet de novo: o endereço saindo leva à tela "existing". */}
+          <VaultBackup importOnly onImported={() => void readLocalWallet()} />
         </>
       )}
 

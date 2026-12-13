@@ -5,6 +5,10 @@
     "title": "Wallet found on this device",
     "connectButton": "Connect"
   },
+  "invalid": {
+    "title": "The local wallet key can't be used",
+    "body": "There is a local wallet key on this device, but it is not valid (for example truncated or edited by hand), so TruthID can't show its address. If you have a TruthID backup made BEFORE the key broke, import it below: TruthID only replaces the stored key when it is the backup's key with its leading zeros cut off (it currently recognizes keys of 24 to 31 bytes only). A backup exported after the key broke carries the same broken key and is refused, and so is a backup with a different key. A backup that has no local wallet key is not refused: it replaces the vault and leaves this key as it is. If the import is refused, TruthID can't fix it from here: the way out is manual (delete the local_wallet.key file or the system keyring entry, wherever the key is). Careful: this key owns your account; deleting it without a backup loses access to it, and creating another wallet creates another identity."
+  },
   "intro": {
     "title": "Create local wallet",
     "warning": "This key is generated and stored only on this computer. If you lose this device without having exported a backup, you lose the identity entirely — there is no recovery.",

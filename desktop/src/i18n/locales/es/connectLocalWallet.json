@@ -5,6 +5,10 @@
     "title": "Wallet encontrada en este dispositivo",
     "connectButton": "Conectar"
   },
+  "invalid": {
+    "title": "La clave de la wallet local no se puede usar",
+    "body": "Hay una clave de wallet local en este dispositivo, pero no es válida (por ejemplo, truncada o editada a mano), así que TruthID no puede mostrar su dirección. Si tienes un backup de TruthID hecho ANTES de que la clave se rompiera, impórtalo abajo: TruthID solo reemplaza la clave guardada cuando es la clave del backup con los ceros del principio recortados (hoy solo reconoce claves de 24 a 31 bytes). Un backup exportado después de que la clave se rompió lleva la misma clave rota y se rechaza, igual que un backup con otra clave. Un backup sin clave de wallet local no se rechaza: reemplaza la bóveda y deja esta clave como está. Si la importación se rechaza, TruthID no puede arreglarlo desde aquí: la salida es manual (borrar el archivo local_wallet.key o la entrada del llavero del sistema, donde esté la clave). Cuidado: esta clave es la dueña de tu cuenta; borrarla sin backup pierde el acceso a ella, y crear otra wallet crea otra identidad."
+  },
   "intro": {
     "title": "Crear wallet local",
     "warning": "Esta clave se genera y se guarda solo en esta computadora. Si pierdes este dispositivo sin haber exportado un backup, pierdes la identidad por completo — no hay forma de recuperarla.",

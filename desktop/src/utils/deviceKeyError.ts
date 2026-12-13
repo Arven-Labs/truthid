@@ -60,11 +60,49 @@ const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file 
 const RESTORE_REFUSED_INVALID_ARWEAVE =
   /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
 
+// Erro de `derive_address` (Rust, local_wallet.rs) quando a chave local guardada, ou a do
+// backup, não é uma chave: hex inválido ou tamanho diferente de 32 bytes (o texto traz só
+// o tamanho). Só ele abre a tela "chave inválida" (P123 9): um erro de LEITURA (keyring que
+// não respondeu na 2ª vez) não prova que a chave seja inválida, e essa tela manda apagá-la.
+// Fora do alcance: o `from_slice` de uma chave de 32 bytes fora do intervalo (0 ou >= n),
+// cujo erro é "signature error" (ecdsa 0.17.0 `signing.rs:95-98`, signature 3.0.0
+// `error.rs:74-77`, lido, não rodado); essa chave segue no "intro", como antes.
+const INVALID_LOCAL_WALLET_KEY = /the local wallet key (must be 32 bytes, got \d+|is not valid hex)/;
+
+export function isInvalidLocalWalletKeyError(message: string): boolean {
+  return INVALID_LOCAL_WALLET_KEY.test(message);
+}
+
+// E as 3 recusas da gravação da chave local inválida do restore (Rust, lib.rs,
+// `IMPORT_LOCAL_WALLET_*`, P123 7 e 8): textos fixos, sem eco de chave. Sem entrada aqui
+// elas cairiam em `describeSystemError`, que casa "keyring" e mostra "keyring indisponível",
+// contradizendo o texto. A frase inteira de cada uma.
+const RESTORE_REFUSED_LOCAL_KEY_CHANGED =
+  /the local wallet key on this device is not one this backup can replace/;
+const RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED =
+  /the OS keyring kept the invalid local wallet key, so the key in this backup was not applied/;
+const RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED =
+  /the local wallet key was written but could not be read back to confirm it/;
+
 export function restoreRefusalKey(
   message: string,
-): "keyringResponded" | "fileExists" | "invalidArweaveWallet" | null {
+):
+  | "keyringResponded"
+  | "fileExists"
+  | "invalidArweaveWallet"
+  | "localKeyChanged"
+  | "localKeyNotApplied"
+  | "localKeyNotConfirmed"
+  | "localKeyInvalid"
+  | null {
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
   if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
   if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
+  if (RESTORE_REFUSED_LOCAL_KEY_CHANGED.test(message)) return "localKeyChanged";
+  if (RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED.test(message)) return "localKeyNotApplied";
+  if (RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED.test(message)) return "localKeyNotConfirmed";
+  // A recusa mais comum da tela "chave inválida": o import aborta no plano com o erro de
+  // `derive_address` da chave guardada (outra chave) ou da do backup, sem prefixo.
+  if (isInvalidLocalWalletKeyError(message)) return "localKeyInvalid";
   return null;
 }
