@@ -62,6 +62,9 @@ export function PairDevice({ onDeviceRegistered }: {
   // usuário marcar isso de propósito (dá pra enviar depois, em "Redistribute
   // vault key").
   const [vaultKeyProblem, setVaultKeyProblem] = useState<string | null>(null);
+  // O problema é a vault key guardada não-hex (P123 11c5): o reenvio em "Redistribute vault key" usa
+  // o mesmo comando e também falha, então o rótulo do checkbox não o promete.
+  const [storedKeyInvalid, setStoredKeyInvalid] = useState(false);
   const [allowNoVaultKey, setAllowNoVaultKey] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
@@ -204,6 +207,7 @@ export function PairDevice({ onDeviceRegistered }: {
   // aceitou parear sem ela. `null` = parou aqui e já mostrou o motivo.
   async function prepareEncryptedVaultKey(): Promise<Hex | null> {
     let problem: string | null = null;
+    let invalidKey = false;
     if (!encryptionKey) {
       problem = t("pairDevice.vaultKeyMissing");
     } else {
@@ -214,12 +218,14 @@ export function PairDevice({ onDeviceRegistered }: {
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        problem = isVaultKeyInvalidError(String(e))
+        invalidKey = isVaultKeyInvalidError(String(e));
+        problem = invalidKey
           ? t("pairDevice.vaultKeyInvalid")
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
     if (allowNoVaultKey) return "0x";
+    setStoredKeyInvalid(invalidKey);
     setVaultKeyProblem(problem);
     return null;
   }
@@ -332,7 +338,9 @@ export function PairDevice({ onDeviceRegistered }: {
               checked={allowNoVaultKey}
               onChange={(e) => setAllowNoVaultKey(e.target.checked)}
             />
-            <span>{t("pairDevice.allowNoVaultKey")}</span>
+            <span>
+              {storedKeyInvalid ? t("pairDevice.allowNoVaultKeyInvalidKey") : t("pairDevice.allowNoVaultKey")}
+            </span>
           </label>
         </div>
       )}
