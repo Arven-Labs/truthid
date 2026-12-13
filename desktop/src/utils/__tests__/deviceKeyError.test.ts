@@ -5,8 +5,35 @@ import {
   isInvalidLocalWalletKeyError,
   isKeyringUnavailableError,
   isRestoreWalletUnreadableError,
+  isVaultKeyRefusedError,
   restoreRefusalKey,
 } from "../deviceKeyError";
+
+// Texto de `DERIVED_KEY_DOES_NOT_OPEN_VAULT` (vault.rs:676), copiado do literal.
+const VAULT_KEY_REFUSED =
+  "the key derived from this wallet does not open the vault stored on this computer; the vault and its key were not changed";
+
+// P123 11c6: a recusa da trava da derivação (#849). Só ela abre o texto próprio na tela de criar
+// identidade; qualquer outro erro da derivação mostra o texto dele.
+describe("isVaultKeyRefusedError", () => {
+  it.each([VAULT_KEY_REFUSED, `Error: ${VAULT_KEY_REFUSED}`, "does not open the vault stored on this computer"])(
+    "reconhece %j como a recusa da derivação",
+    (message) => {
+      expect(isVaultKeyRefusedError(message)).toBe(true);
+    },
+  );
+
+  it.each([
+    "device key must be 32 bytes, got 31",
+    "the device key is not valid hex",
+    "the vault key is not valid hex",
+    "Permission denied (os error 13)",
+    "wrong password",
+    "",
+  ])("não confunde %j com a recusa da derivação", (message) => {
+    expect(isVaultKeyRefusedError(message)).toBe(false);
+  });
+});
 
 // Texto de `APP_LOCK_CONFLICT_ERROR` (app_lock.rs:25-30), copiado do literal
 // (a continuacao de linha `\` do Rust remove a indentacao; `\"` vira `"`).

@@ -5,6 +5,7 @@
   "vaultKey": {
     "intro": "Your vault encryption key is derived from your wallet signature. Sign once now (while your wallet is connected) to unlock the password manager on this device.",
     "signatureRejected": "Signature rejected on Ledger.",
+    "refused": "The key derived from this wallet does not open the vault stored on this computer. The vault and its key were not changed.",
     "confirmSignature": "Confirm signature on Ledger...",
     "setupButton": "Setup vault key",
     "ready": "Vault key ready — you can now use the password manager."

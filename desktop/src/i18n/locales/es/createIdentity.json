@@ -5,6 +5,7 @@
   "vaultKey": {
     "intro": "La clave de cifrado de tu vault se deriva de la firma de tu wallet. Firma una vez ahora (mientras tu wallet está conectada) para desbloquear el gestor de contraseñas en este dispositivo.",
     "signatureRejected": "Firma rechazada en el Ledger.",
+    "refused": "La clave derivada de esta wallet no abre el vault guardado en este equipo. El vault y su clave no se modificaron.",
     "confirmSignature": "Confirmando firma en el Ledger...",
     "setupButton": "Configurar clave del vault",
     "ready": "Clave del vault lista — ya puedes usar el gestor de contraseñas."

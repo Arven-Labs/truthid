@@ -124,7 +124,10 @@ const PARTS: Record<string, Record<string, string[]>> = {
     "zh-CN": ["不会再次发送这笔转账", "ETH 转出两次"],
   },
 };
-const LOCALES: Record<string, { receipts?: Record<string, string>; actions?: Record<string, string> }> = {
+const LOCALES: Record<
+  string,
+  { receipts?: Record<string, string>; actions?: Record<string, string>; vaultKey?: Record<string, string> }
+> = {
   en: enCreate,
   "pt-BR": ptCreate,
   es: esCreate,
@@ -138,6 +141,10 @@ let tx3Hash: `0x${string}` | undefined;
 let tx2SendError: Error | null;
 let tx3SendError: Error | null;
 let receipts: Record<string, TxOutcome>;
+// Vault key: a assinatura que o `useSignMessage` do cofre devolve, e os erros que o Rust devolve.
+let vaultSignature: string | undefined;
+let vaultKeyExistsError: string | null;
+let deriveVaultKeyError: string | null;
 
 // Cada hook de escrita e de assinatura é chamado nesta ordem, a cada render do componente:
 // `useSignMessage` (consentimento, vault key); `useWriteContract` (createIdentity, createAccount).
@@ -149,9 +156,18 @@ function setupMocks() {
   tx2SendError = null;
   tx3SendError = null;
   receipts = {};
+  vaultSignature = undefined;
+  // `vaultKeyExistsError` e `deriveVaultKeyError` são definidos pelo teste ANTES de `startRegistering`
+  // chamar isto: o reset deles fica no `beforeEach`.
 
-  vi.mocked(invoke).mockImplementation((async (command: string) =>
-    command === "vault_key_exists" ? false : undefined) as unknown as typeof invoke);
+  vi.mocked(invoke).mockImplementation((async (command: string) => {
+    if (command === "vault_key_exists") {
+      if (vaultKeyExistsError !== null) throw vaultKeyExistsError;
+      return false;
+    }
+    if (command === "derive_vault_key_from_wallet" && deriveVaultKeyError !== null) throw deriveVaultKeyError;
+    return undefined;
+  }) as unknown as typeof invoke);
   vi.mocked(useAccount).mockReturnValue({ address: OWNER } as unknown as ReturnType<typeof useAccount>);
   vi.mocked(useChainId).mockReturnValue(8453);
   vi.mocked(useReadContract).mockImplementation(((config: { functionName: string }) => ({
@@ -191,7 +207,7 @@ function setupMocks() {
     const isConsent = signCalls++ % 2 === 0;
     return {
       signMessage: isConsent ? signConsent : vi.fn(),
-      data: isConsent ? consentSignature : undefined,
+      data: isConsent ? consentSignature : vaultSignature,
       isPending: false,
       isError: false,
       error: null,
@@ -328,6 +344,8 @@ async function atFundingReceipt(funding?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vaultKeyExistsError = null;
+  deriveVaultKeyError = null;
 });
 
 describe("CreateIdentity texts in every language", () => {
@@ -908,5 +926,96 @@ describe("CreateIdentity form fields while the flow runs", () => {
 
     expect(nameField()).toBeEnabled();
     expect(fundingField()).toBeEnabled();
+  });
+});
+
+// P123 11c6: a vault key falhava calada nesta tela. O texto da recusa só diz o que o código prova
+// (vault.rs, DERIVED_KEY_DOES_NOT_OPEN_VAULT): a chave derivada não abre o vault, e o vault e a chave
+// guardada não foram alterados. Não promete saída: a mesma recusa vale depois de uma rotação de DEK.
+describe("CreateIdentity vault key errors", () => {
+  // Literal copiado de `DERIVED_KEY_DOES_NOT_OPEN_VAULT` (src-tauri/src/vault.rs:676). Nenhum teste liga
+  // os dois lados: mudar o texto do Rust sem mudar este e o `deviceKeyError.ts` quebra a tela em silêncio.
+  const REFUSED_FROM_RUST =
+    "the key derived from this wallet does not open the vault stored on this computer; the vault and its key were not changed";
+  const REFUSED_EN =
+    "The key derived from this wallet does not open the vault stored on this computer. The vault and its key were not changed.";
+  const PERMISSION_DENIED = "Permission denied (os error 13)";
+  // O texto traduzido de `systemErrors.permissionDenied` (en), que embrulha o erro cru: só `describeSystemError`
+  // o produz. O erro cru sozinho, ou com o prefixo `Error:`, não casa.
+  const PERMISSION_DENIED_TRANSLATED = /doesn't have permission to access a file in ~\/\.truthid .*\(Permission denied \(os error 13\)\)/;
+
+  // Cartão "financiamento não confirmado", que oferece a chave do vault (mesmo caminho do teste acima).
+  async function atVaultKeyOffer() {
+    const ctx = await atFundingReceipt();
+    receive(H3, { status: "unknown", error: "timeout" }, ctx.redraw);
+    expect(await screen.findByRole("button", { name: "Setup vault key" })).toBeEnabled(); // premissa: a oferta está na tela
+    return ctx;
+  }
+
+  function signVaultKeyInWallet(ctx: Ctx) {
+    vaultSignature = SIGNATURE;
+    ctx.redraw();
+  }
+
+  it("the derivation is refused by the vault: the refusal text is shown and the setup button stays", async () => {
+    deriveVaultKeyError = REFUSED_FROM_RUST;
+    const ctx = await atVaultKeyOffer();
+    expect(screen.queryByText(REFUSED_EN)).not.toBeInTheDocument(); // premissa: nada recusado ainda
+    signVaultKeyInWallet(ctx);
+
+    expect(await screen.findByText(REFUSED_EN)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Setup vault key" })).toBeEnabled();
+    expect(screen.queryByText(/Vault key ready/)).not.toBeInTheDocument();
+  });
+
+  it("the derivation fails with another error: its own text is shown, not the refusal text", async () => {
+    deriveVaultKeyError = PERMISSION_DENIED;
+    const ctx = await atVaultKeyOffer();
+    signVaultKeyInWallet(ctx);
+
+    expect(await screen.findByText(PERMISSION_DENIED_TRANSLATED)).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED_EN)).not.toBeInTheDocument();
+  });
+
+  it("the derivation works: the vault key is ready and no error is shown", async () => {
+    const ctx = await atVaultKeyOffer();
+    signVaultKeyInWallet(ctx);
+
+    expect(await screen.findByText(/Vault key ready/)).toBeInTheDocument();
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("derive_vault_key_from_wallet", { r: R, s: S, v: 27 });
+    expect(screen.queryByText(REFUSED_EN)).not.toBeInTheDocument();
+  });
+
+  it("the check of the stored key fails: the error is shown next to the setup offer", async () => {
+    vaultKeyExistsError = PERMISSION_DENIED;
+    await atVaultKeyOffer();
+
+    expect(await screen.findByText(PERMISSION_DENIED_TRANSLATED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Setup vault key" })).toBeEnabled();
+  });
+
+  it("clicking the setup button again clears the shown error", async () => {
+    deriveVaultKeyError = REFUSED_FROM_RUST;
+    const ctx = await atVaultKeyOffer();
+    signVaultKeyInWallet(ctx);
+    expect(await screen.findByText(REFUSED_EN)).toBeInTheDocument(); // premissa: o erro está na tela
+    await userEvent.click(screen.getByRole("button", { name: "Setup vault key" }));
+
+    expect(screen.queryByText(REFUSED_EN)).not.toBeInTheDocument();
+  });
+
+  // Trechos de cada idioma: o que a recusa afirma (não abre; vault e chave não alterados).
+  const REFUSED_PARTS: Record<string, string[]> = {
+    en: ["does not open the vault stored on this computer", "The vault and its key were not changed"],
+    "pt-BR": ["não abre o vault guardado neste computador", "O vault e a chave dele não foram alterados"],
+    es: ["no abre el vault guardado en este equipo", "El vault y su clave no se modificaron"],
+    "zh-CN": ["无法打开存储在这台电脑上的密码库", "密码库及其密钥未被更改"],
+  };
+  it("the refusal text exists in en, pt-BR, es and zh-CN and says the vault and its key were not changed", () => {
+    const missing = Object.entries(REFUSED_PARTS).flatMap(([lang, parts]) => {
+      const text = LOCALES[lang].vaultKey?.refused ?? "";
+      return parts.filter((part) => !text.includes(part)).map((part) => `${lang}: ${part}`);
+    });
+    expect(missing).toEqual([]);
   });
 });
