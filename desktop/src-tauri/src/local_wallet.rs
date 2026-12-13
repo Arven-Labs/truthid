@@ -65,7 +65,11 @@ pub(crate) fn read_local_wallet_key_locked(
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
+    // P123 (13): `get_keyring_or_file` só apara o valor lido do ARQUIVO; o do keyring
+    // volta como está, e espaço ou quebra de linha nas pontas viraria `INVALID_KEY_HEX`.
+    // Aparar aqui, e não lá, deixa o app lock, a device key e a wallet Arweave como estão.
     crate::config::get_keyring_or_file(service, account, path)
+        .map(|stored| stored.map(|hex| hex.trim().to_string()))
 }
 
 /// Lê com o lock das wallets preso. `after_read` roda depois da leitura e
@@ -632,6 +636,58 @@ mod tests {
             "o `after_read` não rodou, ou o lock das wallets não estava preso"
         );
         assert!(out.is_ok(), "{out:?}");
+    }
+
+    // P123 (13): `get_keyring_or_file` devolve o valor do keyring sem `trim` (só o
+    // arquivo é aparado), então uma chave guardada com espaço ou quebra de linha nas
+    // pontas chegava intacta ao `hex::decode`. A leitura da wallet local apara.
+    #[test]
+    fn read_local_wallet_key_trims_the_value_the_keyring_returns() {
+        let guardados = [
+            format!("{KNOWN_PRIV_HEX}\n"),
+            format!("{KNOWN_PRIV_HEX}\r\n"),
+            format!(" {KNOWN_PRIV_HEX}"),
+            format!("\t{KNOWN_PRIV_HEX} \n"),
+        ];
+        let mut errados = Vec::new();
+        for (i, guardado) in guardados.iter().enumerate() {
+            let sb = Sandbox::new(&format!("lw-trim-{i}"), KeyringRead::Found(guardado.clone()));
+            let out =
+                read_local_wallet_key_at_with(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path(), || {});
+            if out != Ok(Some(KNOWN_PRIV_HEX.to_string())) {
+                errados.push(format!("{guardado:?} -> {out:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // O sintoma de verdade: a chave com `\n` no fim derivava `INVALID_KEY_HEX` e a
+    // tela da chave inválida abria para uma chave que tem todos os bytes.
+    #[test]
+    fn a_keyring_key_with_a_trailing_newline_still_derives_its_address() {
+        let sb = Sandbox::new(
+            "lw-trim-derive",
+            KeyringRead::Found(format!("{KNOWN_PRIV_HEX}\n")),
+        );
+        let lida = read_local_wallet_key_at_with(&sb.service, LOCAL_WALLET_ACCOUNT, &sb.path(), || {})
+            .unwrap()
+            .expect("o keyring tem a chave");
+        assert_eq!(derive_address(&lida), Ok(KNOWN_ADDRESS.to_string()));
+    }
+
+    // Caracterização (verde de primeira): a chave limpa passa igual, e um valor em
+    // branco no keyring continua contando como ausente (`config.rs`, `trim().is_empty()`).
+    #[test]
+    fn read_local_wallet_key_keeps_a_clean_key_and_treats_a_blank_keyring_as_absent() {
+        let limpa = Sandbox::new("lw-trim-clean", KeyringRead::Found(KNOWN_PRIV_HEX.into()));
+        let out =
+            read_local_wallet_key_at_with(&limpa.service, LOCAL_WALLET_ACCOUNT, &limpa.path(), || {});
+        assert_eq!(out, Ok(Some(KNOWN_PRIV_HEX.to_string())));
+
+        let branco = Sandbox::new("lw-trim-blank", KeyringRead::Found("  \n".into()));
+        let out =
+            read_local_wallet_key_at_with(&branco.service, LOCAL_WALLET_ACCOUNT, &branco.path(), || {});
+        assert_eq!(out, Ok(None));
     }
 
     #[test]
