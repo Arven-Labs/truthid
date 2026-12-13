@@ -188,7 +188,8 @@ pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hex";
 /// nível entregaria uma chave que nunca decifra o cofre); hex de tamanho diferente de 32
 /// bytes é `None` (quem chama tenta o próximo nível, como sempre fez).
 fn decode_vault_key_hex(stored: &str) -> Result<Option<[u8; 32]>, String> {
-    let bytes = hex::decode(stored).map_err(|_| INVALID_VAULT_KEY_HEX.to_string())?;
+    let digits = stored.strip_prefix("0x").unwrap_or(stored);
+    let bytes = hex::decode(digits).map_err(|_| INVALID_VAULT_KEY_HEX.to_string())?;
     Ok(<[u8; 32]>::try_from(bytes.as_slice()).ok())
 }
 
