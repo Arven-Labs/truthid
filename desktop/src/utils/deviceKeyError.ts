@@ -67,7 +67,7 @@ const RESTORE_REFUSED_INVALID_ARWEAVE =
 // Fora do alcance: o `from_slice` de uma chave de 32 bytes fora do intervalo (0 ou >= n),
 // cujo erro é "signature error" (ecdsa 0.17.0 `signing.rs:95-98`, signature 3.0.0
 // `error.rs:74-77`, lido, não rodado); essa chave segue no "intro", como antes.
-const INVALID_LOCAL_WALLET_KEY = /the local wallet key (must be 32 bytes, got \d+|is not valid hex)/;
+const INVALID_LOCAL_WALLET_KEY = /the local wallet key/;
 
 export function isInvalidLocalWalletKeyError(message: string): boolean {
   return INVALID_LOCAL_WALLET_KEY.test(message);
