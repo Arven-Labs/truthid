@@ -1875,7 +1875,7 @@ pub(crate) fn sign_personal_message(message: &str) -> Result<String, String> {
 
 /// Miolo de `sign_personal_message` com a chave guardada injetada (P123 11b).
 fn sign_personal_message_with_key_hex(priv_hex: &str, message: &str) -> Result<String, String> {
-    let priv_bytes = decode_device_key_hex(priv_hex)?;
+    let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
     sign_personal_message_raw(&priv_bytes, message)
 }
 
