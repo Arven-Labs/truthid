@@ -959,7 +959,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
 
     // Os bytes da chave privada (e a cópia de 32 bytes) são zerados ao sair da função.
     let priv_bytes = Zeroizing::new(
-        decode_device_key_hex(device_priv_hex.trim_start_matches("0x"))?,
+        decode_device_key_hex(device_priv_hex)?,
     );
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
