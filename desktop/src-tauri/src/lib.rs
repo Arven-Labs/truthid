@@ -5693,7 +5693,9 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // do vault e os 3 assinadores) tinham o `decode_device_key_hex` provado só por leitura:
     // a M8 da Sessão 231 voltou um deles ao erro cru e nada caiu. Estes testes exercem os
     // MIOLOS, com a chave injetada. Limite: a linha que lê `get_device_key_hex()` e chama o
-    // miolo (o chamador fino) continua sem teste; qualquer `fn() -> Result<String, String>`
+    // miolo (o chamador fino) continua sem teste, inclusive a ORDEM nos comandos de hash: um
+    // comando que lesse `get_device_key_hex()` antes e passasse `move || k` voltaria ao defeito
+    // do 1º commit do #830 com o CI verde. Qualquer `fn() -> Result<String, String>`
     // entraria no lugar.
     const KNOWN_VECTOR_SIG: &str = "0xc957aeb33d6e8289d733442cf9b44fbafc6c1c07fbb71eef974c724cc087dea\
 e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
@@ -5777,22 +5779,28 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     // Os miolos de `personal_sign` e da vault key legada não têm vetor fixo aqui; o oráculo é o
-    // núcleo cru que já tem teste próprio. Sem isto, um miolo que assina OUTRA mensagem, ou
-    // deriva de outra chave, passaria (os testes acima só comparam o miolo com ele mesmo).
+    // núcleo cru (`sign_personal_message_raw` só tem, em `lib.rs`, o teste de tamanho errado; a
+    // saída dele é conferida de forma indireta pelos testes de `local_wallet`, e
+    // `legacy_vault_key_from_device_priv` tem vetor independente). Sem isto, um miolo que assina
+    // OUTRA mensagem (ou a apara), ou deriva de outra chave, passaria: os testes acima só
+    // comparam o miolo com ele mesmo. Duas chaves, para um miolo que fixe os bytes não passar.
     #[test]
     fn device_key_personal_and_legacy_miolos_agree_with_their_raw_cores() {
-        let bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let outra_chave = "22".repeat(32);
         let mut errados: Vec<String> = Vec::new();
-        for mensagem in ["mensagem", "", "outra mensagem com acentuação"] {
-            let miolo = sign_personal_message_with_key_hex(KNOWN_PRIV_HEX, mensagem);
-            let cru = sign_personal_message_raw(&bytes, mensagem);
-            if miolo != cru || miolo.is_err() {
-                errados.push(format!("personal {mensagem:?}: {miolo:?} != {cru:?}"));
+        for chave in [KNOWN_PRIV_HEX, outra_chave.as_str()] {
+            let bytes = hex::decode(chave).unwrap();
+            for mensagem in ["mensagem", "", "outra mensagem com acentuação", " msg\n"] {
+                let miolo = sign_personal_message_with_key_hex(chave, mensagem);
+                let cru = sign_personal_message_raw(&bytes, mensagem);
+                if miolo != cru || miolo.is_err() {
+                    errados.push(format!("personal {chave:?} {mensagem:?}: {miolo:?} != {cru:?}"));
+                }
             }
-        }
-        let miolo = legacy_vault_key_from_device_priv_hex(KNOWN_PRIV_HEX);
-        if miolo != legacy_vault_key_from_device_priv(&bytes) || miolo.is_err() {
-            errados.push(format!("legacy: {miolo:?}"));
+            let miolo = legacy_vault_key_from_device_priv_hex(chave);
+            if miolo != legacy_vault_key_from_device_priv(&bytes) || miolo.is_err() {
+                errados.push(format!("legacy {chave:?}: {miolo:?}"));
+            }
         }
         assert!(errados.is_empty(), "{errados:#?}");
     }
