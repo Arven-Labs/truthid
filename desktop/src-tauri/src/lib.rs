@@ -344,7 +344,7 @@ fn stored_vault_key_is_usable(
     if let Some(stored) = keyring {
         match decode_vault_key_hex(stored) {
             Ok(Some(_)) => return Ok(true),
-            Err(_) => return Ok(false),
+            Err(_) => {}
             Ok(None) => {}
         }
     }
