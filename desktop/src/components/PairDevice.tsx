@@ -225,7 +225,7 @@ export function PairDevice({ onDeviceRegistered }: {
       }
     }
     if (allowNoVaultKey) return "0x";
-    setStoredKeyInvalid(invalidKey);
+    if (invalidKey) setStoredKeyInvalid(true);
     setVaultKeyProblem(problem);
     return null;
   }
