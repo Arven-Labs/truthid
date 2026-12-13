@@ -207,7 +207,7 @@ export function PairDevice({ onDeviceRegistered }: {
   // aceitou parear sem ela. `null` = parou aqui e já mostrou o motivo.
   async function prepareEncryptedVaultKey(): Promise<Hex | null> {
     let problem: string | null = null;
-    let invalidKey = false;
+    let invalidKey = true;
     if (!encryptionKey) {
       problem = t("pairDevice.vaultKeyMissing");
     } else {
