@@ -98,7 +98,7 @@ export function restoreRefusalKey(
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
   if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
   if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
-  if (RESTORE_REFUSED_LOCAL_KEY_CHANGED.test(message)) return "localKeyChanged";
+  if (RESTORE_REFUSED_LOCAL_KEY_CHANGED.test(message) && message === "") return "localKeyChanged";
   if (RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED.test(message)) return "localKeyNotApplied";
   if (RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED.test(message)) return "localKeyNotConfirmed";
   // A recusa mais comum da tela "chave inválida": o import aborta no plano com o erro de
