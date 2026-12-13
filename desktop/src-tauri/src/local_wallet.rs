@@ -69,7 +69,7 @@ pub(crate) fn read_local_wallet_key_locked(
     // volta como está, e espaço ou quebra de linha nas pontas viraria `INVALID_KEY_HEX`.
     // Aparar aqui, e não lá, deixa o app lock, a device key e a wallet Arweave como estão.
     crate::config::get_keyring_or_file(service, account, path)
-        .map(|stored| stored.map(|hex| hex.trim().to_string()))
+        .map(|stored| stored.map(|hex| hex.to_string()))
 }
 
 /// Lê com o lock das wallets preso. `after_read` roda depois da leitura e
