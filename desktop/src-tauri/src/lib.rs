@@ -5765,6 +5765,27 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
+    // Os miolos de `personal_sign` e da vault key legada não têm vetor fixo aqui; o oráculo é o
+    // núcleo cru que já tem teste próprio. Sem isto, um miolo que assina OUTRA mensagem, ou
+    // deriva de outra chave, passaria (os testes acima só comparam o miolo com ele mesmo).
+    #[test]
+    fn device_key_personal_and_legacy_miolos_agree_with_their_raw_cores() {
+        let bytes = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let mut errados: Vec<String> = Vec::new();
+        for mensagem in ["mensagem", "", "outra mensagem com acentuação"] {
+            let miolo = sign_personal_message_with_key_hex(KNOWN_PRIV_HEX, mensagem);
+            let cru = sign_personal_message_raw(&bytes, mensagem);
+            if miolo != cru || miolo.is_err() {
+                errados.push(format!("personal {mensagem:?}: {miolo:?} != {cru:?}"));
+            }
+        }
+        let miolo = legacy_vault_key_from_device_priv_hex(KNOWN_PRIV_HEX);
+        if miolo != legacy_vault_key_from_device_priv(&bytes) || miolo.is_err() {
+            errados.push(format!("legacy: {miolo:?}"));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
     // O hash é decodificado ANTES da chave, como sempre foi: com os dois inválidos, o erro é o do
     // hash (e o texto não carrega a chave).
     #[test]
