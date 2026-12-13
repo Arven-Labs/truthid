@@ -151,7 +151,7 @@ fn secret_storage_fallback_active() -> config::PlaintextSecrets {
 /// com IKM vazio o HKDF derivaria uma chave constante e pública (P108).
 pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
     let priv_hex = get_device_key_hex()?;
-    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = decode_device_key_hex(&priv_hex)?;
     legacy_vault_key_from_device_priv(&priv_bytes)
 }
 
@@ -410,12 +410,26 @@ fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> 
     SigningKey::from_slice(priv_bytes).map_err(|e| e.to_string())
 }
 
+/// Erro fixo de uma chave do device guardada que não é hex (P123, item 11).
+/// A UI casa este texto em `deviceKeyError.ts` para abrir o botão de redefinir.
+pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex";
+
+/// Decodifica o hex da chave do device guardada. O `FromHexError` do `hex` ecoa o
+/// caractere inválido e a posição (`Invalid character 'g' at position 62`), e a tela
+/// mostra o erro: por isso o texto é fixo. Apara as pontas: `get_keyring_or_file` devolve o
+/// valor do keyring sem `trim` (só o arquivo é aparado), e `"<hex>\n"` válido virava "não é
+/// hex", abria o redefinir e o reset (que apara) recusava. Só as pontas; espaço dentro continua
+/// sendo caractere inválido. `0x` e BOM não são tratados aqui (P123 11a).
+fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
+    hex::decode(priv_hex.trim()).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
+}
+
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
 /// secp256k1 em hex. Função pura (sem I/O de keyring), extraída de
 /// `get_or_create_device_key` pra ser compartilhada com `device_key_address`
 /// e testável com uma chave conhecida.
 fn device_address_from_priv_hex(priv_hex: &str) -> Result<String, String> {
-    let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = decode_device_key_hex(priv_hex)?;
     let signing_key = signing_key_from_priv_bytes(&priv_bytes)?;
 
     // Chave pública não-comprimida: 0x04 + X (32 bytes) + Y (32 bytes) = 65 bytes
@@ -741,7 +755,7 @@ fn sign_session_hash(hash: String) -> Result<(String, String, u8), String> {
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
     let priv_hex = get_device_key_hex()?;
-    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = decode_device_key_hex(&priv_hex)?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let sig_bytes = signature.to_bytes();
@@ -763,7 +777,7 @@ fn sign_user_op_hash(hash: String) -> Result<String, String> {
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
     let priv_hex = get_device_key_hex()?;
-    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = decode_device_key_hex(&priv_hex)?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let v = recovery_id.to_byte() + 27u8;
@@ -945,7 +959,7 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
 
     // Os bytes da chave privada (e a cópia de 32 bytes) são zerados ao sair da função.
     let priv_bytes = Zeroizing::new(
-        hex::decode(device_priv_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?,
+        decode_device_key_hex(device_priv_hex.trim_start_matches("0x"))?,
     );
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
@@ -1824,7 +1838,7 @@ pub(crate) fn sign_personal_message_raw(
 /// a closure `sign` do canal `/truthid/v1/sign-message`.
 pub(crate) fn sign_personal_message(message: &str) -> Result<String, String> {
     let priv_hex = get_device_key_hex()?;
-    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
+    let priv_bytes = decode_device_key_hex(&priv_hex)?;
     sign_personal_message_raw(&priv_bytes, message)
 }
 
@@ -5438,6 +5452,110 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
         assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
+    }
+
+    // P123 (11): o `FromHexError` do `hex` 0.4.3 ecoa `Invalid character 'g' at position 5`,
+    // e a UI mostrava isso para uma device key guardada inválida. O texto é fixo (a UI o
+    // casa em `deviceKeyError.ts` para abrir o redefinir) e não carrega caractere nem posição.
+    // `0xzz` e o tamanho ímpar entram porque o erro do `hex` de cada um é outro.
+    // `ac09  74` (2 espaços, tamanho par) prova que só o espaço NAS PONTAS é aparado: o de
+    // dentro continua sendo caractere inválido.
+    const NOT_HEX_DEVICE_KEYS: [&str; 6] = [
+        "zz",
+        "abc",
+        "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ffgg",
+        "0xzz",
+        "ac09 74",
+        "ac09  74",
+    ];
+
+    #[test]
+    fn decode_device_key_hex_refuses_a_non_hex_key_with_a_fixed_text() {
+        let errados: Vec<String> = NOT_HEX_DEVICE_KEYS
+            .iter()
+            .filter_map(|bad| {
+                let out = decode_device_key_hex(bad);
+                (out != Err(INVALID_DEVICE_KEY_HEX.to_string()))
+                    .then(|| format!("{bad:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Auditoria do #813: o keyring devolve o valor SEM `trim` (`config.rs`, `Found`), então uma
+    // chave válida com `\n` ou espaço nas pontas virava "não é hex", abria o redefinir e o
+    // reset (que apara) recusava por haver chave válida. A leitura apara as pontas.
+    #[test]
+    fn decode_device_key_hex_ignores_whitespace_around_a_valid_key() {
+        let esperado = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let errados: Vec<String> = [
+            format!("{KNOWN_PRIV_HEX}\n"),
+            format!(" {KNOWN_PRIV_HEX}"),
+            format!("\t{KNOWN_PRIV_HEX} \r\n"),
+        ]
+        .iter()
+        .filter_map(|guardada| {
+            let out = decode_device_key_hex(guardada);
+            (out != Ok(esperado.clone())).then(|| format!("{guardada:?} -> {out:?}"))
+        })
+        .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_accepts_a_valid_key_with_surrounding_whitespace() {
+        let errados: Vec<String> = [format!("{KNOWN_PRIV_HEX}\n"), format!("  {KNOWN_PRIV_HEX}")]
+            .iter()
+            .filter_map(|guardada| {
+                let out = device_address_from_priv_hex(guardada);
+                (out != Ok(KNOWN_ADDRESS.to_string())).then(|| format!("{guardada:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // A UI abre o redefinir por este texto (`INVALID_DEVICE_KEY` em `deviceKeyError.ts`). Os
+    // testes acima comparam com a própria constante, então trocar o texto dela passaria em
+    // todos: este prende o literal que a regex do front procura.
+    #[test]
+    fn the_invalid_device_key_hex_text_is_the_one_the_ui_matches() {
+        assert_eq!(INVALID_DEVICE_KEY_HEX, "the device key is not valid hex");
+    }
+
+    #[test]
+    fn decode_device_key_hex_decodes_a_valid_key_unchanged() {
+        assert_eq!(
+            decode_device_key_hex(KNOWN_PRIV_HEX).unwrap(),
+            hex::decode(KNOWN_PRIV_HEX).unwrap()
+        );
+    }
+
+    // O caminho que a tela usa (`device_key_address`): o texto fixo chega até ela.
+    #[test]
+    fn device_address_from_priv_hex_refuses_a_non_hex_key_with_the_fixed_text() {
+        let errados: Vec<String> = NOT_HEX_DEVICE_KEYS
+            .iter()
+            .filter_map(|bad| {
+                let out = device_address_from_priv_hex(bad);
+                (out != Err(INVALID_DEVICE_KEY_HEX.to_string()))
+                    .then(|| format!("{bad:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // O blob só precisa ser base64 válido: o hex da chave é lido logo depois.
+    #[test]
+    fn decrypt_bytes_for_device_refuses_a_non_hex_device_key_with_the_fixed_text() {
+        let errados: Vec<String> = ["zz", "abc", "0xzz", "0xac09 74"]
+            .iter()
+            .filter_map(|bad| {
+                let out = decrypt_bytes_for_device("AAAA", bad);
+                (out != Err(INVALID_DEVICE_KEY_HEX.to_string()))
+                    .then(|| format!("{bad:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // P107: `SigningKey::from_bytes(x.into())` panica (generic-array) quando a
