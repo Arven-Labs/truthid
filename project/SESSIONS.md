@@ -8620,3 +8620,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Aberto.** Itens do P123 que seguem sem tratamento: 3, 4, 5, 6, 11 e 13; o 12a1 é limite aceito. O lado do export do item 8 (exportar com chave inválida) segue aberto.
 - **Produto da vez:** nenhum definido; esta sessão é manutenção/endurecimento e não aproxima nenhum usuário pagante.
 - **Próximo:** não li o PENDING desde a Sessão 225 além do P123; recomendar o próximo item exige reler os itens 3, 4, 5, 6, 11 e 13.
+
+### Sessão 227 — 2026-12-13: P123, decisão do limite (b) da tela `invalid` (individual, só docs)
+
+- **Decisão do dono: A, aceitar como limite.** Um backup sem chave de wallet local segue aceito na tela da chave inválida e substitui o cofre; o texto da tela e o `window.confirm` são o aviso. Sem mudança de código. Opções não escolhidas: B (parâmetro `require_local_wallet` que recusa antes do `vault::save`, §4) e C (reler a wallet depois do import e explicar). Reabrir só se aparecer instalação real com chave truncada; até aqui só edição manual a gera. Premissa lida: `plan_wallet_import` (`lib.rs:1638-1675`) deixa `local_to_set: None` sem a chave no backup, e o backend não recebe o estado da tela.
+- **Releitura do P123 (conferida no código hoje):** o item (13) vale (`config.rs:720-723` devolve o valor do keyring sem `trim`; só o ramo do arquivo apara, `:727`); o (4) vale (`SigningKey::generate()` em `local_wallet.rs:223` e `:255` e `lib.rs:126`; não verifiquei o comportamento do panic sob o lock). Os itens (3), (5), (6) e (11) só li no registro; (3) pede mudança de CI, e o (11) exige ler `deviceKeyError.ts` antes de trocar texto.
+- **Aberto:** P123 itens 3, 4, 5, 6, 11 e 13; lado do export do item 8; limites (a), (c) e (d) da tela. Conferência manual do dono da tela `invalid` numa janela Tauri com `local_wallet.key` truncado à mão (também falta ao P112).
+- **Produto da vez:** nenhum definido; sessão de registro, não aproxima usuário pagante.
+- **Próximo:** o item (13) é o menor de código (`trim` no ramo do keyring, §4, pede `grep` dos chamadores de `get_keyring_or_file`); não o li além de `config.rs:714-744`.
