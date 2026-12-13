@@ -337,15 +337,21 @@ pub(crate) fn read_arweave_wallet_at_with(
 /// abortaria, e a tela precisa oferecer o desbloqueio, que sobrescreve o valor ruim); hex de
 /// outro tamanho ou vazio → tenta o arquivo, como ele faz. O arquivo só é lido se o keyring
 /// não decidiu (`read_file` devolve `None` se ele não existe e `Err` se não dá para ler).
-// TODO(11c1, esqueleto): ainda é o comportamento antigo (qualquer valor conta).
 fn stored_vault_key_is_usable(
     keyring: Option<&str>,
     read_file: impl FnOnce() -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
-    if keyring.is_some() {
-        return Ok(true);
+    if let Some(stored) = keyring {
+        match decode_vault_key_hex(stored) {
+            Ok(Some(_)) => return Ok(true),
+            Err(_) => return Ok(false),
+            Ok(None) => {}
+        }
     }
-    Ok(read_file()?.is_some())
+    Ok(match read_file()? {
+        Some(text) => matches!(decode_vault_key_hex(text.trim()), Ok(Some(_))),
+        None => false,
+    })
 }
 
 /// Verifica se há uma vault key guardada que sirva (P123 11c1): keyring ou `vault.key`.
