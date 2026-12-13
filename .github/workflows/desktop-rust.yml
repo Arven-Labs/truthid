@@ -58,6 +58,42 @@ jobs:
       - name: Testes unitários
         run: cargo test --lib
 
+  # P123 (3): a mesma suíte nos outros sistemas que o desktop distribui (.msi e .dmg). O
+  # build.yml só compila nesses dois, e só em tag; `k256` e `getrandom` nunca rodavam testes
+  # aqui. Job separado, para não renomear o check do Linux acima. Sem as "Linux deps": são só
+  # do Ubuntu (o build.yml também só as instala lá). Não é check obrigatório da `main`.
+  test-os:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      # O `host:` do log prova em que sistema o job rodou.
+      - name: Qual sistema
+        run: rustc -vV
+
+      - name: Testes unitários
+        run: cargo test --lib
+
   # Advisories do RustSec contra o Cargo.lock do desktop (o do crate truthid-ecies é auditado
   # em sdk-rust.yml). A ferramenta é compilada do crates.io numa versão fixa, sem ação de
   # terceiros, como no rust.yml do arca. Sem `--deny warnings`: a árvore do Tauri/GTK tem crates
