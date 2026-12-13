@@ -1322,6 +1322,17 @@ fn skip_requested(arg: Option<bool>) -> bool {
 /// de valor. (P123, itens 7 e 8.)
 const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
 
+/// Texto fixo: na hora de gravar, o que está guardado (keyring ou arquivo) não é mais a
+/// chave truncada que o plano viu, nem a do backup; nada foi gravado. Pode ser o keyring
+/// que mudou de estado ou outra chave que apareceu. Tente de novo. (P123, itens 7 e 8.)
+#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
+const IMPORT_LOCAL_WALLET_CHANGED: &str = "backup restore refused: the local wallet key stored on this device changed while the backup was being restored, so nothing was written; try again";
+
+/// Texto fixo: a chave foi gravada, mas a releitura não conseguiu confirmá-la. Vale para
+/// qualquer causa (keyring sem resposta na releitura, erro de leitura). (P123, 7 e 8.)
+#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
+const IMPORT_LOCAL_WALLET_NOT_CONFIRMED: &str = "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again";
+
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
 /// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
 /// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
@@ -3440,6 +3451,106 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(out.err(), Some(local_wallet::derive_address(&"22".repeat(31)).unwrap_err()));
         assert!(!l.path().exists(), "gravou antes de abortar");
         assert!(!marked.get(), "marcou o backup mesmo abortando");
+    }
+
+    // 2ª auditoria (A1): o plano viu o keyring `Unavailable` e o arquivo truncado; na hora de
+    // gravar o keyring responde com OUTRA chave. Não pode gravar (o `set` a apagaria).
+    #[test]
+    fn restore_refuses_when_the_keyring_now_holds_another_key() {
+        let l = Sandbox::new("p123-7-a1-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("p123-7-a1-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Found("22".repeat(32))),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap(), key_without_zeros(31));
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 2ª auditoria (A2): o keyring guarda a truncada e existe um arquivo com OUTRA chave
+    // (uma wallet criada em arquivo enquanto o keyring estava fora). O `set` apagaria o
+    // arquivo: recusa e o arquivo fica.
+    #[test]
+    fn restore_refuses_when_a_different_key_sits_in_the_file() {
+        let l = Sandbox::new("p123-7-a2-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a2-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), "33".repeat(32)).unwrap();
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap(), "33".repeat(32));
+    }
+
+    // 2ª auditoria (A3): o plano viu a truncada no keyring e na hora de gravar o keyring não
+    // responde e não há arquivo: gravar só o arquivo deixaria a truncada vencendo a leitura.
+    #[test]
+    fn restore_refuses_when_the_keyring_stops_answering_and_there_is_no_file() {
+        let l = Sandbox::new("p123-7-a3-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a3-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Unavailable),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert!(!l.path().exists(), "gravou o arquivo sem poder conferir o keyring");
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 2ª auditoria (teste): keyring `Absent` e arquivo truncado. Sem o `Found` forçado, só a
+    // releitura feita DEPOIS da gravação devolve a chave nova (no CI o `set` cai em arquivo):
+    // a mutação "relê antes de gravar" cai aqui.
+    #[test]
+    fn restore_confirms_the_key_by_reading_it_after_writing() {
+        let l = Sandbox::new("p123-7-read-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("p123-7-read-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
+        let imported = key_with_zeros(31);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
     }
 
     // A chave do vault é checada ANTES de gravar: se falta, nada vai para arquivo.
