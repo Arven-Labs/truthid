@@ -78,7 +78,7 @@ export function VaultBackup({
 
   return (
     <div>
-      {!importOnly && (
+      {(!importOnly || true) && (
         <>
           <h2>{t("vaultBackup.title")}</h2>
           <p className="muted" style={{ marginBottom: "1.25rem" }}>
