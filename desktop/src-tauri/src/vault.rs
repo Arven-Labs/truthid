@@ -671,8 +671,9 @@ fn decrypt_with_key(blob: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>, String
 
 /// Texto fixo da recusa de `derive_vault_key_from_wallet` (P123 11c1). Não promete uma saída
 /// ("assine com a wallet certa"): depois de uma rotação a chave guardada é aleatória e
-/// nenhuma wallet a recria.
-pub(crate) const DERIVED_KEY_DOES_NOT_OPEN_VAULT: &str = "the key derived from this wallet does not open the vault stored on this computer; nothing was changed";
+/// nenhuma wallet a recria. Diz "o cofre e a chave não foram mudados" e não "nada foi mudado":
+/// para calcular a chave legada o app pode gerar um `device.key` antes da recusa.
+pub(crate) const DERIVED_KEY_DOES_NOT_OPEN_VAULT: &str = "the key derived from this wallet does not open the vault stored on this computer; the vault and its key were not changed";
 
 /// Gravar `new_key` como vault key (e apagar o `vault.key`) deixa o `vault.enc` legível?
 /// Sem cofre, ou com um arquivo pequeno demais para ser um cofre cifrado (nunca abriria,
