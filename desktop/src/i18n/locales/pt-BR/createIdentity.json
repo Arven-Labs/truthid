@@ -5,6 +5,7 @@
   "vaultKey": {
     "intro": "Sua chave de criptografia do vault é derivada da assinatura da sua carteira. Assine uma vez agora (com a carteira conectada) para desbloquear o gerenciador de senhas neste dispositivo.",
     "signatureRejected": "Assinatura rejeitada no Ledger.",
+    "refused": "A chave derivada desta carteira não abre o vault guardado neste computador. O vault e a chave dele não foram alterados.",
     "confirmSignature": "Confirme a assinatura no Ledger...",
     "setupButton": "Configurar chave do vault",
     "ready": "Chave do vault pronta — você já pode usar o gerenciador de senhas."

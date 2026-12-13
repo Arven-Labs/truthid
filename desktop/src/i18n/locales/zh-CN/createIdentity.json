@@ -5,6 +5,7 @@
   "vaultKey": {
     "intro": "您的密码库加密密钥由钱包签名派生。请现在签名一次（钱包已连接时），以在此设备上解锁密码管理器。",
     "signatureRejected": "已在 Ledger 上拒绝签名。",
+    "refused": "由此钱包派生的密钥无法打开存储在这台电脑上的密码库。密码库及其密钥未被更改。",
     "confirmSignature": "请在 Ledger 上确认签名...",
     "setupButton": "设置密码库密钥",
     "ready": "密码库密钥已就绪 — 现在可以使用密码管理器了。"

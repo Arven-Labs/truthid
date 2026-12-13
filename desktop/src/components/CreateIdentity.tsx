@@ -19,6 +19,8 @@ import {
 } from "../config/contracts";
 import { buildIdentityConsentHash } from "../utils/buildIdentityConsentHash";
 import { VAULT_KEY_MESSAGE } from "../config/vaultKey";
+import { isVaultKeyRefusedError } from "../utils/deviceKeyError";
+import { describeSystemError } from "../utils/systemErrors";
 import { useTxOutcome, type TxOutcome } from "../hooks/useTxOutcome";
 
 const USERNAME_REGEX = /^[a-z0-9.\-]{1,64}$/;
@@ -130,6 +132,9 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
 
   // ── Vault key derivation ──────────────────────────────────────────────────
   const [vaultKeyDerived, setVaultKeyDerived] = useState(false);
+  // Erro cru do Rust (derivação recusada, ou falha ao checar a chave guardada, P123 11c6): antes os dois
+  // `.catch` eram vazios e a tela só oferecia "configurar chave". O texto é escolhido ao renderizar.
+  const [vaultKeyError, setVaultKeyError] = useState<string | null>(null);
 
   const {
     signMessage: signVaultKey,
@@ -145,8 +150,11 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       const { r, s, v } = hexToSignature(vaultKeySig);
       if (v == null) return;
       invoke("derive_vault_key_from_wallet", { r, s, v: Number(v) })
-        .then(() => setVaultKeyDerived(true))
-        .catch(() => {});
+        .then(() => {
+          setVaultKeyError(null);
+          setVaultKeyDerived(true);
+        })
+        .catch((e) => setVaultKeyError(String(e)));
     } catch {
       // ignore
     }
@@ -156,7 +164,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     // Check if vault key already exists (from a previous session)
     invoke<boolean>("vault_key_exists")
       .then(setVaultKeyDerived)
-      .catch(() => {});
+      .catch((e) => setVaultKeyError(String(e)));
   }, []);
 
   const overallError = signErr ?? tx1Err ?? tx2Err ?? tx3Err;
@@ -366,8 +374,18 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
                 : t("createIdentity.errors.prefixed", { message: signVaultErr?.message?.split("\n")[0] })}
             </p>
           )}
+          {vaultKeyError !== null && (
+            <p className="error-text">
+              {isVaultKeyRefusedError(vaultKeyError)
+                ? t("createIdentity.vaultKey.refused")
+                : describeSystemError(vaultKeyError)}
+            </p>
+          )}
           <button
-            onClick={() => signVaultKey({ message: VAULT_KEY_MESSAGE })}
+            onClick={() => {
+              setVaultKeyError(null);
+              signVaultKey({ message: VAULT_KEY_MESSAGE });
+            }}
             disabled={signVaultPending}
           >
             {signVaultPending ? t("createIdentity.vaultKey.confirmSignature") : t("createIdentity.vaultKey.setupButton")}
