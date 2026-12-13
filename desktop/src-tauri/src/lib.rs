@@ -425,11 +425,11 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 /// isso uma chave válida com `0x` ou BOM travava o app e liberava o reset, que a trocaria
 /// (P123 11a). Os bytes decodificados são os mesmos; `0x0x…` continua recusado.
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    let trimmed = priv_hex.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    let digits = trimmed
+    let stripped = priv_hex
         .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-        .unwrap_or(trimmed);
+        .or_else(|| priv_hex.strip_prefix("0X"))
+        .unwrap_or(priv_hex);
+    let digits = stripped.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
     hex::decode(digits).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
