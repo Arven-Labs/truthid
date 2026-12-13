@@ -16,6 +16,7 @@
   "cancel": "Cancel",
   "vaultKeyMissing": "This device has no encryption key, so it would be registered without access to the Vault. Paste the encryption key shown on the phone (Devices → Show encryption key).",
   "vaultKeyFailed": "Could not encrypt the vault key for this device: {{message}}",
+  "vaultKeyInvalid": "The Vault key stored on this computer is in an invalid format, so it cannot be encrypted for this device. The app did not change it.",
   "allowNoVaultKey": "Register anyway, without Vault access (you can send the key later with \"Redistribute vault key\")",
   "commitReverted": "The first transaction (1/2) was confirmed on the network but reverted: it did not register anything. Your wallet still paid the network fee for it. If you try again and it fails again, possible causes are: the connected wallet is not the owner of your TruthID account, or an insufficient gas limit.",
   "commitUnknown": "The first transaction (1/2) was sent, but its result could not be confirmed ({{error}}). The second transaction was not sent, so this attempt did not register the device. You can try again.",

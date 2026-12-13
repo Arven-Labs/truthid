@@ -5,9 +5,41 @@ import {
   isInvalidLocalWalletKeyError,
   isKeyringUnavailableError,
   isRestoreWalletUnreadableError,
+  isVaultKeyInvalidError,
   isVaultKeyRefusedError,
   restoreRefusalKey,
 } from "../deviceKeyError";
+// O Rust como texto (Vite `?raw`): prende a regex ao literal real de `INVALID_VAULT_KEY_HEX`.
+import libRs from "../../../src-tauri/src/lib.rs?raw";
+
+// P123 11c5: a vault key guardada não é hex (`INVALID_VAULT_KEY_HEX`, lib.rs). Texto fixo do Rust.
+describe("isVaultKeyInvalidError", () => {
+  it("reconhece o literal que o Rust devolve (lido de lib.rs)", () => {
+    const literal = /const INVALID_VAULT_KEY_HEX:\s*&(?:'static\s+)?str\s*=\s*"((?:[^"\\]|\\.)+)"\s*;/.exec(
+      libRs,
+    )?.[1];
+    expect(literal, "literal de INVALID_VAULT_KEY_HEX não encontrado em lib.rs").toMatch(/vault key/);
+    expect(isVaultKeyInvalidError(literal ?? "")).toBe(true);
+  });
+
+  it.each(["the vault key is not valid hex", "Error: the vault key is not valid hex"])(
+    "reconhece %j",
+    (message) => {
+      expect(isVaultKeyInvalidError(message)).toBe(true);
+    },
+  );
+
+  it.each([
+    "the device key is not valid hex",
+    "the local wallet key is not valid hex",
+    "the key derived from this wallet does not open the vault stored on this computer",
+    "no wallet-derived vault key available",
+    "Permission denied (os error 13)",
+    "",
+  ])("não confunde %j", (message) => {
+    expect(isVaultKeyInvalidError(message)).toBe(false);
+  });
+});
 
 // Texto de `DERIVED_KEY_DOES_NOT_OPEN_VAULT` (vault.rs:676), copiado do literal.
 const VAULT_KEY_REFUSED =
