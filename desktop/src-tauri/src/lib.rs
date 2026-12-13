@@ -428,7 +428,6 @@ fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
     let trimmed = priv_hex.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
     let digits = trimmed
         .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
         .unwrap_or(trimmed);
     hex::decode(digits).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
