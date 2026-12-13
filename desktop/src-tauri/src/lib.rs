@@ -1325,12 +1325,10 @@ const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS ke
 /// Texto fixo: na hora de gravar, o que está guardado (keyring ou arquivo) não é mais a
 /// chave truncada que o plano viu, nem a do backup; nada foi gravado. Pode ser o keyring
 /// que mudou de estado ou outra chave que apareceu. Tente de novo. (P123, itens 7 e 8.)
-#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
 const IMPORT_LOCAL_WALLET_CHANGED: &str = "backup restore refused: the local wallet key stored on this device changed while the backup was being restored, so nothing was written; try again";
 
 /// Texto fixo: a chave foi gravada, mas a releitura não conseguiu confirmá-la. Vale para
 /// qualquer causa (keyring sem resposta na releitura, erro de leitura). (P123, 7 e 8.)
-#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
 const IMPORT_LOCAL_WALLET_NOT_CONFIRMED: &str = "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again";
 
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
@@ -1457,13 +1455,38 @@ fn replace_invalid_local_wallet(
     slot: &WalletSlot,
     priv_hex: &str,
 ) -> Result<(), String> {
-    if config::read_keyring(&slot.service, &slot.account) == config::KeyringRead::Unavailable {
-        return config::write_secret_file(&slot.path, priv_hex.as_bytes());
+    // O estado é conferido de novo aqui, na hora de gravar: o keyring pode ter mudado entre
+    // a leitura do plano e esta (prompt cancelado e aceito, outra instância do app), e o
+    // `set` apaga o arquivo e sobrescreve o keyring. Todo valor guardado tem de ser a chave
+    // do backup ou a forma truncada dela; qualquer outro é uma chave que o plano não viu.
+    let is_backups = |v: &str| v == priv_hex || zero_padded_key_matches(v, priv_hex);
+    let file = match std::fs::read_to_string(&slot.path) {
+        Ok(text) => Some(text.trim().to_string()).filter(|t| !t.is_empty()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string()),
+    };
+    if file.as_deref().is_some_and(|f| !is_backups(f)) {
+        return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+    }
+    match config::read_keyring(&slot.service, &slot.account) {
+        // Sem resposta: só o arquivo, e só se ele é a chave truncada que o plano usou. Sem
+        // ele o keyring (que o plano viu com a truncada) venceria a leitura seguinte.
+        config::KeyringRead::Unavailable => {
+            if file.is_none() {
+                return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+            }
+            return config::write_secret_file(&slot.path, priv_hex.as_bytes());
+        }
+        config::KeyringRead::Found(v) if !v.is_empty() && !is_backups(&v) => {
+            return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+        }
+        _ => {}
     }
     config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, priv_hex)?;
     match config::get_keyring_or_file(&slot.service, &slot.account, &slot.path) {
         Ok(Some(stored)) if stored == priv_hex => Ok(()),
-        _ => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+        Ok(Some(_)) => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+        _ => Err(IMPORT_LOCAL_WALLET_NOT_CONFIRMED.to_string()),
     }
 }
 
