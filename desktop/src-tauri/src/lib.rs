@@ -345,7 +345,7 @@ fn stored_vault_key_is_usable(
         match decode_vault_key_hex(stored) {
             Ok(Some(_)) => return Ok(true),
             Err(_) => return Ok(false),
-            Ok(None) => {}
+            Ok(None) => return Ok(false),
         }
     }
     Ok(match read_file()? {
