@@ -1480,7 +1480,7 @@ fn replace_invalid_local_wallet(
         // arquivo). Sem arquivo, ou com a chave inteira já nele, o plano leu a truncada do
         // KEYRING, que venceria a leitura seguinte, e gravar o arquivo diria Ok sem aplicar.
         config::KeyringRead::Unavailable => {
-            if file.as_deref().is_none_or(|f| f == priv_hex) {
+            if file.as_deref().is_some_and(|f| f.is_empty()) {
                 return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
             }
             return config::write_secret_file(&slot.path, priv_hex.as_bytes());
