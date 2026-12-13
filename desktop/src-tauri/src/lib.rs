@@ -778,9 +778,9 @@ fn sign_session_hash_with(
     hash: &str,
     read_priv_hex: impl FnOnce() -> Result<String, String>,
 ) -> Result<(String, String, u8), String> {
+    let priv_bytes = decode_device_key_hex(&read_priv_hex()?)?;
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
-    let priv_bytes = decode_device_key_hex(&read_priv_hex()?)?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let sig_bytes = signature.to_bytes();
