@@ -108,3 +108,10 @@ export function restoreRefusalKey(
   if (isInvalidLocalWalletKeyError(message)) return "localKeyInvalid";
   return null;
 }
+
+// Recusa da derivação da vault key (Rust, `DERIVED_KEY_DOES_NOT_OPEN_VAULT`, vault.rs, P123 11c6):
+// a chave derivada desta carteira não abre o vault guardado neste computador. Texto fixo; só ela
+// ganha texto próprio na tela de criar identidade.
+export function isVaultKeyRefusedError(_message: string): boolean {
+  return false;
+}
