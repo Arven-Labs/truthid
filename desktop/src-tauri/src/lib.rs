@@ -5514,6 +5514,14 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
+    // A UI abre o redefinir por este texto (`INVALID_DEVICE_KEY` em `deviceKeyError.ts`). Os
+    // testes acima comparam com a própria constante, então trocar o texto dela passaria em
+    // todos: este prende o literal que a regex do front procura.
+    #[test]
+    fn the_invalid_device_key_hex_text_is_the_one_the_ui_matches() {
+        assert_eq!(INVALID_DEVICE_KEY_HEX, "the device key is not valid hex");
+    }
+
     #[test]
     fn decode_device_key_hex_decodes_a_valid_key_unchanged() {
         assert_eq!(
