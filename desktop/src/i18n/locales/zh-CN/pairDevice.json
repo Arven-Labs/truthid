@@ -16,7 +16,7 @@
   "cancel": "取消",
   "vaultKeyMissing": "没有加密密钥，该设备将在无法访问 Vault 的情况下被注册。请粘贴手机上显示的加密密钥（Devices → Show encryption key）。",
   "vaultKeyFailed": "无法为此设备加密 Vault 密钥：{{message}}",
-  "vaultKeyInvalid": "存储在这台电脑上的 Vault 密钥格式无效，因此无法为此设备加密。应用未对其做任何更改。",
+  "vaultKeyInvalid": "存储在这台电脑上的 Vault 密钥格式有误，因此无法为此设备加密。应用未对其做任何更改。",
   "allowNoVaultKey": "仍然注册，不授予 Vault 访问权限（之后可通过“Redistribute vault key”发送密钥）",
   "commitReverted": "第一笔交易（1/2）已在网络上确认，但被回滚：它没有注册任何内容。你的钱包仍然为这笔交易支付了网络手续费。如果重试后再次失败，可能的原因是：已连接的钱包不是你的 TruthID 账户的所有者，或者 gas 上限不足。",
   "commitUnknown": "第一笔交易（1/2）已发送，但无法确认结果（{{error}}）。第二笔交易没有发送，所以这次尝试没有注册该设备。你可以重试。",
