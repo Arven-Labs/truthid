@@ -419,9 +419,18 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 /// mostra o erro: por isso o texto é fixo. Apara as pontas: `get_keyring_or_file` devolve o
 /// valor do keyring sem `trim` (só o arquivo é aparado), e `"<hex>\n"` válido virava "não é
 /// hex", abria o redefinir e o reset (que apara) recusava. Só as pontas; espaço dentro continua
-/// sendo caractere inválido. `0x` e BOM não são tratados aqui (P123 11a).
+/// sendo caractere inválido. Também tira o BOM (U+FEFF, que o `trim` não remove: não é
+/// `White_Space`) e UM prefixo `0x`/`0X`, nessa ordem, porque o endereço, o reset e a
+/// assinatura precisam concordar com `decrypt_bytes_for_device`, que já aceitava `0x`; sem
+/// isso uma chave válida com `0x` ou BOM travava o app e liberava o reset, que a trocaria
+/// (P123 11a). Os bytes decodificados são os mesmos; `0x0x…` continua recusado.
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    hex::decode(priv_hex.trim()).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
+    let trimmed = priv_hex.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let digits = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    hex::decode(digits).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
