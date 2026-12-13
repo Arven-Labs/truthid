@@ -412,7 +412,7 @@ fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> 
 
 /// Erro fixo de uma chave do device guardada que não é hex (P123, item 11).
 /// A UI casa este texto em `deviceKeyError.ts` para abrir o botão de redefinir.
-pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex";
+pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex!";
 
 /// Decodifica o hex da chave do device guardada. O `FromHexError` do `hex` ecoa o
 /// caractere inválido e a posição (`Invalid character 'g' at position 62`), e a tela
