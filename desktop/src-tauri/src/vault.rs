@@ -690,7 +690,7 @@ pub(crate) fn key_may_replace_stored(
         return true;
     };
     // `decrypt_with_key` recusa abaixo de 28 bytes (nonce de 12 + tag de 16).
-    if blob.len() < 28 {
+    if blob.len() < 12 {
         return true;
     }
     decrypt_with_key(blob, new_key).is_ok()
