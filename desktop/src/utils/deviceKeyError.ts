@@ -60,11 +60,32 @@ const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file 
 const RESTORE_REFUSED_INVALID_ARWEAVE =
   /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
 
+// E as 3 recusas da gravação da chave local inválida do restore (Rust, lib.rs,
+// `IMPORT_LOCAL_WALLET_*`, P123 7 e 8): textos fixos, sem eco de chave. Sem entrada aqui
+// elas cairiam em `describeSystemError`, que casa "keyring" e mostra "keyring indisponível",
+// contradizendo o texto. A frase inteira de cada uma.
+const RESTORE_REFUSED_LOCAL_KEY_CHANGED =
+  /the local wallet key on this device is not one this backup can replace/;
+const RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED =
+  /the OS keyring kept the invalid local wallet key, so the key in this backup was not applied/;
+const RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED =
+  /the local wallet key was written but could not be read back to confirm it/;
+
 export function restoreRefusalKey(
   message: string,
-): "keyringResponded" | "fileExists" | "invalidArweaveWallet" | null {
+):
+  | "keyringResponded"
+  | "fileExists"
+  | "invalidArweaveWallet"
+  | "localKeyChanged"
+  | "localKeyNotApplied"
+  | "localKeyNotConfirmed"
+  | null {
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
   if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
   if (RESTORE_REFUSED_INVALID_ARWEAVE.test(message)) return "invalidArweaveWallet";
+  if (RESTORE_REFUSED_LOCAL_KEY_CHANGED.test(message)) return "localKeyChanged";
+  if (RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED.test(message)) return "localKeyNotApplied";
+  if (RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED.test(message)) return "localKeyNotConfirmed";
   return null;
 }

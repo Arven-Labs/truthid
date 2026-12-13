@@ -35,6 +35,9 @@
   "restoreRefused": {
     "keyringResponded": "The system keyring came back while the backup was being restored, so the wallets were not written to files. Part of the restore may already be done: try the restore again. If it then says the local wallet is different, your keyring holds another key: do not repeat, check which wallet your keyring holds first.",
     "invalidArweaveWallet": "The Arweave wallet inside this backup is damaged or is not a valid key, so nothing was restored, not even your vault. This backup file cannot be repaired from here.",
-    "fileExists": "This device already has a wallet file, so the restore did not overwrite it. Part of the restore may already be done: try the restore again, it is safe to repeat; if the error comes back, check the files in your TruthID folder."
+    "fileExists": "This device already has a wallet file, so the restore did not overwrite it. Part of the restore may already be done: try the restore again, it is safe to repeat; if the error comes back, check the files in your TruthID folder.",
+    "localKeyChanged": "The local wallet key on this device is not one this backup can replace (another key, an unreadable wallet file, or the system keyring changed state), so the local wallet key was not written. Part of the restore may already be done, such as the Arweave wallet. If you did not expect another key, check the local_wallet.key file and the keyring before trying again.",
+    "localKeyNotApplied": "The system keyring kept the invalid local wallet key, so the key in this backup was not applied. A copy of the key may have been left in the local_wallet.key file, in plain text. Nothing was lost: the backup still has it.",
+    "localKeyNotConfirmed": "The local wallet key was written but could not be read back to confirm it. Check the wallet on the connect screen before trying again."
   }
 }

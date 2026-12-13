@@ -4,9 +4,12 @@ import { useVaultBackup } from "../hooks/useVaultBackup";
 import { PartialBackupConfirm } from "./PartialBackupConfirm";
 import { RestoreWalletsConfirm } from "./RestoreWalletsConfirm";
 
-// ESQUELETO (rodada vermelha): `importOnly` ainda é ignorado, trocado na implementação.
+// `importOnly` esconde o título e o export, e deixa só o import: a tela da wallet local com
+// a chave inválida (P123 9) o usa porque o export copia a chave sem validar (P123 8) e
+// geraria um backup que o import recusa.
 export function VaultBackup({
   onImported,
+  importOnly = false,
 }: { onImported?: () => void; importOnly?: boolean } = {}) {
   const { t } = useTranslation();
   const {
@@ -75,12 +78,17 @@ export function VaultBackup({
 
   return (
     <div>
-      <h2>{t("vaultBackup.title")}</h2>
-      <p className="muted" style={{ marginBottom: "1.25rem" }}>
-        {t("vaultBackup.descriptionBefore")}
-        <code>.truthid-backup</code> {t("vaultBackup.descriptionAfter")}
-      </p>
+      {!importOnly && (
+        <>
+          <h2>{t("vaultBackup.title")}</h2>
+          <p className="muted" style={{ marginBottom: "1.25rem" }}>
+            {t("vaultBackup.descriptionBefore")}
+            <code>.truthid-backup</code> {t("vaultBackup.descriptionAfter")}
+          </p>
+        </>
+      )}
 
+      {!importOnly && (
       <div className="card" style={{ marginBottom: "1.5rem" }}>
         <h3 style={{ marginTop: 0 }}>{t("vaultBackup.exportTitle")}</h3>
         <div className="field">
@@ -119,6 +127,7 @@ export function VaultBackup({
           </button>
         </div>
       </div>
+      )}
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>{t("vaultBackup.importTitle")}</h3>
