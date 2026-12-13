@@ -680,14 +680,20 @@ pub(crate) const DERIVED_KEY_DOES_NOT_OPEN_VAULT: &str = "the key derived from t
 /// wallet). Se só a LEGADA (device) o abre: sim, é a migração do `load`. Senão: não, e quem
 /// chama não grava nada. A chave legada só é calculada se a nova não abriu (calculá-la pode
 /// gerar um `device.key`).
-// TODO(11c1, esqueleto): ainda não recusa nada.
 pub(crate) fn key_may_replace_stored(
     blob: Option<&[u8]>,
     new_key: &[u8; 32],
     legacy_key: impl FnOnce() -> Option<[u8; 32]>,
 ) -> bool {
-    let _ = (blob, new_key, legacy_key);
-    true
+    let Some(blob) = blob else {
+        return true;
+    };
+    // `decrypt_with_key` recusa abaixo de 28 bytes (nonce de 12 + tag de 16).
+    if blob.len() < 28 {
+        return true;
+    }
+    decrypt_with_key(blob, new_key).is_ok()
+        || legacy_key().is_some_and(|legacy| decrypt_with_key(blob, &legacy).is_ok())
 }
 
 pub(crate) fn encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
