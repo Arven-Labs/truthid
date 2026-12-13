@@ -1490,8 +1490,9 @@ fn replace_invalid_local_wallet(
         }
         _ => {}
     }
+    let before = config::get_keyring_or_file(&slot.service, &slot.account, &slot.path);
     config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, priv_hex)?;
-    match config::get_keyring_or_file(&slot.service, &slot.account, &slot.path) {
+    match before {
         Ok(Some(stored)) if stored == priv_hex => Ok(()),
         Ok(Some(_)) => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
         _ => Err(IMPORT_LOCAL_WALLET_NOT_CONFIRMED.to_string()),
