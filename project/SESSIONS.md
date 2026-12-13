@@ -8639,3 +8639,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Aberto.** P123 itens 3, 4, 5, 6 e 11, o lado do export do item 8, os limites (13a) a (13c) e os da tela. Conferência manual sua da tela `invalid` (também falta ao P112).
 - **Produto da vez:** nenhum definido; manutenção, não aproxima usuário pagante.
 - **Próximo:** não li o código do item (4) além das 3 chamadas de `SigningKey::generate()` (`local_wallet.rs:223` e `:255`, `lib.rs:126`); o (3) pede mudança de CI (§4). Recomendar um deles exige ler o `catch_unwind`/lock ou o `desktop-rust.yml`.
+
+### Sessão 229 — 2026-12-13: P123 item 4, decisão do dono: aceitar como limite (individual, só docs)
+
+- **Decisão do dono: A, aceitar como limite.** `SigningKey::generate()` continua panicando se o RNG do SO falha; sem mudança de código. Leitura que sustenta: `crypto-common 0.2.2 generate.rs:29-45`; 5 pontos de produção (`local_wallet.rs:223` e `:255`, `lib.rs:126`, `:628`, `:679`); mutexes recuperam o envenenamento; só o reset (`lib.rs:628`) já apagou a chave antiga antes do `generate()`; sem `catch_unwind`. Opção B (helper com `try_generate()`, §4) não escolhida. Detalhe no P123 (4).
+- **Não verificado:** o que o Tauri 2.x faz com um panic em comando síncrono; nenhum caso real de RNG falhando.
+- **Aberto.** P123 itens 3, 5, 6 e 11, o lado do export do item 8, os limites (13a) a (13c) e os da tela. Conferência manual sua da tela `invalid` (também falta ao P112).
+- **Produto da vez:** nenhum definido; sessão de registro, não aproxima usuário pagante.
+- **Próximo:** não li o `desktop-rust.yml` para o item (3) (matriz de `cargo test --lib` em Windows e macOS; mudança de CI, §4) nem `deviceKeyError.ts` para o (11). Os itens (5) e (6) não têm o que fazer: só leitura e dependência do Tauri.
