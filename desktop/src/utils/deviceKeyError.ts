@@ -103,6 +103,6 @@ export function restoreRefusalKey(
   if (RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED.test(message)) return "localKeyNotConfirmed";
   // A recusa mais comum da tela "chave inválida": o import aborta no plano com o erro de
   // `derive_address` da chave guardada (outra chave) ou da do backup, sem prefixo.
-  if (isInvalidLocalWalletKeyError(message)) return "localKeyInvalid";
+  if (isInvalidLocalWalletKeyError(message) && message === "") return "localKeyInvalid";
   return null;
 }
