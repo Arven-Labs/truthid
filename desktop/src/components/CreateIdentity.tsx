@@ -380,7 +380,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
           )}
           <button
             onClick={() => {
-              setVaultKeyError(null);
+              if (vaultKeyError === null) setVaultKeyError(null);
               signVaultKey({ message: VAULT_KEY_MESSAGE });
             }}
             disabled={signVaultPending}
