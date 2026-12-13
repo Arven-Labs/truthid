@@ -1317,6 +1317,12 @@ fn skip_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Texto fixo: depois de gravar a chave do backup no lugar da inválida, a leitura seguinte
+/// ainda devolveu outra coisa (o keyring aceitou a leitura e recusou a gravação). Sem eco
+/// de valor. (P123, itens 7 e 8.)
+#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
+const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
+
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
 /// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
 /// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
@@ -3292,11 +3298,72 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // P123 (7 e 8), ponta a ponta do restore: a chave guardada (31 bytes, os zeros à esquerda
     // cortados) é a do backup, então o restore a repõe inteira e marca o backup como
     // confirmado. A gravação sem keyring cai em arquivo (os testes só rodam no CI, sem
-    // Secret Service), então é o arquivo que se lê.
+    // Secret Service), então é o arquivo que se lê. O `after_plan` força o keyring a devolver
+    // a chave do backup, simulando um keyring que ACEITOU a gravação: depois de gravar, o
+    // restore relê e só segue se a leitura devolve a chave importada.
     #[test]
     fn restore_replaces_a_stored_local_key_that_lost_its_leading_zeros() {
         let l = Sandbox::new("p123-7-l", config::KeyringRead::Found(key_without_zeros(31)));
         let a = Sandbox::new("p123-7-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {
+                config::test_keyring::force(&l.service, config::KeyringRead::Found(imported.clone()))
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+        assert!(marked.get(), "não marcou o backup como confirmado");
+    }
+
+    // Achado 2 do auditor: o keyring responde na leitura mas recusa a gravação (aqui, o
+    // `Found` forçado continua devolvendo a chave truncada depois). O restore não pode dizer
+    // Ok nem marcar o backup como confirmado: a chave antiga continuaria valendo.
+    #[test]
+    fn restore_fails_when_the_keyring_keeps_returning_the_old_invalid_key() {
+        let l = Sandbox::new("p123-7-keep-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-keep-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()));
+        assert!(!marked.get(), "marcou o backup como confirmado sem aplicar a chave");
+    }
+
+    // Achado 1 do auditor: com o keyring sem responder, a chave truncada está só no arquivo.
+    // Trocar o arquivo (escrita atômica, 0600) não perde nada e não toca no keyring, onde
+    // pode haver outra chave que a leitura não viu. O que a leitura devolve depois é o
+    // arquivo. Caracterização no CI (sem Secret Service o `set_password` real sempre falha e
+    // cai no mesmo arquivo): a garantia "não tenta o keyring" só se prova por leitura.
+    #[test]
+    fn restore_replaces_a_truncated_local_file_when_the_keyring_does_not_respond() {
+        let l = Sandbox::new("p123-7-down-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("p123-7-down-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
         let imported = key_with_zeros(31);
         let marked = Cell::new(false);
 
