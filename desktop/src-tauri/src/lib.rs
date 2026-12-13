@@ -179,6 +179,19 @@ fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], Stri
     Ok(okm)
 }
 
+/// Texto fixo quando a vault key guardada (keyring ou `vault.key`) não é hex. O erro cru do
+/// `hex` ecoa o caractere inválido e a posição (`Invalid character 'g' at position 5`), e a
+/// tela o mostra no export/import de backup e no pareamento de device (P123 11c).
+pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hex";
+
+/// Decodifica a vault key guardada. Não-hex é erro (e quem chama ABORTA: cair para o próximo
+/// nível entregaria uma chave que nunca decifra o cofre); hex de tamanho diferente de 32
+/// bytes é `None` (quem chama tenta o próximo nível, como sempre fez).
+fn decode_vault_key_hex(stored: &str) -> Result<Option<[u8; 32]>, String> {
+    let bytes = hex::decode(stored).map_err(|_| INVALID_VAULT_KEY_HEX.to_string())?;
+    Ok(<[u8; 32]>::try_from(bytes.as_slice()).ok())
+}
+
 /// Lê a chave do vault do keyring do SO.
 /// Se nenhuma chave foi derivada da wallet ainda, usa a chave legada
 /// (device-key) como fallback temporário — a migração acontece no próximo
@@ -187,10 +200,7 @@ pub(crate) fn get_vault_key() -> Result<[u8; 32], String> {
     // 1. Tenta keyring do SO (chave nova, wallet-derived)
     if let Ok(entry) = Entry::new(SERVICE, VAULT_KEY_ACCOUNT) {
         if let Ok(hex) = entry.get_password() {
-            let bytes = hex::decode(&hex).map_err(|e| e.to_string())?;
-            if bytes.len() == 32 {
-                let mut key = [0u8; 32];
-                key.copy_from_slice(&bytes);
+            if let Some(key) = decode_vault_key_hex(&hex)? {
                 return Ok(key);
             }
         }
@@ -200,10 +210,7 @@ pub(crate) fn get_vault_key() -> Result<[u8; 32], String> {
     let path = vault_key_path()?;
     if path.exists() {
         let hex = crate::config::read_text(&path)?;
-        let bytes = hex::decode(hex.trim()).map_err(|e| e.to_string())?;
-        if bytes.len() == 32 {
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&bytes);
+        if let Some(key) = decode_vault_key_hex(hex.trim())? {
             crate::config::migrate_file_to_keyring(SERVICE, VAULT_KEY_ACCOUNT, &path, hex.trim());
             return Ok(key);
         }
@@ -232,10 +239,7 @@ fn vault_key_path() -> Result<std::path::PathBuf, String> {
 pub(crate) fn get_current_vault_key_strict() -> Result<[u8; 32], String> {
     if let Ok(entry) = Entry::new(SERVICE, VAULT_KEY_ACCOUNT) {
         if let Ok(hex) = entry.get_password() {
-            let bytes = hex::decode(&hex).map_err(|e| e.to_string())?;
-            if bytes.len() == 32 {
-                let mut key = [0u8; 32];
-                key.copy_from_slice(&bytes);
+            if let Some(key) = decode_vault_key_hex(&hex)? {
                 return Ok(key);
             }
         }
@@ -244,10 +248,7 @@ pub(crate) fn get_current_vault_key_strict() -> Result<[u8; 32], String> {
     let path = vault_key_path()?;
     if path.exists() {
         let hex = crate::config::read_text(&path)?;
-        let bytes = hex::decode(hex.trim()).map_err(|e| e.to_string())?;
-        if bytes.len() == 32 {
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&bytes);
+        if let Some(key) = decode_vault_key_hex(hex.trim())? {
             return Ok(key);
         }
     }
@@ -5527,6 +5528,67 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
         assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
+    }
+
+    // P123 (11c): a vault key guardada (keyring ou `vault.key`) também passava pelo `hex::decode`
+    // com `e.to_string()`, e o cofre mostrava `Invalid character 'g' at position 5`. O helper
+    // devolve texto fixo, sem caractere nem posição. Não-hex é erro; hex de outro tamanho é
+    // `None` (quem chama tenta o próximo nível). As 4 chamadas finas (keyring e arquivo reais)
+    // não são exercidas aqui: limite 11c2.
+    #[test]
+    fn vault_key_hex_that_is_not_hex_is_refused_with_the_fixed_text() {
+        assert_eq!(INVALID_VAULT_KEY_HEX, "the vault key is not valid hex");
+        let longa = "g".repeat(64);
+        let valida = "ab".repeat(32);
+        let com_espaco = format!(" {valida}");
+        let com_quebra = format!("{valida}\n");
+        let com_bom = format!("\u{feff}{valida}");
+        // "zz": caractere inválido; "abc": tamanho ímpar; "ab cd": espaço DENTRO; "0x00" e
+        // "0X00": o prefixo não é aceito na vault key (só na device key, #822); a longa: 32
+        // bytes de lixo; e a chave válida com espaço, `\n` ou BOM nas pontas: o helper NÃO
+        // apara (quem apara é a chamada do arquivo; a do keyring não, e abortar ali é o
+        // comportamento de hoje).
+        let mut errados: Vec<String> = Vec::new();
+        for ruim in [
+            "zz",
+            "abc",
+            "ab cd",
+            "0x00",
+            "0X00",
+            "é",
+            longa.as_str(),
+            com_espaco.as_str(),
+            com_quebra.as_str(),
+            com_bom.as_str(),
+        ] {
+            let out = decode_vault_key_hex(ruim);
+            if out != Err(INVALID_VAULT_KEY_HEX.to_string()) {
+                errados.push(format!("{ruim:?} -> {out:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Caracterização (verde de primeira): o que o helper aceita não muda.
+    #[test]
+    fn vault_key_hex_of_32_bytes_is_the_key_and_any_other_size_is_none() {
+        let bytes: Vec<u8> = (0u8..32).collect();
+        let mut esperada = [0u8; 32];
+        esperada.copy_from_slice(&bytes);
+        let mut errados: Vec<String> = Vec::new();
+        for (entrada, esperado) in [
+            (hex::encode(&bytes), Ok(Some(esperada))),
+            (hex::encode_upper(&bytes), Ok(Some(esperada))),
+            (hex::encode(&bytes[..31]), Ok(None)),
+            ("00".repeat(33), Ok(None)),
+            (String::new(), Ok(None)),
+        ] {
+            let out = decode_vault_key_hex(&entrada);
+            if out != esperado {
+                errados.push(format!("{entrada:?} -> {out:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // P123 (11): o `FromHexError` do `hex` 0.4.3 ecoa `Invalid character 'g' at position 5`,
