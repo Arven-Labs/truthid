@@ -151,7 +151,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       if (v == null) return;
       invoke("derive_vault_key_from_wallet", { r, s, v: Number(v) })
         .then(() => setVaultKeyDerived(true))
-        .catch((e) => setVaultKeyError(String(e)));
+        .catch((e) => void e);
     } catch {
       // ignore
     }
