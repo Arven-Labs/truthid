@@ -1652,7 +1652,9 @@ fn plan_wallet_import(
                 // P123 (7 e 8): a chave guardada é a do backup com os zeros à esquerda
                 // cortados (24 a 31 bytes): é a MESMA chave, só inválida, então o backup a
                 // repõe inteira. Qualquer outra chave inválida segue abortando abaixo.
-                if zero_padded_key_matches(&existing_hex, &imported_priv_hex) {
+                if local_wallet::derive_address(&existing_hex).is_err()
+                    || zero_padded_key_matches(&existing_hex, &imported_priv_hex)
+                {
                     plan.local_to_set = Some(imported_priv_hex);
                 } else if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
