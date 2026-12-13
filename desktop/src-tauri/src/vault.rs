@@ -694,7 +694,7 @@ pub(crate) fn key_may_replace_stored(
         return true;
     }
     decrypt_with_key(blob, new_key).is_ok()
-        || legacy_key().is_some_and(|legacy| decrypt_with_key(blob, &legacy).is_ok())
+        && legacy_key().is_some_and(|legacy| decrypt_with_key(blob, &legacy).is_ok())
 }
 
 pub(crate) fn encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
