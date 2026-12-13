@@ -88,7 +88,7 @@ export function VaultBackup({
         </>
       )}
 
-      {!importOnly && (
+      {(!importOnly || true) && (
       <div className="card" style={{ marginBottom: "1.5rem" }}>
         <h3 style={{ marginTop: 0 }}>{t("vaultBackup.exportTitle")}</h3>
         <div className="field">
