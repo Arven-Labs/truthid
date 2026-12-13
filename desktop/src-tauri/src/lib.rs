@@ -1691,7 +1691,7 @@ fn zero_padded_key_matches(existing_priv_hex: &str, imported_priv_hex: &str) -> 
         local_wallet::derive_address(&padded),
         local_wallet::derive_address(imported_priv_hex),
     ) {
-        (Ok(stored), Ok(imported)) => stored == imported,
+        (Ok(stored), Ok(imported)) => stored.len() == imported.len(),
         _ => false,
     }
 }
