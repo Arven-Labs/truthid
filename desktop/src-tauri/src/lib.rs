@@ -421,7 +421,8 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 /// hex", abria o redefinir e o reset (que apara) recusava. Só as pontas; espaço dentro continua
 /// sendo caractere inválido. `0x` e BOM não são tratados aqui (P123 11a).
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    hex::decode(priv_hex.trim()).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
+    hex::decode(priv_hex.split_whitespace().collect::<String>())
+        .map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
