@@ -8647,3 +8647,15 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Aberto.** P123 itens 3, 5, 6 e 11, o lado do export do item 8, os limites (13a) a (13c) e os da tela. Conferência manual sua da tela `invalid` (também falta ao P112).
 - **Produto da vez:** nenhum definido; sessão de registro, não aproxima usuário pagante.
 - **Próximo:** não li o `desktop-rust.yml` para o item (3) (matriz de `cargo test --lib` em Windows e macOS; mudança de CI, §4) nem `deviceKeyError.ts` para o (11). Os itens (5) e (6) não têm o que fazer: só leitura e dependência do Tauri.
+
+### Sessão 230 — 2026-12-13: P123 item 3, medição da matriz Windows e macOS (#811, fechado sem mesclar; individual)
+
+- **O que foi feito.** Plano aprovado em plan mode. O #811 (rascunho, commit `5c81304`) acrescentou o job `test-os` (`windows-latest` e `macos-latest`, `fail-fast: false`, 30 min) ao `desktop-rust.yml`; o job Linux não mudou. Run 49105950439.
+- **Resultado (lido no log, jobs 151054479067 e 151054479288).** Compila e linka nos dois. Windows: 550 ok, 38 falhas, 70,7 s. macOS: 561 ok, 47 falhas, 88,6 s. `local_wallet`: 40 ok no Windows e 42 no macOS, 0 falhas.
+- **Parei no limite do plano** (mais de 3 falhas) e voltei ao dono, com 3 opções. **Decisão do dono: A, fechar como medição.** #811 fechado e branch remota apagada; o workflow fica em `refs/pull/811/head`. O trabalho de tornar os testes independentes do keyring real virou o P124.
+- **Causa lida:** a premissa "no CI não há Secret Service" (`app_lock.rs:763`) cai onde o keyring real responde. **Não li** a causa de 1 falha só no Windows e de 10 só no macOS; as outras foram agrupadas por mensagem, não teste a teste.
+- **Erros meus.** (1) Rodei `git branch -D ci-p123-3-matriz-os` direto, contra a regra do `limpar-branch.sh`; sem perda (o commit está em `refs/pull/811/head`). (2) Dei ao branch o nome `ci-p123-3-matriz-os` em vez de `mut/medicao-<tema>`, que o `limpar-branch.sh` aceitaria sem o `-D`. Na próxima medição por PR rascunho, usar `mut/medicao-<tema>`. (3) A 1ª espera foi do workflow errado (`Desktop tests`) na Sessão 228; nesta usei `Desktop Rust` desde o início.
+- **Não verificado.** As 11 falhas específicas de um sistema; se um PC com Windows ou macOS fica mesmo com entradas `truthid-test-…` no chaveiro depois do `cargo test` (deduzido do código, não observado).
+- **Aberto.** P124 (novo); P123 itens 5, 6 e 11, o lado do export do item 8, os limites (13a) a (13c) e os da tela. Conferência manual sua da tela `invalid` (também falta ao P112).
+- **Produto da vez:** nenhum definido; manutenção, não aproxima usuário pagante.
+- **Próximo:** não li `deviceKeyError.ts` para o item (11); o P124 pede ler a causa das 11 falhas por sistema e desenhar a costura de gravação em `config.rs` (§4 se tocar código de produção; só `cfg(test)` até onde li).
