@@ -219,13 +219,13 @@ export function PairDevice({ onDeviceRegistered }: {
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
         invalidKey = isVaultKeyInvalidError(String(e));
+        setStoredKeyInvalid(invalidKey);
         problem = invalidKey
           ? t("pairDevice.vaultKeyInvalid")
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
     if (allowNoVaultKey) return "0x";
-    setStoredKeyInvalid(invalidKey);
     setVaultKeyProblem(problem);
     return null;
   }
