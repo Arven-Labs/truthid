@@ -419,9 +419,18 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 /// mostra o erro: por isso o texto é fixo. Apara as pontas: `get_keyring_or_file` devolve o
 /// valor do keyring sem `trim` (só o arquivo é aparado), e `"<hex>\n"` válido virava "não é
 /// hex", abria o redefinir e o reset (que apara) recusava. Só as pontas; espaço dentro continua
-/// sendo caractere inválido. `0x` e BOM não são tratados aqui (P123 11a).
+/// sendo caractere inválido. Também tira o BOM (U+FEFF, que o `trim` não remove: não é
+/// `White_Space`) e UM prefixo `0x`/`0X`, nessa ordem, porque o endereço, o reset e a
+/// assinatura precisam concordar com `decrypt_bytes_for_device`, que já aceitava `0x`; sem
+/// isso uma chave válida com `0x` ou BOM travava o app e liberava o reset, que a trocaria
+/// (P123 11a). Os bytes decodificados são os mesmos; `0x0x…` continua recusado.
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    hex::decode(priv_hex.trim()).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
+    let trimmed = priv_hex.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let digits = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    hex::decode(digits).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
@@ -958,9 +967,9 @@ fn decrypt_bytes_for_device(blob_b64: &str, device_priv_hex: &str) -> Result<Vec
     let blob = STANDARD.decode(blob_b64).map_err(|e| e.to_string())?;
 
     // Os bytes da chave privada (e a cópia de 32 bytes) são zerados ao sair da função.
-    let priv_bytes = Zeroizing::new(
-        decode_device_key_hex(device_priv_hex.trim_start_matches("0x"))?,
-    );
+    // O helper já tira BOM, espaço e UM `0x`/`0X`; um `trim_start_matches("0x")` antes dele
+    // aceitava aqui chaves que o endereço, a assinatura e o reset recusam (P123 11a).
+    let priv_bytes = Zeroizing::new(decode_device_key_hex(device_priv_hex)?);
     // Valida tamanho e escalar com o texto de erro que o desktop já tinha; o crate repete a
     // checagem do escalar, mas a conversão para `[u8; 32]` só cabe depois desta.
     signing_key_from_priv_bytes(&priv_bytes)?;
@@ -2541,6 +2550,41 @@ mod tests {
         let plaintext = decrypt_bytes_for_device(&blob, &format!("0x{priv_hex}"));
 
         assert_eq!(plaintext.as_deref(), Ok(ECIES_PLAINTEXT));
+    }
+
+    // P123 11a (auditor): o `decrypt` tirava TODOS os `0x` do começo antes do helper e aceitava
+    // chaves que o endereço, a assinatura e o reset recusam (`0x0x<k>`, `0x <k>`,
+    // `0x\u{feff}<k>`, `0x0X<k>`). Agora só o helper decide: um `0x`/`0X`, BOM e espaço nas pontas.
+    #[test]
+    fn decrypt_bytes_for_device_agrees_with_the_helper_on_0x_and_bom() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        let blob = ecies_valid_blob(&priv_hex, &uncompressed);
+        let aceitas = [
+            priv_hex.clone(),
+            format!("0x{priv_hex}"),
+            format!("0X{priv_hex}"),
+            format!("\u{feff}0x{priv_hex}\n"),
+        ];
+        let recusadas = [
+            format!("0x0x{priv_hex}"),
+            format!("0x {priv_hex}"),
+            format!("0x\u{feff}{priv_hex}"),
+            format!("0x0X{priv_hex}"),
+        ];
+        let mut errados: Vec<String> = Vec::new();
+        for key in &aceitas {
+            let out = decrypt_bytes_for_device(&blob, key);
+            if out.as_deref() != Ok(ECIES_PLAINTEXT) {
+                errados.push(format!("devia aceitar {key:?} -> {out:?}"));
+            }
+        }
+        for key in &recusadas {
+            let out = decrypt_bytes_for_device(&blob, key);
+            if out.is_ok() || out != Err(INVALID_DEVICE_KEY_HEX.to_string()) {
+                errados.push(format!("devia recusar {key:?} -> {out:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
@@ -5375,7 +5419,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn device_address_from_priv_hex_rejects_non_hex() {
         assert!(device_address_from_priv_hex("not_hex").is_err());
-        assert!(device_address_from_priv_hex(&format!("0x{KNOWN_PRIV_HEX}")).is_err());
+        // P123 11a: `0x` + hex válido é a mesma chave e passa (ver
+        // `device_address_from_priv_hex_accepts_a_0x_prefix_and_a_bom`); `0x` + não-hex não.
+        assert!(device_address_from_priv_hex("0xnot_hex").is_err());
+        assert!(device_address_from_priv_hex(&format!("0x0x{KNOWN_PRIV_HEX}")).is_err());
     }
 
     // Antes desta função a derivação usava `.as_slice().into()` direto, que
@@ -5520,6 +5567,98 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     #[test]
     fn the_invalid_device_key_hex_text_is_the_one_the_ui_matches() {
         assert_eq!(INVALID_DEVICE_KEY_HEX, "the device key is not valid hex");
+    }
+
+    // P123 11a: uma chave VÁLIDA guardada com `0x`/`0X` ou com BOM (U+FEFF, que o `trim` não
+    // tira) travava o app e liberava o reset, que a trocaria. Os mesmos 32 bytes decodificam.
+    fn valid_key_in_odd_formats() -> Vec<String> {
+        let k = KNOWN_PRIV_HEX;
+        vec![
+            format!("0x{k}"),
+            format!("0X{k}"),
+            format!("\u{feff}{k}"),
+            format!("\u{feff}0x{k}"),
+            format!("\n0x{k}\n"),
+            format!("0x{k} "),
+            format!(" \u{feff}0X{k}\r\n"),
+        ]
+    }
+
+    #[test]
+    fn decode_device_key_hex_accepts_a_0x_prefix_and_a_bom() {
+        let esperado = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let errados: Vec<String> = valid_key_in_odd_formats()
+            .iter()
+            .filter_map(|guardada| {
+                let out = decode_device_key_hex(guardada);
+                (out != Ok(esperado.clone())).then(|| format!("{guardada:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Cada recusa tem um irmão aceito ao lado (o mesmo valor sem o defeito), para provar
+    // que o que recusa é o defeito e não o formato.
+    #[test]
+    fn decode_device_key_hex_still_refuses_what_is_not_a_single_0x_prefix() {
+        let k = KNOWN_PRIV_HEX;
+        // (`0x` sozinho e tamanho errado com hex válido dão `Ok` aqui: quem recusa é o
+        // `signing_key_from_priv_bytes`, não este helper.)
+        let recusadas = [
+            format!("0x0x{k}"),
+            format!("x{k}"),
+            format!("0x{}\u{feff}{}", &k[..32], &k[32..]),
+            format!("0x{}", &k[..63]),
+            format!("0x{} {}", &k[..32], &k[32..]),
+        ];
+        let errados: Vec<String> = recusadas
+            .iter()
+            .filter_map(|bad| {
+                let out = decode_device_key_hex(bad);
+                (out != Err(INVALID_DEVICE_KEY_HEX.to_string()))
+                    .then(|| format!("{bad:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert!(decode_device_key_hex(&format!("0x{k}")).is_ok());
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_accepts_a_0x_prefix_and_a_bom() {
+        let errados: Vec<String> = valid_key_in_odd_formats()
+            .iter()
+            .filter_map(|guardada| {
+                let out = device_address_from_priv_hex(guardada);
+                (out != Ok(KNOWN_ADDRESS.to_string())).then(|| format!("{guardada:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // O reset só pode trocar uma chave que o app NÃO lê: `0x`/BOM válidos contam como utilizáveis,
+    // em qualquer um dos dois lugares, com o outro cheio de lixo.
+    #[test]
+    fn reset_plan_refuses_when_a_store_holds_a_valid_key_with_a_0x_prefix_or_a_bom() {
+        let bad = "ab".repeat(31);
+        let errados: Vec<String> = valid_key_in_odd_formats()
+            .iter()
+            .flat_map(|odd| {
+                let no_keyring = plan_device_key_reset(
+                    &config::KeyringRead::Found(odd.clone()),
+                    Some(bad.as_str()),
+                );
+                let no_arquivo = plan_device_key_reset(
+                    &config::KeyringRead::Found(bad.clone()),
+                    Some(odd.as_str()),
+                );
+                [("keyring", no_keyring), ("arquivo", no_arquivo)]
+                    .into_iter()
+                    .filter(|(_, got)| *got != Err(RESET_REFUSED_VALID_KEY.to_string()))
+                    .map(|(onde, got)| format!("{onde} {odd:?} -> {got:?}"))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
