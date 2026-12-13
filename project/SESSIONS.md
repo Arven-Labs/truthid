@@ -8734,3 +8734,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor` (`docs/`, decisão de 2026-12-13); isto é manutenção do truthid e não aproxima o primeiro pagante.
 - **Aberto:** P123 itens 5 e 6, o lado do export do item 8, limites (11b1), (11c2) a (11c5), (11c7) a (11c13), (11d) a (11g), (13a) a (13c) e os da tela; P124.
 - **Próximo:** o 11c5 (saída para chave guardada mal formada) é decisão de produto sobre o que o app oferece; não li o front que a mostraria.
+
+### Sessão 237 — 2026-12-13: P123 11c5, premissa conferida, só registro (individual)
+
+- **Pedido:** dar texto verdadeiro à vault key guardada mal formada (11c5). Plan mode, dono escolheu "só texto" e a redação "só o que se sabe".
+- **Etapa 0 derrubou a premissa do plano:** o plano supunha que `describeSystemError` alcançava o erro no backup e no pareamento. Lido: `vault_key_exists` devolve `Ok(false)` para não-hex (não o erro), e `describeSystemError` só é usada em `VaultManagement.tsx:877`; `PairDevice.tsx:216` e dezenas de pontos de `VaultManagement.tsx` mostram `String(e)` cru. Detalhe e `arquivo:linha` no PENDING, P123 (11c5).
+- **Decisão do dono:** seguir a recomendação, só corrigir o registro; nenhum código, teste ou texto de tela mudou. Nenhum teste ou CI de código rodou (PR só de docs).
+- **Não verificado:** se o desbloqueio (derivar da carteira) repara de fato a chave não-hex para quem usa a mesma carteira; nenhuma tela foi aberta.
+- **Produto da vez:** `anchor`; isto é manutenção do truthid e não aproxima o primeiro pagante.
+- **Próximo:** se o dono quiser texto, só o pareamento (`PairDevice.tsx:216`), lendo antes quais telas recebem o erro; não li o `RedistributeVaultKey` nem o export de backup além de `grep`.
