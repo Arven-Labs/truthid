@@ -78,7 +78,7 @@ export function isInvalidLocalWalletKeyError(message: string): boolean {
 // elas cairiam em `describeSystemError`, que casa "keyring" e mostra "keyring indisponível",
 // contradizendo o texto. A frase inteira de cada uma.
 const RESTORE_REFUSED_LOCAL_KEY_CHANGED =
-  /the local wallet key on this device is not one this backup can replace/;
+  /the local wallet key on this device is not one this backup can replace|the OS keyring kept the invalid local wallet key/;
 const RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED =
   /the OS keyring kept the invalid local wallet key, so the key in this backup was not applied/;
 const RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED =
