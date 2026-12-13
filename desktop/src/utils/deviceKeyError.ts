@@ -117,3 +117,8 @@ const VAULT_KEY_REFUSED = /does not open the vault stored on this computer/;
 export function isVaultKeyRefusedError(message: string): boolean {
   return VAULT_KEY_REFUSED.test(message);
 }
+
+// Esqueleto (rodada vermelha): a regex real entra na implementação.
+export function isVaultKeyInvalidError(_message: string): boolean {
+  return false;
+}

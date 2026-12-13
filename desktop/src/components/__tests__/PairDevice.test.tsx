@@ -389,6 +389,40 @@ describe("PairDevice", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Permission denied (os error 13)");
   });
 
+  // P123 11c5: a vault key guardada não é hex; o texto próprio no lugar do erro cru do Rust.
+  const VAULT_KEY_INVALID_TEXT =
+    "The Vault key stored on this computer is in an invalid format, so it cannot be encrypted for this device. The app did not change it.";
+
+  it.each(["the vault key is not valid hex", "Error: the vault key is not valid hex"])(
+    "stored vault key not hex (%j): sends nothing and shows the fixed text, not the raw error",
+    async (rejection) => {
+      const { mockWriteContract } = setupMocks();
+      vi.mocked(invoke).mockRejectedValue(rejection);
+      render(<PairDevice onDeviceRegistered={vi.fn()} />);
+      await fillForm({ withKey: true });
+      await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+
+      expect(mockWriteContract).not.toHaveBeenCalled();
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent(VAULT_KEY_INVALID_TEXT);
+      expect(alert).not.toHaveTextContent("not valid hex");
+    },
+  );
+
+  it("a not-hex vault key still lets the user pair anyway after ticking the box", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValue("the vault key is not valid hex");
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+    expect(mockWriteContract).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+  });
+
   it("after ticking 'register anyway', pairs without the vault key", async () => {
     const { mockWriteContract } = setupMocks();
     vi.mocked(invoke).mockRejectedValue("no wallet-derived vault key available");
