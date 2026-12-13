@@ -1683,7 +1683,7 @@ fn zero_padded_key_matches(existing_priv_hex: &str, imported_priv_hex: &str) -> 
     let Ok(existing) = hex::decode(existing_priv_hex) else {
         return false;
     };
-    if !(24..32).contains(&existing.len()) {
+    if !(23..32).contains(&existing.len()) {
         return false;
     }
     let padded = format!("{}{}", "00".repeat(32 - existing.len()), hex::encode(&existing));
