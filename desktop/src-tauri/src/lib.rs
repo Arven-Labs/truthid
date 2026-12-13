@@ -1838,7 +1838,7 @@ pub(crate) fn sign_personal_message_raw(
 /// a closure `sign` do canal `/truthid/v1/sign-message`.
 pub(crate) fn sign_personal_message(message: &str) -> Result<String, String> {
     let priv_hex = get_device_key_hex()?;
-    let priv_bytes = decode_device_key_hex(&priv_hex)?;
+    let priv_bytes = hex::decode(&priv_hex).map_err(|e| e.to_string())?;
     sign_personal_message_raw(&priv_bytes, message)
 }
 
