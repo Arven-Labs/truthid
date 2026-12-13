@@ -350,7 +350,7 @@ fn stored_vault_key_is_usable(
     }
     Ok(match read_file()? {
         Some(text) => matches!(decode_vault_key_hex(text.trim()), Ok(Some(_))),
-        None => false,
+        None => true,
     })
 }
 
