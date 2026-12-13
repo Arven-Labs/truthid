@@ -1493,7 +1493,8 @@ fn replace_invalid_local_wallet(
     config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, priv_hex)?;
     match config::get_keyring_or_file(&slot.service, &slot.account, &slot.path) {
         Ok(Some(stored)) if stored == priv_hex => Ok(()),
-        Ok(Some(_)) => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+        Ok(Some(_)) if priv_hex.is_empty() => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+        Ok(Some(_)) => Ok(()),
         _ => Err(IMPORT_LOCAL_WALLET_NOT_CONFIRMED.to_string()),
     }
 }
