@@ -332,23 +332,38 @@ pub(crate) fn read_arweave_wallet_at_with(
     out
 }
 
-/// Verifica se a chave do vault já foi derivada (existe no keyring).
+/// A vault key guardada serve? Espelha os níveis 1 e 2 de `get_vault_key` (keyring, depois
+/// `vault.key`), sem o legado: keyring de 32 bytes → sim; não-hex → NÃO (o `get_vault_key`
+/// abortaria, e a tela precisa oferecer o desbloqueio, que sobrescreve o valor ruim); hex de
+/// outro tamanho ou vazio → tenta o arquivo, como ele faz. O arquivo só é lido se o keyring
+/// não decidiu (`read_file` devolve `None` se ele não existe e `Err` se não dá para ler).
+// TODO(11c1, esqueleto): ainda é o comportamento antigo (qualquer valor conta).
+fn stored_vault_key_is_usable(
+    keyring: Option<&str>,
+    read_file: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    if keyring.is_some() {
+        return Ok(true);
+    }
+    Ok(read_file()?.is_some())
+}
+
+/// Verifica se há uma vault key guardada que sirva (P123 11c1): keyring ou `vault.key`.
 #[tauri::command]
 fn vault_key_exists() -> Result<bool, String> {
-    if let Ok(entry) = Entry::new(SERVICE, VAULT_KEY_ACCOUNT) {
-        if entry.get_password().is_ok() {
-            return Ok(true);
+    let keyring = Entry::new(SERVICE, VAULT_KEY_ACCOUNT)
+        .ok()
+        .and_then(|entry| entry.get_password().ok());
+    stored_vault_key_is_usable(keyring.as_deref(), || {
+        let path = vault_key_path()?;
+        if !path.exists() {
+            return Ok(None);
         }
-    }
-    let path = vault_key_path()?;
-    if !path.exists() {
-        return Ok(false);
-    }
-    // Existe, mas pode não ser legível (ex.: sobra de root em ~/.truthid):
-    // melhor falhar aqui com o erro real do que "Permission denied" no meio
-    // do uso — a UI traduz (P102 item 4).
-    std::fs::File::open(&path).map_err(|e| e.to_string())?;
-    Ok(true)
+        // Existe, mas pode não ser legível (ex.: sobra de root em ~/.truthid):
+        // melhor falhar aqui com o erro real do que "Permission denied" no meio
+        // do uso — a UI traduz (P102 item 4).
+        crate::config::read_text(&path).map(Some)
+    })
 }
 
 /// Deriva a chave AES-256 do vault a partir de uma assinatura ECDSA da wallet.
@@ -5528,6 +5543,78 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let err = legacy_vault_key_from_device_priv(&ikm).expect_err("31 bytes tem que falhar");
         assert_eq!(err, "device key must be 32 bytes, got 31");
         assert!(!err.contains(&hex::encode(&ikm)));
+    }
+
+    // P123 (11c1): `vault_key_exists` dizia "existe" para qualquer valor guardado, então com a
+    // vault key inválida a tela nunca oferecia o desbloqueio e o cofre ficava com o erro fixo
+    // do #842. O miolo agora responde "o `get_vault_key` devolveria uma chave?". A linha que lê
+    // o keyring e o arquivo reais (a chamada fina) não é exercida aqui: limite 11c6.
+    #[test]
+    fn stored_vault_key_is_usable_only_when_get_vault_key_would_return_a_key() {
+        let v = "ab".repeat(32);
+        let curta = "ab".repeat(31);
+        let com_quebra = format!("{v}\n");
+        let com_bom = format!("\u{feff}{v}");
+        let aparado = format!(" {v} \n");
+        let casos: [(&str, Option<&str>, Option<&str>, bool); 14] = [
+            ("keyring válido", Some(&v), None, true),
+            ("keyring válido vence arquivo lixo", Some(&v), Some("zz"), true),
+            ("keyring de 31 bytes cai para o arquivo válido", Some(&curta), Some(&v), true),
+            ("keyring vazio cai para o arquivo válido", Some(""), Some(&v), true),
+            ("sem keyring, arquivo válido", None, Some(&v), true),
+            ("sem keyring, arquivo com quebra de linha", None, Some(&com_quebra), true),
+            ("sem keyring, arquivo com espaço e quebra nas pontas", None, Some(&aparado), true),
+            ("keyring não-hex aborta mesmo com arquivo válido", Some("zz"), Some(&v), false),
+            ("keyring com quebra de linha aborta", Some(&com_quebra), Some(&v), false),
+            ("keyring com BOM aborta", Some(&com_bom), Some(&v), false),
+            ("keyring de 31 bytes, sem arquivo", Some(&curta), None, false),
+            ("arquivo não-hex", None, Some("zz"), false),
+            ("arquivo de 31 bytes", None, Some(&curta), false),
+            ("nada guardado", None, None, false),
+        ];
+        let mut errados: Vec<String> = Vec::new();
+        for (nome, keyring, arquivo, esperado) in casos {
+            let out = stored_vault_key_is_usable(keyring, || Ok(arquivo.map(str::to_string)));
+            if out != Ok(esperado) {
+                errados.push(format!("{nome}: {out:?}, esperado {esperado}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // O arquivo só é lido quando o keyring não decidiu (como o `get_vault_key`, e como o
+    // `vault_key_exists` de antes, que com o keyring ok nem resolvia o caminho do arquivo), e o
+    // erro de leitura do arquivo (permissão, P102 item 4) continua subindo.
+    #[test]
+    fn stored_vault_key_is_usable_reads_the_file_only_when_the_keyring_did_not_decide() {
+        let v = "ab".repeat(32);
+        let leituras = std::cell::Cell::new(0u32);
+        let mut errados: Vec<String> = Vec::new();
+        // (keyring, o arquivo deve ser lido?)
+        for (keyring, lido) in [
+            (Some(v.as_str()), false),
+            (Some("zz"), false),
+            (None, true),
+            (Some(""), true),
+            (Some("abab"), true),
+        ] {
+            leituras.set(0);
+            let _ = stored_vault_key_is_usable(keyring, || {
+                leituras.set(leituras.get() + 1);
+                Ok(None)
+            });
+            if (leituras.get() == 1) != lido {
+                errados.push(format!("keyring {keyring:?}: {} leitura(s), esperado lido={lido}", leituras.get()));
+            }
+        }
+        let negado = || Err::<Option<String>, String>("Permission denied (os error 13)".to_string());
+        if stored_vault_key_is_usable(None, negado) != Err("Permission denied (os error 13)".to_string()) {
+            errados.push("sem keyring, arquivo ilegível: o erro não subiu".to_string());
+        }
+        if stored_vault_key_is_usable(Some(v.as_str()), negado) != Ok(true) {
+            errados.push("keyring válido: o erro do arquivo não devia importar".to_string());
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // P123 (11c): a vault key guardada (keyring ou `vault.key`) também passava pelo `hex::decode`
