@@ -1472,7 +1472,7 @@ fn replace_invalid_local_wallet(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string()),
     };
-    if file.as_deref().is_some_and(|f| !is_backups(f)) {
+    if file.as_deref().is_some_and(|f| f.is_empty() && !is_backups(f)) {
         return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
     }
     match config::read_keyring(&slot.service, &slot.account) {
