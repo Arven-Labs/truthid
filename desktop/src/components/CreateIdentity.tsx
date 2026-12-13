@@ -150,10 +150,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
       const { r, s, v } = hexToSignature(vaultKeySig);
       if (v == null) return;
       invoke("derive_vault_key_from_wallet", { r, s, v: Number(v) })
-        .then(() => {
-          setVaultKeyError(null);
-          setVaultKeyDerived(true);
-        })
+        .then(() => setVaultKeyDerived(true))
         .catch((e) => setVaultKeyError(String(e)));
     } catch {
       // ignore

@@ -940,6 +940,9 @@ describe("CreateIdentity vault key errors", () => {
   const REFUSED_EN =
     "The key derived from this wallet does not open the vault stored on this computer. The vault and its key were not changed.";
   const PERMISSION_DENIED = "Permission denied (os error 13)";
+  // O texto traduzido de `systemErrors.permissionDenied` (en), que embrulha o erro cru: só `describeSystemError`
+  // o produz. O erro cru sozinho, ou com o prefixo `Error:`, não casa.
+  const PERMISSION_DENIED_TRANSLATED = /doesn't have permission to access a file in ~\/\.truthid .*\(Permission denied \(os error 13\)\)/;
 
   // Cartão "financiamento não confirmado", que oferece a chave do vault (mesmo caminho do teste acima).
   async function atVaultKeyOffer() {
@@ -970,7 +973,7 @@ describe("CreateIdentity vault key errors", () => {
     const ctx = await atVaultKeyOffer();
     signVaultKeyInWallet(ctx);
 
-    expect(await screen.findByText(/Permission denied/)).toBeInTheDocument();
+    expect(await screen.findByText(PERMISSION_DENIED_TRANSLATED)).toBeInTheDocument();
     expect(screen.queryByText(REFUSED_EN)).not.toBeInTheDocument();
   });
 
@@ -987,7 +990,7 @@ describe("CreateIdentity vault key errors", () => {
     vaultKeyExistsError = PERMISSION_DENIED;
     await atVaultKeyOffer();
 
-    expect(await screen.findByText(/Permission denied/)).toBeInTheDocument();
+    expect(await screen.findByText(PERMISSION_DENIED_TRANSLATED)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Setup vault key" })).toBeEnabled();
   });
 
@@ -1003,10 +1006,10 @@ describe("CreateIdentity vault key errors", () => {
 
   // Trechos de cada idioma: o que a recusa afirma (não abre; vault e chave não alterados).
   const REFUSED_PARTS: Record<string, string[]> = {
-    en: ["does not open the vault", "were not changed"],
-    "pt-BR": ["não abre o vault", "não foram alterados"],
-    es: ["no abre el vault", "no se modificaron"],
-    "zh-CN": ["无法打开", "未被更改"],
+    en: ["does not open the vault stored on this computer", "The vault and its key were not changed"],
+    "pt-BR": ["não abre o vault guardado neste computador", "O vault e a chave dele não foram alterados"],
+    es: ["no abre el vault guardado en este equipo", "El vault y su clave no se modificaron"],
+    "zh-CN": ["无法打开存储在这台电脑上的密码库", "密码库及其密钥未被更改"],
   };
   it("the refusal text exists in en, pt-BR, es and zh-CN and says the vault and its key were not changed", () => {
     const missing = Object.entries(REFUSED_PARTS).flatMap(([lang, parts]) => {
