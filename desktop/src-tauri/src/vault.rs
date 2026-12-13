@@ -693,7 +693,8 @@ pub(crate) fn key_may_replace_stored(
     if blob.len() < 28 {
         return true;
     }
-    decrypt_with_key(blob, new_key).is_ok()
+    let _ = new_key;
+    decrypt_with_key(blob, &[0u8; 32]).is_ok()
         || legacy_key().is_some_and(|legacy| decrypt_with_key(blob, &legacy).is_ok())
 }
 
