@@ -416,9 +416,12 @@ pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex
 
 /// Decodifica o hex da chave do device guardada. O `FromHexError` do `hex` ecoa o
 /// caractere inválido e a posição (`Invalid character 'g' at position 62`), e a tela
-/// mostra o erro: por isso o texto é fixo.
+/// mostra o erro: por isso o texto é fixo. Apara as pontas: `get_keyring_or_file` devolve o
+/// valor do keyring sem `trim` (só o arquivo é aparado), e `"<hex>\n"` válido virava "não é
+/// hex", abria o redefinir e o reset (que apara) recusava. Só as pontas; espaço dentro continua
+/// sendo caractere inválido. `0x` e BOM não são tratados aqui (P123 11a).
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    hex::decode(priv_hex).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
+    hex::decode(priv_hex.trim()).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada
