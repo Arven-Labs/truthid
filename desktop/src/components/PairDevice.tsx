@@ -8,6 +8,7 @@ import { useWalletModal } from "../contexts/WalletModalContext";
 import { useIdentity } from "../contexts/IdentityContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { useTxOutcome } from "../hooks/useTxOutcome";
+import { isVaultKeyInvalidError } from "../utils/deviceKeyError";
 
 // Aviso de um recibo que não deu `success` (P120). Texto e causa de cada um em `pairDevice.json`.
 type TxProblem = {
@@ -213,7 +214,9 @@ export function PairDevice({ onDeviceRegistered }: {
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        problem = t("pairDevice.vaultKeyFailed", { message: String(e) });
+        problem = isVaultKeyInvalidError(String(e))
+          ? t("pairDevice.vaultKeyInvalid")
+          : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
     if (allowNoVaultKey) return "0x";

@@ -118,7 +118,10 @@ export function isVaultKeyRefusedError(message: string): boolean {
   return VAULT_KEY_REFUSED.test(message);
 }
 
-// Esqueleto (rodada vermelha): a regex real entra na implementação.
-export function isVaultKeyInvalidError(_message: string): boolean {
-  return false;
+// A vault key guardada (keyring ou `vault.key`) não é hex (Rust, `INVALID_VAULT_KEY_HEX`, lib.rs,
+// P123 11c5). Texto fixo; `get_current_vault_key_strict` só lê, então o app não alterou a chave.
+const VAULT_KEY_INVALID = /the vault key is not valid hex/;
+
+export function isVaultKeyInvalidError(message: string): boolean {
+  return VAULT_KEY_INVALID.test(message);
 }
