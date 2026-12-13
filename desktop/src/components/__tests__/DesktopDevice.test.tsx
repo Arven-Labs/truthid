@@ -236,6 +236,17 @@ describe("DesktopDevice with an invalid device key", () => {
     expect(screen.getByText(/device key must be 32 bytes, got 31/)).toBeInTheDocument();
   });
 
+  // P123 (11): uma device key que não é hex vem com o texto fixo do Rust e abre o redefinir.
+  it("offers the reset when the device key is not valid hex", async () => {
+    vi.mocked(invoke).mockRejectedValue("the device key is not valid hex");
+    render(<DesktopDevice onRegistered={vi.fn()} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Reset device key" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/the device key is not valid hex/)).toBeInTheDocument();
+  });
+
   it("does not offer the reset for any other keyring error", async () => {
     vi.mocked(invoke).mockRejectedValue("keyring is locked");
     render(<DesktopDevice onRegistered={vi.fn()} />);

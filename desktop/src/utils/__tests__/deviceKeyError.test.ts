@@ -53,8 +53,21 @@ describe("isInvalidDeviceKeyError", () => {
     "device key must be 32 bytes, got 0",
     "device key must be 32 bytes, got 33",
     "Error: device key must be 32 bytes, got 16",
+    // P123 (11): texto fixo do Rust (`INVALID_DEVICE_KEY_HEX`) para uma chave que não é hex.
+    "the device key is not valid hex",
+    "Error: the device key is not valid hex",
   ])("reconhece %j como chave do device inválida", (message) => {
     expect(isInvalidDeviceKeyError(message)).toBe(true);
+  });
+
+  // Caracterização (verde de primeira): o erro cru do `hex` não casa, e a chave da wallet
+  // local, que tem texto parecido (`INVALID_KEY_HEX`), NÃO abre o redefinir da device key.
+  it.each([
+    "Invalid character 'g' at position 5",
+    "Odd number of digits",
+    "the local wallet key is not valid hex",
+  ])("não confunde %j com chave do device inválida (hex)", (message) => {
+    expect(isInvalidDeviceKeyError(message)).toBe(false);
   });
 
   it.each([
