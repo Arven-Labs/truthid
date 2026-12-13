@@ -412,12 +412,13 @@ fn signing_key_from_priv_bytes(priv_bytes: &[u8]) -> Result<SigningKey, String> 
 
 /// Erro fixo de uma chave do device guardada que não é hex (P123, item 11).
 /// A UI casa este texto em `deviceKeyError.ts` para abrir o botão de redefinir.
-#[allow(dead_code)] // esqueleto: a correção troca o corpo de `decode_device_key_hex` e tira isto
 pub(crate) const INVALID_DEVICE_KEY_HEX: &str = "the device key is not valid hex";
 
-/// Decodifica o hex da chave do device guardada.
+/// Decodifica o hex da chave do device guardada. O `FromHexError` do `hex` ecoa o
+/// caractere inválido e a posição (`Invalid character 'g' at position 62`), e a tela
+/// mostra o erro: por isso o texto é fixo.
 fn decode_device_key_hex(priv_hex: &str) -> Result<Vec<u8>, String> {
-    hex::decode(priv_hex).map_err(|e| e.to_string())
+    hex::decode(priv_hex).map_err(|_| INVALID_DEVICE_KEY_HEX.to_string())
 }
 
 /// Deriva o endereço Ethereum (`0x` + 40 hex minúsculos) de uma chave privada

@@ -1,8 +1,10 @@
 // Mensagem do Rust (`get_or_create_device_key` e `device_address_from_priv_hex`)
-// quando a chave do device guardada não tem 32 bytes: `device key must be 32
-// bytes, got N`. Só esse erro leva ao botão de redefinir (P112); `hash must be
-// 32 bytes` e os erros de keyring não.
-const INVALID_DEVICE_KEY = /device key must be 32 bytes, got \d+/;
+// quando a chave do device guardada não tem 32 bytes (`device key must be 32
+// bytes, got N`) ou não é hex (`INVALID_DEVICE_KEY_HEX`, lib.rs: `the device key is
+// not valid hex`, texto fixo, P123 11). Só esses dois erros levam ao botão de
+// redefinir (P112); `hash must be 32 bytes`, os erros de keyring e o `the local
+// wallet key is not valid hex` da wallet local não.
+const INVALID_DEVICE_KEY = /device key must be 32 bytes, got \d+|the device key is not valid hex/;
 
 export function isInvalidDeviceKeyError(message: string): boolean {
   return INVALID_DEVICE_KEY.test(message);
