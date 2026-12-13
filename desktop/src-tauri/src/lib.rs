@@ -182,15 +182,13 @@ fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], Stri
 /// Texto fixo quando a vault key guardada (keyring ou `vault.key`) não é hex. O erro cru do
 /// `hex` ecoa o caractere inválido e a posição (`Invalid character 'g' at position 5`), e o
 /// cofre o mostra na tela (P123 11c).
-// TODO(11c, esqueleto): ainda sem uso fora dos testes; sai na implementação.
-#[allow(dead_code)]
 pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hex";
 
 /// Decodifica a vault key guardada. Não-hex é erro (e quem chama ABORTA: cair para o próximo
 /// nível entregaria uma chave que nunca decifra o cofre); hex de tamanho diferente de 32
 /// bytes é `None` (quem chama tenta o próximo nível, como sempre fez).
 fn decode_vault_key_hex(stored: &str) -> Result<Option<[u8; 32]>, String> {
-    let bytes = hex::decode(stored).map_err(|e| e.to_string())?;
+    let bytes = hex::decode(stored).map_err(|_| INVALID_VAULT_KEY_HEX.to_string())?;
     Ok(<[u8; 32]>::try_from(bytes.as_slice()).ok())
 }
 
