@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   isAppLockConflictError,
   isInvalidDeviceKeyError,
+  isInvalidLocalWalletKeyError,
   isKeyringUnavailableError,
   isRestoreWalletUnreadableError,
   restoreRefusalKey,
@@ -90,14 +91,47 @@ describe("restoreRefusalKey (recusas da chave local)", () => {
     expect(wrong).toEqual([]);
   });
 
+  // Erro de `derive_address` (local_wallet.rs): a recusa mais comum, vem da chave guardada
+  // ou da do backup, sem prefixo. Antes aparecia crua, com o tamanho da chave.
+  it.each([
+    "the local wallet key must be 32 bytes, got 31",
+    "the local wallet key must be 32 bytes, got 33",
+    "the local wallet key is not valid hex",
+  ])("devolve localKeyInvalid para %j", (raw) => {
+    expect(restoreRefusalKey(raw)).toBe("localKeyInvalid");
+  });
+
   it.each([
     "backup restore refused: a wallet in this backup could not be restored because the OS keyring did not respond and no wallet file exists",
     "keyring unavailable and no fallback file found: the OS keyring did not respond.",
     "the OS keyring kept something else",
+    "the local wallet key must be 32 bytes",
     "wrong password",
     "",
   ])("não confunde %j com uma recusa da chave local", (message) => {
     expect(restoreRefusalKey(message)).toBeNull();
+  });
+});
+
+// O erro de `derive_address` que decide a tela "chave inválida" (P123 9): só a chave
+// inválida, nunca um erro de leitura (keyring que não respondeu).
+describe("isInvalidLocalWalletKeyError", () => {
+  it.each([
+    "the local wallet key must be 32 bytes, got 31",
+    "the local wallet key must be 32 bytes, got 16",
+    "the local wallet key is not valid hex",
+  ])("reconhece %j", (message) => {
+    expect(isInvalidLocalWalletKeyError(message)).toBe(true);
+  });
+
+  it.each([
+    "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+    "no local wallet found",
+    "the local wallet key must be 32 bytes",
+    "boom",
+    "",
+  ])("não confunde %j com chave inválida", (message) => {
+    expect(isInvalidLocalWalletKeyError(message)).toBe(false);
   });
 });
 

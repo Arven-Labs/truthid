@@ -60,6 +60,12 @@ const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file 
 const RESTORE_REFUSED_INVALID_ARWEAVE =
   /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
 
+// ESQUELETO (rodada vermelha): nunca reconhece, trocado na implementação.
+export function isInvalidLocalWalletKeyError(message: string): boolean {
+  void message;
+  return false;
+}
+
 // E as 3 recusas da gravação da chave local inválida do restore (Rust, lib.rs,
 // `IMPORT_LOCAL_WALLET_*`, P123 7 e 8): textos fixos, sem eco de chave. Sem entrada aqui
 // elas cairiam em `describeSystemError`, que casa "keyring" e mostra "keyring indisponível",

@@ -296,7 +296,8 @@ describe("ConnectLocalWallet", () => {
 // P123 (7 e 9): `local_wallet_exists` é true (a chave LÊ) e `local_wallet_address` falha
 // (a chave não é válida). A tela diz a causa com texto fixo e oferece só o import.
 // O erro de `derive_address` traz o tamanho da chave guardada: não vai para a tela.
-const INVALID_KEY_ERROR = "invalid private key: must be 32 bytes, got 31";
+// Texto real de `derive_address` (local_wallet.rs, `wallet_signing_key`).
+const INVALID_KEY_ERROR = "the local wallet key must be 32 bytes, got 31";
 const INVALID_TITLE = "The local wallet key can't be used";
 
 describe("ConnectLocalWallet with a stored key that is not valid", () => {
@@ -342,11 +343,36 @@ describe("ConnectLocalWallet with a stored key that is not valid", () => {
     render(<ConnectLocalWallet onBack={vi.fn()} />);
 
     expect(await screen.findByRole("heading", { name: INVALID_TITLE })).toBeInTheDocument();
+    // O corpo é a causa (P123 9): o que a chave tem, o que o import aceita e a saída manual.
+    expect(screen.getByText(/can't show its address/)).toBeInTheDocument();
+    expect(screen.getByText(/keys of 24 to 31 bytes only/)).toBeInTheDocument();
+    expect(screen.getByText(/BEFORE the key broke/)).toBeInTheDocument();
+    expect(screen.getByText(/local_wallet\.key file or the system keyring entry/)).toBeInTheDocument();
     expect(screen.queryByText(/must be 32 bytes/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create local wallet" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Export backup" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose file and import" })).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("local_wallet_generate");
+  });
+
+  // Só o erro de `derive_address` (chave inválida) abre esta tela. Uma chave VÁLIDA cujo 2º
+  // acesso falha (keyring que não responde de novo) não pode cair numa tela que manda apagar
+  // a chave dona da conta: segue como antes, no "intro".
+  it("does not call a valid key invalid when reading its address fails for another reason", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "local_wallet_exists") return Promise.resolve(true);
+      if (cmd === "local_wallet_address") {
+        return Promise.reject(
+          "keyring unavailable and no fallback file found: the OS keyring did not respond.",
+        );
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+
+    render(<ConnectLocalWallet onBack={vi.fn()} />);
+
+    expect(await screen.findByRole("button", { name: "Create local wallet" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: INVALID_TITLE })).not.toBeInTheDocument();
   });
 
   it("goes back from this screen", async () => {

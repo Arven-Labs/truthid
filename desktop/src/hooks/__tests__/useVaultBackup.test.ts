@@ -456,8 +456,16 @@ describe("useVaultBackup restore refusals", () => {
       ],
       [
         "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again",
-        /Check the wallet on the connect screen/,
+        /do not create a new wallet/,
       ],
+      // A recusa mais comum da tela da chave inválida: o erro de `derive_address` da chave
+      // guardada (outra chave) ou da do backup (backup exportado depois de quebrar). Texto
+      // fixo, sem o tamanho (P123 7).
+      [
+        "the local wallet key must be 32 bytes, got 31",
+        /A backup exported after the key broke carries the same broken key/,
+      ],
+      ["the local wallet key is not valid hex", /A backup exported after the key broke/],
     ];
     for (const [raw, expected] of cases) {
       invokeMock.mockReset();
