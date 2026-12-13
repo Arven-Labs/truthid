@@ -182,7 +182,7 @@ fn legacy_vault_key_from_device_priv(priv_bytes: &[u8]) -> Result<[u8; 32], Stri
 /// Texto fixo quando a vault key guardada (keyring ou `vault.key`) não é hex. O erro cru do
 /// `hex` ecoa o caractere inválido e a posição (`Invalid character 'g' at position 5`), e a
 /// tela o mostra no export/import de backup e no pareamento de device (P123 11c).
-pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hex";
+pub(crate) const INVALID_VAULT_KEY_HEX: &str = "the vault key is not valid hexa";
 
 /// Decodifica a vault key guardada. Não-hex é erro (e quem chama ABORTA: cair para o próximo
 /// nível entregaria uma chave que nunca decifra o cofre); hex de tamanho diferente de 32
