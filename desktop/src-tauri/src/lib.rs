@@ -1485,7 +1485,7 @@ fn replace_invalid_local_wallet(
             }
             return config::write_secret_file(&slot.path, priv_hex.as_bytes());
         }
-        config::KeyringRead::Found(v) if !v.trim().is_empty() && !is_backups(v.trim()) => {
+        config::KeyringRead::Found(v) if v.is_empty() && !is_backups(v.trim()) => {
             return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
         }
         _ => {}
