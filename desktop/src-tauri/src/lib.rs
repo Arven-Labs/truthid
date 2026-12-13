@@ -409,6 +409,19 @@ fn derive_vault_key_from_wallet(r: String, s: String, v: u8) -> Result<(), Strin
     hk.expand(b"vault-key-v2", &mut okm)
         .map_err(|_| "HKDF expand failed".to_string())?;
 
+    // P123 11c1: gravar por cima da vault key guardada (e apagar o `vault.key`) só se o cofre
+    // continua legível. Depois de uma revogação a chave guardada é aleatória e nenhuma wallet
+    // a recria. A recusa não toca keyring nem arquivo.
+    let vault_path = vault::vault_path()?;
+    let blob = if vault_path.exists() {
+        Some(crate::config::read_file(&vault_path)?)
+    } else {
+        None
+    };
+    if !vault::key_may_replace_stored(blob.as_deref(), &okm, || derive_vault_key_legacy().ok()) {
+        return Err(vault::DERIVED_KEY_DOES_NOT_OPEN_VAULT.to_string());
+    }
+
     set_vault_key(&okm)
 }
 
