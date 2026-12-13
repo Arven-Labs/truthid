@@ -161,7 +161,7 @@ export function CreateIdentity({ smartAccountAddress }: { smartAccountAddress: A
     // Check if vault key already exists (from a previous session)
     invoke<boolean>("vault_key_exists")
       .then(setVaultKeyDerived)
-      .catch((e) => setVaultKeyError(String(e)));
+      .catch((e) => void e);
   }, []);
 
   const overallError = signErr ?? tx1Err ?? tx2Err ?? tx3Err;
