@@ -139,7 +139,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
           <div className="local-wallet-error-box">{t("connectLocalWallet.invalid.body")}</div>
           {/* Só o import: o export copiaria a chave inválida (P123 8). Depois de importar, lê
               a wallet de novo: o endereço saindo leva à tela "existing". */}
-          <VaultBackup importOnly onImported={() => void readLocalWallet()} />
+          <VaultBackup importOnly onImported={() => void 0} />
         </>
       )}
 
