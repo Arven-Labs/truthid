@@ -111,7 +111,7 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="local-wallet-connect">
-      <button className="back-btn" onClick={onBack}>
+      <button className="back-btn" onClick={onBack} disabled={phase === "invalid"}>
         ← {t("connectLocalWallet.back")}
       </button>
 
