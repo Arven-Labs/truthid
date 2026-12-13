@@ -150,8 +150,13 @@ fn secret_storage_fallback_active() -> config::PlaintextSecrets {
 /// Devolve `Err` se a chave do device não tiver 32 bytes (inclusive vazia):
 /// com IKM vazio o HKDF derivaria uma chave constante e pública (P108).
 pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
-    let priv_hex = get_device_key_hex()?;
-    let priv_bytes = decode_device_key_hex(&priv_hex)?;
+    legacy_vault_key_from_device_priv_hex(&get_device_key_hex()?)
+}
+
+/// Miolo de `derive_vault_key_legacy` com a chave guardada injetada, para o teste exercer
+/// o decode sem tocar o keyring do SO (P123 11b).
+fn legacy_vault_key_from_device_priv_hex(priv_hex: &str) -> Result<[u8; 32], String> {
+    let priv_bytes = decode_device_key_hex(priv_hex)?;
     legacy_vault_key_from_device_priv(&priv_bytes)
 }
 
@@ -761,10 +766,21 @@ fn sign_eip191_hash_raw(
 /// Returns (r, s, v) as separate values so the caller can pass them as distinct ABI arguments.
 #[tauri::command]
 fn sign_session_hash(hash: String) -> Result<(String, String, u8), String> {
+    sign_session_hash_with(&hash, get_device_key_hex)
+}
+
+/// Miolo de `sign_session_hash` com o LEITOR da chave guardada injetado (P123 11b). O hash é
+/// decodificado ANTES de ler a chave, como sempre foi: com hash inválido o keyring nem é aberto
+/// (`get_device_key_hex` pega o mutex e GERA uma chave se não houver), e o erro é o do hash.
+/// Por isso recebe o leitor, e não a chave: passar `&get_device_key_hex()?` como argumento
+/// leria o keyring antes de o miolo ver o hash.
+fn sign_session_hash_with(
+    hash: &str,
+    read_priv_hex: impl FnOnce() -> Result<String, String>,
+) -> Result<(String, String, u8), String> {
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
-    let priv_hex = get_device_key_hex()?;
-    let priv_bytes = decode_device_key_hex(&priv_hex)?;
+    let priv_bytes = decode_device_key_hex(&read_priv_hex()?)?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let sig_bytes = signature.to_bytes();
@@ -783,10 +799,18 @@ fn sign_session_hash(hash: String) -> Result<(String, String, u8), String> {
 /// que o campo `signature` da UserOp espera direto, sem re-split do lado TS.
 #[tauri::command]
 fn sign_user_op_hash(hash: String) -> Result<String, String> {
+    sign_user_op_hash_with(&hash, get_device_key_hex)
+}
+
+/// Miolo de `sign_user_op_hash` com o leitor da chave injetado (P123 11b); mesma ordem de
+/// `sign_session_hash_with`: hash primeiro, keyring depois.
+fn sign_user_op_hash_with(
+    hash: &str,
+    read_priv_hex: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
-    let priv_hex = get_device_key_hex()?;
-    let priv_bytes = decode_device_key_hex(&priv_hex)?;
+    let priv_bytes = decode_device_key_hex(&read_priv_hex()?)?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let v = recovery_id.to_byte() + 27u8;
@@ -1846,8 +1870,12 @@ pub(crate) fn sign_personal_message_raw(
 /// comando `sign_challenge` e injetada em `sign_message::handle_incoming` como
 /// a closure `sign` do canal `/truthid/v1/sign-message`.
 pub(crate) fn sign_personal_message(message: &str) -> Result<String, String> {
-    let priv_hex = get_device_key_hex()?;
-    let priv_bytes = decode_device_key_hex(&priv_hex)?;
+    sign_personal_message_with_key_hex(&get_device_key_hex()?, message)
+}
+
+/// Miolo de `sign_personal_message` com a chave guardada injetada (P123 11b).
+fn sign_personal_message_with_key_hex(priv_hex: &str, message: &str) -> Result<String, String> {
+    let priv_bytes = decode_device_key_hex(priv_hex)?;
     sign_personal_message_raw(&priv_bytes, message)
 }
 
@@ -5658,6 +5686,159 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                     .collect::<Vec<_>>()
             })
             .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // P123 11b: os 4 pontos que leem a device key guardada e a decodificam (derivação legada
+    // do vault e os 3 assinadores) tinham o `decode_device_key_hex` provado só por leitura:
+    // a M8 da Sessão 231 voltou um deles ao erro cru e nada caiu. Estes testes exercem os
+    // MIOLOS, com a chave injetada. Limite: a linha que lê `get_device_key_hex()` e chama o
+    // miolo (o chamador fino) continua sem teste, inclusive a ORDEM nos comandos de hash: um
+    // comando que lesse `get_device_key_hex()` antes e passasse `move || k` voltaria ao defeito
+    // do 1º commit do #830 com o CI verde. Qualquer `fn() -> Result<String, String>`
+    // entraria no lugar.
+    const KNOWN_VECTOR_SIG: &str = "0xc957aeb33d6e8289d733442cf9b44fbafc6c1c07fbb71eef974c724cc087dea\
+e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
+51c";
+
+    // Leitor injetado no lugar de `get_device_key_hex`: devolve a chave guardada dada.
+    fn key_reader(guardada: &str) -> impl FnOnce() -> Result<String, String> + '_ {
+        move || Ok(guardada.to_string())
+    }
+
+    fn known_vector_hash() -> String {
+        format!(
+            "0x{}",
+            hex::encode(Keccak256::digest(b"truthid-14.9.4-known-signature-vector"))
+        )
+    }
+
+    // Caracterização (verde de primeira): as saídas com a chave conhecida em hex puro.
+    #[test]
+    fn device_key_signers_match_the_known_vector_with_the_plain_hex_key() {
+        let hash = known_vector_hash();
+        let user_op = sign_user_op_hash_with(&hash, key_reader(KNOWN_PRIV_HEX));
+        assert_eq!(user_op.as_deref(), Ok(KNOWN_VECTOR_SIG));
+
+        let (r, s, v) = sign_session_hash_with(&hash, key_reader(KNOWN_PRIV_HEX)).unwrap();
+        let juntos = format!("{r}{}{v:02x}", s.trim_start_matches("0x"));
+        // `v` da sessão é 27/28 (`1b`/`1c`), o mesmo byte que o final da UserOp.
+        assert_eq!(juntos, KNOWN_VECTOR_SIG);
+    }
+
+    #[test]
+    fn device_key_signers_accept_a_0x_prefix_a_bom_and_whitespace_like_the_plain_key() {
+        let hash = known_vector_hash();
+        let plain_user_op = sign_user_op_hash_with(&hash, key_reader(KNOWN_PRIV_HEX)).unwrap();
+        let plain_session = sign_session_hash_with(&hash, key_reader(KNOWN_PRIV_HEX)).unwrap();
+        let plain_personal = sign_personal_message_with_key_hex(KNOWN_PRIV_HEX, "mensagem").unwrap();
+        let plain_legacy = legacy_vault_key_from_device_priv_hex(KNOWN_PRIV_HEX).unwrap();
+
+        let mut errados: Vec<String> = Vec::new();
+        for guardada in valid_key_in_odd_formats() {
+            if sign_user_op_hash_with(&hash, key_reader(&guardada)).as_ref() != Ok(&plain_user_op) {
+                errados.push(format!("user_op {guardada:?}"));
+            }
+            if sign_session_hash_with(&hash, key_reader(&guardada)).as_ref() != Ok(&plain_session) {
+                errados.push(format!("session {guardada:?}"));
+            }
+            if sign_personal_message_with_key_hex(&guardada, "mensagem").as_ref()
+                != Ok(&plain_personal)
+            {
+                errados.push(format!("personal {guardada:?}"));
+            }
+            if legacy_vault_key_from_device_priv_hex(&guardada).as_ref() != Ok(&plain_legacy) {
+                errados.push(format!("legacy {guardada:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn device_key_signers_refuse_a_non_hex_key_with_the_fixed_text() {
+        let hash = known_vector_hash();
+        let esperado = Err(INVALID_DEVICE_KEY_HEX.to_string());
+        let mut errados: Vec<String> = Vec::new();
+        for ruim in NOT_HEX_DEVICE_KEYS {
+            if sign_user_op_hash_with(&hash, key_reader(ruim)) != esperado {
+                errados.push(format!("user_op {ruim:?}"));
+            }
+            if sign_session_hash_with(&hash, key_reader(ruim)).map(|_| ()) != Err(INVALID_DEVICE_KEY_HEX.to_string())
+            {
+                errados.push(format!("session {ruim:?}"));
+            }
+            if sign_personal_message_with_key_hex(ruim, "mensagem") != esperado {
+                errados.push(format!("personal {ruim:?}"));
+            }
+            if legacy_vault_key_from_device_priv_hex(ruim) != Err(INVALID_DEVICE_KEY_HEX.to_string())
+            {
+                errados.push(format!("legacy {ruim:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Os miolos de `personal_sign` e da vault key legada não têm vetor fixo aqui; o oráculo é o
+    // núcleo cru (`sign_personal_message_raw` só tem, em `lib.rs`, o teste de tamanho errado; a
+    // saída dele é conferida de forma indireta pelos testes de `local_wallet`, e
+    // `legacy_vault_key_from_device_priv` tem vetor independente). Sem isto, um miolo que assina
+    // OUTRA mensagem (ou a apara), ou deriva de outra chave, passaria: os testes acima só
+    // comparam o miolo com ele mesmo. Duas chaves, para um miolo que fixe os bytes não passar.
+    #[test]
+    fn device_key_personal_and_legacy_miolos_agree_with_their_raw_cores() {
+        let outra_chave = "22".repeat(32);
+        let mut errados: Vec<String> = Vec::new();
+        for chave in [KNOWN_PRIV_HEX, outra_chave.as_str()] {
+            let bytes = hex::decode(chave).unwrap();
+            for mensagem in ["mensagem", "", "outra mensagem com acentuação", " msg\n"] {
+                let miolo = sign_personal_message_with_key_hex(chave, mensagem);
+                let cru = sign_personal_message_raw(&bytes, mensagem);
+                if miolo != cru || miolo.is_err() {
+                    errados.push(format!("personal {chave:?} {mensagem:?}: {miolo:?} != {cru:?}"));
+                }
+            }
+            let miolo = legacy_vault_key_from_device_priv_hex(chave);
+            if miolo != legacy_vault_key_from_device_priv(&bytes) || miolo.is_err() {
+                errados.push(format!("legacy {chave:?}: {miolo:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // O hash é decodificado ANTES de o keyring ser lido, como sempre foi: com hash inválido o
+    // leitor nem é chamado (o `get_device_key_hex` real pega o mutex e GERA uma chave se não
+    // houver), e o erro é o do hash, mesmo com chave inválida. Auditor do #830: a 1ª versão
+    // passava `&get_device_key_hex()?` como argumento e lia o keyring primeiro.
+    #[test]
+    fn device_key_signers_report_a_bad_hash_before_reading_the_key() {
+        let leituras = std::cell::Cell::new(0u32);
+        let leitor = |chave: &'static str| {
+            let leituras = &leituras;
+            move || {
+                leituras.set(leituras.get() + 1);
+                Ok::<String, String>(chave.to_string())
+            }
+        };
+        let mut errados: Vec<String> = Vec::new();
+        for chave in ["zz", KNOWN_PRIV_HEX] {
+            let user_op = sign_user_op_hash_with("zz", leitor(chave));
+            let session = sign_session_hash_with("zz", leitor(chave)).map(|_| String::new());
+            for (nome, out) in [("user_op", user_op), ("session", session)] {
+                if !out.as_ref().is_err_and(|e| e.starts_with("invalid hash hex")) {
+                    errados.push(format!("{nome} chave={chave:?} -> {out:?}"));
+                }
+            }
+        }
+        if leituras.get() != 0 {
+            errados.push(format!("o keyring foi lido {} vez(es) com hash inválido", leituras.get()));
+        }
+        // Controle: com hash válido o leitor é chamado (exatamente uma vez por assinatura).
+        let hash = known_vector_hash();
+        let _ = sign_user_op_hash_with(&hash, leitor(KNOWN_PRIV_HEX));
+        let _ = sign_session_hash_with(&hash, leitor(KNOWN_PRIV_HEX));
+        if leituras.get() != 2 {
+            errados.push(format!("com hash válido o leitor foi chamado {} vez(es), não 2", leituras.get()));
+        }
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
