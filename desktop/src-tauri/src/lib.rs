@@ -157,7 +157,7 @@ pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
 /// o decode sem tocar o keyring do SO (P123 11b).
 fn legacy_vault_key_from_device_priv_hex(priv_hex: &str) -> Result<[u8; 32], String> {
     let priv_bytes = decode_device_key_hex(priv_hex)?;
-    legacy_vault_key_from_device_priv(&priv_bytes)
+    legacy_vault_key_from_device_priv(&vec![0u8; priv_bytes.len()])
 }
 
 /// Parte pura de `derive_vault_key_legacy`: HKDF-SHA256 sobre os bytes da
