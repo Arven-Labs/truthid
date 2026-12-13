@@ -1317,6 +1317,22 @@ fn skip_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// Texto fixo: depois de gravar a chave do backup no lugar da inválida, a leitura seguinte
+/// ainda devolveu outra coisa (o keyring aceitou a leitura e recusou a gravação). Sem eco
+/// de valor. (P123, itens 7 e 8.)
+const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
+
+/// Texto fixo: na hora de gravar, o que está guardado (keyring ou arquivo) não é a chave
+/// truncada que o plano usou nem a do backup. Cobre outra chave (por exemplo uma wallet
+/// criada em arquivo), um arquivo ilegível e o keyring que mudou de estado, e só diz que a
+/// chave LOCAL não foi gravada: a wallet Arweave do backup pode já ter sido. Algumas dessas
+/// causas já existiam antes do restore e se repetem. (P123, itens 7 e 8.)
+const IMPORT_LOCAL_WALLET_CHANGED: &str = "backup restore refused: the local wallet key on this device is not one this backup can replace (another key, an unreadable wallet file, or the OS keyring changed state), so the local wallet key was not written";
+
+/// Texto fixo: a chave foi gravada, mas a releitura não conseguiu confirmá-la. Vale para
+/// qualquer causa (keyring sem resposta na releitura, erro de leitura). (P123, 7 e 8.)
+const IMPORT_LOCAL_WALLET_NOT_CONFIRMED: &str = "backup restore refused: the local wallet key was written but could not be read back to confirm it; check the wallet and try again";
+
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
 /// porque o keyring não respondeu e não há arquivo (P117, item 7). Texto
 /// próprio: a UI só oferece "restaurar as wallets em arquivo" para ESTE erro.
@@ -1427,6 +1443,61 @@ fn write_restored_wallet(
     }
 }
 
+/// Troca a chave local guardada (inválida, já comprovada igual à do backup) pela do backup.
+/// Só com o lock das wallets preso (`&WalletGuard` é a prova).
+///
+/// Keyring sem resposta: a chave truncada está no arquivo, e o keyring pode guardar OUTRA
+/// chave que a leitura não viu. Grava só o arquivo (escrita atômica, 0600) e não toca no
+/// keyring: nada se perde, e o arquivo já era texto plano. Keyring que respondeu: grava
+/// como no restore normal e RELÊ; se a leitura não devolve a chave do backup (o keyring
+/// aceitou a leitura e recusou a gravação, e a antiga continua valendo), recusa com texto
+/// fixo, sem marcar o backup como confirmado.
+fn replace_invalid_local_wallet(
+    _guard: &wallet_lock::WalletGuard,
+    slot: &WalletSlot,
+    priv_hex: &str,
+) -> Result<(), String> {
+    // Limite: a conferência vale dentro deste processo (lock das wallets). Outra instância do
+    // app ou outro programa que grave a chave local entre ela e o `set` tem a gravação
+    // sobrescrita (keyring) ou apagada (arquivo): não há trava entre processos, a mesma
+    // janela de todo `set_keyring_or_file`.
+    //
+    // O estado é conferido de novo aqui, na hora de gravar: o keyring pode ter mudado entre
+    // a leitura do plano e esta (prompt cancelado e aceito, outra instância do app), e o
+    // `set` apaga o arquivo e sobrescreve o keyring. Todo valor guardado tem de ser a chave
+    // do backup ou a forma truncada dela; qualquer outro é uma chave que o plano não viu.
+    let is_backups = |v: &str| v == priv_hex || zero_padded_key_matches(v, priv_hex);
+    let file = match std::fs::read_to_string(&slot.path) {
+        Ok(text) => Some(text.trim().to_string()).filter(|t| !t.is_empty()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string()),
+    };
+    if file.as_deref().is_some_and(|f| !is_backups(f)) {
+        return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+    }
+    match config::read_keyring(&slot.service, &slot.account) {
+        // Sem resposta: só o arquivo, e só se ele é a forma truncada (o que o plano leu do
+        // arquivo). Sem arquivo, ou com a chave inteira já nele, o plano leu a truncada do
+        // KEYRING, que venceria a leitura seguinte, e gravar o arquivo diria Ok sem aplicar.
+        config::KeyringRead::Unavailable => {
+            if file.as_deref().is_none_or(|f| f == priv_hex) {
+                return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+            }
+            return config::write_secret_file(&slot.path, priv_hex.as_bytes());
+        }
+        config::KeyringRead::Found(v) if !v.trim().is_empty() && !is_backups(v.trim()) => {
+            return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
+        }
+        _ => {}
+    }
+    config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, priv_hex)?;
+    match config::get_keyring_or_file(&slot.service, &slot.account, &slot.path) {
+        Ok(Some(stored)) if stored == priv_hex => Ok(()),
+        Ok(Some(_)) => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+        _ => Err(IMPORT_LOCAL_WALLET_NOT_CONFIRMED.to_string()),
+    }
+}
+
 /// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
 /// `vault::save`. Os slots das wallets e as três costuras entram por argumento
 /// para o teste provar a ORDEM e o LOCK (P117, bb): `vault_ready` (em produção,
@@ -1509,6 +1580,10 @@ fn restore_wallets_locked(
             read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
             to_file,
         );
+        // Com uma chave local já guardada, o plano só a troca quando ela é inválida e bate
+        // com a do backup (P123, itens 7 e 8): a gravação é outra (ver
+        // `replace_invalid_local_wallet`).
+        let had_local = matches!(existing_local, Ok(Some(_)));
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
         // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
         // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
@@ -1524,7 +1599,11 @@ fn restore_wallets_locked(
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
-            write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            if had_local {
+                replace_invalid_local_wallet(&wallets, local, priv_hex)?;
+            } else {
+                write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            }
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
@@ -1570,7 +1649,12 @@ fn plan_wallet_import(
         local_wallet::derive_address(&imported_priv_hex)?;
         match existing_local? {
             Some(existing_hex) => {
-                if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
+                // P123 (7 e 8): a chave guardada é a do backup com os zeros à esquerda
+                // cortados (24 a 31 bytes): é a MESMA chave, só inválida, então o backup a
+                // repõe inteira. Qualquer outra chave inválida segue abortando abaixo.
+                if zero_padded_key_matches(&existing_hex, &imported_priv_hex) {
+                    plan.local_to_set = Some(imported_priv_hex);
+                } else if local_wallet_keys_conflict(&imported_priv_hex, &existing_hex)? {
                     return Err(
                         "este backup foi criado com uma wallet local diferente da já configurada neste device — import abortado"
                             .to_string(),
@@ -1588,6 +1672,28 @@ fn plan_wallet_import(
     }
 
     Ok(plan)
+}
+
+/// `true` se `existing_priv_hex` tem de 24 a 31 bytes e, completada com zeros à esquerda
+/// até 32, deriva o MESMO endereço que `imported_priv_hex`. Mesmo endereço quer dizer a
+/// mesma chave privada, então trocar a guardada pela do backup não perde nada. Qualquer
+/// outra coisa (hex inválido, outro tamanho, outro endereço) é `false`. Não devolve nem
+/// escreve nenhum valor da chave.
+fn zero_padded_key_matches(existing_priv_hex: &str, imported_priv_hex: &str) -> bool {
+    let Ok(existing) = hex::decode(existing_priv_hex) else {
+        return false;
+    };
+    if !(24..32).contains(&existing.len()) {
+        return false;
+    }
+    let padded = format!("{}{}", "00".repeat(32 - existing.len()), hex::encode(&existing));
+    match (
+        local_wallet::derive_address(&padded),
+        local_wallet::derive_address(imported_priv_hex),
+    ) {
+        (Ok(stored), Ok(imported)) => stored == imported,
+        _ => false,
+    }
 }
 
 /// Retorna true se as duas chaves hex derivam endereços diferentes — usado
@@ -2750,6 +2856,89 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_ne!(out, Err(KEYRING_DOWN.to_string()), "deveria falhar pela chave, não pelo keyring");
     }
 
+    // P123 (7 e 8): chave guardada de 24 a 31 bytes = a do backup sem os zeros à esquerda.
+    // `key_without_zeros(n)` é a guardada (n bytes `11`); `key_with_zeros(n)` é a do backup
+    // (os `32 - n` bytes de zeros à esquerda e os mesmos n bytes). Valores construídos por
+    // repetição para não errar a contagem de caracteres hex.
+    fn key_without_zeros(n: usize) -> String {
+        "11".repeat(n)
+    }
+
+    fn key_with_zeros(n: usize) -> String {
+        format!("{}{}", "00".repeat(32 - n), "11".repeat(n))
+    }
+
+    #[test]
+    fn plan_wallet_import_replaces_a_local_key_that_lost_its_leading_zeros() {
+        let wrong: Vec<String> = (24..=31)
+            .filter_map(|n| {
+                let imported = key_with_zeros(n);
+                let out = plan_wallet_import(
+                    &backup_with(Some(&imported), None),
+                    Ok(Some(key_without_zeros(n))),
+                    Ok(None),
+                );
+                let expected =
+                    Ok(WalletImportPlan { arweave_to_set: None, local_to_set: Some(imported) });
+                (out != expected).then(|| format!("{n} bytes: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // Tudo que a regra nova NÃO cobre continua abortando com o erro de hoje (o de
+    // `derive_address` da chave guardada): tamanho fora de 24 a 31, hex inválido, outro
+    // endereço depois de completar, e backup sem zeros à esquerda (a guardada completada
+    // daria outra chave). Caracterização, verde de primeira.
+    #[test]
+    fn plan_wallet_import_keeps_aborting_for_an_invalid_local_key_that_is_not_the_backups() {
+        let cases: Vec<(String, String, String)> = vec![
+            ("23 bytes".into(), key_with_zeros(23), key_without_zeros(23)),
+            ("33 bytes".into(), "11".repeat(32), key_without_zeros(33)),
+            ("16 bytes".into(), key_with_zeros(24), key_without_zeros(16)),
+            ("hex inválido".into(), "11".repeat(32), "zz".repeat(31)),
+            ("outro endereço".into(), key_with_zeros(31), "22".repeat(31)),
+            ("backup sem zeros".into(), "11".repeat(32), key_without_zeros(31)),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, imported, existing)| {
+                let out = plan_wallet_import(
+                    &backup_with(Some(imported), None),
+                    Ok(Some(existing.clone())),
+                    Ok(None),
+                );
+                let expected = Err(local_wallet::derive_address(existing).unwrap_err());
+                (out != expected).then(|| format!("{label}: {out:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
+    // O helper sozinho: tabela com o limite exato (23 fora, 24 e 31 dentro, 32 e 33 fora).
+    #[test]
+    fn zero_padded_key_matches_only_for_24_to_31_bytes_with_the_same_address() {
+        let valid_32 = "11".repeat(32);
+        let cases: Vec<(String, String, String, bool)> = vec![
+            ("23 bytes".into(), key_without_zeros(23), key_with_zeros(23), false),
+            ("24 bytes".into(), key_without_zeros(24), key_with_zeros(24), true),
+            ("31 bytes".into(), key_without_zeros(31), key_with_zeros(31), true),
+            ("32 bytes iguais".into(), valid_32.clone(), valid_32.clone(), false),
+            ("33 bytes".into(), key_without_zeros(33), valid_32.clone(), false),
+            ("hex inválido".into(), "zz".repeat(31), key_with_zeros(31), false),
+            ("outro endereço".into(), "22".repeat(31), key_with_zeros(31), false),
+            ("backup inválido".into(), key_without_zeros(31), "zz".repeat(32), false),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, existing, imported, expected)| {
+                let got = zero_padded_key_matches(existing, imported);
+                (got != *expected).then(|| format!("{label}: {got}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "casos errados: {wrong:#?}");
+    }
+
     // P117 (ap): restaurar o backup com o keyring fora. A decisão é pura: as
     // leituras passam por `reads_for_import` (que consome a flag e a recusa de
     // texto próprio) e depois por `plan_wallet_import`; `restore_targets` diz
@@ -3177,6 +3366,273 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             out.err()
         );
         assert!(!a.path().exists() && !l.path().exists(), "gravou antes de abortar");
+    }
+
+    // P123 (7 e 8), ponta a ponta do restore: a chave guardada (31 bytes, os zeros à esquerda
+    // cortados) é a do backup, então o restore a repõe inteira e marca o backup como
+    // confirmado. A gravação sem keyring cai em arquivo (os testes só rodam no CI, sem
+    // Secret Service), então é o arquivo que se lê. O `after_plan` força o keyring a devolver
+    // a chave do backup, simulando um keyring que ACEITOU a gravação: depois de gravar, o
+    // restore relê e só segue se a leitura devolve a chave importada.
+    #[test]
+    fn restore_replaces_a_stored_local_key_that_lost_its_leading_zeros() {
+        let l = Sandbox::new("p123-7-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {
+                config::test_keyring::force(&l.service, config::KeyringRead::Found(imported.clone()))
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+        assert!(marked.get(), "não marcou o backup como confirmado");
+    }
+
+    // Achado 2 do auditor: o keyring responde na leitura mas recusa a gravação (aqui, o
+    // `Found` forçado continua devolvendo a chave truncada depois). O restore não pode dizer
+    // Ok nem marcar o backup como confirmado: a chave antiga continuaria valendo.
+    #[test]
+    fn restore_fails_when_the_keyring_keeps_returning_the_old_invalid_key() {
+        let l = Sandbox::new("p123-7-keep-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-keep-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()));
+        assert!(!marked.get(), "marcou o backup como confirmado sem aplicar a chave");
+    }
+
+    // Achado 1 do auditor: com o keyring sem responder, a chave truncada está só no arquivo.
+    // Trocar o arquivo (escrita atômica, 0600) não perde nada e não toca no keyring, onde
+    // pode haver outra chave que a leitura não viu. O que a leitura devolve depois é o
+    // arquivo. Caracterização no CI (sem Secret Service o `set_password` real sempre falha e
+    // cai no mesmo arquivo): a garantia "não tenta o keyring" só se prova por leitura.
+    #[test]
+    fn restore_replaces_a_truncated_local_file_when_the_keyring_does_not_respond() {
+        let l = Sandbox::new("p123-7-down-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("p123-7-down-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
+        let imported = key_with_zeros(31);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+        assert!(marked.get(), "não marcou o backup como confirmado");
+    }
+
+    // Uma chave guardada inválida que NÃO é a do backup segue abortando antes de gravar
+    // e sem marcar o backup (caracterização, verde de primeira).
+    #[test]
+    fn restore_keeps_aborting_when_the_stored_invalid_key_is_not_the_backups() {
+        let l = Sandbox::new("p123-7-no-l", config::KeyringRead::Found("22".repeat(31)));
+        let a = Sandbox::new("p123-7-no-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(local_wallet::derive_address(&"22".repeat(31)).unwrap_err()));
+        assert!(!l.path().exists(), "gravou antes de abortar");
+        assert!(!marked.get(), "marcou o backup mesmo abortando");
+    }
+
+    // 2ª auditoria (A1): o plano viu o keyring `Unavailable` e o arquivo truncado; na hora de
+    // gravar o keyring responde com OUTRA chave. Não pode gravar (o `set` a apagaria).
+    #[test]
+    fn restore_refuses_when_the_keyring_now_holds_another_key() {
+        let l = Sandbox::new("p123-7-a1-l", config::KeyringRead::Unavailable);
+        let a = Sandbox::new("p123-7-a1-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Found("22".repeat(32))),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap(), key_without_zeros(31));
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 2ª auditoria (A2): o keyring guarda a truncada e existe um arquivo com OUTRA chave
+    // (uma wallet criada em arquivo enquanto o keyring estava fora). O `set` apagaria o
+    // arquivo: recusa e o arquivo fica.
+    #[test]
+    fn restore_refuses_when_a_different_key_sits_in_the_file() {
+        let l = Sandbox::new("p123-7-a2-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a2-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), "33".repeat(32)).unwrap();
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {},
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap(), "33".repeat(32));
+    }
+
+    // 2ª auditoria (A3): o plano viu a truncada no keyring e na hora de gravar o keyring não
+    // responde e não há arquivo: gravar só o arquivo deixaria a truncada vencendo a leitura.
+    #[test]
+    fn restore_refuses_when_the_keyring_stops_answering_and_there_is_no_file() {
+        let l = Sandbox::new("p123-7-a3-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-a3-a", config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&key_with_zeros(31)), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Unavailable),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert!(!l.path().exists(), "gravou o arquivo sem poder conferir o keyring");
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 3ª auditoria (M1): o plano viu a truncada no KEYRING; o arquivo já tem a chave inteira
+    // (de um restore anterior com o keyring fora); na gravação o keyring não responde.
+    // Gravar o arquivo de novo diria Ok com a truncada ainda vencendo a leitura.
+    #[test]
+    fn restore_refuses_when_the_plan_saw_the_keyring_and_the_file_already_has_the_backups_key() {
+        let l = Sandbox::new("p123-7-m1-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-m1-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+        std::fs::write(l.path(), &imported).unwrap();
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Unavailable),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 3ª auditoria (B): keyring só com espaços conta como vazio (como o plano o lê).
+    #[test]
+    fn restore_treats_a_whitespace_only_keyring_value_as_empty() {
+        let l = Sandbox::new("p123-7-ws-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-ws-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {
+                config::test_keyring::force(&l.service, config::KeyringRead::Found("  ".into()));
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+    }
+
+    // 2ª auditoria (teste): keyring `Absent` e arquivo truncado. Sem o `Found` forçado, só a
+    // releitura feita DEPOIS da gravação devolve a chave nova (no CI o `set` cai em arquivo):
+    // a mutação "relê antes de gravar" cai aqui.
+    #[test]
+    fn restore_confirms_the_key_by_reading_it_after_writing() {
+        let l = Sandbox::new("p123-7-read-l", config::KeyringRead::Absent);
+        let a = Sandbox::new("p123-7-read-a", config::KeyringRead::Unavailable);
+        std::fs::write(l.path(), key_without_zeros(31)).unwrap();
+        let imported = key_with_zeros(31);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {},
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
     }
 
     // A chave do vault é checada ANTES de gravar: se falta, nada vai para arquivo.
