@@ -65,7 +65,11 @@ pub(crate) fn read_local_wallet_key_locked(
     account: &str,
     path: &std::path::Path,
 ) -> Result<Option<String>, String> {
+    // P123 (13): `get_keyring_or_file` só apara o valor lido do ARQUIVO; o do keyring
+    // volta como está, e espaço ou quebra de linha nas pontas viraria `INVALID_KEY_HEX`.
+    // Aparar aqui, e não lá, deixa o app lock, a device key e a wallet Arweave como estão.
     crate::config::get_keyring_or_file(service, account, path)
+        .map(|stored| stored.map(|hex| hex.trim().to_string()))
 }
 
 /// Lê com o lock das wallets preso. `after_read` roda depois da leitura e
