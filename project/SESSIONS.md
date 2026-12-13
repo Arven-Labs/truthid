@@ -8697,3 +8697,15 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** nenhum definido; manutenção, não aproxima usuário pagante.
 - **Aberto:** P123 itens 5 e 6, o lado do export do item 8, limites (11b1), (11c) a (11g), (13a) a (13c) e os da tela; P124.
 - **Próximo:** não li o código do 11c (`lib.rs:185, 198, 230, 242`; falta ler se o erro chega a uma tela, o que decide se é texto de UI, §3 C).
+
+### Sessão 234 — 2026-12-13: P123 limite 11c, vault key guardada recusa não-hex com texto fixo (#842; individual)
+
+- **Leitura antes do plano (plan mode):** o erro chega à tela (export/import e pareamento mostram `String(e)`; a carga da lista engole). Achado que decidiu o escopo: `vault_key_exists` diz `true` para vault key inválida, então a tela nunca oferece derivar pela wallet. **Decisão do dono:** opção A (só texto fixo + helper); a falta de saída vira o limite 11c1.
+- **Rodada vermelha por asserção:** esqueleto (`decode_vault_key_hex` com o texto cru, 4 chamadas já nele) em `6b339f4`: 1 teste caiu, `vault_key_hex_that_is_not_hex_is_refused_with_the_fixed_text`, no passo de testes (compilou). Caracterização, verde de primeira e fora da contagem: `vault_key_hex_of_32_bytes_is_the_key_and_any_other_size_is_none`. Correção em `a81f8e6`, CI verde nos 3 workflows.
+- **Auditor:** 0 crítico, alto ou médio; comportamento das 4 chamadas igual ao da `main` salvo o texto (lido linha a linha, `hex` 0.4.3 do lockfile). Achado baixo aplicado em `5019ac1`: a tabela de recusa ganhou espaço, `\n` e BOM nas pontas e `0X00` (um helper que apara passava); comentário "o cofre o mostra" corrigido. Limites 11c2 a 11c4 vêm dele.
+- **Mutações (base `5019ac1`, #843 a #848, fechadas), 6 de 6 nos testes previstos:** M1 erro cru, M3 `trim`, M4 aceita `0x`, M6 não-hex vira `None` → `…not_hex_is_refused_with_the_fixed_text`; M2 tamanho errado vira erro, M5 trunca 33 para 32 → `…of_32_bytes_is_the_key_and_any_other_size_is_none`. As 4 chamadas finas NÃO têm mutação (keyring e `vault.key` reais, P124): limite 11c2.
+- **Patches** escritos com `Write` no scratchpad (não por script).
+- **Não verificado:** a tela real com vault key inválida, as 4 chamadas, e se algum gravador de keyring produz `\n` ou BOM na vault key.
+- **Produto da vez:** nenhum definido; manutenção, não aproxima usuário pagante.
+- **Aberto:** P123 itens 5 e 6, o lado do export do item 8, limites (11b1), (11c1) a (11c4), (11d) a (11g), (13a) a (13c) e os da tela; P124.
+- **Próximo:** 11c1 (a tela não oferece derivar quando a vault key guardada é inválida) é correção de produto: precisa de plano de texto e de estado de tela (§3 C); não li `derive_vault_key_from_wallet` (`lib.rs:368`) para saber se sobrescreve uma chave inválida.
