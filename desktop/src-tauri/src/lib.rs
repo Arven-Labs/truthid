@@ -1322,10 +1322,12 @@ fn skip_requested(arg: Option<bool>) -> bool {
 /// de valor. (P123, itens 7 e 8.)
 const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
 
-/// Texto fixo: na hora de gravar, o que está guardado (keyring ou arquivo) não é mais a
-/// chave truncada que o plano viu, nem a do backup; nada foi gravado. Pode ser o keyring
-/// que mudou de estado ou outra chave que apareceu. Tente de novo. (P123, itens 7 e 8.)
-const IMPORT_LOCAL_WALLET_CHANGED: &str = "backup restore refused: the local wallet key stored on this device changed while the backup was being restored, so nothing was written; try again";
+/// Texto fixo: na hora de gravar, o que está guardado (keyring ou arquivo) não é a chave
+/// truncada que o plano usou nem a do backup. Cobre outra chave (por exemplo uma wallet
+/// criada em arquivo), um arquivo ilegível e o keyring que mudou de estado, e só diz que a
+/// chave LOCAL não foi gravada: a wallet Arweave do backup pode já ter sido. Algumas dessas
+/// causas já existiam antes do restore e se repetem. (P123, itens 7 e 8.)
+const IMPORT_LOCAL_WALLET_CHANGED: &str = "backup restore refused: the local wallet key on this device is not one this backup can replace (another key, an unreadable wallet file, or the OS keyring changed state), so the local wallet key was not written";
 
 /// Texto fixo: a chave foi gravada, mas a releitura não conseguiu confirmá-la. Vale para
 /// qualquer causa (keyring sem resposta na releitura, erro de leitura). (P123, 7 e 8.)
@@ -1455,6 +1457,11 @@ fn replace_invalid_local_wallet(
     slot: &WalletSlot,
     priv_hex: &str,
 ) -> Result<(), String> {
+    // Limite: a conferência vale dentro deste processo (lock das wallets). Outra instância do
+    // app ou outro programa que grave a chave local entre ela e o `set` tem a gravação
+    // sobrescrita (keyring) ou apagada (arquivo): não há trava entre processos, a mesma
+    // janela de todo `set_keyring_or_file`.
+    //
     // O estado é conferido de novo aqui, na hora de gravar: o keyring pode ter mudado entre
     // a leitura do plano e esta (prompt cancelado e aceito, outra instância do app), e o
     // `set` apaga o arquivo e sobrescreve o keyring. Todo valor guardado tem de ser a chave
@@ -1469,15 +1476,16 @@ fn replace_invalid_local_wallet(
         return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
     }
     match config::read_keyring(&slot.service, &slot.account) {
-        // Sem resposta: só o arquivo, e só se ele é a chave truncada que o plano usou. Sem
-        // ele o keyring (que o plano viu com a truncada) venceria a leitura seguinte.
+        // Sem resposta: só o arquivo, e só se ele é a forma truncada (o que o plano leu do
+        // arquivo). Sem arquivo, ou com a chave inteira já nele, o plano leu a truncada do
+        // KEYRING, que venceria a leitura seguinte, e gravar o arquivo diria Ok sem aplicar.
         config::KeyringRead::Unavailable => {
-            if file.is_none() {
+            if file.as_deref().is_none_or(|f| f == priv_hex) {
                 return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
             }
             return config::write_secret_file(&slot.path, priv_hex.as_bytes());
         }
-        config::KeyringRead::Found(v) if !v.is_empty() && !is_backups(&v) => {
+        config::KeyringRead::Found(v) if !v.trim().is_empty() && !is_backups(v.trim()) => {
             return Err(IMPORT_LOCAL_WALLET_CHANGED.to_string());
         }
         _ => {}
