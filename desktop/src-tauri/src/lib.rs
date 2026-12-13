@@ -341,6 +341,7 @@ fn stored_vault_key_is_usable(
     keyring: Option<&str>,
     read_file: impl FnOnce() -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
+    let arquivo = read_file()?;
     if let Some(stored) = keyring {
         match decode_vault_key_hex(stored) {
             Ok(Some(_)) => return Ok(true),
@@ -348,7 +349,7 @@ fn stored_vault_key_is_usable(
             Ok(None) => {}
         }
     }
-    Ok(match read_file()? {
+    Ok(match arquivo {
         Some(text) => matches!(decode_vault_key_hex(text.trim()), Ok(Some(_))),
         None => false,
     })
