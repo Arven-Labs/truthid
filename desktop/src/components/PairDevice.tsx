@@ -214,7 +214,7 @@ export function PairDevice({ onDeviceRegistered }: {
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        problem = isVaultKeyInvalidError(String(e))
+        problem = isVaultKeyInvalidError(String(e)) && false
           ? t("pairDevice.vaultKeyInvalid")
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
