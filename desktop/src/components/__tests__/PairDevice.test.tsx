@@ -393,6 +393,7 @@ describe("PairDevice", () => {
   const VAULT_KEY_INVALID_TEXT =
     "The Vault key stored on this computer is in an invalid format, so it cannot be encrypted for this device. The app did not change it.";
 
+  // O Tauri rejeita com a string pura; a 2ª variante (prefixo) só prova que a regex não tem âncora.
   it.each(["the vault key is not valid hex", "Error: the vault key is not valid hex"])(
     "stored vault key not hex (%j): sends nothing and shows the fixed text, not the raw error",
     async (rejection) => {
@@ -416,6 +417,7 @@ describe("PairDevice", () => {
     await fillForm({ withKey: true });
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
     expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(VAULT_KEY_INVALID_TEXT);
 
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
@@ -502,6 +504,23 @@ describe("PairDevice", () => {
         parts[lang].filter((part) => !strings[key].includes(part)).map((part) => `${lang}: ${part}`),
       );
     }
+
+    // P123 11c5: a frase inteira de `vaultKeyInvalid` em cada idioma (cai se a chave some, muda ou
+    // vira a do inglês num idioma; `fallbackLng: "en"` esconderia isso na tela).
+    const VAULT_KEY_INVALID_BY_LANG: Record<string, string> = {
+      en: VAULT_KEY_INVALID_TEXT,
+      "pt-BR":
+        "A chave do Vault guardada neste computador está em formato inválido, então não dá para cifrá-la para este dispositivo. O app não a alterou.",
+      es: "La clave del Vault guardada en este equipo tiene un formato no válido, así que no se puede cifrar para este dispositivo. La app no la modificó.",
+      "zh-CN": "存储在这台电脑上的 Vault 密钥格式无效，因此无法为此设备加密。应用未对其做任何更改。",
+    };
+
+    it("vaultKeyInvalid has the full text in en, pt-BR, es and zh-CN", () => {
+      const wrong = Object.entries(LOCALES)
+        .filter(([lang, strings]) => strings.vaultKeyInvalid !== VAULT_KEY_INVALID_BY_LANG[lang])
+        .map(([lang]) => lang);
+      expect(wrong).toEqual([]);
+    });
 
     it("commitReverted names the owner wallet and the insufficient gas limit, in en, pt-BR, es and zh-CN", () => {
       expect(missing("commitReverted", COMMIT_REVERTED_PARTS)).toEqual([]);

@@ -119,7 +119,8 @@ export function isVaultKeyRefusedError(message: string): boolean {
 }
 
 // A vault key guardada (keyring ou `vault.key`) não é hex (Rust, `INVALID_VAULT_KEY_HEX`, lib.rs,
-// P123 11c5). Texto fixo; `get_current_vault_key_strict` só lê, então o app não alterou a chave.
+// P123 11c5). Texto fixo; `get_current_vault_key_strict` só lê a chave (cria a pasta `.truthid`,
+// mas não grava a chave), então o pareamento não a alterou. Outro fluxo que reuse isto confere a frase.
 const VAULT_KEY_INVALID = /the vault key is not valid hex/;
 
 export function isVaultKeyInvalidError(message: string): boolean {

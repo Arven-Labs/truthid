@@ -15,8 +15,10 @@ import libRs from "../../../src-tauri/src/lib.rs?raw";
 // P123 11c5: a vault key guardada não é hex (`INVALID_VAULT_KEY_HEX`, lib.rs). Texto fixo do Rust.
 describe("isVaultKeyInvalidError", () => {
   it("reconhece o literal que o Rust devolve (lido de lib.rs)", () => {
-    const literal = /const INVALID_VAULT_KEY_HEX: &str = "([^"]+)";/.exec(libRs)?.[1];
-    expect(literal).toMatch(/vault key/);
+    const literal = /const INVALID_VAULT_KEY_HEX:\s*&(?:'static\s+)?str\s*=\s*"((?:[^"\\]|\\.)+)"\s*;/.exec(
+      libRs,
+    )?.[1];
+    expect(literal, "literal de INVALID_VAULT_KEY_HEX não encontrado em lib.rs").toMatch(/vault key/);
     expect(isVaultKeyInvalidError(literal ?? "")).toBe(true);
   });
 
