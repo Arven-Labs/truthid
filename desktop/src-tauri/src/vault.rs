@@ -669,6 +669,34 @@ fn decrypt_with_key(blob: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>, String
         .map_err(|_| "vault decrypt failed — blob corrupted or wrong key".to_string())
 }
 
+/// Texto fixo da recusa de `derive_vault_key_from_wallet` (P123 11c1). Não promete uma saída
+/// ("assine com a wallet certa"): depois de uma rotação a chave guardada é aleatória e
+/// nenhuma wallet a recria. Diz "o cofre e a chave não foram mudados" e não "nada foi mudado":
+/// para calcular a chave legada o app pode gerar um `device.key` antes da recusa.
+pub(crate) const DERIVED_KEY_DOES_NOT_OPEN_VAULT: &str = "the key derived from this wallet does not open the vault stored on this computer; the vault and its key were not changed";
+
+/// Gravar `new_key` como vault key (e apagar o `vault.key`) deixa o `vault.enc` legível?
+/// Sem cofre, ou com um arquivo pequeno demais para ser um cofre cifrado (nunca abriria,
+/// e recusar travaria a derivação para sempre): sim. Se a chave nova o abre: sim (mesma
+/// wallet). Se só a LEGADA (device) o abre: sim, é a migração do `load`. Senão: não, e quem
+/// chama não grava nada. A chave legada só é calculada se a nova não abriu (calculá-la pode
+/// gerar um `device.key`).
+pub(crate) fn key_may_replace_stored(
+    blob: Option<&[u8]>,
+    new_key: &[u8; 32],
+    legacy_key: impl FnOnce() -> Option<[u8; 32]>,
+) -> bool {
+    let Some(blob) = blob else {
+        return true;
+    };
+    // `decrypt_with_key` recusa abaixo de 28 bytes (nonce de 12 + tag de 16).
+    if blob.len() < 28 {
+        return true;
+    }
+    decrypt_with_key(blob, new_key).is_ok()
+        || legacy_key().is_some_and(|legacy| decrypt_with_key(blob, &legacy).is_ok())
+}
+
 pub(crate) fn encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
     encrypt_with_key(plaintext, &get_vault_key()?)
 }
@@ -1226,6 +1254,68 @@ pub(crate) fn build_manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- P123 11c1: a derivação só sobrescreve a vault key se o cofre continua legível ---
+    // Depois de uma revogação a DEK guardada é ALEATÓRIA (`generate_vault_key`): nenhuma
+    // wallet a recria, então derivar por cima dela destruiria o cofre. Blobs reais (cifrados
+    // com `encrypt_with_key`); o chamador fino (ler o `vault.enc`, passar o legado) não é
+    // exercido aqui: limite 11c7.
+    #[test]
+    fn key_may_replace_stored_only_when_the_vault_stays_readable() {
+        let derivada = [1u8; 32];
+        let legada = [2u8; 32];
+        let aleatoria = [3u8; 32];
+        let com_derivada = encrypt_with_key(b"cofre", &derivada).unwrap();
+        let com_legada = encrypt_with_key(b"cofre", &legada).unwrap();
+        let com_aleatoria = encrypt_with_key(b"cofre", &aleatoria).unwrap();
+        let curto = vec![0u8; 27];
+        let limite = vec![0u8; 28];
+        let casos: [(&str, Option<&[u8]>, Option<[u8; 32]>, bool); 7] = [
+            ("sem cofre", None, Some(legada), true),
+            ("a chave derivada abre", Some(&com_derivada), Some(legada), true),
+            ("só a legada abre (migração)", Some(&com_legada), Some(legada), true),
+            ("cofre da DEK aleatória, legada disponível", Some(&com_aleatoria), Some(legada), false),
+            ("cofre da DEK aleatória, sem legada", Some(&com_aleatoria), None, false),
+            ("arquivo de 27 bytes não é um cofre", Some(&curto), None, true),
+            ("28 bytes já é tamanho de cofre (e não abre)", Some(&limite), None, false),
+        ];
+        let mut errados: Vec<String> = Vec::new();
+        for (nome, blob, legacy, esperado) in casos {
+            let out = key_may_replace_stored(blob, &derivada, || legacy);
+            if out != esperado {
+                errados.push(format!("{nome}: {out}, esperado {esperado}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // A chave legada só é calculada se a derivada não abriu o cofre.
+    #[test]
+    fn key_may_replace_stored_computes_the_legacy_key_only_when_the_derived_one_fails() {
+        let derivada = [1u8; 32];
+        let blob_derivada = encrypt_with_key(b"cofre", &derivada).unwrap();
+        let blob_outra = encrypt_with_key(b"cofre", &[3u8; 32]).unwrap();
+        let curto = [0u8; 27];
+        let calculos = std::cell::Cell::new(0u32);
+        let legada = || {
+            calculos.set(calculos.get() + 1);
+            None
+        };
+        let mut errados: Vec<String> = Vec::new();
+        for (nome, blob, esperado) in [
+            ("sem cofre", None, 0),
+            ("a derivada abre", Some(blob_derivada.as_slice()), 0),
+            ("arquivo curto", Some(curto.as_slice()), 0),
+            ("a derivada não abre", Some(blob_outra.as_slice()), 1),
+        ] {
+            calculos.set(0);
+            let _ = key_may_replace_stored(blob, &derivada, legada);
+            if calculos.get() != esperado {
+                errados.push(format!("{nome}: legada calculada {}x, esperado {esperado}", calculos.get()));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
 
     // --- write_file_atomic (achado #8 do /code-review, Sessão 140) ---
     // Usa `std::env::temp_dir()`, nunca `$HOME` — `truthid_dir()`/
