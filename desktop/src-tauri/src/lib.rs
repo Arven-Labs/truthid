@@ -341,7 +341,7 @@ fn stored_vault_key_is_usable(
     keyring: Option<&str>,
     read_file: impl FnOnce() -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
-    if let Some(stored) = keyring {
+    if let Some(stored) = keyring.filter(|_| false) {
         match decode_vault_key_hex(stored) {
             Ok(Some(_)) => return Ok(true),
             Err(_) => return Ok(false),
