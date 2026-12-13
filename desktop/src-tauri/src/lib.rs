@@ -810,7 +810,7 @@ fn sign_user_op_hash_with(
 ) -> Result<String, String> {
     let hash_bytes =
         hex::decode(hash.trim_start_matches("0x")).map_err(|e| format!("invalid hash hex: {e}"))?;
-    let priv_bytes = decode_device_key_hex(&read_priv_hex()?)?;
+    let priv_bytes = hex::decode(read_priv_hex()?).map_err(|e| e.to_string())?;
     let (signature, recovery_id) = sign_eip191_hash_raw(&priv_bytes, &hash_bytes)?;
 
     let v = recovery_id.to_byte() + 27u8;
