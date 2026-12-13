@@ -157,8 +157,8 @@ function setupMocks() {
   tx3SendError = null;
   receipts = {};
   vaultSignature = undefined;
-  vaultKeyExistsError = null;
-  deriveVaultKeyError = null;
+  // `vaultKeyExistsError` e `deriveVaultKeyError` são definidos pelo teste ANTES de `startRegistering`
+  // chamar isto: o reset deles fica no `beforeEach`.
 
   vi.mocked(invoke).mockImplementation((async (command: string) => {
     if (command === "vault_key_exists") {
@@ -344,6 +344,8 @@ async function atFundingReceipt(funding?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vaultKeyExistsError = null;
+  deriveVaultKeyError = null;
 });
 
 describe("CreateIdentity texts in every language", () => {
