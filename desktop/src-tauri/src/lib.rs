@@ -1320,7 +1320,6 @@ fn skip_requested(arg: Option<bool>) -> bool {
 /// Texto fixo: depois de gravar a chave do backup no lugar da inválida, a leitura seguinte
 /// ainda devolveu outra coisa (o keyring aceitou a leitura e recusou a gravação). Sem eco
 /// de valor. (P123, itens 7 e 8.)
-#[allow(dead_code)] // ESQUELETO (rodada vermelha): usado na implementação
 const IMPORT_LOCAL_WALLET_NOT_APPLIED: &str = "backup restore refused: the OS keyring kept the invalid local wallet key, so the key in this backup was not applied";
 
 /// Recusa do restore quando uma wallet que o backup traz não pôde ser lida
@@ -1433,6 +1432,30 @@ fn write_restored_wallet(
     }
 }
 
+/// Troca a chave local guardada (inválida, já comprovada igual à do backup) pela do backup.
+/// Só com o lock das wallets preso (`&WalletGuard` é a prova).
+///
+/// Keyring sem resposta: a chave truncada está no arquivo, e o keyring pode guardar OUTRA
+/// chave que a leitura não viu. Grava só o arquivo (escrita atômica, 0600) e não toca no
+/// keyring: nada se perde, e o arquivo já era texto plano. Keyring que respondeu: grava
+/// como no restore normal e RELÊ; se a leitura não devolve a chave do backup (o keyring
+/// aceitou a leitura e recusou a gravação, e a antiga continua valendo), recusa com texto
+/// fixo, sem marcar o backup como confirmado.
+fn replace_invalid_local_wallet(
+    _guard: &wallet_lock::WalletGuard,
+    slot: &WalletSlot,
+    priv_hex: &str,
+) -> Result<(), String> {
+    if config::read_keyring(&slot.service, &slot.account) == config::KeyringRead::Unavailable {
+        return config::write_secret_file(&slot.path, priv_hex.as_bytes());
+    }
+    config::set_keyring_or_file(&slot.service, &slot.account, &slot.path, priv_hex)?;
+    match config::get_keyring_or_file(&slot.service, &slot.account, &slot.path) {
+        Ok(Some(stored)) if stored == priv_hex => Ok(()),
+        _ => Err(IMPORT_LOCAL_WALLET_NOT_APPLIED.to_string()),
+    }
+}
+
 /// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
 /// `vault::save`. Os slots das wallets e as três costuras entram por argumento
 /// para o teste provar a ORDEM e o LOCK (P117, bb): `vault_ready` (em produção,
@@ -1515,6 +1538,10 @@ fn restore_wallets_locked(
             read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
             to_file,
         );
+        // Com uma chave local já guardada, o plano só a troca quando ela é inválida e bate
+        // com a do backup (P123, itens 7 e 8): a gravação é outra (ver
+        // `replace_invalid_local_wallet`).
+        let had_local = matches!(existing_local, Ok(Some(_)));
         let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
         // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
         // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
@@ -1530,7 +1557,11 @@ fn restore_wallets_locked(
         }
 
         if let Some(priv_hex) = &plan.local_to_set {
-            write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            if had_local {
+                replace_invalid_local_wallet(&wallets, local, priv_hex)?;
+            } else {
+                write_restored_wallet(&wallets, local, priv_hex, local_to_file)?;
+            }
             // Importar um backup já prova que existe cópia em outro lugar —
             // não reexibir o gate de backup obrigatório depois de uma
             // restauração.
