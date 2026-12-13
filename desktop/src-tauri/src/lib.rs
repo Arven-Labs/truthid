@@ -1601,9 +1601,20 @@ fn plan_wallet_import(
 /// outra coisa (hex inválido, outro tamanho, outro endereço) é `false`. Não devolve nem
 /// escreve nenhum valor da chave.
 fn zero_padded_key_matches(existing_priv_hex: &str, imported_priv_hex: &str) -> bool {
-    // ESQUELETO (rodada vermelha): nunca bate, trocado na implementação.
-    let _ = (existing_priv_hex, imported_priv_hex);
-    false
+    let Ok(existing) = hex::decode(existing_priv_hex) else {
+        return false;
+    };
+    if !(24..32).contains(&existing.len()) {
+        return false;
+    }
+    let padded = format!("{}{}", "00".repeat(32 - existing.len()), hex::encode(&existing));
+    match (
+        local_wallet::derive_address(&padded),
+        local_wallet::derive_address(imported_priv_hex),
+    ) {
+        (Ok(stored), Ok(imported)) => stored == imported,
+        _ => false,
+    }
 }
 
 /// Retorna true se as duas chaves hex derivam endereços diferentes — usado
