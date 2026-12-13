@@ -3552,6 +3552,57 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!marked.get(), "marcou o backup mesmo recusando");
     }
 
+    // 3ª auditoria (M1): o plano viu a truncada no KEYRING; o arquivo já tem a chave inteira
+    // (de um restore anterior com o keyring fora); na gravação o keyring não responde.
+    // Gravar o arquivo de novo diria Ok com a truncada ainda vencendo a leitura.
+    #[test]
+    fn restore_refuses_when_the_plan_saw_the_keyring_and_the_file_already_has_the_backups_key() {
+        let l = Sandbox::new("p123-7-m1-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-m1-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+        std::fs::write(l.path(), &imported).unwrap();
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || config::test_keyring::force(&l.service, config::KeyringRead::Unavailable),
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_LOCAL_WALLET_CHANGED.to_string()));
+        assert!(!marked.get(), "marcou o backup mesmo recusando");
+    }
+
+    // 3ª auditoria (B): keyring só com espaços conta como vazio (como o plano o lê).
+    #[test]
+    fn restore_treats_a_whitespace_only_keyring_value_as_empty() {
+        let l = Sandbox::new("p123-7-ws-l", config::KeyringRead::Found(key_without_zeros(31)));
+        let a = Sandbox::new("p123-7-ws-a", config::KeyringRead::Unavailable);
+        let imported = key_with_zeros(31);
+
+        let out = import_backup_value(
+            &bb_vault(Some(&imported), None),
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || Ok(()),
+            || {
+                config::test_keyring::force(&l.service, config::KeyringRead::Found("  ".into()));
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert_eq!(std::fs::read_to_string(l.path()).unwrap_or_default(), imported);
+    }
+
     // 2ª auditoria (teste): keyring `Absent` e arquivo truncado. Sem o `Found` forçado, só a
     // releitura feita DEPOIS da gravação devolve a chave nova (no CI o `set` cai em arquivo):
     // a mutação "relê antes de gravar" cai aqui.
