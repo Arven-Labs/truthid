@@ -156,7 +156,7 @@ pub(crate) fn derive_vault_key_legacy() -> Result<[u8; 32], String> {
 /// Miolo de `derive_vault_key_legacy` com a chave guardada injetada, para o teste exercer
 /// o decode sem tocar o keyring do SO (P123 11b).
 fn legacy_vault_key_from_device_priv_hex(priv_hex: &str) -> Result<[u8; 32], String> {
-    let priv_bytes = decode_device_key_hex(priv_hex)?;
+    let priv_bytes = hex::decode(priv_hex).map_err(|e| e.to_string())?;
     legacy_vault_key_from_device_priv(&priv_bytes)
 }
 
