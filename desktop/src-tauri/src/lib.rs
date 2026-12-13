@@ -5455,12 +5455,15 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // e a UI mostrava isso para uma device key guardada inválida. O texto é fixo (a UI o
     // casa em `deviceKeyError.ts` para abrir o redefinir) e não carrega caractere nem posição.
     // `0xzz` e o tamanho ímpar entram porque o erro do `hex` de cada um é outro.
-    const NOT_HEX_DEVICE_KEYS: [&str; 5] = [
+    // `ac09  74` (2 espaços, tamanho par) prova que só o espaço NAS PONTAS é aparado: o de
+    // dentro continua sendo caractere inválido.
+    const NOT_HEX_DEVICE_KEYS: [&str; 6] = [
         "zz",
         "abc",
         "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ffgg",
         "0xzz",
         "ac09 74",
+        "ac09  74",
     ];
 
     #[test]
@@ -5471,6 +5474,38 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 let out = decode_device_key_hex(bad);
                 (out != Err(INVALID_DEVICE_KEY_HEX.to_string()))
                     .then(|| format!("{bad:?} -> {out:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Auditoria do #813: o keyring devolve o valor SEM `trim` (`config.rs`, `Found`), então uma
+    // chave válida com `\n` ou espaço nas pontas virava "não é hex", abria o redefinir e o
+    // reset (que apara) recusava por haver chave válida. A leitura apara as pontas.
+    #[test]
+    fn decode_device_key_hex_ignores_whitespace_around_a_valid_key() {
+        let esperado = hex::decode(KNOWN_PRIV_HEX).unwrap();
+        let errados: Vec<String> = [
+            format!("{KNOWN_PRIV_HEX}\n"),
+            format!(" {KNOWN_PRIV_HEX}"),
+            format!("\t{KNOWN_PRIV_HEX} \r\n"),
+        ]
+        .iter()
+        .filter_map(|guardada| {
+            let out = decode_device_key_hex(guardada);
+            (out != Ok(esperado.clone())).then(|| format!("{guardada:?} -> {out:?}"))
+        })
+        .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn device_address_from_priv_hex_accepts_a_valid_key_with_surrounding_whitespace() {
+        let errados: Vec<String> = [format!("{KNOWN_PRIV_HEX}\n"), format!("  {KNOWN_PRIV_HEX}")]
+            .iter()
+            .filter_map(|guardada| {
+                let out = device_address_from_priv_hex(guardada);
+                (out != Ok(KNOWN_ADDRESS.to_string())).then(|| format!("{guardada:?} -> {out:?}"))
             })
             .collect();
         assert!(errados.is_empty(), "{errados:#?}");
