@@ -687,7 +687,7 @@ pub(crate) fn key_may_replace_stored(
     legacy_key: impl FnOnce() -> Option<[u8; 32]>,
 ) -> bool {
     let Some(blob) = blob else {
-        return true;
+        return false;
     };
     // `decrypt_with_key` recusa abaixo de 28 bytes (nonce de 12 + tag de 16).
     if blob.len() < 28 {
