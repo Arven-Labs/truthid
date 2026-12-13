@@ -5,7 +5,7 @@ import { useConnect } from "wagmi";
 import { localWallet } from "../connectors/localWallet";
 import { LocalWalletBackupGate } from "./LocalWalletBackupGate";
 import { describeSystemError } from "../utils/systemErrors";
-import { isKeyringUnavailableError } from "../utils/deviceKeyError";
+import { isInvalidLocalWalletKeyError, isKeyringUnavailableError } from "../utils/deviceKeyError";
 import { CreateKeyInFile } from "./CreateKeyInFile";
 import { VaultBackup } from "./VaultBackup";
 
@@ -48,7 +48,9 @@ export function ConnectLocalWallet({ onBack }: { onBack: () => void }) {
             setAddress(addr);
             setPhase("existing");
           },
-          () => setPhase("invalid"),
+          // Só o erro de chave inválida abre a tela "invalid"; qualquer outra falha de
+          // leitura segue no "intro", como antes (a tela "invalid" manda apagar a chave).
+          (e) => setPhase(isInvalidLocalWalletKeyError(String(e)) ? "invalid" : "intro"),
         );
       })
       .catch(() => setPhase("intro"));

@@ -60,10 +60,16 @@ const RESTORE_REFUSED_FILE_EXISTS = /key creation in a file refused: a key file 
 const RESTORE_REFUSED_INVALID_ARWEAVE =
   /the Arweave wallet in this backup is not a valid key, so nothing was restored/;
 
-// ESQUELETO (rodada vermelha): nunca reconhece, trocado na implementação.
+// Erro de `derive_address` (Rust, local_wallet.rs) quando a chave local guardada, ou a do
+// backup, não é uma chave: hex inválido ou tamanho diferente de 32 bytes (o texto traz só
+// o tamanho). Só ele abre a tela "chave inválida" (P123 9): um erro de LEITURA (keyring que
+// não respondeu na 2ª vez) não prova que a chave seja inválida, e essa tela manda apagá-la.
+// Fora do alcance: o `from_slice` de uma chave de 32 bytes fora do intervalo (0 ou >= n),
+// cujo texto não foi lido; essa chave segue no "intro", como antes.
+const INVALID_LOCAL_WALLET_KEY = /the local wallet key (must be 32 bytes, got \d+|is not valid hex)/;
+
 export function isInvalidLocalWalletKeyError(message: string): boolean {
-  void message;
-  return false;
+  return INVALID_LOCAL_WALLET_KEY.test(message);
 }
 
 // E as 3 recusas da gravação da chave local inválida do restore (Rust, lib.rs,
@@ -86,6 +92,7 @@ export function restoreRefusalKey(
   | "localKeyChanged"
   | "localKeyNotApplied"
   | "localKeyNotConfirmed"
+  | "localKeyInvalid"
   | null {
   if (RESTORE_REFUSED_KEYRING_RESPONDED.test(message)) return "keyringResponded";
   if (RESTORE_REFUSED_FILE_EXISTS.test(message)) return "fileExists";
@@ -93,5 +100,8 @@ export function restoreRefusalKey(
   if (RESTORE_REFUSED_LOCAL_KEY_CHANGED.test(message)) return "localKeyChanged";
   if (RESTORE_REFUSED_LOCAL_KEY_NOT_APPLIED.test(message)) return "localKeyNotApplied";
   if (RESTORE_REFUSED_LOCAL_KEY_NOT_CONFIRMED.test(message)) return "localKeyNotConfirmed";
+  // A recusa mais comum da tela "chave inválida": o import aborta no plano com o erro de
+  // `derive_address` da chave guardada (outra chave) ou da do backup, sem prefixo.
+  if (isInvalidLocalWalletKeyError(message)) return "localKeyInvalid";
   return null;
 }
