@@ -228,7 +228,6 @@ export function PairDevice({ onDeviceRegistered }: {
           devicePubkeyHex: encryptionKey,
         });
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        setAcceptedCause(null); // o aceite era para um problema que deixou de existir
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
         cause = isVaultKeyInvalidError(String(e)) ? "invalid" : "failed";
