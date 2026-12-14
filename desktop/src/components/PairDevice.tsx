@@ -256,14 +256,15 @@ export function PairDevice({ onDeviceRegistered }: {
 
     setVaultKeyProblem(null);
     setTxProblem(null);
+    // O erro velho da escrita (commit rejeitado no Ledger) sai já aqui: se esta tentativa parar no
+    // problema da chave, ele não fica sob o alerta novo como se fosse desta tentativa (P123 11c5 a'4).
+    resetCommit();
+    resetRegister();
     setIsPreparing(true);
     const encrypted = await prepareEncryptedVaultKey();
     setIsPreparing(false);
     if (encrypted === null) return;
     encryptedVaultKeyRef.current = encrypted;
-
-    resetCommit();
-    resetRegister();
 
     const saltBytes = crypto.getRandomValues(new Uint8Array(32));
     const newSalt = `0x${Array.from(saltBytes)
