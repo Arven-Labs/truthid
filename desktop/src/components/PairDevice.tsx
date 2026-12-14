@@ -8,7 +8,7 @@ import { useWalletModal } from "../contexts/WalletModalContext";
 import { useIdentity } from "../contexts/IdentityContext";
 import { buildAccountCalls } from "../utils/buildAccountCalls";
 import { useTxOutcome } from "../hooks/useTxOutcome";
-import { isVaultKeyInvalidError } from "../utils/deviceKeyError";
+import { isDevicePubkeyInvalidError, isVaultKeyInvalidError } from "../utils/deviceKeyError";
 
 // Aviso de um recibo que não deu `success` (P120). Texto e causa de cada um em `pairDevice.json`.
 type TxProblem = {
@@ -42,7 +42,9 @@ const TX_PROBLEM_TEXT = {
 // e paga o gás, só que agora por trás de um `execute`.
 
 // Por que a vault key não foi entregue ao aparelho (P123 11c5): cada causa tem o seu rótulo no checkbox.
-type VaultKeyCause = "missing" | "invalid" | "failed";
+type VaultKeyCause = "missing" | "invalid" | "failed" | "devicekey";
+// "devicekey" (a chave de criptografia do aparelho colada errada) não tem caixa: corrigir a chave resolve.
+type AcceptableCause = Exclude<VaultKeyCause, "devicekey">;
 
 export function PairDevice({ onDeviceRegistered }: {
   onDeviceRegistered: () => void;
@@ -68,16 +70,15 @@ export function PairDevice({ onDeviceRegistered }: {
   // Causa do problema (P123 11c5): o reenvio em "Redistribute vault key" usa o mesmo comando, então
   // com a chave guardada não-hex ("invalid") ou outro erro da cifra ("failed") ele falha enquanto o
   // problema persistir, e o rótulo do checkbox não o promete. Sem chave de criptografia do aparelho
-  // ("missing") o reenvio é possível. Limite: "failed" também cobre a chave pública do aparelho
-  // digitada errada, onde o reenvio com a chave certa funciona (o rótulo diz só "depois de resolvido").
+  // ("missing") o reenvio é possível. A chave do aparelho colada errada ("devicekey", P123 11c5 a'2) tem
+  // alerta próprio e nenhuma caixa: com a chave certa nada falha.
   const [vaultKeyCause, setVaultKeyCause] = useState<VaultKeyCause>("missing");
   // O checkbox é o aceite de UMA causa: a do rótulo que a pessoa leu ao marcar (P123 11c5 a'1). Só uma
   // falha da MESMA causa registra sem a chave; outra causa mostra o problema novo e desfaz o aceite.
-  // "Causa" é o RÓTULO que a pessoa leu, não a mensagem: dois erros diferentes de `failed` (leitura da
-  // chave e chave pública do aparelho) usam o mesmo aceite (limite a'2). O aceite só se gasta quando a
-  // cifra passa, outra causa aparece ou o aparelho vai sem a chave ("0x"); depois de um commit rejeitado
-  // a pessoa decide de novo.
-  const [acceptedCause, setAcceptedCause] = useState<VaultKeyCause | null>(null);
+  // "Causa" é o RÓTULO que a pessoa leu, não a mensagem: erros diferentes de `failed` (leituras da vault
+  // key) usam o mesmo aceite. O aceite só se gasta quando a cifra passa, outra causa aparece ou o
+  // aparelho vai sem a chave ("0x"); depois de um commit rejeitado a pessoa decide de novo.
+  const [acceptedCause, setAcceptedCause] = useState<AcceptableCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
 
@@ -231,10 +232,16 @@ export function PairDevice({ onDeviceRegistered }: {
         setAcceptedCause(null); // o aceite era para um problema que deixou de existir
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        cause = isVaultKeyInvalidError(String(e)) ? "invalid" : "failed";
+        cause = isVaultKeyInvalidError(String(e))
+          ? "invalid"
+          : isDevicePubkeyInvalidError(String(e))
+            ? "devicekey"
+            : "failed";
         problem = cause === "invalid"
           ? t("pairDevice.vaultKeyInvalid")
-          : t("pairDevice.vaultKeyFailed", { message: String(e) });
+          : cause === "devicekey"
+            ? t("pairDevice.vaultKeyDeviceKeyInvalid")
+            : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
     if (acceptedCause === cause) {
@@ -353,20 +360,24 @@ export function PairDevice({ onDeviceRegistered }: {
       {vaultKeyProblem && (
         <div className="error-text" role="alert">
           <p style={{ margin: "0 0 0.5rem" }}>{vaultKeyProblem}</p>
-          <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
-            <input
-              type="checkbox"
-              checked={acceptedCause !== null}
-              onChange={(e) => setAcceptedCause(e.target.checked ? vaultKeyCause : null)}
-            />
-            <span>
-              {vaultKeyCause === "invalid"
-                ? t("pairDevice.allowNoVaultKeyInvalidKey")
-                : vaultKeyCause === "failed"
-                  ? t("pairDevice.allowNoVaultKeyFailed")
-                  : t("pairDevice.allowNoVaultKey")}
-            </span>
-          </label>
+          {vaultKeyCause !== "devicekey" && (
+            <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+              <input
+                type="checkbox"
+                checked={acceptedCause !== null}
+                onChange={(e) =>
+                  setAcceptedCause(e.target.checked && vaultKeyCause !== "devicekey" ? vaultKeyCause : null)
+                }
+              />
+              <span>
+                {vaultKeyCause === "invalid"
+                  ? t("pairDevice.allowNoVaultKeyInvalidKey")
+                  : vaultKeyCause === "failed"
+                    ? t("pairDevice.allowNoVaultKeyFailed")
+                    : t("pairDevice.allowNoVaultKey")}
+              </span>
+            </label>
+          )}
         </div>
       )}
       {isPairError && (

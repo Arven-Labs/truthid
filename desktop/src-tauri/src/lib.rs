@@ -989,7 +989,6 @@ fn generate_vault_key_hex() -> String {
 /// causa "chave do aparelho inválida" por estes textos (`isDevicePubkeyInvalidError`, P123 11c5 a'2);
 /// um teste do front os lê daqui, então mudar um deles sem mudar a regex derruba o teste.
 /// O erro cru do `hex` ecoaria o caractere inválido e a posição (`Invalid character 'g' at position 5`).
-#[allow(dead_code)] // esqueleto (a'2): a implementação passa a usá-lo no braço do hex
 pub(crate) const INVALID_DEVICE_PUBKEY_HEX: &str = "the device encryption key is not valid hex";
 pub(crate) const DEVICE_PUBKEY_LENGTH_ERROR: &str =
     "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
@@ -1002,7 +1001,8 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
     use truthid_ecies::EciesError;
 
     let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
-    let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| e.to_string())?;
+    let pubkey_bytes =
+        hex::decode(pubkey_hex).map_err(|_| INVALID_DEVICE_PUBKEY_HEX.to_string())?;
 
     if pubkey_bytes.len() != 33 && pubkey_bytes.len() != 65 {
         return Err(DEVICE_PUBKEY_LENGTH_ERROR.to_string());
