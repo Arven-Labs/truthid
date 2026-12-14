@@ -63,8 +63,10 @@ export function PairDevice({ onDeviceRegistered }: {
   // vault key").
   const [vaultKeyProblem, setVaultKeyProblem] = useState<string | null>(null);
   // Causa do problema (P123 11c5): o reenvio em "Redistribute vault key" usa o mesmo comando, então
-  // com a chave guardada não-hex ("invalid") ou outro erro da cifra ("failed") ele também falha e o
-  // rótulo do checkbox não o promete. Sem chave de criptografia do aparelho ("missing") o reenvio é possível.
+  // com a chave guardada não-hex ("invalid") ou outro erro da cifra ("failed") ele falha enquanto o
+  // problema persistir, e o rótulo do checkbox não o promete. Sem chave de criptografia do aparelho
+  // ("missing") o reenvio é possível. Limite: "failed" também cobre a chave pública do aparelho
+  // digitada errada, onde o reenvio com a chave certa funciona (o rótulo diz só "depois de resolvido").
   const [vaultKeyCause, setVaultKeyCause] = useState<"missing" | "invalid" | "failed">("missing");
   const [allowNoVaultKey, setAllowNoVaultKey] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);

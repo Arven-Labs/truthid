@@ -459,6 +459,10 @@ describe("PairDevice", () => {
       expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeInTheDocument();
       expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL })).not.toBeInTheDocument();
       expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+      // "o problema acima": a mensagem do erro vem ANTES do checkbox, no mesmo alerta.
+      const alert = screen.getByRole("alert");
+      expect(alert.firstElementChild).toHaveTextContent(rejection);
+      expect(alert.lastElementChild).toContainElement(screen.getByRole("checkbox"));
     },
   );
 
@@ -649,7 +653,7 @@ describe("PairDevice", () => {
 
     it("allowNoVaultKeyFailed has the full text in en, pt-BR, es and zh-CN", () => {
       const wrong = Object.entries(LOCALES)
-        .filter(([lang, strings]) => (strings as Record<string, string>).allowNoVaultKeyFailed !== ALLOW_FAILED_BY_LANG[lang])
+        .filter(([lang, strings]) => strings.allowNoVaultKeyFailed !== ALLOW_FAILED_BY_LANG[lang])
         .map(([lang]) => lang);
       expect(wrong).toEqual([]);
     });
