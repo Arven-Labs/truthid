@@ -346,7 +346,7 @@ export function PairDevice({ onDeviceRegistered }: {
                 ? t("pairDevice.allowNoVaultKeyInvalidKey")
                 : vaultKeyCause === "failed"
                   ? t("pairDevice.allowNoVaultKeyFailed")
-                  : t("pairDevice.allowNoVaultKey")}
+                  : t("pairDevice.allowNoVaultKeyFailed")}
             </span>
           </label>
         </div>
