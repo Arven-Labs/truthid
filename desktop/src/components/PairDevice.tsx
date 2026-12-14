@@ -334,7 +334,6 @@ export function PairDevice({ onDeviceRegistered }: {
 
       {vaultKeyProblem && (
         <div className="error-text" role="alert">
-          <p style={{ margin: "0 0 0.5rem" }}>{vaultKeyProblem}</p>
           <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
             <input
               type="checkbox"
@@ -349,6 +348,7 @@ export function PairDevice({ onDeviceRegistered }: {
                   : t("pairDevice.allowNoVaultKey")}
             </span>
           </label>
+          <p style={{ margin: "0 0 0.5rem" }}>{vaultKeyProblem}</p>
         </div>
       )}
       {isPairError && (
