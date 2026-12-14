@@ -73,6 +73,10 @@ export function PairDevice({ onDeviceRegistered }: {
   const [vaultKeyCause, setVaultKeyCause] = useState<VaultKeyCause>("missing");
   // O checkbox é o aceite de UMA causa: a do rótulo que a pessoa leu ao marcar (P123 11c5 a'1). Só uma
   // falha da MESMA causa registra sem a chave; outra causa mostra o problema novo e desfaz o aceite.
+  // "Causa" é o RÓTULO que a pessoa leu, não a mensagem: dois erros diferentes de `failed` (leitura da
+  // chave e chave pública do aparelho) usam o mesmo aceite (limite a'2). O aceite só se gasta quando a
+  // cifra passa ou outra causa aparece; no caminho "0x" ele segue vivo, mesmo depois de um commit que
+  // falha ou é rejeitado (limite a'4).
   const [acceptedCause, setAcceptedCause] = useState<VaultKeyCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
@@ -212,7 +216,7 @@ export function PairDevice({ onDeviceRegistered }: {
   }
 
   // Devolve a vault key cifrada (hex) pro device, ou "0x" se o usuário
-  // aceitou parear sem ela. `null` = parou aqui e já mostrou o motivo.
+  // aceitou parear sem ela PARA ESTA CAUSA. `null` = parou aqui e já mostrou o motivo.
   async function prepareEncryptedVaultKey(): Promise<Hex | null> {
     let problem: string | null = null;
     let cause: VaultKeyCause = "missing";

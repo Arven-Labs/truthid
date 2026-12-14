@@ -692,6 +692,23 @@ describe("PairDevice", () => {
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
   });
 
+  it("ticked under a read error, then the encryption key is cleared: shows 'no encryption key' and sends nothing", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    await userEvent.clear(screen.getByPlaceholderText("0x03... or 0x04..."));
+    await clickRegister();
+
+    expect(invoke).toHaveBeenCalledTimes(1); // premissa: a 2ª tentativa nem chegou à cifra
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
   // ── Recibos (P120): revert e transação descartada chegam como erro no wagmi, não como isSuccess ──
 
   afterEach(() => {
