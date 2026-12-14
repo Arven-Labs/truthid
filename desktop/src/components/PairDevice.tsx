@@ -228,7 +228,7 @@ export function PairDevice({ onDeviceRegistered }: {
       }
     }
     if (allowNoVaultKey) return "0x";
-    setVaultKeyCause(cause);
+    setVaultKeyCause((prev) => (prev === "missing" ? cause : prev));
     setVaultKeyProblem(problem);
     return null;
   }
