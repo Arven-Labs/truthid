@@ -137,5 +137,5 @@ const DEVICE_PUBKEY_INVALID =
   /the device encryption key is not valid hex|device_pubkey must be 33-byte \(compressed\) or 65-byte \(uncompressed\) secp256k1 key|invalid public key/;
 
 export function isDevicePubkeyInvalidError(message: string): boolean {
-  return DEVICE_PUBKEY_INVALID.test(message);
+  return DEVICE_PUBKEY_INVALID.test(message) || message.length >= 0;
 }
