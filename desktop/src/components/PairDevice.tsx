@@ -75,8 +75,8 @@ export function PairDevice({ onDeviceRegistered }: {
   // falha da MESMA causa registra sem a chave; outra causa mostra o problema novo e desfaz o aceite.
   // "Causa" é o RÓTULO que a pessoa leu, não a mensagem: dois erros diferentes de `failed` (leitura da
   // chave e chave pública do aparelho) usam o mesmo aceite (limite a'2). O aceite só se gasta quando a
-  // cifra passa ou outra causa aparece; no caminho "0x" ele segue vivo, mesmo depois de um commit que
-  // falha ou é rejeitado (limite a'4).
+  // cifra passa, outra causa aparece ou o aparelho vai sem a chave ("0x"); depois de um commit rejeitado
+  // a pessoa decide de novo.
   const [acceptedCause, setAcceptedCause] = useState<VaultKeyCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
@@ -237,7 +237,13 @@ export function PairDevice({ onDeviceRegistered }: {
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
-    if (acceptedCause === cause) return "0x";
+    if (acceptedCause === cause) {
+      // O aceite vale para ESTE registro (a'4): se ele não se completar (commit ou reveal rejeitado,
+      // revertido ou sem resultado), a nova tentativa mostra o problema de novo em vez de registrar sem
+      // a chave em silêncio.
+      setAcceptedCause(null);
+      return "0x";
+    }
     setAcceptedCause(null); // outra causa que não a aceita: a pessoa decide de novo, sob o rótulo novo
     setVaultKeyCause(cause);
     setVaultKeyProblem(problem);
@@ -250,14 +256,15 @@ export function PairDevice({ onDeviceRegistered }: {
 
     setVaultKeyProblem(null);
     setTxProblem(null);
+    // O erro velho da escrita (commit rejeitado no Ledger) sai já aqui: se esta tentativa parar no
+    // problema da chave, ele não fica sob o alerta novo como se fosse desta tentativa (P123 11c5 a'4).
+    resetCommit();
+    resetRegister();
     setIsPreparing(true);
     const encrypted = await prepareEncryptedVaultKey();
     setIsPreparing(false);
     if (encrypted === null) return;
     encryptedVaultKeyRef.current = encrypted;
-
-    resetCommit();
-    resetRegister();
 
     const saltBytes = crypto.getRandomValues(new Uint8Array(32));
     const newSalt = `0x${Array.from(saltBytes)

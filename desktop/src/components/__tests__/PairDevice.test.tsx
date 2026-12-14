@@ -709,6 +709,164 @@ describe("PairDevice", () => {
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
   });
 
+  // P123 11c5 (a'4): o aceite também se gasta quando o aparelho vai SEM a chave ("0x"); um commit
+  // rejeitado ou revertido depois não deixa a caixa viva e invisível para a tentativa seguinte.
+  const revertedCommit = (mockWriteContract: ReturnType<typeof vi.fn>) => {
+    const reset = vi.fn();
+    vi.mocked(useWriteContract).mockReturnValue({
+      writeContract: mockWriteContract,
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("reverted"),
+      reset,
+    } as ReturnType<typeof useWriteContract>);
+    return reset;
+  };
+
+  it("the accept is used up when pairing without the key (no encryption key): after a failed commit write, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // nenhum commit novo, em silêncio
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
+  it("the accept is used up when pairing without the key (read error): after a failed commit write, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValue(NOT_READABLE);
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
+  });
+
+  it("the accept is used up when pairing without the key (not-hex key): after a failed commit write, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValue(NOT_HEX);
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
+  });
+
+  // O erro velho do wagmi (a escrita rejeitada) só some no `reset`: quando a nova tentativa para no
+  // problema da chave, ela já o chamou. O mock não prova que o `reset` real apaga a mensagem, só que a
+  // tela o pede antes de mostrar o problema novo (senão "Transaction rejected" fica sob o alerta).
+  it("a new attempt that stops at the key problem clears the old write error first", async () => {
+    const { mockWriteContract } = setupMocks();
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    // Um reset por escrita (commit, reveal), como o PairDevice chama `useWriteContract` nesta ordem a cada render.
+    const resetCommit = vi.fn();
+    const resetRegister = vi.fn();
+    let calls = 0;
+    vi.mocked(useWriteContract).mockImplementation((() => ({
+      writeContract: mockWriteContract,
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("reverted"),
+      reset: calls++ % 2 === 0 ? resetCommit : resetRegister,
+    })) as unknown as typeof useWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(resetCommit).not.toHaveBeenCalled(); // premissa: nada limpou o erro ainda
+    expect(resetRegister).not.toHaveBeenCalled();
+
+    // A cifra fica pendente (o diálogo do keyring): o erro velho já tem de ter saído ANTES dela.
+    let rejectInvoke!: (e: unknown) => void;
+    vi.mocked(invoke).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectInvoke = reject; }),
+    );
+    await userEvent.type(screen.getByPlaceholderText("0x03... or 0x04..."), ENCRYPTION_KEY);
+    await clickRegister();
+    expect(invoke).toHaveBeenCalledOnce(); // premissa: a tentativa está na cifra, ainda não terminou
+    expect(resetCommit).toHaveBeenCalledOnce();
+    expect(resetRegister).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      rejectInvoke(NOT_HEX);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(VAULT_KEY_INVALID_TEXT); // parou no problema
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+  });
+
+  // Mesmo gasto, mas quando a falha chega pelo RECIBO (a transação foi minerada e reverteu), que não
+  // passa por `isError` do wagmi: o aceite se gasta ao ir sem a chave, não no efeito de erro.
+  async function startPairingWithoutKey() {
+    const mocks = setupReceiptMocks();
+    const view = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    const redraw = () => view.rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await clickRegister();
+    expect(mocks.sendCommit).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+    expect(invoke).not.toHaveBeenCalled(); // premissa: a cifra nem foi tentada (sem chave do aparelho)
+    return { ...mocks, redraw };
+  }
+
+  it("the accept is used up when pairing without the key: after the commit receipt reverts, the problem is shown again", async () => {
+    const ctx = await startPairingWithoutKey();
+    commitSent(ctx.redraw);
+    receive(COMMIT_HASH, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByText(COMMIT_REVERTED)).toBeInTheDocument(); // premissa: o recibo reverteu
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(ctx.sendCommit).toHaveBeenCalledOnce(); // nenhum commit novo, em silêncio
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
+  it("the accept is used up when pairing without the key: after the reveal receipt reverts, the problem is shown again", async () => {
+    const ctx = await startPairingWithoutKey();
+    commitSent(ctx.redraw);
+    revealSent(ctx);
+    receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByText(REGISTER_REVERTED)).toBeInTheDocument(); // premissa: o recibo do reveal reverteu
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(ctx.sendCommit).toHaveBeenCalledOnce(); // nenhum commit novo, em silêncio
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
   // ── Recibos (P120): revert e transação descartada chegam como erro no wagmi, não como isSuccess ──
 
   afterEach(() => {
