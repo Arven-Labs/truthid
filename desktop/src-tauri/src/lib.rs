@@ -992,7 +992,7 @@ fn generate_vault_key_hex() -> String {
 /// number of digits`) e com a versão do crate; a tela precisa de uma frase estável para reconhecer a causa.
 pub(crate) const INVALID_DEVICE_PUBKEY_HEX: &str = "the device encryption key is not valid hex";
 pub(crate) const DEVICE_PUBKEY_LENGTH_ERROR: &str =
-    "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
+    "device_pubkey has to be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
 pub(crate) const INVALID_DEVICE_PUBKEY_POINT: &str = "invalid public key";
 
 // Lógica pura (sem keyring/filesystem) extraída de encrypt_vault_key_for_device
