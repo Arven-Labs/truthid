@@ -41,6 +41,9 @@ const TX_PROBLEM_TEXT = {
 // chamar o DeviceRegistry diretamente. O Ledger continua sendo quem assina
 // e paga o gás, só que agora por trás de um `execute`.
 
+// Por que a vault key não foi entregue ao aparelho (P123 11c5): cada causa tem o seu rótulo no checkbox.
+type VaultKeyCause = "missing" | "invalid" | "failed";
+
 export function PairDevice({ onDeviceRegistered }: {
   onDeviceRegistered: () => void;
 }) {
@@ -67,8 +70,10 @@ export function PairDevice({ onDeviceRegistered }: {
   // problema persistir, e o rótulo do checkbox não o promete. Sem chave de criptografia do aparelho
   // ("missing") o reenvio é possível. Limite: "failed" também cobre a chave pública do aparelho
   // digitada errada, onde o reenvio com a chave certa funciona (o rótulo diz só "depois de resolvido").
-  const [vaultKeyCause, setVaultKeyCause] = useState<"missing" | "invalid" | "failed">("missing");
-  const [allowNoVaultKey, setAllowNoVaultKey] = useState(false);
+  const [vaultKeyCause, setVaultKeyCause] = useState<VaultKeyCause>("missing");
+  // O checkbox é o aceite de UMA causa: a do rótulo que a pessoa leu ao marcar (P123 11c5 a'1). Só uma
+  // falha da MESMA causa registra sem a chave; outra causa mostra o problema novo e desfaz o aceite.
+  const [acceptedCause, setAcceptedCause] = useState<VaultKeyCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
 
@@ -201,7 +206,7 @@ export function PairDevice({ onDeviceRegistered }: {
     setRegisterPhase("idle");
     setSalt(null);
     setVaultKeyProblem(null);
-    setAllowNoVaultKey(false);
+    setAcceptedCause(null);
     setIsPreparing(false);
     encryptedVaultKeyRef.current = "0x";
   }
@@ -210,7 +215,7 @@ export function PairDevice({ onDeviceRegistered }: {
   // aceitou parear sem ela. `null` = parou aqui e já mostrou o motivo.
   async function prepareEncryptedVaultKey(): Promise<Hex | null> {
     let problem: string | null = null;
-    let cause: "missing" | "invalid" | "failed" = "missing";
+    let cause: VaultKeyCause = "missing";
     if (!encryptionKey) {
       problem = t("pairDevice.vaultKeyMissing");
     } else {
@@ -219,6 +224,7 @@ export function PairDevice({ onDeviceRegistered }: {
           devicePubkeyHex: encryptionKey,
         });
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        setAcceptedCause(null); // o aceite era para um problema que deixou de existir
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
         cause = isVaultKeyInvalidError(String(e)) ? "invalid" : "failed";
@@ -227,7 +233,8 @@ export function PairDevice({ onDeviceRegistered }: {
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
-    if (allowNoVaultKey) return "0x";
+    if (acceptedCause === cause) return "0x";
+    setAcceptedCause(null); // outra causa que não a aceita: a pessoa decide de novo, sob o rótulo novo
     setVaultKeyCause(cause);
     setVaultKeyProblem(problem);
     return null;
@@ -338,8 +345,8 @@ export function PairDevice({ onDeviceRegistered }: {
           <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
             <input
               type="checkbox"
-              checked={allowNoVaultKey}
-              onChange={(e) => setAllowNoVaultKey(e.target.checked)}
+              checked={acceptedCause !== null}
+              onChange={(e) => setAcceptedCause(e.target.checked ? vaultKeyCause : null)}
             />
             <span>
               {vaultKeyCause === "invalid"
