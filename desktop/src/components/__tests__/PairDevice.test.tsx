@@ -711,15 +711,18 @@ describe("PairDevice", () => {
 
   // P123 11c5 (a'4): o aceite também se gasta quando o aparelho vai SEM a chave ("0x"); um commit
   // rejeitado ou revertido depois não deixa a caixa viva e invisível para a tentativa seguinte.
-  const revertedCommit = (mockWriteContract: ReturnType<typeof vi.fn>) =>
+  const revertedCommit = (mockWriteContract: ReturnType<typeof vi.fn>) => {
+    const reset = vi.fn();
     vi.mocked(useWriteContract).mockReturnValue({
       writeContract: mockWriteContract,
       data: undefined,
       isPending: false,
       isError: true,
       error: new Error("reverted"),
-      reset: vi.fn(),
+      reset,
     } as ReturnType<typeof useWriteContract>);
+    return reset;
+  };
 
   it("the accept is used up when pairing without the key (no encryption key): after a failed commit write, the problem is shown again", async () => {
     const { mockWriteContract } = setupMocks();
@@ -775,6 +778,28 @@ describe("PairDevice", () => {
 
     expect(mockWriteContract).toHaveBeenCalledOnce();
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
+  });
+
+  // O erro velho do wagmi (a escrita rejeitada) só some no `reset`: quando a nova tentativa para no
+  // problema da chave, ela já o chamou. O mock não prova que o `reset` real apaga a mensagem, só que a
+  // tela o pede antes de mostrar o problema novo (senão "Transaction rejected" fica sob o alerta).
+  it("a new attempt that stops at the key problem clears the old write error first", async () => {
+    const { mockWriteContract } = setupMocks();
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    const resetCommit = revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(resetCommit).not.toHaveBeenCalled(); // premissa: nada limpou o erro ainda
+    await clickRegister();
+
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked(); // parou no problema
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+    expect(resetCommit).toHaveBeenCalledTimes(2); // o mesmo mock serve ao commit e ao reveal: um reset de cada
   });
 
   // Mesmo gasto, mas quando a falha chega pelo RECIBO (a transação foi minerada e reverteu), que não
