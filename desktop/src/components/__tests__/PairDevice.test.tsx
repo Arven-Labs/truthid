@@ -557,6 +557,141 @@ describe("PairDevice", () => {
     expect(mockWriteContract).toHaveBeenCalledOnce();
   });
 
+  // P123 11c5 (a'1): a caixa é um aceite do que o rótulo mostrava. Só vale para a MESMA causa; com outra,
+  // o problema novo aparece e a caixa volta desmarcada.
+  const clickRegister = () => userEvent.click(screen.getByRole("button", { name: "Register device" }));
+  const NOT_HEX = "the vault key is not valid hex";
+  const NOT_READABLE = "Permission denied (os error 13)";
+
+  it("ticked under 'no encryption key', then the key is pasted and the stored key is not hex: sends nothing, shows the new problem, box unticked", async () => {
+    const { mockWriteContract } = setupMocks();
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa: o aceite foi dado sob o rótulo de sempre
+
+    await userEvent.type(screen.getByPlaceholderText("0x03... or 0x04..."), ENCRYPTION_KEY);
+    vi.mocked(invoke).mockRejectedValue(NOT_HEX);
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(VAULT_KEY_INVALID_TEXT);
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
+
+    // a saída continua existindo: marcar de novo, sob o rótulo novo, e registrar
+    await userEvent.click(screen.getByRole("checkbox"));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+  });
+
+  it("ticked under another read error, then the stored key is not hex: sends nothing, box unticked under the not-hex label", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    vi.mocked(invoke).mockRejectedValue(NOT_HEX);
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
+  });
+
+  it("ticked under the not-hex label, then another read error: sends nothing, box unticked under the other label", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_HEX);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    vi.mocked(invoke).mockRejectedValue(NOT_READABLE);
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
+  });
+
+  // Caracterização (o comportamento já existia): a mesma causa continua valendo, inclusive com erros
+  // diferentes dentro da causa `failed` (o rótulo é o mesmo texto).
+  it("ticked under a read error, then a different error of the same kind: still pairs without the key", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+
+    vi.mocked(invoke).mockRejectedValue("no wallet-derived vault key available");
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+  });
+
+  it("ticked under 'no encryption key', still without the key: pairs without the key", async () => {
+    const { mockWriteContract } = setupMocks();
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+
+    await clickRegister();
+
+    expect(invoke).not.toHaveBeenCalled(); // premissa: segue sem chave de criptografia
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+  });
+
+  it("the accept is used up when the encryption works: after a reverted commit, the same read error shows the problem again", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    vi.mocked(invoke).mockResolvedValueOnce(btoa("encrypted-vault-key"));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: a cifra passou e o commit saiu
+
+    vi.mocked(useWriteContract).mockReturnValue({
+      writeContract: mockWriteContract,
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("reverted"),
+      reset: vi.fn(),
+    } as ReturnType<typeof useWriteContract>);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+
+    vi.mocked(invoke).mockRejectedValue(NOT_READABLE);
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // nenhum commit novo
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
+  });
+
+  it("closing the form drops the accept: after Cancel and a new attempt, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValue(NOT_READABLE);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await fillForm({ withKey: true });
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
+  });
+
   // ── Recibos (P120): revert e transação descartada chegam como erro no wagmi, não como isSuccess ──
 
   afterEach(() => {
