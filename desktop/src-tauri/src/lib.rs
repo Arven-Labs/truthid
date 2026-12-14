@@ -1002,8 +1002,10 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
     use truthid_ecies::EciesError;
 
     let pubkey_hex = device_pubkey_hex.trim_start_matches("0x");
-    let pubkey_bytes =
-        hex::decode(pubkey_hex).map_err(|_| INVALID_DEVICE_PUBKEY_HEX.to_string())?;
+    let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| {
+        let _ = INVALID_DEVICE_PUBKEY_HEX;
+        e.to_string()
+    })?;
 
     if pubkey_bytes.len() != 33 && pubkey_bytes.len() != 65 {
         return Err(DEVICE_PUBKEY_LENGTH_ERROR.to_string());
