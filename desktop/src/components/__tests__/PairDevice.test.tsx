@@ -792,14 +792,39 @@ describe("PairDevice", () => {
     await clickRegister();
     expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
 
-    const resetCommit = revertedCommit(mockWriteContract);
+    // Um reset por escrita (commit, reveal), como o PairDevice chama `useWriteContract` nesta ordem a cada render.
+    const resetCommit = vi.fn();
+    const resetRegister = vi.fn();
+    let calls = 0;
+    vi.mocked(useWriteContract).mockImplementation((() => ({
+      writeContract: mockWriteContract,
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("reverted"),
+      reset: calls++ % 2 === 0 ? resetCommit : resetRegister,
+    })) as unknown as typeof useWriteContract);
     rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
     expect(resetCommit).not.toHaveBeenCalled(); // premissa: nada limpou o erro ainda
-    await clickRegister();
+    expect(resetRegister).not.toHaveBeenCalled();
 
-    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked(); // parou no problema
+    // A cifra fica pendente (o diálogo do keyring): o erro velho já tem de ter saído ANTES dela.
+    let rejectInvoke!: (e: unknown) => void;
+    vi.mocked(invoke).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectInvoke = reject; }),
+    );
+    await userEvent.type(screen.getByPlaceholderText("0x03... or 0x04..."), ENCRYPTION_KEY);
+    await clickRegister();
+    expect(invoke).toHaveBeenCalledOnce(); // premissa: a tentativa está na cifra, ainda não terminou
+    expect(resetCommit).toHaveBeenCalledOnce();
+    expect(resetRegister).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      rejectInvoke(NOT_HEX);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(VAULT_KEY_INVALID_TEXT); // parou no problema
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeChecked();
     expect(mockWriteContract).toHaveBeenCalledOnce();
-    expect(resetCommit).toHaveBeenCalledTimes(2); // o mesmo mock serve ao commit e ao reveal: um reset de cada
   });
 
   // Mesmo gasto, mas quando a falha chega pelo RECIBO (a transação foi minerada e reverteu), que não
@@ -813,6 +838,7 @@ describe("PairDevice", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
     await clickRegister();
     expect(mocks.sendCommit).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+    expect(invoke).not.toHaveBeenCalled(); // premissa: a cifra nem foi tentada (sem chave do aparelho)
     return { ...mocks, redraw };
   }
 
@@ -833,6 +859,7 @@ describe("PairDevice", () => {
     commitSent(ctx.redraw);
     revealSent(ctx);
     receive(REGISTER_HASH, { status: "reverted" }, ctx.redraw);
+    expect(screen.getByText(REGISTER_REVERTED)).toBeInTheDocument(); // premissa: o recibo do reveal reverteu
     expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
     await clickRegister();
 
