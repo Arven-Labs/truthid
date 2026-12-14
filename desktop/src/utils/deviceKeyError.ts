@@ -134,7 +134,7 @@ export function isVaultKeyInvalidError(message: string): boolean {
 // regra de propósito: "ECIES encrypt failed" (falha da cifra, não da chave), os erros de leitura da vault
 // key e `the device key is not valid hex` (a chave do PRÓPRIO device, que oferece o reset).
 const DEVICE_PUBKEY_INVALID =
-  /the device encryption key is not valid hex|device_pubkey must be 33-byte \(compressed\) or 65-byte \(uncompressed\) secp256k1 key|invalid public key/;
+  /device_pubkey must be 33-byte \(compressed\) or 65-byte \(uncompressed\) secp256k1 key|invalid public key/;
 
 export function isDevicePubkeyInvalidError(message: string): boolean {
   return DEVICE_PUBKEY_INVALID.test(message);
