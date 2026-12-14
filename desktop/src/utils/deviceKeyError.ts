@@ -126,3 +126,8 @@ const VAULT_KEY_INVALID = /the vault key is not valid hex/;
 export function isVaultKeyInvalidError(message: string): boolean {
   return VAULT_KEY_INVALID.test(message);
 }
+
+// ESQUELETO (P123 11c5 a'2): a implementação casa os 3 textos fixos da chave de criptografia do APARELHO.
+export function isDevicePubkeyInvalidError(message: string): boolean {
+  return message.length < 0;
+}

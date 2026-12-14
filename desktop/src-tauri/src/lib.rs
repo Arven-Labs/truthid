@@ -984,6 +984,17 @@ fn generate_vault_key_hex() -> String {
     hex::encode(vault::generate_vault_key())
 }
 
+/// Os 3 textos fixos de uma chave de criptografia do APARELHO (a que se cola na tela de pareamento)
+/// recusada por `encrypt_bytes_for_device`: não é hex, tamanho errado, fora da curva. A tela decide a
+/// causa "chave do aparelho inválida" por estes textos (`isDevicePubkeyInvalidError`, P123 11c5 a'2);
+/// um teste do front os lê daqui, então mudar um deles sem mudar a regex derruba o teste.
+/// O erro cru do `hex` ecoaria o caractere inválido e a posição (`Invalid character 'g' at position 5`).
+#[allow(dead_code)] // esqueleto (a'2): a implementação passa a usá-lo no braço do hex
+pub(crate) const INVALID_DEVICE_PUBKEY_HEX: &str = "the device encryption key is not valid hex";
+pub(crate) const DEVICE_PUBKEY_LENGTH_ERROR: &str =
+    "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
+pub(crate) const INVALID_DEVICE_PUBKEY_POINT: &str = "invalid public key";
+
 // Lógica pura (sem keyring/filesystem) extraída de encrypt_vault_key_for_device
 // pra poder testar o round-trip ECIES sem precisar mockar get_vault_key().
 fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result<String, String> {
@@ -994,16 +1005,13 @@ fn encrypt_bytes_for_device(vault_key: &[u8], device_pubkey_hex: &str) -> Result
     let pubkey_bytes = hex::decode(pubkey_hex).map_err(|e| e.to_string())?;
 
     if pubkey_bytes.len() != 33 && pubkey_bytes.len() != 65 {
-        return Err(
-            "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key"
-                .to_string(),
-        );
+        return Err(DEVICE_PUBKEY_LENGTH_ERROR.to_string());
     }
 
     // A cifra (ECDH, SHA-256 da chave AES, AES-256-GCM, formato do blob) vive em `truthid-ecies`
     // (ADR 0001). Aqui ficam só o hex, o base64 e o texto dos erros.
     let blob = truthid_ecies::encrypt(vault_key, &pubkey_bytes).map_err(|e| match e {
-        EciesError::InvalidPublicKey => "invalid public key".to_string(),
+        EciesError::InvalidPublicKey => INVALID_DEVICE_PUBKEY_POINT.to_string(),
         _ => "ECIES encrypt failed".to_string(),
     })?;
 
@@ -2603,6 +2611,48 @@ mod tests {
             Err("invalid public key".to_string())
         );
         assert!(encrypt_bytes_for_device(ECIES_PLAINTEXT, "zz").is_err());
+    }
+
+    // P123 11c5 (a'2): a chave de criptografia do aparelho que não é hex volta com texto fixo, sem eco
+    // do caractere nem da posição (o `hex` 0.4.3 dizia `Invalid character 'g' at position 5`,
+    // `Odd number of digits`, `Invalid string length`). "zz": caractere inválido; "abc": tamanho ímpar;
+    // "é": fora do ASCII; "0xzz": o prefixo sai e sobra lixo; "ab cd": espaço DENTRO. A premissa: a mesma
+    // chave sem o defeito cifra.
+    #[test]
+    fn device_public_key_that_is_not_hex_is_refused_with_the_fixed_text() {
+        let (priv_hex, uncompressed, _) = ecies_device();
+        ecies_valid_blob(&priv_hex, &uncompressed);
+
+        let mut errados: Vec<String> = Vec::new();
+        for ruim in ["zz", "abc", "é", "0xzz", "ab cd"] {
+            let got = encrypt_bytes_for_device(ECIES_PLAINTEXT, ruim);
+            if got != Err(INVALID_DEVICE_PUBKEY_HEX.to_string()) {
+                errados.push(format!("{ruim:?} -> {got:?}"));
+            }
+        }
+        // Hex válido de outro tamanho (e o campo só com "0x") segue no erro de tamanho, como antes.
+        for curto in ["ab", "0x", ""] {
+            let got = encrypt_bytes_for_device(ECIES_PLAINTEXT, curto);
+            if got != Err(DEVICE_PUBKEY_LENGTH_ERROR.to_string()) {
+                errados.push(format!("{curto:?} -> {got:?}"));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    // Os 3 textos que a tela procura (`isDevicePubkeyInvalidError`): a frase inteira de cada um, copiada
+    // do código. O teste do front os lê do `lib.rs`; este fixa o valor deste lado.
+    #[test]
+    fn device_public_key_error_texts_are_the_fixed_ones_the_screen_matches() {
+        assert_eq!(
+            INVALID_DEVICE_PUBKEY_HEX,
+            "the device encryption key is not valid hex"
+        );
+        assert_eq!(
+            DEVICE_PUBKEY_LENGTH_ERROR,
+            "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key"
+        );
+        assert_eq!(INVALID_DEVICE_PUBKEY_POINT, "invalid public key");
     }
 
     #[test]
