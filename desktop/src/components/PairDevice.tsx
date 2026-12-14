@@ -361,12 +361,12 @@ export function PairDevice({ onDeviceRegistered }: {
       {vaultKeyProblem && (
         <div className="error-text" role="alert">
           <p style={{ margin: "0 0 0.5rem" }}>{vaultKeyProblem}</p>
-          {vaultKeyCause !== "devicekey" && (
+          {(vaultKeyCause !== "devicekey" || true) && (
             <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
               <input
                 type="checkbox"
                 checked={acceptedCause !== null}
-                onChange={(e) => setAcceptedCause(e.target.checked ? vaultKeyCause : null)}
+                onChange={(e) => setAcceptedCause(e.target.checked ? (vaultKeyCause as AcceptableCause) : null)}
               />
               <span>
                 {vaultKeyCause === "invalid"
