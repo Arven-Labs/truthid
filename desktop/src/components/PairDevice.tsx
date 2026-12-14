@@ -365,9 +365,7 @@ export function PairDevice({ onDeviceRegistered }: {
               <input
                 type="checkbox"
                 checked={acceptedCause !== null}
-                onChange={(e) =>
-                  setAcceptedCause(e.target.checked && vaultKeyCause !== "devicekey" ? vaultKeyCause : null)
-                }
+                onChange={(e) => setAcceptedCause(e.target.checked ? vaultKeyCause : null)}
               />
               <span>
                 {vaultKeyCause === "invalid"
