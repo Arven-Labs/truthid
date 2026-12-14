@@ -988,7 +988,8 @@ fn generate_vault_key_hex() -> String {
 /// recusada por `encrypt_bytes_for_device`: não é hex, tamanho errado, fora da curva. A tela decide a
 /// causa "chave do aparelho inválida" por estes textos (`isDevicePubkeyInvalidError`, P123 11c5 a'2);
 /// um teste do front os lê daqui, então mudar um deles sem mudar a regex derruba o teste.
-/// O erro cru do `hex` ecoaria o caractere inválido e a posição (`Invalid character 'g' at position 5`).
+/// O erro cru do `hex` muda de texto conforme o defeito (`Invalid character 'g' at position 5`, `Odd
+/// number of digits`) e com a versão do crate; a tela precisa de uma frase estável para reconhecer a causa.
 pub(crate) const INVALID_DEVICE_PUBKEY_HEX: &str = "the device encryption key is not valid hex";
 pub(crate) const DEVICE_PUBKEY_LENGTH_ERROR: &str =
     "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key";
@@ -2615,8 +2616,8 @@ mod tests {
 
     // P123 11c5 (a'2): a chave de criptografia do aparelho que não é hex volta com texto fixo, sem eco
     // do caractere nem da posição (o `hex` 0.4.3 dizia `Invalid character 'g' at position 5`,
-    // `Odd number of digits`, `Invalid string length`). "zz": caractere inválido; "abc": tamanho ímpar;
-    // "é": fora do ASCII; "0xzz": o prefixo sai e sobra lixo; "ab cd": espaço DENTRO. A premissa: a mesma
+    // `Odd number of digits`). "zz": caractere inválido; "abc": tamanho ímpar; "é": fora do ASCII;
+    // "0xzz": o prefixo sai e sobra lixo; "ab c d": 6 bytes com espaço DENTRO. A premissa: a mesma
     // chave sem o defeito cifra.
     #[test]
     fn device_public_key_that_is_not_hex_is_refused_with_the_fixed_text() {
@@ -2624,7 +2625,7 @@ mod tests {
         ecies_valid_blob(&priv_hex, &uncompressed);
 
         let mut errados: Vec<String> = Vec::new();
-        for ruim in ["zz", "abc", "é", "0xzz", "ab cd"] {
+        for ruim in ["zz", "abc", "é", "0xzz", "ab c d"] {
             let got = encrypt_bytes_for_device(ECIES_PLAINTEXT, ruim);
             if got != Err(INVALID_DEVICE_PUBKEY_HEX.to_string()) {
                 errados.push(format!("{ruim:?} -> {got:?}"));

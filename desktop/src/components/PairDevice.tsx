@@ -71,13 +71,14 @@ export function PairDevice({ onDeviceRegistered }: {
   // com a chave guardada não-hex ("invalid") ou outro erro da cifra ("failed") ele falha enquanto o
   // problema persistir, e o rótulo do checkbox não o promete. Sem chave de criptografia do aparelho
   // ("missing") o reenvio é possível. A chave do aparelho colada errada ("devicekey", P123 11c5 a'2) tem
-  // alerta próprio e nenhuma caixa: com a chave certa nada falha.
+  // alerta próprio e nenhuma caixa: com a chave certa esta causa some.
   const [vaultKeyCause, setVaultKeyCause] = useState<VaultKeyCause>("missing");
   // O checkbox é o aceite de UMA causa: a do rótulo que a pessoa leu ao marcar (P123 11c5 a'1). Só uma
   // falha da MESMA causa registra sem a chave; outra causa mostra o problema novo e desfaz o aceite.
   // "Causa" é o RÓTULO que a pessoa leu, não a mensagem: erros diferentes de `failed` (leituras da vault
-  // key) usam o mesmo aceite. O aceite só se gasta quando a cifra passa, outra causa aparece ou o
-  // aparelho vai sem a chave ("0x"); depois de um commit rejeitado a pessoa decide de novo.
+  // key, falha da cifra, erro desconhecido) usam o mesmo aceite. O aceite só se gasta quando a cifra
+  // passa, outra causa aparece ou o aparelho vai sem a chave ("0x"); depois de um commit rejeitado a
+  // pessoa decide de novo.
   const [acceptedCause, setAcceptedCause] = useState<AcceptableCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
