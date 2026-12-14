@@ -238,7 +238,6 @@ export function PairDevice({ onDeviceRegistered }: {
       }
     }
     if (acceptedCause === cause) return "0x";
-    setAcceptedCause(null); // outra causa que não a aceita: a pessoa decide de novo, sob o rótulo novo
     setVaultKeyCause(cause);
     setVaultKeyProblem(problem);
     return null;
