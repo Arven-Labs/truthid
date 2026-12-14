@@ -172,7 +172,10 @@ export function PairDevice({ onDeviceRegistered }: {
   // forma de tentar de novo, mesmo com o formulário ainda preenchido. Mesma
   // classe de bug já corrigida antes em CreateIdentity.tsx (débito #44).
   useEffect(() => {
-    if (isCommitError || isRegisterError) setRegisterPhase("idle");
+    if (isCommitError || isRegisterError) {
+      setRegisterPhase("idle");
+      setAcceptedCause(null);
+    }
   }, [isCommitError, isRegisterError]);
 
   // Recibo que reverteu ou não deu para ler: o wagmi lança nos dois e a fase ficava presa em
@@ -241,7 +244,6 @@ export function PairDevice({ onDeviceRegistered }: {
       // O aceite vale para ESTE registro (a'4): se ele não se completar (commit ou reveal rejeitado,
       // revertido ou sem resultado), a nova tentativa mostra o problema de novo em vez de registrar sem
       // a chave em silêncio.
-      setAcceptedCause(null);
       return "0x";
     }
     setAcceptedCause(null); // outra causa que não a aceita: a pessoa decide de novo, sob o rótulo novo
