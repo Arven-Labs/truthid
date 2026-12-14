@@ -62,9 +62,12 @@ export function PairDevice({ onDeviceRegistered }: {
   // usuário marcar isso de propósito (dá pra enviar depois, em "Redistribute
   // vault key").
   const [vaultKeyProblem, setVaultKeyProblem] = useState<string | null>(null);
-  // O problema é a vault key guardada não-hex (P123 11c5): o reenvio em "Redistribute vault key" usa
-  // o mesmo comando e também falha, então o rótulo do checkbox não o promete.
-  const [storedKeyInvalid, setStoredKeyInvalid] = useState(false);
+  // Causa do problema (P123 11c5): o reenvio em "Redistribute vault key" usa o mesmo comando, então
+  // com a chave guardada não-hex ("invalid") ou outro erro da cifra ("failed") ele falha enquanto o
+  // problema persistir, e o rótulo do checkbox não o promete. Sem chave de criptografia do aparelho
+  // ("missing") o reenvio é possível. Limite: "failed" também cobre a chave pública do aparelho
+  // digitada errada, onde o reenvio com a chave certa funciona (o rótulo diz só "depois de resolvido").
+  const [vaultKeyCause, setVaultKeyCause] = useState<"missing" | "invalid" | "failed">("missing");
   const [allowNoVaultKey, setAllowNoVaultKey] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
@@ -207,7 +210,7 @@ export function PairDevice({ onDeviceRegistered }: {
   // aceitou parear sem ela. `null` = parou aqui e já mostrou o motivo.
   async function prepareEncryptedVaultKey(): Promise<Hex | null> {
     let problem: string | null = null;
-    let invalidKey = false;
+    let cause: "missing" | "invalid" | "failed" = "missing";
     if (!encryptionKey) {
       problem = t("pairDevice.vaultKeyMissing");
     } else {
@@ -218,14 +221,14 @@ export function PairDevice({ onDeviceRegistered }: {
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        invalidKey = isVaultKeyInvalidError(String(e));
-        problem = invalidKey
+        cause = isVaultKeyInvalidError(String(e)) ? "invalid" : "failed";
+        problem = cause === "invalid"
           ? t("pairDevice.vaultKeyInvalid")
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
     if (allowNoVaultKey) return "0x";
-    setStoredKeyInvalid(invalidKey);
+    setVaultKeyCause(cause);
     setVaultKeyProblem(problem);
     return null;
   }
@@ -339,7 +342,11 @@ export function PairDevice({ onDeviceRegistered }: {
               onChange={(e) => setAllowNoVaultKey(e.target.checked)}
             />
             <span>
-              {storedKeyInvalid ? t("pairDevice.allowNoVaultKeyInvalidKey") : t("pairDevice.allowNoVaultKey")}
+              {vaultKeyCause === "invalid"
+                ? t("pairDevice.allowNoVaultKeyInvalidKey")
+                : vaultKeyCause === "failed"
+                  ? t("pairDevice.allowNoVaultKeyFailed")
+                  : t("pairDevice.allowNoVaultKey")}
             </span>
           </label>
         </div>

@@ -426,11 +426,15 @@ describe("PairDevice", () => {
   });
 
   // P123 11c5 (checkbox): com a chave guardada não-hex o reenvio em "Redistribute vault key" usa o
-  // mesmo comando e também falha; o rótulo não pode prometê-lo. Nos outros erros o rótulo é o de sempre.
+  // mesmo comando e também falha; o rótulo não pode prometê-lo. (a') Nos outros erros da cifra (leitura
+  // da chave, sem chave da carteira) o reenvio falha igual: rótulo neutro. Sem chave de criptografia do
+  // aparelho o reenvio é possível, e o rótulo é o de sempre.
   const ALLOW_LABEL =
     'Register anyway, without Vault access (you can send the key later with "Redistribute vault key")';
   const ALLOW_LABEL_INVALID_KEY =
     'Register anyway, without Vault access. While the stored key stays invalid, sending the key later with "Redistribute vault key" also fails.';
+  const ALLOW_LABEL_FAILED =
+    'Register anyway, without Vault access. Sending the key later with "Redistribute vault key" only works once the problem above is resolved.';
 
   it("stored vault key not hex: the 'register anyway' label says that sending the key later also fails", async () => {
     setupMocks();
@@ -444,7 +448,7 @@ describe("PairDevice", () => {
   });
 
   it.each(["no wallet-derived vault key available", "Permission denied (os error 13)"])(
-    "other encryption error (%j): the 'register anyway' label keeps the usual text",
+    "other encryption error (%j): the 'register anyway' label says that sending the key later works only once the problem is resolved",
     async (rejection) => {
       setupMocks();
       vi.mocked(invoke).mockRejectedValue(rejection);
@@ -452,8 +456,13 @@ describe("PairDevice", () => {
       await fillForm({ withKey: true });
       await userEvent.click(screen.getByRole("button", { name: "Register device" }));
 
-      expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL })).not.toBeInTheDocument();
       expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+      // "o problema acima": a mensagem do erro vem ANTES do checkbox, no mesmo alerta.
+      const alert = screen.getByRole("alert");
+      expect(alert.firstElementChild).toHaveTextContent(rejection);
+      expect(alert.lastElementChild).toContainElement(screen.getByRole("checkbox"));
     },
   );
 
@@ -484,7 +493,7 @@ describe("PairDevice", () => {
     expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
   });
 
-  it("the label goes back to the usual text when the next attempt fails for another reason", async () => {
+  it("the label follows the last attempt: not-hex, then another error, then not-hex again", async () => {
     setupMocks();
     vi.mocked(invoke).mockRejectedValueOnce("the vault key is not valid hex");
     render(<PairDevice onDeviceRegistered={vi.fn()} />);
@@ -492,11 +501,31 @@ describe("PairDevice", () => {
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).toBeInTheDocument();
 
+    vi.mocked(invoke).mockRejectedValueOnce("Permission denied (os error 13)");
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+
+    vi.mocked(invoke).mockRejectedValue("the vault key is not valid hex");
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeInTheDocument();
+  });
+
+  // Só se afirma o que a tentativa acabou de ver (mesma decisão de leitura do teste acima).
+  it("another encryption error, then the encryption key is cleared: the label goes back to the usual text", async () => {
+    setupMocks();
     vi.mocked(invoke).mockRejectedValue("Permission denied (os error 13)");
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await userEvent.click(screen.getByRole("button", { name: "Register device" }));
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByPlaceholderText("0x03... or 0x04..."));
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
 
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeInTheDocument();
   });
 
   it("ticking the box still pairs without the vault key when the label is the invalid-key one", async () => {
@@ -520,6 +549,7 @@ describe("PairDevice", () => {
     await fillForm({ withKey: true });
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
     expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
@@ -611,6 +641,22 @@ describe("PairDevice", () => {
       es: 'Registrar de todos modos, sin acceso al Vault. Mientras la clave guardada siga siendo no válida, enviar la clave después con "Redistribute vault key" también falla.',
       "zh-CN": "仍然注册，不授予 Vault 访问权限。只要已保存的密钥仍然无效，之后通过“Redistribute vault key”发送密钥也会失败。",
     };
+
+    // P123 11c5 (a'): o rótulo dos outros erros da cifra, frase inteira por idioma.
+    const ALLOW_FAILED_BY_LANG: Record<string, string> = {
+      en: ALLOW_LABEL_FAILED,
+      "pt-BR":
+        'Registrar mesmo assim, sem acesso ao Vault. Enviar a chave depois em "Redistribute vault key" só funciona depois que o problema acima for resolvido.',
+      es: 'Registrar de todos modos, sin acceso al Vault. Enviar la clave después con "Redistribute vault key" solo funciona cuando se resuelva el problema de arriba.',
+      "zh-CN": "仍然注册，不授予 Vault 访问权限。只有在上述问题解决后，之后通过“Redistribute vault key”发送密钥才会生效。",
+    };
+
+    it("allowNoVaultKeyFailed has the full text in en, pt-BR, es and zh-CN", () => {
+      const wrong = Object.entries(LOCALES)
+        .filter(([lang, strings]) => strings.allowNoVaultKeyFailed !== ALLOW_FAILED_BY_LANG[lang])
+        .map(([lang]) => lang);
+      expect(wrong).toEqual([]);
+    });
 
     it("allowNoVaultKeyInvalidKey has the full text in en, pt-BR, es and zh-CN", () => {
       const wrong = Object.entries(LOCALES)
