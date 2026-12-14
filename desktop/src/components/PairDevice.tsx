@@ -237,7 +237,7 @@ export function PairDevice({ onDeviceRegistered }: {
           : t("pairDevice.vaultKeyFailed", { message: String(e) });
       }
     }
-    if (acceptedCause === cause) return "0x";
+    if (acceptedCause === cause || (!encryptionKey && acceptedCause)) return "0x";
     setAcceptedCause(null); // outra causa que não a aceita: a pessoa decide de novo, sob o rótulo novo
     setVaultKeyCause(cause);
     setVaultKeyProblem(problem);
