@@ -210,7 +210,6 @@ export function PairDevice({ onDeviceRegistered }: {
     setRegisterPhase("idle");
     setSalt(null);
     setVaultKeyProblem(null);
-    setAcceptedCause(null);
     setIsPreparing(false);
     encryptedVaultKeyRef.current = "0x";
   }
