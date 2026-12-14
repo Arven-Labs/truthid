@@ -709,6 +709,104 @@ describe("PairDevice", () => {
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
   });
 
+  // P123 11c5 (a'2): a chave de criptografia do APARELHO colada errada é causa própria: texto fixo, sem
+  // o erro cru e SEM a caixa (corrigir a chave resolve; para parear sem Vault, apaga-se o campo). Os 3
+  // textos do Rust (`lib.rs`: `INVALID_DEVICE_PUBKEY_HEX`, `DEVICE_PUBKEY_LENGTH_ERROR`,
+  // `INVALID_DEVICE_PUBKEY_POINT`) são copiados do código.
+  const DEVICE_KEY_INVALID_TEXT =
+    "The encryption key for this device is not valid. Paste the key shown on the phone again, in Devices → Show QR to pair.";
+  const DEVICE_KEY_REFUSALS = [
+    "the device encryption key is not valid hex",
+    "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key",
+    "invalid public key",
+  ];
+  const KEY_FIELD = "0x03... or 0x04...";
+
+  it.each(DEVICE_KEY_REFUSALS)(
+    "the device encryption key refused (%j): sends nothing, shows the fixed text, no raw error and no box",
+    async (refusal) => {
+      const { mockWriteContract } = setupMocks();
+      vi.mocked(invoke).mockRejectedValue(refusal);
+      render(<PairDevice onDeviceRegistered={vi.fn()} />);
+      await fillForm({ withKey: true });
+      await clickRegister();
+
+      expect(mockWriteContract).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent(DEVICE_KEY_INVALID_TEXT);
+      expect(screen.getByRole("alert").textContent).not.toContain(refusal);
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    },
+  );
+
+  it("ticked under 'no encryption key', then a refused device key is pasted: sends nothing, shows the fixed text, no box", async () => {
+    const { mockWriteContract } = setupMocks();
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    await userEvent.type(screen.getByPlaceholderText(KEY_FIELD), ENCRYPTION_KEY);
+    vi.mocked(invoke).mockRejectedValue(DEVICE_KEY_REFUSALS[1]);
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(DEVICE_KEY_INVALID_TEXT);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("ticked under a read error, then a refused device key: shows the fixed text, no box, sends nothing", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    expect(screen.getByRole("checkbox")).toBeChecked(); // premissa
+
+    vi.mocked(invoke).mockRejectedValue(DEVICE_KEY_REFUSALS[0]);
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(DEVICE_KEY_INVALID_TEXT);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("after a refused device key, clearing the field shows 'no encryption key' with the box UNTICKED and sends nothing", async () => {
+    const { mockWriteContract } = setupMocks();
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await userEvent.type(screen.getByPlaceholderText(KEY_FIELD), ENCRYPTION_KEY);
+    vi.mocked(invoke).mockRejectedValue(DEVICE_KEY_REFUSALS[2]);
+    await clickRegister();
+    expect(screen.getByRole("alert")).toHaveTextContent(DEVICE_KEY_INVALID_TEXT); // premissa: causa nova
+
+    await userEvent.clear(screen.getByPlaceholderText(KEY_FIELD));
+    await clickRegister();
+
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
+  it("after a refused device key, pasting a good one pairs normally", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValueOnce(DEVICE_KEY_REFUSALS[2]);
+    render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    expect(screen.getByRole("alert")).toHaveTextContent(DEVICE_KEY_INVALID_TEXT); // premissa
+
+    await userEvent.clear(screen.getByPlaceholderText(KEY_FIELD));
+    await userEvent.type(screen.getByPlaceholderText(KEY_FIELD), ENCRYPTION_KEY);
+    vi.mocked(invoke).mockResolvedValueOnce(btoa("encrypted-vault-key"));
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   // P123 11c5 (a'4): o aceite também se gasta quando o aparelho vai SEM a chave ("0x"); um commit
   // rejeitado ou revertido depois não deixa a caixa viva e invisível para a tentativa seguinte.
   const revertedCommit = (mockWriteContract: ReturnType<typeof vi.fn>) => {
@@ -960,6 +1058,26 @@ describe("PairDevice", () => {
       es: 'Registrar de todos modos, sin acceso al Vault. Enviar la clave después con "Redistribute vault key" solo funciona cuando se resuelva el problema de arriba.',
       "zh-CN": "仍然注册，不授予 Vault 访问权限。只有在上述问题解决后，之后通过“Redistribute vault key”发送密钥才会生效。",
     };
+
+    // P123 11c5 (a'2): o alerta da chave de criptografia do aparelho inválida, frase inteira por idioma.
+    const DEVICE_KEY_INVALID_BY_LANG: Record<string, string> = {
+      en: "The encryption key for this device is not valid. Paste the key shown on the phone again, in Devices → Show QR to pair.",
+      "pt-BR":
+        "A chave de criptografia do dispositivo não é válida. Cole de novo a chave mostrada no celular, em Dispositivos → Mostrar QR para parear.",
+      es: "La clave de cifrado del dispositivo no es válida. Pega de nuevo la clave que muestra el teléfono, en Dispositivos → Mostrar QR para emparejar.",
+      "zh-CN": "该设备的加密密钥无效。请重新粘贴手机上显示的密钥，位置：设备 → 显示二维码以配对。",
+    };
+
+    it("vaultKeyDeviceKeyInvalid has the full text in en, pt-BR, es and zh-CN", () => {
+      const wrong = Object.entries(LOCALES)
+        .filter(
+          ([lang, strings]) =>
+            (strings as Record<string, string>)["vaultKeyDeviceKeyInvalid"] !==
+            DEVICE_KEY_INVALID_BY_LANG[lang],
+        )
+        .map(([lang]) => lang);
+      expect(wrong).toEqual([]);
+    });
 
     it("allowNoVaultKeyFailed has the full text in en, pt-BR, es and zh-CN", () => {
       const wrong = Object.entries(LOCALES)

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   isAppLockConflictError,
+  isDevicePubkeyInvalidError,
   isInvalidDeviceKeyError,
   isInvalidLocalWalletKeyError,
   isKeyringUnavailableError,
@@ -38,6 +39,46 @@ describe("isVaultKeyInvalidError", () => {
     "",
   ])("não confunde %j", (message) => {
     expect(isVaultKeyInvalidError(message)).toBe(false);
+  });
+});
+
+// P123 11c5 (a'2): a chave de criptografia do APARELHO recusada por `encrypt_bytes_for_device`. Os 3 textos
+// são constantes do `lib.rs` (lidas como texto, ancoradas na declaração: o módulo de testes do Rust tem
+// cópias dos mesmos literais, e `libRs.includes(frase)` daria verde mesmo se a constante mudasse).
+describe("isDevicePubkeyInvalidError", () => {
+  const NAMES = ["INVALID_DEVICE_PUBKEY_HEX", "DEVICE_PUBKEY_LENGTH_ERROR", "INVALID_DEVICE_PUBKEY_POINT"];
+
+  function rustConst(name: string): string | undefined {
+    return new RegExp(
+      `const ${name}:\\s*&(?:'static\\s+)?str\\s*=\\s*"((?:[^"\\\\]|\\\\.)+)"\\s*;`,
+    ).exec(libRs)?.[1];
+  }
+
+  it.each(NAMES)("reconhece o literal de %s lido de lib.rs (com e sem o prefixo 'Error: ')", (name) => {
+    const literal = rustConst(name);
+    expect(literal, `literal de ${name} não encontrado em lib.rs`).toMatch(/\w/);
+    expect(isDevicePubkeyInvalidError(literal ?? "")).toBe(true);
+    expect(isDevicePubkeyInvalidError(`Error: ${literal}`)).toBe(true);
+  });
+
+  it.each([
+    "the vault key is not valid hex",
+    "the device key is not valid hex",
+    "the local wallet key is not valid hex",
+    "no wallet-derived vault key available",
+    "ECIES encrypt failed",
+    "invalid ephemeral public key",
+    "Permission denied (os error 13)",
+    "Invalid character 'g' at position 5",
+    "",
+  ])("não confunde %j com a chave do aparelho inválida", (message) => {
+    expect(isDevicePubkeyInvalidError(message)).toBe(false);
+  });
+
+  // As duas frases parecidas não se cruzam: a do aparelho (device key, que oferece o reset
+  // destrutivo) e a chave de criptografia do aparelho que se pareia.
+  it("a chave de criptografia do aparelho não abre o reset da device key", () => {
+    expect(isInvalidDeviceKeyError(rustConst("INVALID_DEVICE_PUBKEY_HEX") ?? "")).toBe(false);
   });
 });
 
