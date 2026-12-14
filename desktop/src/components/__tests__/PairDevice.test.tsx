@@ -709,6 +709,55 @@ describe("PairDevice", () => {
     expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
   });
 
+  // P123 11c5 (a'4): o aceite também se gasta quando o aparelho vai SEM a chave ("0x"); um commit
+  // rejeitado ou revertido depois não deixa a caixa viva e invisível para a tentativa seguinte.
+  const revertedCommit = (mockWriteContract: ReturnType<typeof vi.fn>) =>
+    vi.mocked(useWriteContract).mockReturnValue({
+      writeContract: mockWriteContract,
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error("reverted"),
+      reset: vi.fn(),
+    } as ReturnType<typeof useWriteContract>);
+
+  it("the accept is used up when pairing without the key (no encryption key): after a reverted commit, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: false });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // nenhum commit novo, em silêncio
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL })).not.toBeChecked();
+  });
+
+  it("the accept is used up when pairing without the key (read error): after a reverted commit, the problem is shown again", async () => {
+    const { mockWriteContract } = setupMocks();
+    vi.mocked(invoke).mockRejectedValue(NOT_READABLE);
+    const { rerender } = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+    await fillForm({ withKey: true });
+    await clickRegister();
+    await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+    await clickRegister();
+    expect(mockWriteContract).toHaveBeenCalledOnce(); // premissa: o commit saiu sem a chave
+
+    revertedCommit(mockWriteContract);
+    rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Register device" })).toBeEnabled(); // premissa
+    await clickRegister();
+
+    expect(mockWriteContract).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).not.toBeChecked();
+  });
+
   // ── Recibos (P120): revert e transação descartada chegam como erro no wagmi, não como isSuccess ──
 
   afterEach(() => {
