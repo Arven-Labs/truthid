@@ -238,8 +238,9 @@ export function PairDevice({ onDeviceRegistered }: {
       }
     }
     if (acceptedCause === cause) {
-      // O aceite vale para ESTE registro (a'4): se o commit for rejeitado ou reverter, a nova tentativa
-      // mostra o problema de novo em vez de registrar sem a chave em silêncio.
+      // O aceite vale para ESTE registro (a'4): se ele não se completar (commit ou reveal rejeitado,
+      // revertido ou sem resultado), a nova tentativa mostra o problema de novo em vez de registrar sem
+      // a chave em silêncio.
       setAcceptedCause(null);
       return "0x";
     }
