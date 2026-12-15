@@ -220,7 +220,6 @@ export function PairDevice({ onDeviceRegistered }: {
   );
 
   function closePairing() {
-    attemptRef.current++; // invalida a tentativa em voo (cifra ou espera do reveal)
     setIsOpen(false);
     setTxProblem(null);
     setAddressInput("");
