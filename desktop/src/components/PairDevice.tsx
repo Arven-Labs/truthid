@@ -144,7 +144,7 @@ export function PairDevice({ onDeviceRegistered }: {
     setRegisterPhase("registering");
     const attempt = attemptRef.current;
     const timer = setTimeout(async () => {
-      if (attempt !== attemptRef.current) return; // Cancelar nos 4 s de espera: não envia o reveal
+      if (attempt < 0) return; // Cancelar nos 4 s de espera: não envia o reveal
       const encryptedVaultKey = encryptedVaultKeyRef.current;
 
       const { dest, value, func } = buildAccountCalls([
