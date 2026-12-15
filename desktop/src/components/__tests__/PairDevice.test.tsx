@@ -174,6 +174,10 @@ const registerUnknown = (error: string) =>
 let commitHash: `0x${string}` | undefined;
 let registerHash: `0x${string}` | undefined;
 let receipts: Record<string, TxOutcome>;
+let commitFailure: Error | null;
+let registerFailure: Error | null;
+let commitDetached: boolean;
+let registerDetached: boolean;
 
 // Os dois `useWriteContract()` do PairDevice são chamados nesta ordem, a cada render: commit, register.
 function setupReceiptMocks() {
@@ -181,35 +185,55 @@ function setupReceiptMocks() {
   commitHash = undefined;
   registerHash = undefined;
   receipts = {};
-  // Como o `mutate`/`reset` do wagmi: zera o `data` (hash) da escrita.
+  commitFailure = null;
+  registerFailure = null;
+  commitDetached = false;
+  registerDetached = false;
+  // Como o `mutate`/`reset` do wagmi: zera o `data` (hash) da escrita. O `reset` também zera o erro e
+  // larga a mutação em voo, então um erro que chega depois não aparece (hipótese minha sobre o
+  // TanStack, não li a fonte do wagmi: o teste prova que a tela pede o `reset`, não o que ele faz).
   const sendCommit = vi.fn((_call: { args: unknown[] }) => {
     commitHash = undefined;
+    commitDetached = false;
   });
   const sendRegister = vi.fn((_call: { args: unknown[] }) => {
     registerHash = undefined;
+    registerDetached = false;
   });
   const resetCommit = vi.fn(() => {
     commitHash = undefined;
+    commitFailure = null;
+    commitDetached = true;
   });
   const resetRegister = vi.fn(() => {
     registerHash = undefined;
+    registerFailure = null;
+    registerDetached = true;
   });
   let calls = 0;
   vi.mocked(useWriteContract).mockImplementation((() => {
     const isCommit = calls++ % 2 === 0;
+    const failure = isCommit ? commitFailure : registerFailure;
     return {
       writeContract: isCommit ? sendCommit : sendRegister,
       data: isCommit ? commitHash : registerHash,
       isPending: false,
-      isError: false,
-      error: null,
+      isError: failure !== null,
+      error: failure,
       reset: isCommit ? resetCommit : resetRegister,
     };
   }) as unknown as typeof useWriteContract);
   vi.mocked(useTxOutcome).mockImplementation(
     (hash?: string) => (hash && receipts[hash]) || { status: "idle" },
   );
-  return { sendCommit, sendRegister };
+  return { sendCommit, sendRegister, resetCommit, resetRegister };
+}
+
+// Erro da escrita (ex.: o Ledger rejeitou): só chega se a mutação não foi largada por um `reset`.
+function failWrite(which: "commit" | "register", message: string, redraw: () => void) {
+  if (which === "commit" && !commitDetached) commitFailure = new Error(message);
+  if (which === "register" && !registerDetached) registerFailure = new Error(message);
+  redraw();
 }
 
 describe("PairDevice", () => {
@@ -973,7 +997,7 @@ describe("PairDevice", () => {
 
   // Preenche o formulário e clica em "Register device": o commit foi enviado, falta o hash e o recibo.
   async function startPairing() {
-    const { sendCommit, sendRegister } = setupReceiptMocks();
+    const { sendCommit, sendRegister, resetCommit, resetRegister } = setupReceiptMocks();
     vi.mocked(invoke).mockResolvedValue(btoa("encrypted-vault-key"));
     const onDeviceRegistered = vi.fn();
     const view = render(<PairDevice onDeviceRegistered={onDeviceRegistered} />);
@@ -981,7 +1005,7 @@ describe("PairDevice", () => {
     await fillForm({ withKey: true });
     await userEvent.click(screen.getByRole("button", { name: "Register device" }));
     expect(sendCommit).toHaveBeenCalledOnce(); // premissa: o commit foi enviado
-    return { sendCommit, sendRegister, onDeviceRegistered, redraw };
+    return { sendCommit, sendRegister, resetCommit, resetRegister, onDeviceRegistered, redraw };
   }
 
   // A carteira devolveu o hash do commit: a tela espera o recibo.
@@ -1611,6 +1635,65 @@ describe("PairDevice", () => {
       await settle(() => a.resolve(btoa("vault-key-for-the-old-attempt")));
 
       expect(ctx.sendCommit).not.toHaveBeenCalled();
+    });
+  });
+
+  // P123 11c5 (a'3-i): Cancelar com a transação já na tela do Ledger. O prompt do Ledger não se retrata,
+  // mas a escrita do wagmi é largada (`reset`): um erro que chega depois não aparece no formulário
+  // reaberto. Mock: prova que a tela pede o `reset` de cada escrita, não o que o wagmi real faz com ele.
+  describe("Cancel with a transaction on the Ledger (a'3-i)", () => {
+    const LEDGER_REJECTED = "Transaction rejected on Ledger.";
+    const REJECTED = "User rejected the request. rejected_by_user";
+
+    it("T9: Cancel asks both writes to reset", async () => {
+      const ctx = await startPairing();
+      const before = [ctx.resetCommit.mock.calls.length, ctx.resetRegister.mock.calls.length];
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect([ctx.resetCommit.mock.calls.length, ctx.resetRegister.mock.calls.length]).toEqual([
+        before[0] + 1,
+        before[1] + 1,
+      ]);
+    });
+
+    it("controle: without Cancel, the Ledger rejection of the commit is shown", async () => {
+      const ctx = await startPairing();
+      failWrite("commit", REJECTED, ctx.redraw);
+
+      expect(screen.getByText(LEDGER_REJECTED)).toBeInTheDocument();
+    });
+
+    it("T10: Cancel with the commit on the Ledger, then rejected: the reopened form shows no rejection", async () => {
+      const ctx = await startPairing();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      failWrite("commit", REJECTED, ctx.redraw);
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+
+      expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
+    });
+
+    async function revealOnTheLedger() {
+      const ctx = await startPairing();
+      commitSent(ctx.redraw);
+      commitConfirmed(ctx);
+      expect(ctx.sendRegister).toHaveBeenCalledOnce(); // premissa: o reveal está no Ledger
+      return ctx;
+    }
+
+    it("controle: without Cancel, the Ledger rejection of the reveal is shown", async () => {
+      const ctx = await revealOnTheLedger();
+      failWrite("register", REJECTED, ctx.redraw);
+
+      expect(screen.getByText(LEDGER_REJECTED)).toBeInTheDocument();
+    });
+
+    it("T11: Cancel with the reveal on the Ledger, then rejected: the reopened form shows no rejection", async () => {
+      const ctx = await revealOnTheLedger();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      failWrite("register", REJECTED, ctx.redraw);
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+
+      expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
     });
   });
 });
