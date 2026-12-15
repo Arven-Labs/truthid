@@ -1079,6 +1079,27 @@ describe("PairDevice", () => {
       expect(wrong).toEqual([]);
     });
 
+    // P123 11c5 (a'2-ix): o alerta de "sem chave de criptografia" aponta para a tela do QR (a que existe no
+    // pareamento), não para "Show encryption key" (botão que só existe com o celular já pareado).
+    const KEY_MISSING_BY_LANG: Record<string, string> = {
+      en: "This device has no encryption key, so it would be registered without access to the Vault. On the phone, open Devices → Show QR to pair, copy the encryption key and paste it here.",
+      "pt-BR":
+        "Sem a chave de criptografia, o dispositivo seria registrado sem acesso ao Vault. No celular, abra Dispositivos → Mostrar QR para parear, copie a chave de criptografia e cole aqui.",
+      es: "Sin la clave de cifrado, el dispositivo se registraría sin acceso al Vault. En el teléfono, abre Dispositivos → Mostrar QR para emparejar, copia la clave de cifrado y pégala aquí.",
+      "zh-CN":
+        "没有加密密钥，该设备将在无法访问 Vault 的情况下被注册。请在手机上打开 设备 → 显示二维码以配对，复制加密密钥并粘贴到此处。",
+    };
+
+    it("vaultKeyMissing has the full text in en, pt-BR, es and zh-CN", () => {
+      const wrong = Object.entries(LOCALES)
+        .filter(
+          ([lang, strings]) =>
+            (strings as Record<string, string>)["vaultKeyMissing"] !== KEY_MISSING_BY_LANG[lang],
+        )
+        .map(([lang]) => lang);
+      expect(wrong).toEqual([]);
+    });
+
     it("allowNoVaultKeyFailed has the full text in en, pt-BR, es and zh-CN", () => {
       const wrong = Object.entries(LOCALES)
         .filter(([lang, strings]) => strings.allowNoVaultKeyFailed !== ALLOW_FAILED_BY_LANG[lang])
