@@ -400,7 +400,7 @@ export function PairDevice({ onDeviceRegistered }: {
             <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
               <input
                 type="checkbox"
-                checked={acceptedCause !== null}
+                checked={acceptedCause === vaultKeyCause}
                 onChange={(e) => setAcceptedCause(e.target.checked ? vaultKeyCause : null)}
               />
               <span>

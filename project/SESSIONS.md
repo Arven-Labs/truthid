@@ -8869,3 +8869,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
 - **Aberto:** (a'3-i) efeito (2); (a'3-ii); (a'5), (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6 e demais limites; P124; flake do `ManageDevices` (5 ocorrências, sem item próprio).
 - **Próximo:** (a'5), sugestão S3 do revisor (`checked={acceptedCause === vaultKeyCause}`), sem texto novo; ou o efeito (2) do (a'3-i), que pede decisão do dono. Fonte: linhas do P123 no `PENDING.md`, lidas nesta sessão só até o (a'3-i).
+
+### Sessão 248 — 2026-12-15: P123 11c5 (a'5), `checked` do aceite compara com a causa do rótulo (individual)
+
+- **Mudança:** `PairDevice.tsx:403`, `checked={acceptedCause === vaultKeyCause}` no lugar de `!== null` (S3 do revisor da Sessão 247). Sem texto novo.
+- **Decisão do dono (2026-12-15):** aplicar sem teste novo. Premissa lida no código: o aceite só é escrito em `:277-285` (zera ou fica null) e `:404` (com `vaultKeyCause`), então as duas formas são equivalentes hoje.
+- **Não verificado / limite:** nenhuma rodada vermelha e nenhuma mutação (a "voltar para `!== null`" é equivalente); a rede são os testes antigos do checkbox, que o CI roda.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+- **Aberto:** (a'3-i) efeito (2), que pede decisão do dono; (a'3-ii); (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6; P124; flake do `ManageDevices`.
