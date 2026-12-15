@@ -1680,7 +1680,7 @@ describe("PairDevice", () => {
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       failWrite("commit", REJECTED, ctx.redraw);
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
-      expect(registerButton()).toBeInTheDocument(); // premissa: o formulário reabriu
+      expect(screen.getByRole("button", { name: "Register device" })).toBeInTheDocument(); // premissa: o formulário reabriu
 
       expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
     });
@@ -1705,7 +1705,7 @@ describe("PairDevice", () => {
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       failWrite("register", REJECTED, ctx.redraw);
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
-      expect(registerButton()).toBeInTheDocument(); // premissa: o formulário reabriu
+      expect(screen.getByRole("button", { name: "Register device" })).toBeInTheDocument(); // premissa: o formulário reabriu
 
       expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
     });
