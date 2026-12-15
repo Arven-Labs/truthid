@@ -291,7 +291,7 @@ export function PairDevice({ onDeviceRegistered }: {
     resetCommit();
     resetRegister();
     setIsPreparing(true);
-    const attempt = ++attemptRef.current;
+    const attempt = attemptRef.current;
     const encrypted = await prepareEncryptedVaultKey(attempt);
     // Tentativa invalidada pelo Cancelar ou pelo desmonte durante a cifra (a'3): nada é enviado (as
     // conferências dentro de `prepareEncryptedVaultKey` já devolvem `null`; esta é redundante nesse
