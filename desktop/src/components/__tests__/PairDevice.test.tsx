@@ -1449,4 +1449,168 @@ describe("PairDevice", () => {
       expect(screen.getByRole("button", { name: "+ Add device" })).toBeInTheDocument();
     });
   });
+
+  // P123 11c5 (a'3): Cancelar (ou desmontar a tela) invalida a tentativa em voo. A cifra é um `invoke`
+  // que pode demorar (diálogo do Secret Service); o teste a segura numa promessa adiada e a resolve
+  // DEPOIS do Cancel. Mock: prova que a tela ignora o resultado velho, não o tempo real do diálogo.
+  describe("Cancel or unmount while the vault key is being encrypted (a'3)", () => {
+    function deferred() {
+      let resolve!: (value: string) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise<string>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+    const settle = (run: () => void) =>
+      act(async () => {
+        run();
+        await Promise.resolve();
+      });
+    const cancel = () => userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const registerButton = () => screen.getByRole("button", { name: "Register device" });
+
+    beforeEach(() => {
+      vi.mocked(invoke).mockReset();
+    });
+
+    // A cifra A fica pendente: o botão Register trava (`isPreparing`), premissa de cada teste.
+    async function startEncrypting(a: ReturnType<typeof deferred>) {
+      const mocks = setupReceiptMocks();
+      vi.mocked(invoke).mockImplementationOnce(() => a.promise);
+      const view = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+      await fillForm({ withKey: true });
+      await clickRegister();
+      expect(invoke).toHaveBeenCalledOnce(); // premissa: a cifra A começou
+      expect(registerButton()).toBeDisabled(); // premissa: está cifrando
+      return { ...mocks, view };
+    }
+
+    it("T1: Cancel, then the encryption ends OK: no commit is sent and the reopened form is not stuck", async () => {
+      const a = deferred();
+      const ctx = await startEncrypting(a);
+      await cancel();
+      expect(screen.getByRole("button", { name: "+ Add device" })).toBeInTheDocument(); // premissa
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+      await userEvent.type(screen.getByPlaceholderText("0x..."), VALID_ADDRESS);
+      await settle(() => a.resolve(btoa("vault-key-for-the-old-attempt")));
+
+      expect(ctx.sendCommit).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText("0x...")).toBeEnabled(); // a fase não ficou presa em `committing`
+    });
+
+    it("T2: ticked under 'failed', Cancel, then the encryption fails for the SAME cause: no commit is sent", async () => {
+      const mocks = setupReceiptMocks();
+      const a = deferred();
+      vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE).mockImplementationOnce(() => a.promise);
+      render(<PairDevice onDeviceRegistered={vi.fn()} />);
+      await fillForm({ withKey: true });
+      await clickRegister();
+      await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+      expect(screen.getByRole("checkbox")).toBeChecked(); // premissa: aceite da causa `failed`
+      await clickRegister();
+      expect(invoke).toHaveBeenCalledTimes(2); // premissa: a 2ª cifra (A) está pendente
+      expect(registerButton()).toBeDisabled(); // premissa
+      await cancel();
+      await settle(() => a.reject(NOT_READABLE));
+
+      expect(mocks.sendCommit).not.toHaveBeenCalled();
+    });
+
+    // Tentativa nova (B) com o alerta e a caixa marcada; depois a cifra velha (A) termina.
+    async function cancelThenAttemptBFails(a: ReturnType<typeof deferred>) {
+      const ctx = await startEncrypting(a);
+      await cancel();
+      vi.mocked(invoke).mockRejectedValueOnce(NOT_READABLE);
+      await fillForm({ withKey: true });
+      await clickRegister();
+      await userEvent.click(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED }));
+      expect(screen.getByRole("checkbox")).toBeChecked(); // premissa: aceite da tentativa B
+      return ctx;
+    }
+
+    it("T3: the old encryption ends OK after a new attempt ticked the box: the box stays ticked and nothing is sent", async () => {
+      const a = deferred();
+      const ctx = await cancelThenAttemptBFails(a);
+      await settle(() => a.resolve(btoa("vault-key-for-the-old-attempt")));
+
+      expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeChecked();
+      expect(ctx.sendCommit).not.toHaveBeenCalled();
+    });
+
+    it("T4: the old encryption fails with ANOTHER cause after a new attempt: the alert stays the new one", async () => {
+      const a = deferred();
+      const ctx = await cancelThenAttemptBFails(a);
+      await settle(() => a.reject(NOT_HEX));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(NOT_READABLE); // alerta da tentativa B
+      expect(screen.getByRole("checkbox", { name: ALLOW_LABEL_FAILED })).toBeChecked();
+      expect(screen.queryByRole("checkbox", { name: ALLOW_LABEL_INVALID_KEY })).not.toBeInTheDocument();
+      expect(ctx.sendCommit).not.toHaveBeenCalled();
+    });
+
+    it("T5: the old encryption fails while the new one is still running: Register stays disabled", async () => {
+      const a = deferred();
+      const b = deferred();
+      const ctx = await startEncrypting(a);
+      await cancel();
+      vi.mocked(invoke).mockImplementationOnce(() => b.promise);
+      await fillForm({ withKey: true });
+      await clickRegister();
+      expect(invoke).toHaveBeenCalledTimes(2); // premissa: a cifra B está pendente
+      expect(registerButton()).toBeDisabled(); // premissa
+      await settle(() => a.reject(NOT_READABLE));
+
+      expect(registerButton()).toBeDisabled();
+      expect(ctx.sendCommit).not.toHaveBeenCalled();
+      await settle(() => b.reject(NOT_READABLE)); // encerra a B
+    });
+
+    it("T6: Cancel, then the encryption fails: reopening the form shows no old alert", async () => {
+      const a = deferred();
+      await startEncrypting(a);
+      await cancel();
+      await settle(() => a.reject(NOT_READABLE));
+      await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("T7: Cancel during the 4 s before the reveal: the reveal is not sent", async () => {
+      const ctx = await (async () => {
+        const mocks = setupReceiptMocks();
+        vi.mocked(invoke).mockResolvedValue(btoa("encrypted-vault-key"));
+        const view = render(<PairDevice onDeviceRegistered={vi.fn()} />);
+        const redraw = () => view.rerender(<PairDevice onDeviceRegistered={vi.fn()} />);
+        await fillForm({ withKey: true });
+        await clickRegister();
+        expect(mocks.sendCommit).toHaveBeenCalledOnce(); // premissa: o commit saiu
+        return { ...mocks, redraw };
+      })();
+      commitSent(ctx.redraw);
+      vi.useFakeTimers();
+      receipts[COMMIT_HASH] = { status: "success" };
+      ctx.redraw();
+      expect(ctx.sendRegister).not.toHaveBeenCalled(); // premissa: o timer de 4 s ainda não disparou
+      act(() => {
+        screen.getByRole("button", { name: "Cancel" }).click();
+      });
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      vi.useRealTimers();
+
+      expect(ctx.sendRegister).not.toHaveBeenCalled();
+    });
+
+    it("T8: the screen is unmounted during the encryption: no commit is sent", async () => {
+      const a = deferred();
+      const ctx = await startEncrypting(a);
+      ctx.view.unmount();
+      await settle(() => a.resolve(btoa("vault-key-for-the-old-attempt")));
+
+      expect(ctx.sendCommit).not.toHaveBeenCalled();
+    });
+  });
 });
