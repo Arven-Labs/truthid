@@ -84,8 +84,9 @@ export function PairDevice({ onDeviceRegistered }: {
   const encryptedVaultKeyRef = useRef<Hex>("0x");
   // Número da tentativa de registro em curso (P123 11c5 a'3). `handleRegister` e o timer do reveal
   // esperam (a cifra pode demorar num diálogo do keyring; o reveal sai 4 s depois do commit) e
-  // continuam com a closure velha: o Cancelar e o desmonte da tela incrementam este contador, e quem
-  // acorda depois confere que ainda é a tentativa atual antes de mexer no estado ou enviar algo.
+  // continuam com a closure velha: cada nova tentativa, o Cancelar e o desmonte da tela incrementam
+  // este contador, e quem acorda depois confere que ainda é a tentativa atual antes de mexer no
+  // estado ou enviar algo.
   const attemptRef = useRef(0);
 
   // Registro em 2 passos (commit-reveal) — esconde o devicePubKey até a
@@ -236,7 +237,8 @@ export function PairDevice({ onDeviceRegistered }: {
   // Devolve a vault key cifrada (hex) pro device, ou "0x" se o usuário
   // aceitou parear sem ela PARA ESTA CAUSA. `null` = parou aqui e já mostrou o motivo.
   // `attempt` é o número da tentativa que chamou (P123 11c5 a'3): se o Cancelar ou o desmonte
-  // invalidaram a tentativa durante o `await`, devolve `null` sem tocar no estado (que já é de outra).
+  // invalidaram a tentativa durante o `await`, devolve `null` sem tocar no estado (que o `closePairing`
+  // já limpou, ou que é de outra tentativa, ou a tela saiu).
   async function prepareEncryptedVaultKey(attempt: number): Promise<Hex | null> {
     let problem: string | null = null;
     let cause: VaultKeyCause = "missing";
@@ -291,8 +293,10 @@ export function PairDevice({ onDeviceRegistered }: {
     setIsPreparing(true);
     const attempt = ++attemptRef.current;
     const encrypted = await prepareEncryptedVaultKey(attempt);
-    // Tentativa invalidada pelo Cancelar ou pelo desmonte durante a cifra (a'3): o estado já é de
-    // outra tentativa (o `closePairing` zerou `isPreparing`), e nada é enviado.
+    // Tentativa invalidada pelo Cancelar ou pelo desmonte durante a cifra (a'3): nada é enviado (as
+    // conferências dentro de `prepareEncryptedVaultKey` já devolvem `null`; esta é redundante nesse
+    // ponto). O papel próprio dela é não soltar o `isPreparing` de uma tentativa NOVA (o Cancelar já
+    // o zerou). Só o T5 prova isso: não remova achando que é duplicada.
     if (attempt !== attemptRef.current) return;
     setIsPreparing(false);
     if (encrypted === null) return;
