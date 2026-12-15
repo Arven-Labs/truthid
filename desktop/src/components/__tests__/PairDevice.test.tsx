@@ -714,7 +714,7 @@ describe("PairDevice", () => {
   // textos do Rust (`lib.rs`: `INVALID_DEVICE_PUBKEY_HEX`, `DEVICE_PUBKEY_LENGTH_ERROR`,
   // `INVALID_DEVICE_PUBKEY_POINT`) são copiados do código.
   const DEVICE_KEY_INVALID_TEXT =
-    "The encryption key for this device is not valid. Paste the key shown on the phone again, in Devices → Show QR to pair.";
+    "The encryption key for this device is not valid. On the phone, open Devices → Show QR to pair, copy the key and paste it here.";
   const DEVICE_KEY_REFUSALS = [
     "the device encryption key is not valid hex",
     "device_pubkey must be 33-byte (compressed) or 65-byte (uncompressed) secp256k1 key",
@@ -1061,11 +1061,11 @@ describe("PairDevice", () => {
 
     // P123 11c5 (a'2): o alerta da chave de criptografia do aparelho inválida, frase inteira por idioma.
     const DEVICE_KEY_INVALID_BY_LANG: Record<string, string> = {
-      en: "The encryption key for this device is not valid. Paste the key shown on the phone again, in Devices → Show QR to pair.",
+      en: "The encryption key for this device is not valid. On the phone, open Devices → Show QR to pair, copy the key and paste it here.",
       "pt-BR":
-        "A chave de criptografia do dispositivo não é válida. Cole de novo a chave mostrada no celular, em Dispositivos → Mostrar QR para parear.",
-      es: "La clave de cifrado del dispositivo no es válida. Pega de nuevo la clave que muestra el teléfono, en Dispositivos → Mostrar QR para emparejar.",
-      "zh-CN": "该设备的加密密钥无效。请重新粘贴手机上显示的密钥，位置：设备 → 显示二维码以配对。",
+        "A chave de criptografia do dispositivo não é válida. No celular, abra Dispositivos → Mostrar QR para parear, copie a chave e cole aqui.",
+      es: "La clave de cifrado del dispositivo no es válida. En el teléfono, abre Dispositivos → Mostrar QR para emparejar, copia la clave y pégala aquí.",
+      "zh-CN": "该设备的加密密钥无效。请在手机上打开 设备 → 显示二维码以配对，复制密钥并粘贴到此处。",
     };
 
     it("vaultKeyDeviceKeyInvalid has the full text in en, pt-BR, es and zh-CN", () => {
