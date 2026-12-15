@@ -227,7 +227,6 @@ export function PairDevice({ onDeviceRegistered }: {
     // ou um hash que chega depois do Cancelar não vira mensagem no formulário reaberto. NÃO impede que
     // uma assinatura já dada registre o aparelho, nem faz `onDeviceRegistered` rodar nesse caso.
     resetCommit();
-    resetRegister();
     setIsOpen(false);
     setTxProblem(null);
     setAddressInput("");
