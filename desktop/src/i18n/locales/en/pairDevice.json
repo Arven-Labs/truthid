@@ -14,7 +14,7 @@
   "waitingNetwork2": "Waiting for network (2/2)...",
   "registerDevice": "Register device",
   "cancel": "Cancel",
-  "vaultKeyMissing": "This device has no encryption key, so it would be registered without access to the Vault. Paste the encryption key shown on the phone (Devices → Show encryption key).",
+  "vaultKeyMissing": "This device has no encryption key, so it would be registered without access to the Vault. On the phone, open Devices → Show QR to pair, copy the encryption key and paste it here.",
   "vaultKeyFailed": "Could not encrypt the vault key for this device: {{message}}",
   "vaultKeyInvalid": "The Vault key stored on this computer is in an invalid format, so it cannot be encrypted for this device. The app did not change it.",
   "vaultKeyDeviceKeyInvalid": "The encryption key for this device is not valid. On the phone, open Devices → Show QR to pair, copy the key and paste it here.",
