@@ -82,6 +82,11 @@ export function PairDevice({ onDeviceRegistered }: {
   const [acceptedCause, setAcceptedCause] = useState<AcceptableCause | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const encryptedVaultKeyRef = useRef<Hex>("0x");
+  // Número da tentativa de registro em curso (P123 11c5 a'3). `handleRegister` e o timer do reveal
+  // esperam (a cifra pode demorar num diálogo do keyring; o reveal sai 4 s depois do commit) e
+  // continuam com a closure velha: o Cancelar e o desmonte da tela incrementam este contador, e quem
+  // acorda depois confere que ainda é a tentativa atual antes de mexer no estado ou enviar algo.
+  const attemptRef = useRef(0);
 
   // Registro em 2 passos (commit-reveal) — esconde o devicePubKey até a
   // confirmação, impedindo front-running (ver auditoria, achado #7).
@@ -134,7 +139,9 @@ export function PairDevice({ onDeviceRegistered }: {
     )
       return;
     setRegisterPhase("registering");
+    const attempt = attemptRef.current;
     const timer = setTimeout(async () => {
+      if (attempt !== attemptRef.current) return; // Cancelar nos 4 s de espera: não envia o reveal
       const encryptedVaultKey = encryptedVaultKeyRef.current;
 
       const { dest, value, func } = buildAccountCalls([
@@ -203,7 +210,16 @@ export function PairDevice({ onDeviceRegistered }: {
     }
   }, [registerOutcome.status]);
 
+  // Desmontar a tela (troca de aba) durante a cifra também invalida a tentativa em voo.
+  useEffect(
+    () => () => {
+      attemptRef.current++;
+    },
+    [],
+  );
+
   function closePairing() {
+    attemptRef.current++; // invalida a tentativa em voo (cifra ou espera do reveal)
     setIsOpen(false);
     setTxProblem(null);
     setAddressInput("");
@@ -219,7 +235,9 @@ export function PairDevice({ onDeviceRegistered }: {
 
   // Devolve a vault key cifrada (hex) pro device, ou "0x" se o usuário
   // aceitou parear sem ela PARA ESTA CAUSA. `null` = parou aqui e já mostrou o motivo.
-  async function prepareEncryptedVaultKey(): Promise<Hex | null> {
+  // `attempt` é o número da tentativa que chamou (P123 11c5 a'3): se o Cancelar ou o desmonte
+  // invalidaram a tentativa durante o `await`, devolve `null` sem tocar no estado (que já é de outra).
+  async function prepareEncryptedVaultKey(attempt: number): Promise<Hex | null> {
     let problem: string | null = null;
     let cause: VaultKeyCause = "missing";
     if (!encryptionKey) {
@@ -229,10 +247,12 @@ export function PairDevice({ onDeviceRegistered }: {
         const b64 = await invoke<string>("encrypt_vault_key_for_device", {
           devicePubkeyHex: encryptionKey,
         });
+        if (attempt !== attemptRef.current) return null;
         const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         setAcceptedCause(null); // o aceite era para um problema que deixou de existir
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
+        if (attempt !== attemptRef.current) return null;
         cause = isVaultKeyInvalidError(String(e))
           ? "invalid"
           : isDevicePubkeyInvalidError(String(e))
@@ -269,7 +289,11 @@ export function PairDevice({ onDeviceRegistered }: {
     resetCommit();
     resetRegister();
     setIsPreparing(true);
-    const encrypted = await prepareEncryptedVaultKey();
+    const attempt = ++attemptRef.current;
+    const encrypted = await prepareEncryptedVaultKey(attempt);
+    // Tentativa invalidada pelo Cancelar ou pelo desmonte durante a cifra (a'3): o estado já é de
+    // outra tentativa (o `closePairing` zerou `isPreparing`), e nada é enviado.
+    if (attempt !== attemptRef.current) return;
     setIsPreparing(false);
     if (encrypted === null) return;
     encryptedVaultKeyRef.current = encrypted;
