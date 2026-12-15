@@ -8819,3 +8819,15 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
 - **Aberto:** (a'3), (a'5), (a'2-i) a (a'2-viii) e (b) a (f) do 11c5 no PENDING; P123 itens 5 e 6, o lado do export do item 8 e os demais limites; P124.
 - **Próximo:** decisão do dono sobre os textos (a'2-i) e (a'2-ii); depois o (a'3), conserto de corrida sem texto novo, que toca o commit-reveal e pede plano e `security-auditor`. Fonte: linhas (a'2-i), (a'3) e (a'5) do P123 no `PENDING.md`, não relidas ao fim da sessão.
+
+### Sessão 244 — 2026-12-14: P123 11c5 (a'2-ii), o alerta da chave do aparelho separa copiar de colar (#929; individual)
+
+- **Decisões do dono (2026-12-14):** redação A (só desfaz a ambiguidade, sem dizer a saída: (a'2-i) fica como limite aceito); o `vaultKeyMissing` vizinho fica fora do PR e vira (a'2-ix) no PENDING.
+- **Mudança:** só texto, `vaultKeyDeviceKeyInvalid` nos 4 `pairDevice.json`: "No celular, abra Dispositivos → Mostrar QR para parear, copie a chave e cole aqui" (pt-BR; en, es e zh-CN são traduções minhas, sem falante nativo).
+- **Rodada vermelha (`28c5b22`, só testes, lida no log):** 9 testes caíram no passo Vitest, 8 em `PairDevice.test.tsx` (texto do alerta; não abri a mensagem de cada asserção) e 1 em `ManageDevices.test.tsx` (`a lista continua sem mostrar a revogação…`), que não é deste PR (4ª ocorrência, causa não conhecida; fora da contagem).
+- **CI (`b3dbc87`, implementação):** `Desktop tests` verde (run 49441006008), `guard`, `test` e `screens` verdes.
+- **Mutações e `security-auditor`:** não rodados (só texto; o teste de frase inteira por idioma prende cada idioma). Ofereci mutações ao dono.
+- **Não verificado:** a tela real; as traduções por falante nativo.
+- **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
+- **Aberto:** (a'2-ix) novo; (a'3), (a'5), (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6 e demais limites; P124.
+- **Próximo:** (a'3), conserto de corrida sem texto novo, que toca o commit-reveal e pede plano e `security-auditor`. Fonte: a linha (a'3) do P123 no `PENDING.md`, não relida nesta sessão.

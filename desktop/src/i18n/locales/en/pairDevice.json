@@ -17,7 +17,7 @@
   "vaultKeyMissing": "This device has no encryption key, so it would be registered without access to the Vault. Paste the encryption key shown on the phone (Devices → Show encryption key).",
   "vaultKeyFailed": "Could not encrypt the vault key for this device: {{message}}",
   "vaultKeyInvalid": "The Vault key stored on this computer is in an invalid format, so it cannot be encrypted for this device. The app did not change it.",
-  "vaultKeyDeviceKeyInvalid": "The encryption key for this device is not valid. Paste the key shown on the phone again, in Devices → Show QR to pair.",
+  "vaultKeyDeviceKeyInvalid": "The encryption key for this device is not valid. On the phone, open Devices → Show QR to pair, copy the key and paste it here.",
   "allowNoVaultKey": "Register anyway, without Vault access (you can send the key later with \"Redistribute vault key\")",
   "allowNoVaultKeyInvalidKey": "Register anyway, without Vault access. While the stored key stays invalid, sending the key later with \"Redistribute vault key\" also fails.",
   "allowNoVaultKeyFailed": "Register anyway, without Vault access. Sending the key later with \"Redistribute vault key\" only works once the problem above is resolved.",
