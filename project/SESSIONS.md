@@ -8884,5 +8884,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Correção (só lockfile):** `npm update css-what --package-lock-only --ignore-scripts` em `extension/`; o diff muda só `version`, `resolved` e `integrity` do `css-what` (3 linhas). O `integrity` novo bate com `npm view css-what@8.1.0 dist.integrity`. `package.json` intacto.
 - **Verificação:** o CI do PR (`extension-tests.yml`, que roda por `paths: extension/**`); build local não rodado.
 - **Contagem depois:** só vale após o merge (o GitHub reavalia a `main`); reler com o comando do passo 1 do `padrao/dependencias.md`.
-- **Fora do alerta, visto de passagem:** `npm audit` em `extension/` lista também `adm-zip <=0.6.0` (alta, 8 avisos), que o Dependabot não abriu como alerta; não triado, não sei quem o puxa nem o escopo.
+- **Fora do alerta, visto de passagem:** `npm audit` em `extension/` lista também `adm-zip <=0.6.0` (alta, 8 avisos), que o Dependabot não abriu como alerta; não triado, não sei quem o puxa nem o escopo. **Depois, na mesma sessão:** triado e registrado como P125 (#947); esta frase está superada por ele.
 - **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
+
+### Sessão 250 — 2026-12-15: P123 (a'3-ii), leitura do runtime; só registro (individual)
+
+- **Leitura (sem rodar nada):** `encrypt_vault_key_for_device` é `fn` síncrono sem `async` (`lib.rs:957-958`); `tauri-macros` 2.7.6 `src/lib.rs:48-51` diz que `async` evita bloquear a main thread, logo o comando roda nela (`tauri` 2.12.7 do lockfile). O que pode demorar é `entry.get_password()` (`lib.rs:241`), não a cifra.
+- **Não medido:** se o Cancelar fica clicável durante esse bloqueio. Hipótese minha, sem leitura de WebKitGTK nem de `wry`: o JS roda no processo web e o clique funciona. Medir pede o app real no PC do dono.
+- **Decisão do dono (2026-12-15):** só registrar. Opção `#[tauri::command(async)]` (§4) e a medição no app ficaram de fora.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Aberto:** (a'3-ii) medição; (a'3-i) efeito (2), que pede decisão do dono; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6; P124; P125.
