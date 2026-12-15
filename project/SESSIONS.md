@@ -8877,3 +8877,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado / limite:** nenhuma rodada vermelha e nenhuma mutação (a "voltar para `!== null`" é equivalente); a rede são os testes antigos do checkbox, que o CI roda.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
 - **Aberto:** (a'3-i) efeito (2), que pede decisão do dono; (a'3-ii); (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6; P124; flake do `ManageDevices`.
+
+### Sessão 249 — 2026-12-15: Dependabot #260, `css-what` 8.0.0 → 8.1.0 em `extension/` (individual)
+
+- **Triagem (`/dependencias`):** 1 alerta aberto antes (lido da API, 1 alerta no JSON). `css-what` (GHSA-4x64-245j-54h4, média, `>= 3.0.0, < 8.1.0`), escopo `development`, cadeia `wxt` → `linkedom` → `css-select` 7.0.0 → `css-what ^8.0.0` (`extension/package-lock.json`); nenhum import deles no código do projeto. Classificação: **Não verificado** (não li o `wxt` para ver se passa seletor de fora ao `css-what`), por isso corrigido, não dispensado.
+- **Correção (só lockfile):** `npm update css-what --package-lock-only --ignore-scripts` em `extension/`; o diff muda só `version`, `resolved` e `integrity` do `css-what` (3 linhas). O `integrity` novo bate com `npm view css-what@8.1.0 dist.integrity`. `package.json` intacto.
+- **Verificação:** o CI do PR (`extension-tests.yml`, que roda por `paths: extension/**`); build local não rodado.
+- **Contagem depois:** só vale após o merge (o GitHub reavalia a `main`); reler com o comando do passo 1 do `padrao/dependencias.md`.
+- **Fora do alerta, visto de passagem:** `npm audit` em `extension/` lista também `adm-zip <=0.6.0` (alta, 8 avisos), que o Dependabot não abriu como alerta; não triado, não sei quem o puxa nem o escopo.
+- **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
