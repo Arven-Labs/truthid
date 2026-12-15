@@ -17,7 +17,7 @@
   "vaultKeyMissing": "Sin la clave de cifrado, el dispositivo se registraría sin acceso al Vault. Pega la clave de cifrado que muestra el teléfono (Devices → Show encryption key).",
   "vaultKeyFailed": "No se pudo cifrar la clave del Vault para este dispositivo: {{message}}",
   "vaultKeyInvalid": "La clave del Vault guardada en este equipo tiene un formato no válido, así que no se puede cifrar para este dispositivo. La app no la modificó.",
-  "vaultKeyDeviceKeyInvalid": "La clave de cifrado del dispositivo no es válida. Pega de nuevo la clave que muestra el teléfono, en Dispositivos → Mostrar QR para emparejar.",
+  "vaultKeyDeviceKeyInvalid": "La clave de cifrado del dispositivo no es válida. En el teléfono, abre Dispositivos → Mostrar QR para emparejar, copia la clave y pégala aquí.",
   "allowNoVaultKey": "Registrar de todos modos, sin acceso al Vault (puedes enviar la clave después con \"Redistribute vault key\")",
   "allowNoVaultKeyInvalidKey": "Registrar de todos modos, sin acceso al Vault. Mientras la clave guardada siga siendo no válida, enviar la clave después con \"Redistribute vault key\" también falla.",
   "allowNoVaultKeyFailed": "Registrar de todos modos, sin acceso al Vault. Enviar la clave después con \"Redistribute vault key\" solo funciona cuando se resuelva el problema de arriba.",
