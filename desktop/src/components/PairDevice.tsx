@@ -221,6 +221,11 @@ export function PairDevice({ onDeviceRegistered }: {
 
   function closePairing() {
     attemptRef.current++; // invalida a tentativa em voo (cifra ou espera do reveal)
+    // Larga as escritas em voo (P123 11c5 a'3-i): o prompt do Ledger não se retrata, mas uma rejeição
+    // ou um hash que chega depois do Cancelar não vira mensagem no formulário reaberto. NÃO impede que
+    // uma assinatura já dada registre o aparelho, nem faz `onDeviceRegistered` rodar nesse caso.
+    resetCommit();
+    resetRegister();
     setIsOpen(false);
     setTxProblem(null);
     setAddressInput("");

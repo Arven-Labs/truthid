@@ -1272,6 +1272,9 @@ describe("PairDevice", () => {
     it("reverted after Cancel: reopening the form shows no message", async () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
+      // O Cancelar agora pede o `reset` (a'3-i), que zera o hash. Aqui o `reset` não alcança o hash (uma
+      // corrida): o recibo ainda chega à tela e só o guard de fase o segura, que é o que este teste prova.
+      ctx.resetCommit.mockImplementation(() => {});
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
       const before = read().length;
@@ -1409,6 +1412,9 @@ describe("PairDevice", () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
       revealSent(ctx);
+      // O `reset` do Cancelar (a'3-i) zeraria o hash; aqui ele não o alcança (corrida), e só o guard de
+      // fase segura o recibo tardio, que é o que este teste prova.
+      ctx.resetRegister.mockImplementation(() => {});
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
       const before = read().length;
@@ -1617,6 +1623,9 @@ describe("PairDevice", () => {
       receipts[COMMIT_HASH] = { status: "success" };
       ctx.redraw();
       expect(ctx.sendRegister).not.toHaveBeenCalled(); // premissa: o timer de 4 s ainda não disparou
+      // O `reset` do Cancelar (a'3-i) zera o hash e o efeito do commit limpa o timer sozinho; aqui o
+      // `reset` não o alcança (corrida), para o teste continuar provando a guarda dentro do timer.
+      ctx.resetCommit.mockImplementation(() => {});
       act(() => {
         screen.getByRole("button", { name: "Cancel" }).click();
       });
