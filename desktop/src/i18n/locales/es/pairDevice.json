@@ -14,7 +14,7 @@
   "waitingNetwork2": "Esperando la red (2/2)...",
   "registerDevice": "Registrar dispositivo",
   "cancel": "Cancelar",
-  "vaultKeyMissing": "Sin la clave de cifrado, el dispositivo se registraría sin acceso al Vault. Pega la clave de cifrado que muestra el teléfono (Devices → Show encryption key).",
+  "vaultKeyMissing": "Sin la clave de cifrado, el dispositivo se registraría sin acceso al Vault. En el teléfono, abre Dispositivos → Mostrar QR para emparejar, copia la clave de cifrado y pégala aquí.",
   "vaultKeyFailed": "No se pudo cifrar la clave del Vault para este dispositivo: {{message}}",
   "vaultKeyInvalid": "La clave del Vault guardada en este equipo tiene un formato no válido, así que no se puede cifrar para este dispositivo. La app no la modificó.",
   "vaultKeyDeviceKeyInvalid": "La clave de cifrado del dispositivo no es válida. En el teléfono, abre Dispositivos → Mostrar QR para emparejar, copia la clave y pégala aquí.",

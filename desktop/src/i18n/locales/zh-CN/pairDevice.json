@@ -14,7 +14,7 @@
   "waitingNetwork2": "等待网络（2/2）...",
   "registerDevice": "注册设备",
   "cancel": "取消",
-  "vaultKeyMissing": "没有加密密钥，该设备将在无法访问 Vault 的情况下被注册。请粘贴手机上显示的加密密钥（Devices → Show encryption key）。",
+  "vaultKeyMissing": "没有加密密钥，该设备将在无法访问 Vault 的情况下被注册。请在手机上打开 设备 → 显示二维码以配对，复制加密密钥并粘贴到此处。",
   "vaultKeyFailed": "无法为此设备加密 Vault 密钥：{{message}}",
   "vaultKeyInvalid": "存储在这台电脑上的 Vault 密钥格式无效，因此无法为此设备加密。应用未对其做任何更改。",
   "vaultKeyDeviceKeyInvalid": "该设备的加密密钥无效。请在手机上打开 设备 → 显示二维码以配对，复制密钥并粘贴到此处。",

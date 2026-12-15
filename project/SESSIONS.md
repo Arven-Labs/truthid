@@ -8831,3 +8831,15 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
 - **Aberto:** (a'2-ix) novo; (a'3), (a'5), (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6 e demais limites; P124.
 - **Próximo:** (a'3), conserto de corrida sem texto novo, que toca o commit-reveal e pede plano e `security-auditor`. Fonte: a linha (a'3) do P123 no `PENDING.md`, não relida nesta sessão.
+
+### Sessão 245 — 2026-12-14: P123 11c5 (a'2-ix), o alerta "sem chave de criptografia" aponta para a tela do QR (#930; individual)
+
+- **Decisão do dono (2026-12-14):** opção B, mesma construção do (a'2-ii). Leitura que sustentou a premissa: o botão "Mostrar chave de criptografia" está na área que só aparece com o celular pareado (`devices_screen.dart:372-413`), e no pareamento a chave sai na tela do QR (`show_device_qr_screen.dart:170-181`).
+- **Mudança:** só texto, `vaultKeyMissing` nos 4 `pairDevice.json` (traduz também o "Devices" que ficava em inglês). en, es e zh-CN são traduções minhas, sem falante nativo.
+- **Rodada vermelha (`6ececcc`, só o teste novo `vaultKeyMissing has the full text…`):** 1 caiu, por asserção (texto), e só ele; o flake do `ManageDevices` não apareceu. Nenhum teste antigo fixava o texto de `vaultKeyMissing` (`grep` no desktop).
+- **CI (`90f43bf`):** `Desktop tests` verde (run 49442782979).
+- **Mutações e `security-auditor`:** não rodados (só texto; o teste de frase inteira por idioma prende cada um).
+- **Não verificado:** a tela real; as traduções por falante nativo; se existe caso em que a chave falta com o celular já pareado (aí o texto novo também serve, mas não medi).
+- **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
+- **Aberto:** (a'3), (a'5), (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6 e demais limites; P124; flake do `ManageDevices` (4 ocorrências, causa não conhecida, sem item próprio).
+- **Próximo:** (a'3), conserto de corrida sem texto novo no commit-reveal; pede plano e `security-auditor`. Fonte: a linha (a'3) do P123, não relida nesta sessão.
