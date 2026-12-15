@@ -203,7 +203,6 @@ export function PairDevice({ onDeviceRegistered }: {
   }, [commitOutcome.status]);
 
   useEffect(() => {
-    if (registerPhase !== "registering") return;
     if (registerOutcome.status === "reverted") {
       setTxProblem({ kind: "registerReverted" });
       setRegisterPhase("idle");
