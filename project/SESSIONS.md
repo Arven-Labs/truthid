@@ -8901,3 +8901,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Causa lida:** `PairDevice.tsx:170-180` e `closePairing` (`:224-241`); `ManageDevices.tsx:364` (`handleDeviceRegistered` = os dois refetch). Se a lista tem outro gatilho de refetch, **não li**; o item diz "próximo refetch".
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **Aberto:** (a'3-ii) medição no app real; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5, não lidos nesta sessão; P123 itens 5 e 6; P124; P125.
+
+### Sessão 252 — 2026-12-15: P123 (8), o export não valida a chave local; limite aceito; só registro (individual)
+
+- **Decisão do dono (2026-12-15):** opção 3, aceitar o limite. Ficaram de fora: (1) o export recusa com texto fixo (fail-closed, §4) e (2) o export omite a chave inválida e avisa.
+- **Lido:** `lib.rs:1340-1350` (o splice não valida) e `:1810-1836` (o export); o PENDING cita `derive_address(&imported)?` em `:1570` como o ponto onde o import recusa, e `:1570` ao ser aberto mostrou `replace_invalid_local_wallet`, não essa linha: **a linha do PENDING pode estar defasada, não localizei o `derive_address` do import**.
+- **Não lido:** o corpo do import, `local_wallet.rs`, e onde o front chama o export com a chave inválida.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Aberto:** (a'3-ii) medição; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5, 6 e 9 em diante; P124; P125.
