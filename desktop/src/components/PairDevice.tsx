@@ -86,7 +86,9 @@ export function PairDevice({ onDeviceRegistered }: {
   // esperam (a cifra pode demorar num diálogo do keyring; o reveal sai 4 s depois do commit) e
   // continuam com a closure velha: cada nova tentativa, o Cancelar e o desmonte da tela incrementam
   // este contador, e quem acorda depois confere que ainda é a tentativa atual antes de mexer no
-  // estado ou enviar algo.
+  // estado ou enviar algo. No Cancelar, o `reset` das escritas (`closePairing`) já zera o hash e faz o
+  // efeito do commit limpar o timer; esta conferência é a defesa em profundidade se o `reset` mudar, e
+  // o `reset` não cobre a cifra (que não é uma escrita do wagmi): não remova um achando que é o outro.
   const attemptRef = useRef(0);
 
   // Registro em 2 passos (commit-reveal) — esconde o devicePubKey até a

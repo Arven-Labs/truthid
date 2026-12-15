@@ -190,8 +190,9 @@ function setupReceiptMocks() {
   commitDetached = false;
   registerDetached = false;
   // Como o `mutate`/`reset` do wagmi: zera o `data` (hash) da escrita. O `reset` também zera o erro e
-  // larga a mutação em voo, então um erro que chega depois não aparece (hipótese minha sobre o
-  // TanStack, não li a fonte do wagmi: o teste prova que a tela pede o `reset`, não o que ele faz).
+  // larga a mutação em voo, então um erro que chega depois não aparece (lido pelo revisor em
+  // @tanstack/query-core 5.101.0, `mutationObserver.js:43-55`; wagmi 3.7.11 devolve o `reset` do
+  // `useMutation`). Não modela `isPending` nem o conector real do Ledger.
   const sendCommit = vi.fn((_call: { args: unknown[] }) => {
     commitHash = undefined;
     commitDetached = false;
@@ -1272,8 +1273,9 @@ describe("PairDevice", () => {
     it("reverted after Cancel: reopening the form shows no message", async () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
-      // O Cancelar agora pede o `reset` (a'3-i), que zera o hash. Aqui o `reset` não alcança o hash (uma
-      // corrida): o recibo ainda chega à tela e só o guard de fase o segura, que é o que este teste prova.
+      // O Cancelar agora pede o `reset` (a'3-i), que zera o hash. Aqui o `reset` fica sem efeito: é um
+      // estado que o wagmi 3.7.11 não produz (o `reset` é síncrono), mantido para o teste continuar
+      // provando o guard de fase caso o `reset` mude numa atualização.
       ctx.resetCommit.mockImplementation(() => {});
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
@@ -1412,8 +1414,8 @@ describe("PairDevice", () => {
       const ctx = await startPairing();
       commitSent(ctx.redraw);
       revealSent(ctx);
-      // O `reset` do Cancelar (a'3-i) zeraria o hash; aqui ele não o alcança (corrida), e só o guard de
-      // fase segura o recibo tardio, que é o que este teste prova.
+      // O `reset` do Cancelar (a'3-i) zeraria o hash; aqui fica sem efeito (estado que o wagmi 3.7.11 não
+      // produz), para o teste continuar provando o guard de fase caso o `reset` mude numa atualização.
       ctx.resetRegister.mockImplementation(() => {});
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       const read = () => vi.mocked(useTxOutcome).mock.calls.map(([hash]) => hash);
@@ -1624,7 +1626,8 @@ describe("PairDevice", () => {
       ctx.redraw();
       expect(ctx.sendRegister).not.toHaveBeenCalled(); // premissa: o timer de 4 s ainda não disparou
       // O `reset` do Cancelar (a'3-i) zera o hash e o efeito do commit limpa o timer sozinho; aqui o
-      // `reset` não o alcança (corrida), para o teste continuar provando a guarda dentro do timer.
+      // `reset` fica sem efeito (estado que o wagmi 3.7.11 não produz), para o teste continuar provando a
+      // guarda dentro do timer caso o `reset` mude numa atualização.
       ctx.resetCommit.mockImplementation(() => {});
       act(() => {
         screen.getByRole("button", { name: "Cancel" }).click();
@@ -1677,6 +1680,7 @@ describe("PairDevice", () => {
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       failWrite("commit", REJECTED, ctx.redraw);
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+      expect(registerButton()).toBeInTheDocument(); // premissa: o formulário reabriu
 
       expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
     });
@@ -1701,6 +1705,7 @@ describe("PairDevice", () => {
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       failWrite("register", REJECTED, ctx.redraw);
       await userEvent.click(screen.getByRole("button", { name: "+ Add device" }));
+      expect(registerButton()).toBeInTheDocument(); // premissa: o formulário reabriu
 
       expect(screen.queryByText(LEDGER_REJECTED)).not.toBeInTheDocument();
     });
