@@ -8894,3 +8894,10 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Decisão do dono (2026-12-15):** só registrar. Opção `#[tauri::command(async)]` (§4) e a medição no app ficaram de fora.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **Aberto:** (a'3-ii) medição; (a'3-i) efeito (2), que pede decisão do dono; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5 e 6; P124; P125.
+
+### Sessão 251 — 2026-12-15: P123 (a'3-i) efeito (2), limite aceito; só registro (individual)
+
+- **Decisão do dono (2026-12-15):** opção C, aceitar o limite. Ficaram de fora a B (guardar o hash do reveal fora do `resetRegister` e chamar `onDeviceRegistered` no recibo: mexe na máquina de fases, pede `security-auditor` e mutações) e "refetch ao reabrir" (não li o custo).
+- **Causa lida:** `PairDevice.tsx:170-180` e `closePairing` (`:224-241`); `ManageDevices.tsx:364` (`handleDeviceRegistered` = os dois refetch). Se a lista tem outro gatilho de refetch, **não li**; o item diz "próximo refetch".
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Aberto:** (a'3-ii) medição no app real; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5, não lidos nesta sessão; P123 itens 5 e 6; P124; P125.
