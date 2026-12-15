@@ -254,7 +254,6 @@ export function PairDevice({ onDeviceRegistered }: {
         setAcceptedCause(null); // o aceite era para um problema que deixou de existir
         return `0x${Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
       } catch (e) {
-        if (attempt !== attemptRef.current) return null;
         cause = isVaultKeyInvalidError(String(e))
           ? "invalid"
           : isDevicePubkeyInvalidError(String(e))
