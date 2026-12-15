@@ -297,7 +297,6 @@ export function PairDevice({ onDeviceRegistered }: {
     // conferências dentro de `prepareEncryptedVaultKey` já devolvem `null`; esta é redundante nesse
     // ponto). O papel próprio dela é não soltar o `isPreparing` de uma tentativa NOVA (o Cancelar já
     // o zerou). Só o T5 prova isso: não remova achando que é duplicada.
-    if (attempt !== attemptRef.current) return;
     setIsPreparing(false);
     if (encrypted === null) return;
     encryptedVaultKeyRef.current = encrypted;
