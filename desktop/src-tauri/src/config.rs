@@ -672,6 +672,10 @@ pub(crate) mod test_keyring {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
+        forced_write_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
         forced_delete_map()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -686,10 +690,12 @@ pub(crate) mod test_keyring {
     /// com o resultado da LEITURA forçado, e diretório temporário único para o
     /// arquivo de fallback. Não toca o `~/.truthid` nem a entrada real do
     /// usuário no serviço padrão. A gravação (`set_keyring_or_file`) e a
-    /// migração continuam usando o `Entry` real sob o serviço único: no CI,
-    /// sem Secret Service, caem em arquivo, que é o que os testes assumem.
-    /// Numa máquina com keyring a entrada de teste não é apagada pelo `Drop`
-    /// (os testes só rodam no CI, ADR 0017).
+    /// migração recusam o keyring (`KeyringWrite::Refuse`) e caem em arquivo,
+    /// que é o que os testes assumem, em qualquer sistema (P124): o `Entry`
+    /// real não é tocado por quem passa pelo `Sandbox`. O teste que quer o
+    /// keyring aceitando chama `force_write(.., Accept)`. Só o que NÃO passa por
+    /// `set_keyring_or_file` e pela migração (os `Entry` de `lib.rs`) ainda usa
+    /// o keyring real.
     pub(crate) struct Sandbox {
         pub(crate) service: String,
         dir: std::path::PathBuf,
@@ -706,6 +712,7 @@ pub(crate) mod test_keyring {
             std::fs::create_dir_all(&dir).unwrap();
             let service = format!("truthid-test-{unique}");
             force(&service, read);
+            force_write(&service, KeyringWrite::Refuse);
             Self { service, dir }
         }
 
@@ -781,6 +788,10 @@ pub(crate) fn get_keyring_or_file(
 /// qualquer falha deixa o arquivo como está (nada se perde).
 pub(crate) fn migrate_file_to_keyring(service: &str, account: &str, path: &Path, value: &str) {
     migrate_file_secret(path, value, || {
+        #[cfg(test)]
+        if let Some(forced) = test_keyring::forced_write(service) {
+            return forced == test_keyring::KeyringWrite::Accept;
+        }
         let Ok(entry) = Entry::new(service, account) else {
             return false;
         };
@@ -794,6 +805,18 @@ fn migrate_file_secret(path: &Path, value: &str, store_and_verify: impl FnOnce()
     }
 }
 
+/// `true` se o keyring do SO guardou o valor. Em teste, `test_keyring::force_write`
+/// decide no lugar do `Entry` real (P124).
+fn keyring_set_password(service: &str, account: &str, value: &str) -> bool {
+    #[cfg(test)]
+    if let Some(forced) = test_keyring::forced_write(service) {
+        return forced == test_keyring::KeyringWrite::Accept;
+    }
+    Entry::new(service, account)
+        .and_then(|e| e.set_password(value))
+        .is_ok()
+}
+
 /// Grava um segredo de texto no keyring do SO; se o keyring não estiver
 /// disponível (ex: Docker, daemon fora do ar), grava em arquivo com
 /// `write_secret_file` (permissão 0o600). Par de `get_keyring_or_file`, mesma
@@ -804,9 +827,7 @@ pub(crate) fn set_keyring_or_file(
     path: &Path,
     value: &str,
 ) -> Result<(), String> {
-    let saved = Entry::new(service, account)
-        .and_then(|e| e.set_password(value))
-        .is_ok();
+    let saved = keyring_set_password(service, account, value);
 
     if !saved {
         write_secret_file(path, value.as_bytes())?;
