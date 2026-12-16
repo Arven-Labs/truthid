@@ -713,7 +713,6 @@ pub(crate) mod test_keyring {
             std::fs::create_dir_all(&dir).unwrap();
             let service = format!("truthid-test-{unique}");
             force(&service, read);
-            force_write(&service, KeyringWrite::Refuse);
             Self { service, dir }
         }
 
