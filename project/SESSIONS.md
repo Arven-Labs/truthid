@@ -8909,3 +8909,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não lido:** o corpo do import, `local_wallet.rs`, e onde o front chama o export com a chave inválida.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **Aberto:** (a'3-ii) medição; (a'2-iii) a (a'2-viii) e (b) a (f) do 11c5; P123 itens 5, 6 e 9 em diante; P124; P125.
+
+### Sessão 253 — 2026-12-15: P124, etapa 0 medida (38 e 47 falhas, causas lidas); só registro (individual)
+
+- **Escolha do dono:** P125 pulado (só registrado, ver o item); P123 lido até o item (11a), sem sub-item pronto; seguiu a recomendação do P124.
+- **Plano (plan mode, aprovado):** costura de gravação do keyring em `config::test_keyring`, usada por `Sandbox`; PRs separados; matriz `test-os` por último.
+- **Medição (#951, rascunho, fechado sem mesclar, branch apagada; run 49655376674, `d5645da`; CI autorizado pelo dono):** Windows 38 falhas e macOS 47, somas conferidas; causas no P124 do PENDING. A falha só do Windows é de mensagem de erro do SO, não de keyring.
+- **Não verificado:** a hipótese do keyring para os 10 `arweave` do macOS e os 10 `lib` (lidos 3 de 12 e 2 de 10); a costura ainda não existe, então nada prova que ela resolve.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Próximo:** PR 1 do plano (esqueleto, testes, rodada vermelha); fonte: plano aprovado nesta sessão e P124 do PENDING.
