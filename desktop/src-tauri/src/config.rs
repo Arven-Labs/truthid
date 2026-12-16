@@ -691,11 +691,12 @@ pub(crate) mod test_keyring {
     /// arquivo de fallback. Não toca o `~/.truthid` nem a entrada real do
     /// usuário no serviço padrão. A gravação (`set_keyring_or_file`) e a
     /// migração recusam o keyring (`KeyringWrite::Refuse`) e caem em arquivo,
-    /// que é o que os testes assumem, em qualquer sistema (P124): o `Entry`
-    /// real não é tocado por quem passa pelo `Sandbox`. O teste que quer o
-    /// keyring aceitando chama `force_write(.., Accept)`. Só o que NÃO passa por
-    /// `set_keyring_or_file` e pela migração (os `Entry` de `lib.rs`) ainda usa
-    /// o keyring real.
+    /// que é o que os testes assumem, em qualquer sistema (P124). O teste que
+    /// quer o keyring aceitando chama `force_write(.., Accept)`; o `Accept` NÃO
+    /// guarda o valor (uma releitura depois dele vê o que `read` forçou, não o
+    /// que foi gravado) e a conferência da migração é presumida. **Limite:** só
+    /// a gravação e a migração têm costura. Ainda usam o keyring real: o
+    /// `delete_keyring` sem `force_delete` e os `Entry` de `lib.rs`.
     pub(crate) struct Sandbox {
         pub(crate) service: String,
         dir: std::path::PathBuf,
