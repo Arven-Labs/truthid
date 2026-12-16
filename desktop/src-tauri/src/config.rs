@@ -810,8 +810,8 @@ fn migrate_file_secret(path: &Path, value: &str, store_and_verify: impl FnOnce()
 /// decide no lugar do `Entry` real (P124).
 fn keyring_set_password(service: &str, account: &str, value: &str) -> bool {
     #[cfg(test)]
-    if let Some(forced) = test_keyring::forced_write(service) {
-        return forced == test_keyring::KeyringWrite::Accept;
+    if let Some(_forced) = test_keyring::forced_write(service) {
+        return false;
     }
     Entry::new(service, account)
         .and_then(|e| e.set_password(value))
