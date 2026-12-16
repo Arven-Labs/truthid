@@ -574,6 +574,39 @@ pub(crate) mod test_keyring {
             .cloned()
     }
 
+    /// O que a GRAVAÇÃO no keyring (`set_password`) faz para um serviço de teste
+    /// (P124). Sem isto a gravação usa o `Entry` real: no CI Linux não há Secret
+    /// Service e ela falha (o segredo cai em arquivo), mas no Windows e no macOS
+    /// o keyring real aceita e os testes que esperam o arquivo caem.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(crate) enum KeyringWrite {
+        /// O keyring recusa: o segredo cai em arquivo (o que o CI Linux faz).
+        Refuse,
+        /// O keyring aceita: nada vai para arquivo, e a releitura que confere a
+        /// migração é presumida (não há armazenamento de verdade por trás).
+        Accept,
+    }
+
+    fn forced_write_map() -> &'static Mutex<HashMap<String, KeyringWrite>> {
+        static MAP: OnceLock<Mutex<HashMap<String, KeyringWrite>>> = OnceLock::new();
+        MAP.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(crate) fn force_write(service: &str, write: KeyringWrite) {
+        forced_write_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(service.to_string(), write);
+    }
+
+    pub(crate) fn forced_write(service: &str) -> Option<KeyringWrite> {
+        forced_write_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(service)
+            .copied()
+    }
+
     fn forced_delete_map() -> &'static Mutex<HashMap<String, super::KeyringDelete>> {
         static MAP: OnceLock<Mutex<HashMap<String, super::KeyringDelete>>> = OnceLock::new();
         MAP.get_or_init(|| Mutex::new(HashMap::new()))
@@ -639,6 +672,10 @@ pub(crate) mod test_keyring {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(service);
+        forced_write_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(service);
         forced_delete_map()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -653,10 +690,13 @@ pub(crate) mod test_keyring {
     /// com o resultado da LEITURA forçado, e diretório temporário único para o
     /// arquivo de fallback. Não toca o `~/.truthid` nem a entrada real do
     /// usuário no serviço padrão. A gravação (`set_keyring_or_file`) e a
-    /// migração continuam usando o `Entry` real sob o serviço único: no CI,
-    /// sem Secret Service, caem em arquivo, que é o que os testes assumem.
-    /// Numa máquina com keyring a entrada de teste não é apagada pelo `Drop`
-    /// (os testes só rodam no CI, ADR 0017).
+    /// migração recusam o keyring (`KeyringWrite::Refuse`) e caem em arquivo,
+    /// que é o que os testes assumem, em qualquer sistema (P124). O teste que
+    /// quer o keyring aceitando chama `force_write(.., Accept)`; o `Accept` NÃO
+    /// guarda o valor (uma releitura depois dele vê o que `read` forçou, não o
+    /// que foi gravado) e a conferência da migração é presumida. **Limite:** só
+    /// a gravação e a migração têm costura. Ainda usam o keyring real: o
+    /// `delete_keyring` sem `force_delete` e os `Entry` de `lib.rs`.
     pub(crate) struct Sandbox {
         pub(crate) service: String,
         dir: std::path::PathBuf,
@@ -673,6 +713,7 @@ pub(crate) mod test_keyring {
             std::fs::create_dir_all(&dir).unwrap();
             let service = format!("truthid-test-{unique}");
             force(&service, read);
+            force_write(&service, KeyringWrite::Refuse);
             Self { service, dir }
         }
 
@@ -748,6 +789,10 @@ pub(crate) fn get_keyring_or_file(
 /// qualquer falha deixa o arquivo como está (nada se perde).
 pub(crate) fn migrate_file_to_keyring(service: &str, account: &str, path: &Path, value: &str) {
     migrate_file_secret(path, value, || {
+        #[cfg(test)]
+        if let Some(forced) = test_keyring::forced_write(service) {
+            return forced == test_keyring::KeyringWrite::Accept;
+        }
         let Ok(entry) = Entry::new(service, account) else {
             return false;
         };
@@ -761,6 +806,18 @@ fn migrate_file_secret(path: &Path, value: &str, store_and_verify: impl FnOnce()
     }
 }
 
+/// `true` se o keyring do SO guardou o valor. Em teste, `test_keyring::force_write`
+/// decide no lugar do `Entry` real (P124).
+fn keyring_set_password(service: &str, account: &str, value: &str) -> bool {
+    #[cfg(test)]
+    if let Some(forced) = test_keyring::forced_write(service) {
+        return forced == test_keyring::KeyringWrite::Accept;
+    }
+    Entry::new(service, account)
+        .and_then(|e| e.set_password(value))
+        .is_ok()
+}
+
 /// Grava um segredo de texto no keyring do SO; se o keyring não estiver
 /// disponível (ex: Docker, daemon fora do ar), grava em arquivo com
 /// `write_secret_file` (permissão 0o600). Par de `get_keyring_or_file`, mesma
@@ -771,9 +828,7 @@ pub(crate) fn set_keyring_or_file(
     path: &Path,
     value: &str,
 ) -> Result<(), String> {
-    let saved = Entry::new(service, account)
-        .and_then(|e| e.set_password(value))
-        .is_ok();
+    let saved = keyring_set_password(service, account, value);
 
     if !saved {
         write_secret_file(path, value.as_bytes())?;
@@ -1038,6 +1093,78 @@ mod tests {
         assert!(should_migrate_file_secret(&found, "abc"));
         assert!(!should_migrate_file_secret(&KeyringRead::Unavailable, "abc"));
         assert!(!should_migrate_file_secret(&KeyringRead::Absent, ""));
+    }
+
+    // ── P124: costura de GRAVAÇÃO do keyring ────────────────────────────────
+
+    use super::test_keyring::{KeyringWrite, Sandbox};
+
+    /// Premissa dos outros testes de segredo: a gravação cai em arquivo, no
+    /// Linux do CI (sem Secret Service) e também no Windows e no macOS.
+    #[test]
+    fn sandbox_refuses_keyring_writes_by_default() {
+        let sb = Sandbox::new("w-default", KeyringRead::Absent);
+        assert_eq!(
+            test_keyring::forced_write(&sb.service),
+            Some(KeyringWrite::Refuse)
+        );
+    }
+
+    #[test]
+    fn a_refused_keyring_write_lands_in_the_fallback_file() {
+        let sb = Sandbox::new("w-refuse", KeyringRead::Absent);
+        set_keyring_or_file(&sb.service, "acct", &sb.path(), "s3gredo").unwrap();
+        assert_eq!(std::fs::read_to_string(sb.path()).unwrap(), "s3gredo");
+    }
+
+    #[test]
+    fn an_accepted_keyring_write_leaves_no_fallback_file() {
+        let sb = Sandbox::new("w-accept", KeyringRead::Absent);
+        test_keyring::force_write(&sb.service, KeyringWrite::Accept);
+        set_keyring_or_file(&sb.service, "acct", &sb.path(), "s3gredo").unwrap();
+        assert!(
+            !sb.path().exists(),
+            "o keyring aceitou: não devia haver arquivo"
+        );
+    }
+
+    #[test]
+    fn an_accepted_keyring_write_removes_a_leftover_fallback_file() {
+        let sb = Sandbox::new("w-leftover", KeyringRead::Absent);
+        write_secret_file(&sb.path(), b"velho").unwrap();
+        assert!(sb.path().exists(), "premissa: a sobra existe antes");
+        test_keyring::force_write(&sb.service, KeyringWrite::Accept);
+        set_keyring_or_file(&sb.service, "acct", &sb.path(), "novo").unwrap();
+        assert!(
+            !sb.path().exists(),
+            "a sobra de um fallback anterior devia sumir"
+        );
+    }
+
+    #[test]
+    fn a_refused_keyring_write_keeps_the_file_when_the_read_tries_to_migrate_it() {
+        let sb = Sandbox::new("w-mig-refuse", KeyringRead::Absent);
+        write_secret_file(&sb.path(), b"abc").unwrap();
+        let got = get_keyring_or_file(&sb.service, "acct", &sb.path());
+        assert_eq!(got, Ok(Some("abc".to_string())));
+        assert!(
+            sb.path().exists(),
+            "o keyring recusou: o arquivo não pode sumir"
+        );
+    }
+
+    #[test]
+    fn an_accepted_keyring_write_lets_the_read_migrate_the_file_away() {
+        let sb = Sandbox::new("w-mig-accept", KeyringRead::Absent);
+        write_secret_file(&sb.path(), b"abc").unwrap();
+        assert!(sb.path().exists(), "premissa: o arquivo existe antes");
+        test_keyring::force_write(&sb.service, KeyringWrite::Accept);
+        let got = get_keyring_or_file(&sb.service, "acct", &sb.path());
+        assert_eq!(got, Ok(Some("abc".to_string())));
+        assert!(
+            !sb.path().exists(),
+            "o keyring aceitou: o arquivo devia ser apagado"
+        );
     }
 
     #[test]
