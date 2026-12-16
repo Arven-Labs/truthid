@@ -791,7 +791,7 @@ pub(crate) fn migrate_file_to_keyring(service: &str, account: &str, path: &Path,
     migrate_file_secret(path, value, || {
         #[cfg(test)]
         if let Some(forced) = test_keyring::forced_write(service) {
-            return forced == test_keyring::KeyringWrite::Accept;
+            return forced == test_keyring::KeyringWrite::Refuse;
         }
         let Ok(entry) = Entry::new(service, account) else {
             return false;
