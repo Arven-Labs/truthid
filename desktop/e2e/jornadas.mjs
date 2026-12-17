@@ -10,9 +10,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { decodeFunctionData } from "viem";
 
 import { carregarContratos } from "./contratos.mjs";
-import { HANDLERS_COFRE, HANDLERS_CONECTADO, HANDLERS_SHELL, HASH_SESSAO, criarMundo } from "./fixtures.mjs";
+import {
+  ENDERECO_SMART_ACCOUNT,
+  HANDLERS_COFRE,
+  HANDLERS_CONECTADO,
+  HANDLERS_SHELL,
+  HASH_SESSAO,
+  criarMundo,
+} from "./fixtures.mjs";
 import { HANDLERS_BASE, launchBrowser, openApp, serveDist } from "./harness.mjs";
 import { criarRpc } from "./rpc.mjs";
 
@@ -154,7 +162,7 @@ await jornada(
 const CONECTADO = { handlers: { ...HANDLERS_SHELL, ...HANDLERS_COFRE, ...HANDLERS_CONECTADO }, semente: {}, comRpc: true };
 
 await jornada(
-  "J5: revogar uma sessão manda revokeSession ao SESSION_REGISTRY e a tela passa a Revoked",
+  "J5: revogar uma sessão manda execute na smart account com revokeSession ao SESSION_REGISTRY e a tela passa a Revoked",
   CONECTADO,
   async (sessao, foto, falso) => {
     const { page } = sessao;
@@ -169,16 +177,30 @@ await jornada(
     await foto("j5-depois");
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => ({ to: to.toLowerCase(), funcao, args })),
-      [{ to: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(), funcao: "revokeSession", args: [HASH_SESSAO] }],
-      "o app mandou UMA transação: revokeSession da sessão certa, ao SESSION_REGISTRY",
+      falso.mundo.enviadas.map(({ to, funcao, args }) => ({
+        to: to.toLowerCase(),
+        funcao,
+        dest: args[0].toLowerCase(),
+        value: args[1],
+        interna: decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] }),
+      })),
+      [
+        {
+          to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
+          funcao: "execute",
+          dest: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(),
+          value: 0n,
+          interna: { functionName: "revokeSession", args: [HASH_SESSAO] },
+        },
+      ],
+      "o app mandou UMA transação: execute na smart account chamando revokeSession da sessão certa no SESSION_REGISTRY",
     );
     assert.equal(comando(sessao, "sign_local_wallet_transaction").length, 1, "a wallet local assinou uma vez");
   },
 );
 
 await jornada(
-  "J6: revogar todas as sessões manda revokeAllSessions e a tela passa a Revoked",
+  "J6: revogar todas as sessões manda execute na smart account com revokeAllSessions e a tela passa a Revoked",
   CONECTADO,
   async (sessao, _foto, falso) => {
     const { page } = sessao;
@@ -187,8 +209,22 @@ await jornada(
     await page.getByText("Revoked", { exact: true }).waitFor({ timeout: 20000 });
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => ({ to: to.toLowerCase(), funcao, args })),
-      [{ to: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(), funcao: "revokeAllSessions", args: [] }],
+      falso.mundo.enviadas.map(({ to, funcao, args }) => ({
+        to: to.toLowerCase(),
+        funcao,
+        dest: args[0].toLowerCase(),
+        value: args[1],
+        interna: decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] }),
+      })),
+      [
+        {
+          to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
+          funcao: "execute",
+          dest: contratos.SESSION_REGISTRY_ADDRESS.toLowerCase(),
+          value: 0n,
+          interna: { functionName: "revokeAllSessions", args: [] },
+        },
+      ],
     );
   },
 );
