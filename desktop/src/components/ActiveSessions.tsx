@@ -139,7 +139,7 @@ export function ActiveSessions() {
       abi: TRUTHID_ACCOUNT_ABI,
       functionName: "execute",
       args: [
-        SESSION_REGISTRY_ADDRESS,
+        DEVICE_REGISTRY_ADDRESS,
         0n,
         encodeFunctionData({
           abi: SESSION_REGISTRY_ABI,
