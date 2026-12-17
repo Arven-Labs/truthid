@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:web3dart/web3dart.dart' show EthereumAddress;
 
 import 'package:truthid_mobile/screens/vault_entry_detail_screen.dart';
 import 'package:truthid_mobile/screens/vault_screen.dart';
 import 'package:truthid_mobile/services/blockchain_service.dart';
 import 'package:truthid_mobile/services/device_key_service.dart';
 import 'package:truthid_mobile/services/local_storage_service.dart';
+import 'package:truthid_mobile/services/vault_history_check.dart';
 import 'package:truthid_mobile/services/vault_key_service.dart';
+import 'package:truthid_mobile/services/vault_publish_service.dart';
 import 'package:truthid_mobile/services/vault_repository.dart';
 import 'package:truthid_mobile/services/vault_sync_service.dart';
 
@@ -32,6 +35,8 @@ class MockVaultKeyService extends Mock implements VaultKeyService {}
 // (testes puros, sem widget).
 class MockVaultRepository extends Mock implements VaultRepository {}
 
+class MockVaultPublishService extends Mock implements VaultPublishService {}
+
 void main() {
   late MockBlockchainService mockBlockchain;
   late MockLocalStorageService mockStorage;
@@ -44,6 +49,8 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(BigInt.one);
+    registerFallbackValue(
+        EthereumAddress.fromHex('0xabababababababababababababababababababab'));
   });
 
   setUp(() {
@@ -71,7 +78,7 @@ void main() {
     when(() => repo.pendingChanges()).thenAnswer((_) async => 0);
   });
 
-  Widget buildScreen() {
+  Widget buildScreen({VaultPublishService? publishService}) {
     return wrapForTest(
       Scaffold(
         body: VaultScreen(
@@ -81,6 +88,7 @@ void main() {
           vaultSyncService: mockSyncService,
           vaultKeyService: mockVaultKeyService,
           vaultRepository: repo,
+          vaultPublishService: publishService,
         ),
       ),
     );
@@ -357,5 +365,242 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
+  });
+
+  group('P92 — aviso e trava do histórico do VaultRegistry', () {
+    setUp(() {
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+    });
+
+    testWidgets('versão 899 não mostra aviso e deixa publicar', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 899,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Almost at the publication limit'),
+          findsNothing);
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNotNull);
+    });
+
+    testWidgets(
+        'versão 900 mostra o aviso com 100 publicações restantes e ainda '
+        'deixa publicar', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 900,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Publications left: 100 of 1000'),
+          findsOneWidget);
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNotNull);
+    });
+
+    testWidgets(
+        'versão 1000 mostra o limite atingido e desabilita Publish e '
+        'Migrate to Arweave', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 1000,
+            legacyIpfsCid: true,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNull);
+      final migrateButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Migrate to Arweave'));
+      expect(migrateButton.onPressed, isNull);
+    });
+
+    testWidgets(
+        'publicar a partir de 900 usa o identityId resolvido, relê a versão '
+        'on-chain (1000 — não o +1 otimista) e desabilita no teto',
+        (tester) async {
+      final mockPublishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async => const VaultPublishResult(
+            cid: 'ar://published',
+            contentHash: '0xhash',
+          ));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice'))
+          .thenAnswer((_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7))).thenAnswer(
+        (_) async => VaultRef(
+          cid: 'ar://cid',
+          contentHashHex: '0x${'00' * 32}',
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+          version: 1000,
+        ),
+      );
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 900,
+            legacyIpfsCid: true,
+          ));
+
+      await tester.pumpWidget(buildScreen(publishService: mockPublishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      verify(() => mockPublishService.publish(
+            smartAccount,
+            identityId: BigInt.from(7),
+          )).called(1);
+      verify(() => mockBlockchain.getVault(BigInt.from(7))).called(1);
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ElevatedButton>(publishButton).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets(
+        'se a releitura on-chain falhar depois de publicar, usa o fallback '
+        '+1 (999 -> 1000) e desabilita no teto', (tester) async {
+      final mockPublishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async => const VaultPublishResult(
+            cid: 'ar://published',
+            contentHash: '0xhash',
+          ));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice'))
+          .thenAnswer((_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('RPC caiu depois do updateVault'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 999,
+          ));
+
+      await tester.pumpWidget(buildScreen(publishService: mockPublishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      verify(() => mockBlockchain.getVault(BigInt.from(7))).called(1);
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ElevatedButton>(publishButton).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets(
+        'VaultHistoryFullError ao publicar mostra o texto localizado e '
+        'alinha a tela ao estado de limite atingido', (tester) async {
+      final mockPublishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async => throw const VaultHistoryFullError());
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice'))
+          .thenAnswer((_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 899,
+            legacyIpfsCid: true,
+          ));
+
+      await tester.pumpWidget(buildScreen(publishService: mockPublishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+
+      verify(() => mockPublishService.publish(
+            smartAccount,
+            identityId: BigInt.from(7),
+          )).called(1);
+      expect(
+        find.textContaining(
+            'This vault reached the limit of 1000 on-chain publications'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ElevatedButton>(publishButton).onPressed,
+        isNull,
+      );
+      expect(
+        find.textContaining('Instance of'),
+        findsNothing,
+      );
+    });
   });
 }

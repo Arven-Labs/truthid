@@ -1967,6 +1967,23 @@
   "@vaultScreenPublishButtonLabel": {
     "description": "Button label to publish pending vault changes."
   },
+  "vaultScreenHistoryWarn": "即将达到发布次数上限。剩余发布次数：{remaining}（共 1000）。每次发布都会消耗一次（发布、批准浏览器扩展的编辑，以及其他设备的发布），计数永不重置。超过上限后需要新的注册表合约，目前尚不存在。",
+  "@vaultScreenHistoryWarn": {
+    "description": "Warning on the Vault screen when the on-chain VaultRegistry history is close to its 1000-publication limit.",
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultScreenHistoryFull": "已达到发布次数上限（1000/1000）。发布已禁用。注册表合约无法更改；需要新的合约，目前尚不存在。",
+  "@vaultScreenHistoryFull": {
+    "description": "Notice on the Vault screen when the on-chain VaultRegistry history reached its 1000-publication limit."
+  },
+  "vaultHistoryFullError": "此密码库已达到 1000 次链上发布的上限，且注册表合约无法更改。未上传任何内容，也未花费任何费用。要再次发布需要新的合约，目前尚不存在。",
+  "@vaultHistoryFullError": {
+    "description": "Error shown when publishing is refused because the on-chain VaultRegistry history is full."
+  },
   "vaultScreenEntryCardDocumentFallbackTitle": "文档",
   "@vaultScreenEntryCardDocumentFallbackTitle": {
     "description": "Fallback title on a vault entry card when a document entry has no name."

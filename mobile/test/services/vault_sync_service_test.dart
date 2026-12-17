@@ -230,6 +230,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.vaultVersion, 1);
     expect(outcome.entries, hasLength(1));
     expect(outcome.entries.first.site, 'example.com');
     expect(await File(vaultPath).readAsBytes(), equals(bytes));
@@ -306,6 +307,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.offlineUsingCache);
+    expect(outcome.vaultVersion, 2);
     expect(outcome.entries, hasLength(1));
     // Cache antigo, não o blob malicioso não verificado.
     expect(outcome.entries.first.site, 'example.com');
@@ -326,6 +328,31 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.offlineUsingCache);
+    expect(outcome.vaultVersion, isNull);
+    expect(outcome.entries, hasLength(1));
+  });
+
+  test(
+      'falha no fetch depois de ler getVault — fallback preserva o '
+      'vaultVersion lido (para o aviso do P92 não sumir)', () async {
+    final cachedBytes = _plaintextBlob([_entry('example.com')]);
+    await repository.overwriteCache(cachedBytes);
+
+    when(() => mockBlockchain.hasVault(identityId))
+        .thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+        VaultRef(
+            cid: 'ar://cid',
+            contentHashHex: wrongHash,
+            updatedAt: updatedAt,
+            version: 900));
+    when(() => mockGateway.fetch('ar://cid'))
+        .thenThrow(Exception('gateway down'));
+
+    final outcome = await syncService.sync(identityId);
+
+    expect(outcome.status, VaultSyncStatus.offlineUsingCache);
+    expect(outcome.vaultVersion, 900);
     expect(outcome.entries, hasLength(1));
   });
 
@@ -366,6 +393,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.vaultVersion, 1);
     expect(outcome.entries.map((e) => e.site),
         containsAll(['local-only.com', 'local-only-2.com']));
     verifyNever(() => mockGateway.fetch(any()));
@@ -391,6 +419,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.vaultVersion, 5);
     expect(await repository.pendingChanges(), 0);
   });
 
@@ -417,6 +446,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.vaultVersion, localVersion);
     verifyNever(() => mockGateway.fetch(any()));
     expect(await repository.pendingChanges(), 0);
   });
@@ -560,6 +590,7 @@ void main() {
       final outcome = await syncService.sync(identityId);
 
       expect(outcome.status, VaultSyncStatus.synced);
+      expect(outcome.vaultVersion, 1);
       expect(outcome.legacyIpfsCid, isFalse);
       expect(outcome.entries, hasLength(1));
       expect(outcome.entries.first.site, 'example.com');
@@ -635,6 +666,7 @@ void main() {
 
       final first = await syncService.sync(identityId);
       expect(first.status, VaultSyncStatus.synced);
+      expect(first.vaultVersion, 1);
 
       // 2ª publicação: só profileNames mudou, a entrada continua com o
       // mesmo cid/contentHash de antes.
@@ -656,6 +688,7 @@ void main() {
       final second = await syncService.sync(identityId);
 
       expect(second.status, VaultSyncStatus.synced);
+      expect(second.vaultVersion, 2);
       expect(second.entries, hasLength(1));
       expect(second.entries.first.site, 'example.com');
       expect(second.profileNames, ['NovoPerfil']);

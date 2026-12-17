@@ -15,6 +15,7 @@ import '../services/session_creator.dart';
 import '../services/vault_edit_content_cipher_service.dart';
 import '../services/vault_edit_dead_drop_polling_service.dart';
 import '../services/vault_lan_server_service.dart';
+import '../services/vault_history_check.dart';
 import '../services/vault_publish_service.dart';
 import '../services/vault_repository.dart';
 import '../theme.dart';
@@ -312,7 +313,8 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     return completer.future;
   }
 
-  Future<EthereumAddress?> _resolveSmartAccountAddress() async {
+  Future<({BigInt identityId, EthereumAddress address})?>
+      _resolveSmartAccountAddress() async {
     final identityId = await _storage.getPairedIdentityId();
     if (identityId == null) {
       if (!mounted) return null;
@@ -363,7 +365,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       });
       return null;
     }
-    return identity.controller;
+    return (
+      identityId: identity.id,
+      address: identity.controller,
+    );
   }
 
   Future<VaultPublishService> _ensurePublishService() async {
@@ -381,6 +386,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     );
     final created = VaultPublishService(
       sessionCreator: sessionCreator,
+      blockchainService: _blockchain,
       repository: _repository,
     );
     _publishService = created;
@@ -393,8 +399,15 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     setState(() => _status = _Status.publishing);
 
     try {
-      final smartAccountAddress = await _resolveSmartAccountAddress();
-      if (smartAccountAddress == null) return; // erro já setado acima
+      final resolved = await _resolveSmartAccountAddress();
+      if (resolved == null) return; // erro já setado acima
+      final identityId = resolved.identityId;
+      final smartAccountAddress = resolved.address;
+
+      // P92: no teto do VaultRegistry a publicação reverte depois do upload
+      // pago; recusa ANTES de gravar as propostas no vault local (senão o
+      // retry ficaria com entradas órfãs que nunca foram publicadas).
+      await ensureVaultHistoryHasRoom(_blockchain, identityId);
 
       final proposals = _proposals!;
       for (var i = 0; i < proposals.length; i++) {
@@ -431,7 +444,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       }
 
       final publishService = await _ensurePublishService();
-      await publishService.publish(smartAccountAddress);
+      await publishService.publish(
+        smartAccountAddress,
+        identityId: identityId,
+      );
 
       if (!mounted) return;
       setState(() => _status = _Status.done);
@@ -439,8 +455,9 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       if (!mounted) return;
       setState(() {
         _status = _Status.error;
-        _errorMsg = context.l10n
-            .vaultEditApprovalScreenErrorSaveFailed(e.toString());
+        _errorMsg = e is VaultHistoryFullError
+            ? context.l10n.vaultHistoryFullError
+            : context.l10n.vaultEditApprovalScreenErrorSaveFailed(e.toString());
       });
     } finally {
       _approving = false;

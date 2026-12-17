@@ -24,6 +24,7 @@ class VaultSyncOutcome {
   /// sem vault publicado, falha sem cache).
   final List<String> profileNames;
   final DateTime? updatedAt; // on-chain updatedAt, só quando status == synced
+  final int? vaultVersion; // on-chain version do VaultRegistry; null só quando a leitura não aconteceu
   final String? error; // motivo, pros banners de offline/falha
   /// true quando status == synced e o cid on-chain ainda é do esquema IPFS
   /// antigo (sem prefixo "ar://") — sem pinning dedicado desde a Sessão 193,
@@ -37,6 +38,7 @@ class VaultSyncOutcome {
     required this.entries,
     this.profileNames = const [],
     this.updatedAt,
+    this.vaultVersion,
     this.error,
     this.legacyIpfsCid = false,
   });
@@ -186,6 +188,7 @@ class VaultSyncService {
           entries: entries,
           profileNames: profileNames,
           updatedAt: ref.updatedAt,
+          vaultVersion: ref.version,
           legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
         );
       }
@@ -223,6 +226,7 @@ class VaultSyncService {
           entries: entries,
           profileNames: profileNames,
           updatedAt: ref.updatedAt,
+          vaultVersion: ref.version,
           legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
         );
       }
@@ -259,6 +263,7 @@ class VaultSyncService {
         entries: entries,
         profileNames: profileNames,
         updatedAt: ref.updatedAt,
+        vaultVersion: ref.version,
         legacyIpfsCid: false,
       );
     } catch (e) {
@@ -270,6 +275,7 @@ class VaultSyncService {
       return _fallbackToCache(
         '$e',
         legacyIpfsCid: ref != null && StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
+        vaultVersion: ref?.version,
       );
     }
   }
@@ -277,6 +283,7 @@ class VaultSyncService {
   Future<VaultSyncOutcome> _fallbackToCache(
     String error, {
     bool legacyIpfsCid = false,
+    int? vaultVersion,
   }) async {
     try {
       final entries = await _repository.listEntries();
@@ -286,6 +293,7 @@ class VaultSyncService {
           status: VaultSyncStatus.offlineUsingCache,
           entries: entries,
           profileNames: profileNames,
+          vaultVersion: vaultVersion,
           error: error,
           legacyIpfsCid: legacyIpfsCid,
         );
@@ -296,6 +304,7 @@ class VaultSyncService {
     return VaultSyncOutcome(
       status: VaultSyncStatus.syncFailedNoCache,
       entries: const [],
+      vaultVersion: vaultVersion,
       error: error,
       legacyIpfsCid: legacyIpfsCid,
     );
