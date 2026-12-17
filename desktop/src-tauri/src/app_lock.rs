@@ -817,10 +817,14 @@ mod tests {
         std::fs::create_dir(&blob).unwrap();
         let err = is_enabled_at(&sb.service, &blob, &marker).unwrap_err();
         assert_ne!(err, KEYRING_UNAVAILABLE_ERROR);
+        // O texto do SO varia (Unix: "Is a directory (os error 21)", Windows:
+        // "Access is denied. (os error 5)"); o que o teste fixa é que o erro de
+        // I/O do SO sobe como `Err`, e não vira "sem blob"/marcador.
         assert!(
-            err.contains("directory"),
-            "causa esperada: EISDIR, veio {err}"
+            err.contains("os error"),
+            "causa esperada: erro de I/O do SO ao ler o diretório, veio {err}"
         );
+        assert!(!marker.exists(), "leitura com erro não grava o marcador");
     }
 
     #[test]
