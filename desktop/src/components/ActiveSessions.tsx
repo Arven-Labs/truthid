@@ -88,13 +88,12 @@ export function ActiveSessions() {
 
   function handleRevokeOne(hash: `0x${string}`) {
     if (!isConnected) { openConnectModal(); return; }
-    if (!smartAccountAddress) return;
     // P122: o SessionRegistry só aceita o controller da identidade (a smart account);
     // chamar direto da EOA conectada reverte NotIdentityController. O execute faz o
     // msg.sender visto pelo registry ser a smart account (como ManageDevices/WithdrawModal).
     setRevokingHash(hash);
     sendRevokeOne({
-      address: smartAccountAddress,
+      address: smartAccountAddress as NonNullable<typeof smartAccountAddress>,
       abi: TRUTHID_ACCOUNT_ABI,
       functionName: "execute",
       args: [
