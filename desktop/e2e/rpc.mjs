@@ -63,6 +63,8 @@ export function criarRpc({ abis, mundo }) {
    * Aplica a escrita no mundo pelo nome da função (e argumentos decodificados). `TruthIDAccount.execute`/`executeBatch`
    * são transparentes como no contrato real: desempacotam a chamada interna (`func`) e aplicam a escrita de dentro
    * (o contrato faz CALL a `dest`); a tx registrada em `enviadas` continua sendo a externa.
+   * Limite do fake: não confere `dest`, `to`, código do alvo nem autorização (quem chama) — as jornadas que dependem
+   * disso precisam conferir `to`, `dest`, `value` e a calldata interna em `enviadas` (como J5/J6).
    */
   function aplicar(data) {
     for (const abi of abis) {

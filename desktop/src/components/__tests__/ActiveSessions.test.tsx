@@ -473,9 +473,10 @@ describe("ActiveSessions: sem smart account e sem carteira (P122)", () => {
 });
 
 // Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
-// produz o estado (mock, não prova o produto). A causa vem de `revokeAllSessions` chamar
-// `_getCallerIdentityId` (SessionRegistry.sol:147-148), que reverte com `NotIdentityController`
-// (IdentityResolver.sol:51-53) quando o chamador não é o controller de uma identidade.
+// produz o estado (mock, não prova o produto). A causa comum agora é o `TruthIDAccount.execute`
+// reverter `NotAuthorized` (TruthIDAccount.sol:201-204,331-335) quando a wallet conectada não é dona
+// da smart account; `NotIdentityController` (SessionRegistry.sol:147-148 via
+// IdentityResolver.sol:51-53) sobra se o controller mudar entre a leitura e a transação.
 describe("ActiveSessions: textos de revert e de resultado desconhecido (P120)", () => {
   type Trechos = {
     todas: string;
