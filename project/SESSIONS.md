@@ -8941,3 +8941,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** o modo real da janela Tauri com arquivo ilegível (o teste exercita `is_enabled_at` com diretório no lugar do blob).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **Próximo:** PR 4 do P124 (matriz `test-os` no workflow `desktop-rust.yml`, mudança de CI §4, decisão do dono); fonte: P124 do PENDING.
+
+### Sessão 256 — 2026-12-17: P124 PR 4, job test-os (Windows + macOS) no workflow; P124 fechado (individual)
+
+- **Decisão do dono (2026-12-17):** autorizou a mudança de CI (§4) e seguir com o PR 4; `security-auditor` rodou (sem achado acima de baixo; 1 baixo de hardening preexistente: actions por tag móvel).
+- **PR #966 (`a3d463c`):** job `test-os` em `.github/workflows/desktop-rust.yml`, matriz `windows-latest`/`macos-latest`, `fail-fast: false`, timeout 30 min, sem "Linux deps", mesmas actions do job Linux. Sem mudar `test`/`audit` nem permissões (`contents: read`).
+- **CI do PR (`a3d463c`, run 50048824320):** `Desktop Rust` verde com `test` (Linux), `test-os (windows-latest)` 620 passaram/0 falharam/6 ignorados (`host: x86_64-pc-windows-msvc`, 154289670754), `test-os (macos-latest)` 640/0/6 (`aarch64-apple-darwin`, 154289670764) e `audit`; `CI Private Files` verde (run 50048824290). Logs de `Qual sistema` e `test result:` lidos.
+- **Mutações:** nenhuma: mudança de configuração de CI; o próprio job é a verificação e rodou nos 3 SOs no PR.
+- **Limites:** `test-os` não é check obrigatório do ruleset (a `main` exige só `guard`; tornar exigido é decisão do dono); hardening preexistente das actions por tag móvel não foi tocado.
+- **Não verificado:** o que o check faz em push na `main` (o workflow não roda em push; só PR e `workflow_dispatch`).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Próximo:** nada pendente do P124 além do merge do #966; itens abertos do PENDING seguem (P125, P123, P122, ...).
