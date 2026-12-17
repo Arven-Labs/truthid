@@ -4612,7 +4612,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         fn keyring_has_entry(&self) -> bool {
             matches!(
                 config::test_keyring::forced(&self.service),
-                Some(config::KeyringRead::Found(_))
+                Some(_)
             )
         }
     }
