@@ -135,18 +135,10 @@ export function ActiveSessions() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress) return;
     sendRevokeAll({
-      address: smartAccountAddress,
-      abi: TRUTHID_ACCOUNT_ABI,
-      functionName: "execute",
-      args: [
-        SESSION_REGISTRY_ADDRESS,
-        0n,
-        encodeFunctionData({
-          abi: SESSION_REGISTRY_ABI,
-          functionName: "revokeAllSessions",
-          args: [],
-        }),
-      ],
+      address: SESSION_REGISTRY_ADDRESS,
+      abi: SESSION_REGISTRY_ABI,
+      functionName: "revokeAllSessions",
+      args: [],
     });
   }
 
