@@ -434,14 +434,20 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   }
 
   Widget _buildDoneUI() {
+    // Sem callbackUrl (design da Sessão 142) não houve POST: a mensagem não
+    // pode dizer que a resposta foi enviada ao site.
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Icon(Icons.check_circle, size: 72, color: AppColors.success),
           const SizedBox(height: 16),
-          Text(context.l10n.approvalScreenDoneMessage,
-              style: const TextStyle(fontSize: 20)),
+          Text(
+            _callbackUrl == null
+                ? context.l10n.approvalScreenDoneMessageNoCallback
+                : context.l10n.approvalScreenDoneMessage,
+            style: const TextStyle(fontSize: 20),
+          ),
         ],
       ),
     );

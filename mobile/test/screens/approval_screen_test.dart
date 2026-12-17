@@ -176,6 +176,9 @@ void main() {
       // pumpAndSettle resolve os futures de mock (microtasks) e renderiza "done"
       await tester.pumpAndSettle();
 
+      expect(find.text('Response sent!'), findsOneWidget);
+      expect(find.text('Done — nothing was sent to the site.'), findsNothing);
+
       expect(capturedResponses, hasLength(1));
       expect(capturedResponses[0]['approved'], isTrue);
       expect(capturedResponses[0]['nonce'], 'test-nonce-123');
@@ -230,6 +233,11 @@ void main() {
 
       // nenhum POST foi feito (sem callbackUrl)
       expect(capturedResponses, isEmpty);
+
+      // sem POST, a tela não pode afirmar que a resposta foi enviada ao site
+      expect(
+          find.text('Done — nothing was sent to the site.'), findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 1000));
     });
@@ -313,6 +321,35 @@ void main() {
       expect(capturedResponses, hasLength(1));
       expect(capturedResponses[0]['approved'], isFalse);
       expect(capturedResponses[0]['nonce'], 'test-nonce-123');
+
+      verifyNever(() => mockKeyService.signChallenge(any()));
+      verifyNever(() => mockKeyService.signHash(any()));
+
+      // Flush do timer de 800ms
+      await tester.pump(const Duration(milliseconds: 1000));
+    });
+
+    testWidgets(
+        'shows the local-only done message when rejecting without callbackUrl',
+        (tester) async {
+      final payloadWithoutCallback = {
+        'challenge': {
+          'nonce': 'test-nonce-123',
+          'origin': 'example.com',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      };
+
+      await tester.pumpWidget(buildScreen(payloadWithoutCallback));
+      await tester.pump();
+
+      await tester.tap(find.text('Reject'));
+      await tester.pumpAndSettle();
+
+      expect(capturedResponses, isEmpty);
+      expect(
+          find.text('Done — nothing was sent to the site.'), findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
 
       verifyNever(() => mockKeyService.signChallenge(any()));
       verifyNever(() => mockKeyService.signHash(any()));
