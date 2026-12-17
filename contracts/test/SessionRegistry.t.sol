@@ -7,6 +7,8 @@ import {DeviceRegistry} from "../src/DeviceRegistry.sol";
 import {SessionRegistry} from "../src/SessionRegistry.sol";
 import {IdentityResolver} from "../src/IdentityResolver.sol";
 import {IdentityConsentHelper} from "./IdentityConsentHelper.sol";
+import {TruthIDAccountFactory} from "../src/TruthIDAccountFactory.sol";
+import {ENTRY_POINT_V07} from "../src/ERC4337Constants.sol";
 
 contract SessionRegistryTest is Test, IdentityConsentHelper {
     IdentityRegistry public identityRegistry;
@@ -307,6 +309,93 @@ contract SessionRegistryTest is Test, IdentityConsentHelper {
         vm.prank(charlie);
         vm.expectRevert(IdentityResolver.NotIdentityController.selector);
         sessionRegistry.revokeAllSessions();
+    }
+
+    // -------------------------------------------------------------------------
+    // P122 (etapa 0) — identidade cujo controller é a smart account (fluxo
+    // atual do Desktop, CreateIdentity.tsx:291). Quem é aceito por
+    // revokeSession/revokeAllSessions é o controller (`msg.sender` resolvido
+    // por `_getCallerIdentityId`), não a EOA conectada; createSession não
+    // checa `msg.sender`.
+    // -------------------------------------------------------------------------
+
+    function _identityControlledBySmartAccount(address owner, uint256 ownerKey, string memory username)
+        internal
+        returns (address smartAccount, uint256 identityId)
+    {
+        TruthIDAccountFactory factory = new TruthIDAccountFactory(
+            ENTRY_POINT_V07,
+            address(deviceRegistry),
+            address(identityRegistry),
+            makeAddr("recoveryManager")
+        );
+        identityRegistry.setFactory(address(factory));
+        smartAccount = factory.getAddress(owner, 0);
+        (uint8 v, bytes32 r, bytes32 s) = _signConsent(identityRegistry, ownerKey, username, smartAccount);
+        identityId = identityRegistry.createIdentity(username, smartAccount, v, r, s);
+
+        assertEq(identityRegistry.getIdentityIdByController(smartAccount), identityId);
+        assertEq(identityRegistry.getIdentityIdByController(owner), 0);
+    }
+
+    function test_RevokeSession_SmartAccountController_EOAConectadaReverte() public {
+        (address owner, uint256 ownerKey) = makeAddrAndKey("desktop-owner");
+        (address smartAccount, uint256 identityId) =
+            _identityControlledBySmartAccount(owner, ownerKey, "alice.smart.id");
+        (address device, uint256 deviceKey) = makeAddrAndKey("smart-device");
+        _registerDevice(smartAccount, device, "Alice's phone");
+
+        bytes32 hash = keccak256("alice-session-smart");
+        _createSession(deviceKey, hash, identityId, device);
+        assertFalse(sessionRegistry.isSessionRevoked(hash));
+
+        // O Desktop envia revokeSession direto da EOA conectada (ActiveSessions.tsx:87-96).
+        vm.prank(owner);
+        vm.expectRevert(IdentityResolver.NotIdentityController.selector);
+        sessionRegistry.revokeSession(hash);
+
+        // O controller (smart account como msg.sender, equivalente ao execute via CALL) é aceito.
+        vm.prank(smartAccount);
+        sessionRegistry.revokeSession(hash);
+        assertTrue(sessionRegistry.isSessionRevoked(hash));
+    }
+
+    function test_RevokeAllSessions_SmartAccountController_EOAConectadaReverte() public {
+        (address owner, uint256 ownerKey) = makeAddrAndKey("desktop-owner");
+        (address smartAccount, uint256 identityId) =
+            _identityControlledBySmartAccount(owner, ownerKey, "alice.smart.id");
+        (address device, uint256 deviceKey) = makeAddrAndKey("smart-device");
+        _registerDevice(smartAccount, device, "Alice's phone");
+
+        bytes32 hash = keccak256("alice-session-smart");
+        _createSession(deviceKey, hash, identityId, device);
+        assertFalse(sessionRegistry.isSessionRevoked(hash));
+
+        vm.prank(owner);
+        vm.expectRevert(IdentityResolver.NotIdentityController.selector);
+        sessionRegistry.revokeAllSessions();
+
+        vm.prank(smartAccount);
+        sessionRegistry.revokeAllSessions();
+        assertTrue(sessionRegistry.isSessionRevoked(hash));
+    }
+
+    function test_CreateSession_SmartAccountController_EOAConectadaConsegueEnviar() public {
+        (address owner, uint256 ownerKey) = makeAddrAndKey("desktop-owner");
+        (address smartAccount, uint256 identityId) =
+            _identityControlledBySmartAccount(owner, ownerKey, "alice.smart.id");
+        (address device, uint256 deviceKey) = makeAddrAndKey("smart-device");
+        _registerDevice(smartAccount, device, "Alice's phone");
+
+        // QuickLogin envia createSession da EOA conectada (QuickLogin.tsx:124-135).
+        bytes32 hash = keccak256("alice-session-smart");
+        bytes32 domainHash = keccak256(abi.encode(block.chainid, address(sessionRegistry), hash));
+        bytes32 ethSignedHash = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", domainHash));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(deviceKey, ethSignedHash);
+
+        vm.prank(owner);
+        sessionRegistry.createSession(hash, identityId, device, r, s, v);
+        assertFalse(sessionRegistry.isSessionRevoked(hash));
     }
 
     // -------------------------------------------------------------------------

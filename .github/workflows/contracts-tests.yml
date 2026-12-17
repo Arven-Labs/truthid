@@ -1,0 +1,39 @@
+name: Contracts tests
+
+# Roda em PR que toca os contratos (ou este workflow) e sob demanda.
+# Não roda em push na main nem em tag.
+on:
+  pull_request:
+    paths:
+      - 'contracts/**'
+      - '.github/workflows/contracts-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: contracts
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Commit da tag v1 em 2026-12-17 e versão fixa: o CI não muda sozinho
+      # quando a tag ou o `stable` do Foundry se mover. Atualizar à mão.
+      - name: Foundry
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf
+        with:
+          version: v1.10.1
+
+      - name: Testes
+        run: forge test -vv
