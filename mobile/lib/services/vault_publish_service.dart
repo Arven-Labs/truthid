@@ -2,7 +2,9 @@ import 'package:web3dart/web3dart.dart' show EthereumAddress;
 
 import 'arweave_client.dart';
 import 'arweave_storage_provider.dart';
+import 'blockchain_service.dart';
 import 'session_creator.dart';
+import 'vault_history_check.dart';
 import 'vault_repository.dart';
 import 'vault_storage_provider.dart';
 
@@ -32,10 +34,12 @@ class VaultPublishResult {
 class VaultPublishService {
   final VaultRepository _repository;
   final SessionCreator _sessionCreator;
+  final BlockchainService _blockchainService;
   late final VaultStorageProvider _storage;
 
   VaultPublishService({
     required this._sessionCreator,
+    required this._blockchainService,
     VaultRepository? repository,
     ArweaveVaultPublisher? arweavePublisher,
     VaultStorageProvider? storageProvider,
@@ -48,7 +52,10 @@ class VaultPublishService {
         );
   }
 
-  Future<VaultPublishResult> publish(EthereumAddress smartAccountAddress) async {
+  Future<VaultPublishResult> publish(
+    EthereumAddress smartAccountAddress, {
+    required BigInt identityId,
+  }) async {
     // Mirror do guard do Desktop (vault_publish, lib.rs) — sem isso, um
     // device sem cache local (ex: pareamento novo que falhou ao sincronizar)
     // publicaria um vault vazio por cima do vault de verdade on-chain.
@@ -58,6 +65,10 @@ class VaultPublishService {
         'antes de publicar',
       );
     }
+
+    // P92: no teto do VaultRegistry o updateVault reverte depois do upload
+    // pago no Arweave; recusa antes de qualquer gravação/rede de publicação.
+    await ensureVaultHistoryHasRoom(_blockchainService, identityId);
 
     // Antes do snapshot, de propósito: publicar o conteúdo dos documentos
     // grava cid/contentHash no vault local, e o snapshot precisa já refletir

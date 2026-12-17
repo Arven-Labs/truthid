@@ -24,6 +24,7 @@ class VaultSyncOutcome {
   /// sem vault publicado, falha sem cache).
   final List<String> profileNames;
   final DateTime? updatedAt; // on-chain updatedAt, só quando status == synced
+  final int? vaultVersion; // on-chain version lido do VaultRegistry, quando houver
   final String? error; // motivo, pros banners de offline/falha
   /// true quando status == synced e o cid on-chain ainda é do esquema IPFS
   /// antigo (sem prefixo "ar://") — sem pinning dedicado desde a Sessão 193,
@@ -37,6 +38,7 @@ class VaultSyncOutcome {
     required this.entries,
     this.profileNames = const [],
     this.updatedAt,
+    this.vaultVersion,
     this.error,
     this.legacyIpfsCid = false,
   });
@@ -186,6 +188,7 @@ class VaultSyncService {
           entries: entries,
           profileNames: profileNames,
           updatedAt: ref.updatedAt,
+          vaultVersion: ref.version,
           legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
         );
       }
@@ -223,6 +226,7 @@ class VaultSyncService {
           entries: entries,
           profileNames: profileNames,
           updatedAt: ref.updatedAt,
+          vaultVersion: ref.version,
           legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
         );
       }
@@ -259,6 +263,7 @@ class VaultSyncService {
         entries: entries,
         profileNames: profileNames,
         updatedAt: ref.updatedAt,
+        vaultVersion: ref.version,
         legacyIpfsCid: false,
       );
     } catch (e) {

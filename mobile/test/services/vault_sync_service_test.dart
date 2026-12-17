@@ -230,6 +230,7 @@ void main() {
     final outcome = await syncService.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.vaultVersion, 1);
     expect(outcome.entries, hasLength(1));
     expect(outcome.entries.first.site, 'example.com');
     expect(await File(vaultPath).readAsBytes(), equals(bytes));

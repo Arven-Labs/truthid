@@ -74,6 +74,7 @@ void main() {
     registerFallbackValue(Uint8List(0));
     registerFallbackValue(DateTime.now());
     registerFallbackValue(smartAccountAddress);
+    registerFallbackValue(BigInt.one);
     registerFallbackValue(VaultEntry(
       id: 'fallback-id',
       site: 'fallback.example',
@@ -136,10 +137,21 @@ void main() {
           createdAt: DateTime.now().toUtc(),
           updatedAt: DateTime.now().toUtc(),
         ));
-    when(() => mockPublishService.publish(any())).thenAnswer(
+    when(() => mockPublishService.publish(
+          any(),
+          identityId: any(named: 'identityId'),
+        )).thenAnswer(
       (_) async => const VaultPublishResult(
         cid: 'bafy123',
         contentHash: '0xhash',
+      ),
+    );
+    when(() => mockBlockchain.getVault(any())).thenAnswer(
+      (_) async => VaultRef(
+        cid: 'ar://cid',
+        contentHashHex: '0x${'00' * 32}',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+        version: 0,
       ),
     );
   });
@@ -439,8 +451,48 @@ void main() {
             notes: '',
             passkey: null,
           )).called(1);
-      verify(() => mockPublishService.publish(smartAccountAddress)).called(1);
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
       expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'P92: no teto do VaultRegistry (1000) recusa ANTES de persistir a '
+        'entrada, não publica e mostra o erro próprio do limite', (tester) async {
+      when(() => mockBlockchain.getVault(BigInt.one)).thenAnswer(
+        (_) async => VaultRef(
+          cid: 'ar://cid',
+          contentHashHex: '0x${'00' * 32}',
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+          version: 1000,
+        ),
+      );
+      await pumpToApproval(tester);
+
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+      expect(
+        find.textContaining(
+            'This vault reached the limit of 1000 on-chain publications'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Instance of'), findsNothing);
     });
 
     testWidgets(
@@ -496,7 +548,10 @@ void main() {
       expect(captured.site, 'example.com');
       expect(captured.username, 'alice');
       expect(captured.password, 'hunter2');
-      verify(() => mockPublishService.publish(smartAccountAddress)).called(1);
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
       expect(find.text('Saved'), findsOneWidget);
     });
 
@@ -709,7 +764,10 @@ void main() {
           )).called(1);
       // 1 pin + 1 UserOperation pra N entradas, não N publishes — é isso que
       // faz "sync em lote" reduzir custo de gas, ver doc comment da tela.
-      verify(() => mockPublishService.publish(smartAccountAddress)).called(1);
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
       expect(find.text('Saved'), findsOneWidget);
     });
 
@@ -728,7 +786,10 @@ void main() {
           )).thenAnswer((_) async => encrypted);
 
       var publishCallCount = 0;
-      when(() => mockPublishService.publish(any())).thenAnswer((_) async {
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
         publishCallCount++;
         if (publishCallCount == 1) throw Exception('bundler timeout');
         return const VaultPublishResult(
@@ -814,7 +875,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockPublishService.publish(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
       expect(find.text('Home'), findsOneWidget);
     });
   });

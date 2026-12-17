@@ -358,4 +358,76 @@ void main() {
 
     expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
   });
+
+  group('P92 — aviso e trava do histórico do VaultRegistry', () {
+    setUp(() {
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+    });
+
+    testWidgets('versão 899 não mostra aviso e deixa publicar', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 899,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Almost at the publication limit'),
+          findsNothing);
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNotNull);
+    });
+
+    testWidgets(
+        'versão 900 mostra o aviso com 100 publicações restantes e ainda '
+        'deixa publicar', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 900,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Publications left: 100 of 1000'),
+          findsOneWidget);
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNotNull);
+    });
+
+    testWidgets(
+        'versão 1000 mostra o limite atingido e desabilita Publish e '
+        'Migrate to Arweave', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 1000,
+            legacyIpfsCid: true,
+          ));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      final publishButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(publishButton.onPressed, isNull);
+      final migrateButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Migrate to Arweave'));
+      expect(migrateButton.onPressed, isNull);
+    });
+  });
 }

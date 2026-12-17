@@ -8,8 +8,10 @@ import 'package:web3dart/crypto.dart' show keccak256, bytesToHex;
 import 'package:web3dart/web3dart.dart' show EthereumAddress;
 
 import 'package:truthid_mobile/services/arweave_client.dart';
+import 'package:truthid_mobile/services/blockchain_service.dart';
 import 'package:truthid_mobile/services/session_creator.dart';
 import 'package:truthid_mobile/services/vault_cipher_service.dart';
+import 'package:truthid_mobile/services/vault_history_check.dart';
 import 'package:truthid_mobile/services/vault_publish_service.dart';
 import 'package:truthid_mobile/services/vault_repository.dart';
 import 'package:truthid_mobile/services/vault_storage_provider.dart';
@@ -17,6 +19,8 @@ import 'package:truthid_mobile/services/vault_storage_provider.dart';
 class MockArweaveVaultPublisher extends Mock implements ArweaveVaultPublisher {}
 
 class MockSessionCreator extends Mock implements SessionCreator {}
+
+class MockBlockchainService extends Mock implements BlockchainService {}
 
 // Cipher no-op — mesmo padrão de vault_repository_test.dart.
 class _FakeCipherService extends VaultCipherService {
@@ -61,10 +65,18 @@ void main() {
   late VaultRepository repo;
   late MockArweaveVaultPublisher mockArweavePublisher;
   late MockSessionCreator mockSessionCreator;
+  late MockBlockchainService mockBlockchain;
   late VaultPublishService publishService;
 
   final smartAccountAddress =
       EthereumAddress.fromHex('0xabababababababababababababababababababab');
+  final identityId = BigInt.one;
+  VaultRef vaultRefAt(int version) => VaultRef(
+        cid: 'ar://cid',
+        contentHashHex: '0x${'00' * 32}',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+        version: version,
+      );
 
   // markPublished()/pendingChanges() do VaultRepository usam
   // FlutterSecureStorage real (campo estático, não injetável) — mockar o
@@ -79,6 +91,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(smartAccountAddress);
     registerFallbackValue(Uint8List(0));
+    registerFallbackValue(BigInt.zero);
   });
 
   setUp(() async {
@@ -102,6 +115,9 @@ void main() {
     );
     mockArweavePublisher = MockArweaveVaultPublisher();
     mockSessionCreator = MockSessionCreator();
+    mockBlockchain = MockBlockchainService();
+    when(() => mockBlockchain.getVault(any()))
+        .thenAnswer((_) async => vaultRefAt(0));
 
     // Defaults sãos pro caminho feliz (vault por-entrada: toda entrada nova
     // publica um blob próprio + o manifesto no final) — a maioria dos testes
@@ -115,6 +131,7 @@ void main() {
 
     publishService = VaultPublishService(
       sessionCreator: mockSessionCreator,
+      blockchainService: mockBlockchain,
       repository: repo,
       arweavePublisher: mockArweavePublisher,
     );
@@ -136,7 +153,7 @@ void main() {
         .thenThrow(Exception('nenhuma wallet Arweave configurada — gere ou importe uma antes de publicar'));
 
     await expectLater(
-      publishService.publish(smartAccountAddress),
+      publishService.publish(smartAccountAddress, identityId: identityId),
       throwsA(isA<Exception>()),
     );
   });
@@ -146,7 +163,7 @@ void main() {
       'cache, ex: pareamento novo que falhou ao sincronizar) — mirror do '
       'guard já existente no Desktop (vault_publish, lib.rs)', () async {
     await expectLater(
-      publishService.publish(smartAccountAddress),
+      publishService.publish(smartAccountAddress, identityId: identityId),
       throwsA(isA<Exception>()),
     );
 
@@ -177,7 +194,7 @@ void main() {
           transactionHash: '0xTxHash',
         ));
 
-    final result = await publishService.publish(smartAccountAddress);
+    final result = await publishService.publish(smartAccountAddress, identityId: identityId);
 
     // O cid/hash devolvido e registrado on-chain é do MANIFESTO — o vault
     // inteiro nunca mais é publicado como um blob só.
@@ -207,14 +224,14 @@ void main() {
         )).thenAnswer((_) async => const SessionCreationResult(userOpHash: '0xUserOpHash'));
 
     await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
     verify(() => mockArweavePublisher.publishVaultEntry(any())).called(1);
 
     // Nada mudou — só publica o manifesto de novo (barato, sem entrada nova
     // nem alterada), mesmo padrão de "não republica documento inalterado".
     // mocktail marca a chamada acima como verificada — verifyNever aqui
     // confere só chamadas NOVAS desde então (nenhuma esperada).
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
     verifyNever(() => mockArweavePublisher.publishVaultEntry(any()));
     verify(() => mockArweavePublisher.publishManifest(any())).called(2);
   });
@@ -228,7 +245,7 @@ void main() {
         )).thenAnswer((_) async => const SessionCreationResult(userOpHash: '0xUserOpHash'));
 
     await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
     expect(await repo.pendingChanges(), 0);
 
     await repo.addEntry(site: 'b.com', username: 'u', password: 'p');
@@ -246,7 +263,7 @@ void main() {
         )).thenAnswer((_) async => const SessionCreationResult(userOpHash: '0xUserOpHash'));
 
     final entry = await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
     expect(await repo.pendingChanges(), 0);
 
     await repo.setFavorite(entry.id, true);
@@ -268,7 +285,7 @@ void main() {
         )).thenAnswer((_) async => const SessionCreationResult(userOpHash: '0xUserOpHash'));
 
     final entry = await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
     expect(await repo.pendingChanges(), 0);
 
     // Pendência real: nova entrada, nunca publicada.
@@ -305,7 +322,7 @@ void main() {
       return const SessionCreationResult(userOpHash: '0xUserOpHash');
     });
 
-    await publishService.publish(smartAccountAddress);
+    await publishService.publish(smartAccountAddress, identityId: identityId);
 
     expect(await repo.pendingChanges(), 1,
         reason: 'a edição concorrente nunca foi publicada on-chain — tem '
@@ -338,7 +355,7 @@ void main() {
       when(() => mockArweavePublisher.publishDocument(any(), any(), any())).thenAnswer((_) async =>
           const ArweavePublishResult(cid: 'ar://DocTxId', contentHash: '0xdochash'));
 
-      await publishService.publish(smartAccountAddress);
+      await publishService.publish(smartAccountAddress, identityId: identityId);
 
       verify(() => mockArweavePublisher.publishDocument(any(), 'rg.pdf', 'application/pdf'))
           .called(1);
@@ -364,7 +381,7 @@ void main() {
       final existingHash = bytesToHex(keccak256(docBlob), include0x: true);
       await repo.setDocumentPinInfo(entry.id, cid: 'ar://AlreadyPublished', contentHash: existingHash);
 
-      await publishService.publish(smartAccountAddress);
+      await publishService.publish(smartAccountAddress, identityId: identityId);
 
       // Só publica o conteúdo do documento se ele mudou — o cid/hash já
       // registrado (setDocumentPinInfo acima) não deveria ser rechamado
@@ -392,11 +409,88 @@ void main() {
       when(() => mockArweavePublisher.publishDocument(any(), any(), any())).thenAnswer((_) async =>
           const ArweavePublishResult(cid: 'ar://NewTxId', contentHash: '0xnewhash'));
 
-      await publishService.publish(smartAccountAddress);
+      await publishService.publish(smartAccountAddress, identityId: identityId);
 
       verify(() => mockArweavePublisher.publishDocument(any(), 'rg.pdf', 'application/pdf')).called(1);
       final entries = await repo.listEntries();
       expect(entries.single.document?.cid, 'ar://NewTxId');
+    });
+  });
+
+  group('P92 — histórico do VaultRegistry', () {
+    test(
+        'no teto (1000) recusa sem subir nada ao Arweave, sem publicar on-chain '
+        'e sem mexer no estado local', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      final pendingBefore = await repo.pendingChanges();
+      when(() => mockBlockchain.getVault(identityId))
+          .thenAnswer((_) async => vaultRefAt(1000));
+
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<VaultHistoryFullError>()),
+      );
+
+      verify(() => mockBlockchain.getVault(identityId)).called(1);
+      verifyNever(() => mockArweavePublisher.publishVaultEntry(any()));
+      verifyNever(() => mockArweavePublisher.publishManifest(any()));
+      verifyNever(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          ));
+      expect(await repo.pendingChanges(), pendingBefore);
+    });
+
+    test(
+        '999 publicações ainda publica e a leitura do histórico vem ANTES de '
+        'documentos e do upload', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      final calls = <String>[];
+      final provider = _RecordingStorageProvider(calls);
+      when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async {
+        calls.add('getVault');
+        return vaultRefAt(999);
+      });
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async {
+        calls.add('updateVault');
+        return const SessionCreationResult(userOpHash: '0xop');
+      });
+      final service = VaultPublishService(
+        sessionCreator: mockSessionCreator,
+        blockchainService: mockBlockchain,
+        repository: repo,
+        storageProvider: provider,
+      );
+
+      await service.publish(smartAccountAddress, identityId: identityId);
+
+      expect(calls,
+          ['getVault', 'documents', 'publishVault', 'updateVault', 'commitLocalState']);
+    });
+
+    test('falha ao ler o histórico deixa publicar (fail-open)', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      when(() => mockBlockchain.getVault(identityId))
+          .thenThrow(Exception('RPC fora'));
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer(
+          (_) async => const SessionCreationResult(userOpHash: '0xop'));
+
+      final result = await publishService.publish(
+        smartAccountAddress,
+        identityId: identityId,
+      );
+
+      expect(result.cid, isNotEmpty);
+      verify(() => mockArweavePublisher.publishManifest(any())).called(1);
     });
   });
 
@@ -417,11 +511,15 @@ void main() {
       });
       final service = VaultPublishService(
         sessionCreator: mockSessionCreator,
+        blockchainService: mockBlockchain,
         repository: repo,
         storageProvider: provider,
       );
 
-      final result = await service.publish(smartAccountAddress);
+      final result = await service.publish(
+        smartAccountAddress,
+        identityId: identityId,
+      );
 
       expect(calls,
           ['documents', 'publishVault', 'updateVault', 'commitLocalState']);
@@ -448,12 +546,14 @@ void main() {
           )).thenThrow(Exception('bundler fora do ar'));
       final service = VaultPublishService(
         sessionCreator: mockSessionCreator,
+        blockchainService: mockBlockchain,
         repository: repo,
         storageProvider: _RecordingStorageProvider(calls),
       );
 
       await expectLater(
-          service.publish(smartAccountAddress), throwsA(isA<Exception>()));
+          service.publish(smartAccountAddress, identityId: identityId),
+          throwsA(isA<Exception>()));
 
       expect(calls, ['documents', 'publishVault']);
       expect(await repo.pendingChanges(), greaterThan(0));
@@ -471,11 +571,12 @@ void main() {
           )).thenAnswer((_) async => const SessionCreationResult(userOpHash: '0xop', transactionHash: '0xtx'));
       final service = VaultPublishService(
         sessionCreator: mockSessionCreator,
+        blockchainService: mockBlockchain,
         repository: repo,
         storageProvider: provider,
       );
 
-      await service.publish(smartAccountAddress);
+      await service.publish(smartAccountAddress, identityId: identityId);
 
       final snap = provider.lastSnapshot!;
       expect(snap.entries.map((e) => e.site), ['github.com']);

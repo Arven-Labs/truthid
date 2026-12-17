@@ -12,6 +12,8 @@ import '../services/pimlico_bundler_client.dart';
 import '../services/session_creator.dart';
 import '../services/vault_key_service.dart';
 import '../services/vault_publish_service.dart';
+import '../services/vault_history_check.dart';
+import '../utils/vault_history_budget.dart';
 import '../services/vault_repository.dart';
 import '../services/vault_sync_service.dart';
 import '../l10n/l10n_extensions.dart';
@@ -103,12 +105,16 @@ class _VaultScreenState extends State<VaultScreen> {
   // botão de enviar sem explicação.
   String? _permissionReadError;
   String? _identityId;
+  int? _vaultVersion;
   int _pendingChanges = 0;
   bool _legacyIpfsCid = false;
   EthereumAddress? _smartAccountAddress;
   bool _publishing = false;
   String? _publishError;
   bool _justPublished = false;
+
+  VaultHistoryStatus get _historyStatus => vaultHistoryStatus(_vaultVersion);
+  int get _historyRemaining => vaultHistoryRemaining(_vaultVersion);
 
   @override
   void initState() {
@@ -225,6 +231,7 @@ class _VaultScreenState extends State<VaultScreen> {
         _canWrite = canWrite;
         _permissionReadError = permissionReadError;
         _identityId = identityId;
+        _vaultVersion = outcome.vaultVersion;
         _pendingChanges = pending;
         _legacyIpfsCid = outcome.legacyIpfsCid;
       });
@@ -288,6 +295,7 @@ class _VaultScreenState extends State<VaultScreen> {
         final bundlerConfig = await _bundlerConfigService.getConfig();
         _publishService = VaultPublishService(
           repository: _repository,
+          blockchainService: _blockchain,
           sessionCreator: SessionCreator(
             blockchainService: _blockchain,
             deviceKeyService: _keyService,
@@ -300,13 +308,17 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         );
       }
-      await _publishService!.publish(smartAccountAddress);
+      await _publishService!.publish(
+        smartAccountAddress,
+        identityId: BigInt.parse(_identityId!),
+      );
       final pending = await _repository.pendingChanges();
       if (mounted) {
         setState(() {
           _publishing = false;
           _pendingChanges = pending;
           _justPublished = true;
+          if (_vaultVersion != null) _vaultVersion = _vaultVersion! + 1;
           // publish() sempre sobe pro Arweave (sem fallback pro IPFS, ver
           // ArweaveVaultPublisher) — republicar sempre resolve um cid legado.
           _legacyIpfsCid = false;
@@ -316,7 +328,14 @@ class _VaultScreenState extends State<VaultScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() { _publishing = false; _publishError = '$e'; });
+      if (mounted) {
+        setState(() {
+          _publishing = false;
+          _publishError = e is VaultHistoryFullError
+              ? context.l10n.vaultHistoryFullError
+              : '$e';
+        });
+      }
     }
   }
 
@@ -450,6 +469,10 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
           if (_canWrite) ...[
             const SizedBox(height: 12),
+            if (_historyStatus != VaultHistoryStatus.ok) ...[
+              _buildHistoryNotice(),
+              const SizedBox(height: 12),
+            ],
             _buildPublishBanner(),
           ],
           if (_canWrite && _legacyIpfsCid) ...[
@@ -607,13 +630,36 @@ class _VaultScreenState extends State<VaultScreen> {
             Align(
               alignment: Alignment.centerRight,
               child: ElevatedButton(
-                onPressed: _publishing ? null : _publish,
+                onPressed: (_publishing ||
+                        _historyStatus == VaultHistoryStatus.full)
+                    ? null
+                    : _publish,
                 child: Text(_publishing
                     ? context.l10n.vaultScreenPublishingButton
                     : context.l10n.vaultScreenMigrateToArweaveButton),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryNotice() {
+    final full = _historyStatus == VaultHistoryStatus.full;
+    final text = full
+        ? context.l10n.vaultScreenHistoryFull
+        : context.l10n.vaultScreenHistoryWarn(_historyRemaining);
+    return Card(
+      color: full ? AppColors.dangerBg : AppColors.infoBg,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: full ? AppColors.danger : AppColors.info,
+            fontSize: 12,
+          ),
         ),
       ),
     );
@@ -639,7 +685,11 @@ class _VaultScreenState extends State<VaultScreen> {
                   ),
                 ),
                 ElevatedButton(
-                  onPressed: (_publishing || _pendingChanges == 0) ? null : _publish,
+                  onPressed: (_publishing ||
+                          _pendingChanges == 0 ||
+                          _historyStatus == VaultHistoryStatus.full)
+                      ? null
+                      : _publish,
                   child: Text(_publishing
                       ? context.l10n.vaultScreenPublishingButton
                       : context.l10n.vaultScreenPublishButtonLabel),

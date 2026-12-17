@@ -1967,6 +1967,23 @@
   "@vaultScreenPublishButtonLabel": {
     "description": "Button label to publish pending vault changes."
   },
+  "vaultScreenHistoryWarn": "Perto do limite de publicações. Publicações restantes: {remaining} de 1000. Cada publicação usa uma (Publicar, aprovar edições da extensão do navegador e as publicações de outros dispositivos) e a contagem nunca zera. Passando do limite é preciso um contrato de registro novo, e ele ainda não existe.",
+  "@vaultScreenHistoryWarn": {
+    "description": "Warning on the Vault screen when the on-chain VaultRegistry history is close to its 1000-publication limit.",
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultScreenHistoryFull": "Limite de publicações atingido (1000 de 1000). A publicação está desabilitada. O contrato do registro não pode ser alterado; é preciso um contrato novo, e ele ainda não existe.",
+  "@vaultScreenHistoryFull": {
+    "description": "Notice on the Vault screen when the on-chain VaultRegistry history reached its 1000-publication limit."
+  },
+  "vaultHistoryFullError": "Este vault atingiu o limite de 1000 publicações on-chain, e o contrato do registro não pode ser alterado. Nada foi enviado e nenhuma taxa foi gasta. Para publicar de novo é preciso um contrato novo, que ainda não existe.",
+  "@vaultHistoryFullError": {
+    "description": "Error shown when publishing is refused because the on-chain VaultRegistry history is full."
+  },
   "vaultScreenEntryCardDocumentFallbackTitle": "Documento",
   "@vaultScreenEntryCardDocumentFallbackTitle": {
     "description": "Fallback title on a vault entry card when a document entry has no name."

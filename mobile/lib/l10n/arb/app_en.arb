@@ -1967,6 +1967,23 @@
   "@vaultScreenPublishButtonLabel": {
     "description": "Button label to publish pending vault changes."
   },
+  "vaultScreenHistoryWarn": "Almost at the publication limit. Publications left: {remaining} of 1000. Every publication uses one (Publish, approving edits from the browser extension, and publishing from other devices) and the count never resets. Past the limit a new registry contract is needed, and it does not exist yet.",
+  "@vaultScreenHistoryWarn": {
+    "description": "Warning on the Vault screen when the on-chain VaultRegistry history is close to its 1000-publication limit.",
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultScreenHistoryFull": "Publication limit reached (1000 of 1000). Publishing is disabled. The registry contract cannot be changed; a new contract is needed, and it does not exist yet.",
+  "@vaultScreenHistoryFull": {
+    "description": "Notice on the Vault screen when the on-chain VaultRegistry history reached its 1000-publication limit."
+  },
+  "vaultHistoryFullError": "This vault reached the limit of 1000 on-chain publications, and the registry contract cannot be changed. Nothing was uploaded and no fee was spent. Publishing again needs a new contract, which does not exist yet.",
+  "@vaultHistoryFullError": {
+    "description": "Error shown when publishing is refused because the on-chain VaultRegistry history is full."
+  },
   "vaultScreenEntryCardDocumentFallbackTitle": "Document",
   "@vaultScreenEntryCardDocumentFallbackTitle": {
     "description": "Fallback title on a vault entry card when a document entry has no name."
