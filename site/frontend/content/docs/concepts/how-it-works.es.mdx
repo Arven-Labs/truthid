@@ -32,7 +32,7 @@ Esta es la parte sin ningún servidor en el medio en absoluto. Un sitio web que 
    ```json
    { "type": "challenge", "nonce": "<uuid>", "issuedAt": 1234567890123, "origin": "https://example.com" }
    ```
-2. El teléfono del usuario escanea el QR, le muestra el `origin` para que pueda ver exactamente quién está preguntando, y — si aprueba — firma `JSON.stringify(challenge)` localmente con la clave del dispositivo (`personal_sign`) y hace `POST` de un `AuthResponse` directamente al `callbackUrl` del código QR, solo por HTTPS:
+2. El teléfono del usuario escanea el QR, le muestra el host del `callbackUrl` del código QR (o `origin` cuando no hay `callbackUrl`) para que pueda ver quién está preguntando, y — si aprueba — firma `JSON.stringify(challenge)` localmente con la clave del dispositivo (`personal_sign`) y hace `POST` de un `AuthResponse` directamente al `callbackUrl` del código QR, solo por HTTPS:
    ```json
    {
      "approved": true,

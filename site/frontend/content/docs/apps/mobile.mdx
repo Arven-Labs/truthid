@@ -7,7 +7,7 @@ The mobile app (Flutter, Android and iOS) is the device you carry and use for ev
 
 ## Login approval
 
-This is mobile's core job: scan a QR code, show the requesting `origin`, and — if you approve — sign the response and register the session on-chain, all as described in [How TruthID Works](/docs/concepts/how-it-works#logging-in). The session-registration step is mobile's own responsibility (it's not something the website's backend or the SDK does), submitted as an ERC-4337 `UserOperation` through the smart account.
+This is mobile's core job: scan a QR code, show the host of the requesting `callbackUrl` (or `origin` when there is none), and — if you approve — sign the response and register the session on-chain, all as described in [How TruthID Works](/docs/concepts/how-it-works#logging-in). The session-registration step is mobile's own responsibility (it's not something the website's backend or the SDK does), submitted as an ERC-4337 `UserOperation` through the smart account.
 
 ## Vault
 
