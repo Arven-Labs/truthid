@@ -32,7 +32,7 @@ description: "完整的协议讲解：身份、设备配对、登录、会话 �
    ```json
    { "type": "challenge", "nonce": "<uuid>", "issuedAt": 1234567890123, "origin": "https://example.com" }
    ```
-2. 用户的手机扫描二维码，向他们展示 `origin`，让他们能准确看到是谁在发起请求，并且 — 如果他们批准 — 用设备密钥（`personal_sign`）在本地对 `JSON.stringify(challenge)` 签名，然后仅通过 HTTPS，把一个 `AuthResponse` 直接 `POST` 到二维码中的 `callbackUrl`：
+2. 用户的手机扫描二维码，向他们展示二维码中 `callbackUrl` 的主机名（没有 `callbackUrl` 时展示 `origin`），让他们能看到是谁在发起请求，并且 — 如果他们批准 — 用设备密钥（`personal_sign`）在本地对 `JSON.stringify(challenge)` 签名，然后仅通过 HTTPS，把一个 `AuthResponse` 直接 `POST` 到二维码中的 `callbackUrl`：
    ```json
    {
      "approved": true,

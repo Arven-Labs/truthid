@@ -32,7 +32,7 @@ Esta é a parte sem nenhum servidor no meio do caminho. Um site que quer que alg
    ```json
    { "type": "challenge", "nonce": "<uuid>", "issuedAt": 1234567890123, "origin": "https://example.com" }
    ```
-2. O celular do usuário escaneia o QR, mostra a ele o `origin` para que possa ver exatamente quem está pedindo e — se ele aprovar — assina `JSON.stringify(challenge)` localmente com a chave do dispositivo (`personal_sign`) e faz um `POST` de um `AuthResponse` diretamente para o `callbackUrl` do QR code, apenas via HTTPS:
+2. O celular do usuário escaneia o QR, mostra a ele o host do `callbackUrl` do QR code (ou o `origin` quando não há `callbackUrl`) para que possa ver quem está pedindo e — se ele aprovar — assina `JSON.stringify(challenge)` localmente com a chave do dispositivo (`personal_sign`) e faz um `POST` de um `AuthResponse` diretamente para o `callbackUrl` do QR code, apenas via HTTPS:
    ```json
    {
      "approved": true,

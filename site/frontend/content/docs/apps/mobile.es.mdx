@@ -7,7 +7,7 @@ La app móvil (Flutter, Android e iOS) es el dispositivo que llevas contigo y us
 
 ## Aprobación de inicio de sesión
 
-Este es el trabajo principal del móvil: escanear un código QR, mostrar el `origin` solicitante, y — si apruebas — firmar la respuesta y registrar la sesión on-chain, todo como se describe en [Cómo funciona TruthID](/docs/concepts/how-it-works#logging-in). El paso de registro de la sesión es responsabilidad propia del móvil (no es algo que haga el backend del sitio web ni el SDK), enviado como una `UserOperation` ERC-4337 a través de la cuenta inteligente.
+Este es el trabajo principal del móvil: escanear un código QR, mostrar el host del `callbackUrl` solicitante (o `origin` cuando no hay ninguno), y — si apruebas — firmar la respuesta y registrar la sesión on-chain, todo como se describe en [Cómo funciona TruthID](/docs/concepts/how-it-works#logging-in). El paso de registro de la sesión es responsabilidad propia del móvil (no es algo que haga el backend del sitio web ni el SDK), enviado como una `UserOperation` ERC-4337 a través de la cuenta inteligente.
 
 ## Vault
 
