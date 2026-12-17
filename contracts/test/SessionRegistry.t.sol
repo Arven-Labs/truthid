@@ -347,13 +347,14 @@ contract SessionRegistryTest is Test, IdentityConsentHelper {
 
         bytes32 hash = keccak256("alice-session-smart");
         _createSession(deviceKey, hash, identityId, device);
+        assertFalse(sessionRegistry.isSessionRevoked(hash));
 
         // O Desktop envia revokeSession direto da EOA conectada (ActiveSessions.tsx:87-96).
         vm.prank(owner);
         vm.expectRevert(IdentityResolver.NotIdentityController.selector);
         sessionRegistry.revokeSession(hash);
 
-        // O controller (smart account chamando via execute/UserOp) é aceito.
+        // O controller (smart account como msg.sender, equivalente ao execute via CALL) é aceito.
         vm.prank(smartAccount);
         sessionRegistry.revokeSession(hash);
         assertTrue(sessionRegistry.isSessionRevoked(hash));
@@ -368,6 +369,7 @@ contract SessionRegistryTest is Test, IdentityConsentHelper {
 
         bytes32 hash = keccak256("alice-session-smart");
         _createSession(deviceKey, hash, identityId, device);
+        assertFalse(sessionRegistry.isSessionRevoked(hash));
 
         vm.prank(owner);
         vm.expectRevert(IdentityResolver.NotIdentityController.selector);

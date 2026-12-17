@@ -25,9 +25,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
+      # Commit da tag v1 em 2026-12-17 e versão fixa: o CI não muda sozinho
+      # quando a tag ou o `stable` do Foundry se mover. Atualizar à mão.
       - name: Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf
+        with:
+          version: v1.10.1
 
       - name: Testes
         run: forge test -vv
