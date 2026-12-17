@@ -116,6 +116,10 @@ Seu frontend transforma essa resposta JSON em um QR code — qualquer biblioteca
 
 `callbackUrl` precisa ser `https://` — o app mobile se recusa a enviar a resposta assinada para qualquer outro lugar.
 
+<Callout title="O login por QR entre aparelhos ainda não é resistente a phishing" type="warn">
+Aprovar um login escaneando um QR code em outro aparelho (incluindo entrar num navegador de computador) é uma prova de conceito: a aprovação não está amarrada ao navegador que iniciou o login, então um atacante pode servir o QR code de login real de um site legítimo numa página-isca (phishing por relay de QR / login CSRF) e entrar como a pessoa que aprova. Não trate o login por QR entre aparelhos como mecanismo de autenticação de produção. Veja o [Modelo de Segurança](/docs/security#what-truthid-does-not-protect-against) para detalhes.
+</Callout>
+
 ## 4. Verifique a resposta
 
 Quando o usuário aprova no celular, ele faz um `POST` diretamente para `callbackUrl` — sem servidor no meio. `verifyAuthResponse` verifica a assinatura e lê o status do dispositivo na blockchain.

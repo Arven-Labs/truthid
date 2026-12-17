@@ -116,6 +116,10 @@ end
 
 `callbackUrl` 必须是 `https://` — 移动端应用拒绝把已签名的响应发到任何其他地方。
 
+<Callout title="跨设备二维码登录目前尚不能抵御钓鱼" type="warn">
+通过扫描另一台设备上的二维码来批准登录（包括在桌面浏览器上登录）目前只是概念验证：批准并未绑定到发起登录的浏览器，因此攻击者可以在诱饵页面上提供合法网站的真实登录二维码（二维码中继钓鱼 / login CSRF），并以批准者的身份登录。请勿将跨设备二维码登录视为生产级认证机制。详情请参阅[安全模型](/docs/security#what-truthid-does-not-protect-against)。
+</Callout>
+
 ## 4. 验证响应
 
 当用户在手机上批准后，它会直接 `POST` 到 `callbackUrl` — 中间没有服务器。`verifyAuthResponse` 会检查签名，并从区块链读取设备的状态。
