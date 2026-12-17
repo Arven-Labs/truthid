@@ -8930,3 +8930,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **CI dos commits de registro (`c1ed78b`, `330fd18`):** `Desktop tests` falhou na 1ª tentativa do `c1ed78b` em `ManageDevices.test.tsx > para de reler a lista depois de 180 s` (esperava 12 chamadas, recebeu 13) e na 1ª do `330fd18` em `ManageDevices.test.tsx > a lista continua sem mostrar a revogação: não abre o banner e relê a lista a cada 15 s` (esperava 2 chamadas, recebeu 3); `gh run rerun --failed` uma vez passou nos dois (runs 49965004087 e 49965824023) e o PR não toca nenhum arquivo de `ManageDevices` (só Rust/testes/doc); causa não conhecida.
 - **Próximo:** PR 3 do P124 (EISDIR no Windows: decidir o texto esperado por SO) e PR 4 (matriz `test-os`); fonte: P124 do PENDING.
+
+### Sessão 255 — 2026-12-17: P124 PR 3, teste do blob ilegível aceita erro de I/O do SO; Windows 1→0, macOS 0→0 (individual)
+
+- **Decisão do dono (2026-12-17):** invariante comum (`err.contains("os error")` + `err != KEYRING_UNAVAILABLE_ERROR` + `!marker.exists()`) em `is_enabled_errors_when_the_blob_file_cannot_be_read`, mantendo o diretório nos 3 SOs; descartados texto exato por SO e arquivo com UTF-8 inválido. CI de medição autorizado na mesma data (`mut/medicao-p124d`, fechado sem mesclar).
+- **PR #964 (`cacccec`):** mudança só de teste em `app_lock.rs` (`#[cfg(test)]`), sem código de produção; CI Linux verde (`Desktop Rust` 49968912987, `Desktop tests` 49968912951, `CI Private Files` 49968912980).
+- **Medição nos 3 SOs (#965, run 49968959042, `6f597ec` = `cacccec` + job `test-os`):** Windows 620 passaram, 0 falharam, 6 ignorados (antes 619/1); macOS 640 passaram, 0 falharam, 6 ignorados; `host:` x86_64-pc-windows-msvc e aarch64-apple-darwin lidos no log.
+- **`security-auditor` (só leitura):** sem achado; confirmou que `assert_ne!` e o fail-closed continuam, que `"os error"` não colide com mensagens de keyring/conflito e que `!marker.exists()` fortalece o teste.
+- **Mutações:** não houve: o diff só muda a asserção de um teste já existente, sem linha de produção no diff; a prova é a medição nos 3 SOs.
+- **Não verificado:** o modo real da janela Tauri com arquivo ilegível (o teste exercita `is_enabled_at` com diretório no lugar do blob).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Próximo:** PR 4 do P124 (matriz `test-os` no workflow `desktop-rust.yml`, mudança de CI §4, decisão do dono); fonte: P124 do PENDING.
