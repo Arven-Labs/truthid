@@ -4615,6 +4615,19 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         }
     }
 
+    // P124: premissa dos testes com o fixture, em qualquer sistema. Sem isto a
+    // gravação em `set_keyring_or_file` usa o `Entry` real: no CI Linux não há
+    // Secret Service e ela cai em arquivo, mas no Windows e no macOS o keyring
+    // real aceita e os testes que esperam o arquivo caem.
+    #[test]
+    fn device_key_fixture_refuses_keyring_writes_by_default() {
+        let fx = DeviceKeyFixture::new("fixture-write-default");
+        assert_eq!(
+            config::test_keyring::forced_write(&fx.service),
+            Some(config::test_keyring::KeyringWrite::Refuse)
+        );
+    }
+
     #[test]
     fn read_device_key_hex_returns_none_when_no_key_exists() {
         let fx = DeviceKeyFixture::new("none");
