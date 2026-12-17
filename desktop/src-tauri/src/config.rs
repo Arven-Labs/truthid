@@ -696,7 +696,7 @@ pub(crate) mod test_keyring {
     /// guarda o valor (uma releitura depois dele vê o que `read` forçou, não o
     /// que foi gravado) e a conferência da migração é presumida. **Limite:** só
     /// a gravação e a migração têm costura. Ainda usam o keyring real: o
-    /// `delete_keyring` sem `force_delete` e os `Entry` de `lib.rs`.
+    /// `delete_keyring` sem `force_delete` e os `Entry` de produção em `lib.rs`.
     pub(crate) struct Sandbox {
         pub(crate) service: String,
         dir: std::path::PathBuf,

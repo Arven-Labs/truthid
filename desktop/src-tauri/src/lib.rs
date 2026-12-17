@@ -4574,6 +4574,11 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     // real ("truthid"/"device-private-key") nem `~/.truthid/device.key` de quem
     // roda os testes. O `Drop` limpa mesmo se uma asserção falhar. Só usa
     // std: o nome único vem de pid + relógio.
+    //
+    // P124: a gravação recusa o keyring (`KeyringWrite::Refuse`), como o
+    // `Sandbox`; no Windows e no macOS o keyring real aceita, e os testes que
+    // esperam o fallback em arquivo caíam. Com isso o fixture não cria entrada
+    // real no keyring do SO, e o `Drop` só limpa o diretório e a costura.
     struct DeviceKeyFixture {
         service: String,
         dir: std::path::PathBuf,
@@ -4593,6 +4598,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             // "indisponível" (P110b) em vez de "sem entrada". Os testes de
             // "indisponível" trocam isto por `KeyringRead::Unavailable`.
             config::test_keyring::force(&service, config::KeyringRead::Absent);
+            config::test_keyring::force_write(
+                &service,
+                config::test_keyring::KeyringWrite::Refuse,
+            );
             Self { service, dir }
         }
 
@@ -4601,7 +4610,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         }
 
         fn keyring_has_entry(&self) -> bool {
-            Entry::new(&self.service, ACCOUNT).is_ok_and(|e| e.get_password().is_ok())
+            matches!(
+                config::test_keyring::forced(&self.service),
+                Some(config::KeyringRead::Found(_))
+            )
         }
     }
 
@@ -4609,9 +4621,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
             config::test_keyring::clear(&self.service);
-            if let Ok(entry) = Entry::new(&self.service, ACCOUNT) {
-                let _ = entry.delete_password();
-            }
         }
     }
 
@@ -4634,11 +4643,10 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(read_device_key_hex(&fx.service, ACCOUNT, &fx.path()), Ok(None));
     }
 
-    // Limitação (hipótese, não confirmada): se o keyring do ambiente de teste
-    // não guardar nada (por exemplo, sem backend funcional no runner do CI),
-    // `keyring_has_entry` é falso por construção e só a metade do arquivo
-    // prova algo; com um keyring funcionando as duas metades valem. Não se
-    // sabe qual backend do `keyring` o CI usa.
+    // Limitação: a leitura é forçada a `Absent` pelo fixture, então
+    // `keyring_has_entry` (que lê a mesma costura) é falso por construção e só
+    // a metade do arquivo prova algo; uma gravação real no keyring do SO não é
+    // observada aqui, e o teste não depende de qual backend o CI usa.
     #[test]
     fn read_device_key_hex_does_not_create_the_key() {
         let fx = DeviceKeyFixture::new("nocreate");
@@ -5196,9 +5204,11 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(!fx.dir.join("device.key.invalid").exists());
     }
 
-    // Só o que o keyring RESPONDEU conta. Leitura forçada: a gravação e a
-    // remoção usam o keyring real do ambiente (no CI, sem Secret Service, a
-    // chave nova cai em arquivo), então a chave nova é lida do arquivo.
+    // Só o que o keyring RESPONDEU conta. A leitura é forçada (`Found`) e a
+    // gravação recusa o keyring (costura do fixture, P124), então a chave nova
+    // cai no arquivo de fallback em qualquer sistema e é de lá que o teste a
+    // lê. A remoção da entrada no reset ainda usa o `Entry` real, sob o serviço
+    // único deste teste (não há entrada real a apagar).
     #[test]
     fn reset_replaces_an_invalid_key_found_in_the_keyring_and_backs_it_up() {
         let fx = DeviceKeyFixture::new("resetfound");
