@@ -876,7 +876,7 @@
   },
   "approvalScreenErrorInvalidCallbackUrl": "二维码无效：callbackUrl 必须使用 https://。",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl does not use https"
+    "description": "Error shown when the QR's callbackUrl is not a string or does not use https"
   },
   "approvalScreenErrorMissingIssuedAt": "二维码无效：缺少 issuedAt。",
   "@approvalScreenErrorMissingIssuedAt": {

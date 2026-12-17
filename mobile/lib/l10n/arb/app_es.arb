@@ -876,7 +876,7 @@
   },
   "approvalScreenErrorInvalidCallbackUrl": "QR no válido: callbackUrl debe usar https://.",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl does not use https"
+    "description": "Error shown when the QR's callbackUrl is not a string or does not use https"
   },
   "approvalScreenErrorMissingIssuedAt": "QR no válido: falta issuedAt.",
   "@approvalScreenErrorMissingIssuedAt": {

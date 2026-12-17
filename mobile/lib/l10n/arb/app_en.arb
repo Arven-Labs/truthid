@@ -876,7 +876,7 @@
   },
   "approvalScreenErrorInvalidCallbackUrl": "Invalid QR: callbackUrl must use https://.",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl does not use https"
+    "description": "Error shown when the QR's callbackUrl is not a string or does not use https"
   },
   "approvalScreenErrorMissingIssuedAt": "Invalid QR: missing issuedAt.",
   "@approvalScreenErrorMissingIssuedAt": {

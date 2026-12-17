@@ -130,6 +130,11 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       return;
     }
     final challenge = challengeRaw;
+    if (challenge['nonce'] is! String) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
+      return;
+    }
     if (callbackUrlRaw != null && callbackUrlRaw is! String) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
