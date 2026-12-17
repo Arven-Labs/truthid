@@ -496,6 +496,69 @@ void main() {
     });
 
     testWidgets(
+        'P92: no teto também recusa ANTES de atualizar uma entrada existente '
+        '(targetEntryId)', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [existingEntry]);
+      when(() => mockBlockchain.getVault(BigInt.one)).thenAnswer(
+        (_) async => VaultRef(
+          cid: 'ar://cid',
+          contentHashHex: '0x${'00' * 32}',
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+          version: 1000,
+        ),
+      );
+      final encrypted = await encryptProposal({
+        'id': 'proposal-1',
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+        'targetEntryId': 'existing-id',
+        'createdAtMs': 0,
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload());
+
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+      expect(
+        find.textContaining(
+            'This vault reached the limit of 1000 on-chain publications'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
         'proposta com targetEntryId atualiza a entrada existente em vez de criar uma nova',
         (tester) async {
       final existingEntry = VaultEntry(

@@ -12,10 +12,10 @@ class VaultHistoryFullError implements Exception {
 }
 
 /// Lê `getVault(identityId).version` e lança [VaultHistoryFullError] se já
-/// chegou ao teto. Qualquer falha de leitura (RPC fora, revert, vault ainda
-/// não registrado) deixa publicar (fail-open), mesmo critério do desktop:
-/// travar quem publica normalmente por RPC fora não é aceitável, e o erro
-/// real aparece no fluxo de sempre.
+/// chegou ao teto. Qualquer falha nessa leitura (RPC fora, revert, vault ainda
+/// não registrado, ou até erro de decodificação do retorno ABI) deixa publicar
+/// (fail-open), mesmo critério do desktop: travar quem publica normalmente por
+/// RPC fora não é aceitável, e o erro real aparece no fluxo de sempre.
 Future<void> ensureVaultHistoryHasRoom(
   BlockchainService blockchain,
   BigInt identityId,

@@ -109,6 +109,7 @@ class _VaultScreenState extends State<VaultScreen> {
   int _pendingChanges = 0;
   bool _legacyIpfsCid = false;
   EthereumAddress? _smartAccountAddress;
+  BigInt? _resolvedIdentityId;
   bool _publishing = false;
   String? _publishError;
   bool _justPublished = false;
@@ -274,7 +275,12 @@ class _VaultScreenState extends State<VaultScreen> {
 
       final identity = await _blockchain.getIdentityByUsername(username);
       if (identity == null) return;
-      if (mounted) setState(() => _smartAccountAddress = identity.controller);
+      if (mounted) {
+        setState(() {
+          _smartAccountAddress = identity.controller;
+          _resolvedIdentityId = identity.id;
+        });
+      }
     } catch (_) {
       // Informativo — falha de rede aqui só desabilita o botão de publicar.
     }
@@ -289,6 +295,10 @@ class _VaultScreenState extends State<VaultScreen> {
       return;
     }
 
+    // A identidade resolvida pelo controller (identity.id) é a que o
+    // updateVault vai atualizar; o id do storage só é fallback se a resolução
+    // do username/controller ainda não tiver terminado.
+    final identityId = _resolvedIdentityId ?? BigInt.parse(_identityId!);
     setState(() { _publishing = true; _publishError = null; });
     try {
       if (_publishService == null) {
@@ -310,15 +320,24 @@ class _VaultScreenState extends State<VaultScreen> {
       }
       await _publishService!.publish(
         smartAccountAddress,
-        identityId: BigInt.parse(_identityId!),
+        identityId: identityId,
       );
+      // Relê a versão on-chain (publicação concorrente pode ter avançado o
+      // contador além do +1 local); se a leitura falhar, cai para o +1.
+      int? refreshedVersion;
+      try {
+        refreshedVersion = (await _blockchain.getVault(identityId)).version;
+      } catch (_) {
+        refreshedVersion =
+            _vaultVersion == null ? null : _vaultVersion! + 1;
+      }
       final pending = await _repository.pendingChanges();
       if (mounted) {
         setState(() {
           _publishing = false;
           _pendingChanges = pending;
           _justPublished = true;
-          if (_vaultVersion != null) _vaultVersion = _vaultVersion! + 1;
+          _vaultVersion = refreshedVersion;
           // publish() sempre sobe pro Arweave (sem fallback pro IPFS, ver
           // ArweaveVaultPublisher) — republicar sempre resolve um cid legado.
           _legacyIpfsCid = false;
@@ -331,9 +350,15 @@ class _VaultScreenState extends State<VaultScreen> {
       if (mounted) {
         setState(() {
           _publishing = false;
-          _publishError = e is VaultHistoryFullError
-              ? context.l10n.vaultHistoryFullError
-              : '$e';
+          if (e is VaultHistoryFullError) {
+            // A guarda fresca viu o teto; o cache do sync pode estar atrás
+            // (ex.: outro device publicou a última). Alinha a tela ao estado
+            // que a própria guarda acabou de ler.
+            _vaultVersion = vaultMaxHistory;
+            _publishError = context.l10n.vaultHistoryFullError;
+          } else {
+            _publishError = '$e';
+          }
         });
       }
     }
