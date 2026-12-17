@@ -177,13 +177,16 @@ await jornada(
     await foto("j5-depois");
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => ({
-        to: to.toLowerCase(),
-        funcao,
-        dest: args[0].toLowerCase(),
-        value: args[1],
-        interna: decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] }),
-      })),
+      falso.mundo.enviadas.map(({ to, funcao, args }) => {
+        const interna = decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] });
+        return {
+          to: to.toLowerCase(),
+          funcao,
+          dest: args[0].toLowerCase(),
+          value: args[1],
+          interna: { functionName: interna.functionName, args: interna.args ?? [] },
+        };
+      }),
       [
         {
           to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
@@ -209,13 +212,16 @@ await jornada(
     await page.getByText("Revoked", { exact: true }).waitFor({ timeout: 20000 });
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => ({
-        to: to.toLowerCase(),
-        funcao,
-        dest: args[0].toLowerCase(),
-        value: args[1],
-        interna: decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] }),
-      })),
+      falso.mundo.enviadas.map(({ to, funcao, args }) => {
+        const interna = decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] });
+        return {
+          to: to.toLowerCase(),
+          funcao,
+          dest: args[0].toLowerCase(),
+          value: args[1],
+          interna: { functionName: interna.functionName, args: interna.args ?? [] },
+        };
+      }),
       [
         {
           to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
