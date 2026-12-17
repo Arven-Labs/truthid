@@ -116,6 +116,10 @@ Tu frontend convierte esa respuesta JSON en un código QR — cualquier librerí
 
 `callbackUrl` debe ser `https://` — la app móvil se niega a enviar la respuesta firmada a cualquier otro lugar.
 
+<Callout title="El inicio de sesión por QR entre dispositivos aún no es resistente al phishing" type="warn">
+Aprobar un inicio de sesión escaneando un código QR en otro dispositivo (incluido iniciar sesión en un navegador de escritorio) es una prueba de concepto: la aprobación no está vinculada al navegador que inició el inicio de sesión, por lo que un atacante puede servir el código QR de inicio de sesión real de un sitio legítimo en una página señuelo (phishing por retransmisión de QR / login CSRF) e iniciar sesión como la persona que lo aprueba. No trates el inicio de sesión por QR entre dispositivos como un mecanismo de autenticación de producción. Consulta el [Modelo de seguridad](/docs/security#what-truthid-does-not-protect-against) para más detalles.
+</Callout>
+
 ## 4. Verifica la respuesta
 
 Cuando el usuario aprueba desde su teléfono, este hace `POST` directamente a `callbackUrl` — sin ningún servidor en el medio. `verifyAuthResponse` verifica la firma y lee el estado del dispositivo desde la blockchain.

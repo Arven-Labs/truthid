@@ -116,6 +116,10 @@ Your frontend turns that JSON response into a QR code — any QR rendering libra
 
 `callbackUrl` must be `https://` — the mobile app refuses to send the signed response anywhere else.
 
+<Callout title="Cross-device QR login is not phishing-resistant yet" type="warn">
+Approving a login by scanning a QR code on another device (including logging in on a desktop browser) is a proof of concept: the approval is not bound to the browser that started the login, so an attacker can serve a legitimate site's real login QR code on a decoy page (QR-relay phishing / login CSRF) and log in as the person who approves it. Do not treat cross-device QR login as a production-grade authentication mechanism. See the [Security Model](/docs/security#what-truthid-does-not-protect-against) for details.
+</Callout>
+
 ## 4. Verify the response
 
 When the user approves on their phone, it `POST`s straight to `callbackUrl` — no server in between. `verifyAuthResponse` checks the signature and reads the device's status from the blockchain.

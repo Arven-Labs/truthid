@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 
 import 'deep_link_router.dart';
 
-/// Ponto único de entrada dos deep links (`truthid://...`) — decide, pelo
-/// `uri.host`, se é um PEDIDO novo pra aprovar (`sign-message`/`sign-request`,
-/// mesmo destino do QR, via `DeepLinkRouter`).
+/// Ponto único de entrada dos deep links (`truthid://...`) — monta o
+/// `payload` com `action: 'truthid-${uri.host}'` e despacha para o
+/// `DeepLinkRouter`, que decide qual tela de aprovação abrir (as mesmas do
+/// QR; qualquer host vira uma `action`, e só as que o router conhece abrem
+/// tela — as demais caem na snackbar de "Unrecognized request").
 class DeepLinkService {
   final AppLinks _appLinks;
   StreamSubscription<Uri>? _sub;

@@ -20,6 +20,8 @@ Your Backend          QR code (your frontend)        User's Phone
 
 No TruthID-operated server sits in this path — the challenge travels inside the QR code, and the signed response goes straight from the phone to your own backend over HTTPS.
 
+> **Security note:** cross-device QR login (scanning the QR code on a phone to log in on another device) is currently a proof of concept and is not resistant to QR-relay phishing (login CSRF). The approval is not bound to the browser that started the login. See the [Security Model](https://arven-labs.github.io/truthid/docs/security#what-truthid-does-not-protect-against) for details.
+
 ## Why
 
 Centralized identity providers create account lockouts, data collection, and a single point of failure. TruthID gives users sovereignty over their own identity (a wallet they control) while giving integrators a simple SDK to verify logins against a public blockchain. See [`CONTEXT.md`](CONTEXT.md) for the full product rationale.
@@ -117,6 +119,7 @@ docker compose up --build
 
 - The four contracts went through a manual security review (no automated tooling) covering access control, reentrancy, front-running, timestamp dependence, DoS, and input validation. All findings were fixed before the mainnet deploy — see the audit table in [`project/ARCHITECTURE.md`](project/ARCHITECTURE.md).
 - Device private keys never leave the device and never touch any server.
+- Cross-device QR login is a **proof of concept**, not a production-grade, phishing-resistant authentication mechanism yet — see the [Security Model](https://arven-labs.github.io/truthid/docs/security#what-truthid-does-not-protect-against) for the QR-relay phishing (login CSRF) limitation.
 - This project has **not** undergone a third-party professional audit. Treat it as early-stage software.
 
 If you find a vulnerability, please report it privately via this repository's GitHub Security tab rather than opening a public issue.
