@@ -109,17 +109,38 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     if (_initialized) return;
     _initialized = true;
 
-    final callbackUrl = widget.payload['callbackUrl'] as String?;
-    final challenge = widget.payload['challenge'] as Map<String, dynamic>?;
+    // O payload vem do QR ou de deep link (não confiável): checar o tipo
+    // antes do cast — `as` num valor do tipo errado lança TypeError e
+    // derruba a tela em vez de mostrar erro (P121: deep link truthid://auth
+    // entrega os queryParameters como String).
+    final callbackUrlRaw = widget.payload['callbackUrl'];
+    final challengeRaw = widget.payload['challenge'];
 
     // https obrigatório: o mobile vai discar essa URL diretamente, então
     // ela precisa ser confiável — sem isso, um QR malicioso poderia apontar
     // pra um endpoint que intercepta a resposta assinada em texto claro.
-    if (challenge == null) {
+    if (challengeRaw == null) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorMissingChallenge;
       return;
     }
+    if (challengeRaw is! Map<String, dynamic>) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
+      return;
+    }
+    final challenge = challengeRaw;
+    if (challenge['nonce'] is! String) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
+      return;
+    }
+    if (callbackUrlRaw != null && callbackUrlRaw is! String) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
+      return;
+    }
+    final callbackUrl = callbackUrlRaw as String?;
     if (callbackUrl != null && !callbackUrl.startsWith('https://')) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;

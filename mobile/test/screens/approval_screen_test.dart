@@ -101,7 +101,58 @@ void main() {
       await tester.pumpWidget(buildScreen({'callbackUrl': 'https://example.com/auth/verify'}));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.textContaining('Invalid QR'), findsOneWidget);
+      expect(find.text('Invalid QR: missing challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    testWidgets(
+        'shows error instead of throwing when challenge is not an object',
+        (tester) async {
+      // Mesmo formato que o DeepLinkService monta (queryParameters são
+      // String): truthid://auth?...&challenge=...
+      await tester.pumpWidget(buildScreen({
+        'action': 'truthid-auth',
+        'transport': 'deeplink',
+        'challenge': 'not-a-map',
+        'callbackUrl': 'https://example.com/auth/verify',
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    testWidgets(
+        'shows malformed-challenge error when challenge has no nonce',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'origin': 'x',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://example.com/auth/verify',
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    testWidgets(
+        'shows malformed-challenge error when challenge nonce is not a String',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 123,
+          'origin': 'x',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://example.com/auth/verify',
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
 
     testWidgets('shows challenge UI when callbackUrl is missing', (tester) async {
@@ -126,6 +177,21 @@ void main() {
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
       expect(find.textContaining('https'), findsOneWidget);
+    });
+
+    testWidgets('shows error when callbackUrl is not a String', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'x',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 123,
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: callbackUrl must use https://.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
 
     testWidgets('shows error when issuedAt is missing', (tester) async {
