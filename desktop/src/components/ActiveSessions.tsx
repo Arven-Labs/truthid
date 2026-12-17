@@ -99,7 +99,7 @@ export function ActiveSessions() {
       functionName: "execute",
       args: [
         SESSION_REGISTRY_ADDRESS,
-        0n,
+        1n,
         encodeFunctionData({
           abi: SESSION_REGISTRY_ABI,
           functionName: "revokeSession",
