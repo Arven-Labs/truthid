@@ -8918,3 +8918,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** a hipótese do keyring para os 10 `arweave` do macOS e os 10 `lib` (lidos 3 de 12 e 2 de 10); a costura ainda não existe, então nada prova que ela resolve.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - ~~**Próximo:** PR 1 do plano (esqueleto, testes, rodada vermelha); fonte: plano aprovado nesta sessão e P124 do PENDING.~~ **Feito na mesma sessão (#953):** testes e esqueleto (rodada vermelha: 4 dos 6 caíram no Linux, run 49682718097), implementação, `security-auditor` (sem achado acima de baixo; 2 baixos tratados em docstring e PENDING), medição nos 3 SOs (#954, fechado: Windows 38 → 6, macOS 47 → 5, run 49690662547) e 5 mutações (#955 a #959, fechadas; m1, m2 e m5 exatas, m3 e m4 derrubaram mais que o previsto). Deslize meu: apaguei uma branch local `mut/medicao-p124b` com `git branch -D` (clone do scratchpad, PR já fechado; sem dano). **Próximo:** PR 2 (`DeviceKeyFixture` e os `Entry` de `lib.rs`, os 5 `lib::tests` que sobram) e PR 3 (o teste só do Windows, decisão do dono sobre o texto esperado); fonte: P124 do PENDING.
+
+### Sessão 254 — 2026-12-17: P124 PR 2, DeviceKeyFixture recusa gravação no keyring; Windows 6→1, macOS 5→0 (individual)
+
+- **Escolha do dono:** seguiu a recomendação (PR 2 do P124, sessão individual); CI de medição autorizado em 2026-12-17 (`mut/medicao-p124c`, fechado sem mesclar).
+- **Red round:** `device_key_fixture_refuses_keyring_writes_by_default` falhou no run 49962113634 (`dfde9b7`): `left: None, right: Some(Refuse)`; 1 falha no `Desktop Rust` (só o teste novo). Depois da implementação `155d3f1`, CI Linux verde no run 49963023414 (`Desktop Rust`, `Desktop tests`, `CI Private Files`).
+- **Medição (#961, rascunho, fechado sem mesclar; run 49963626250, `9c7cf90`):** Windows 6 → 1 falha (619 passaram; resta a EISDIR do PR 3), macOS 5 → 0 (640 passaram); 6 ignorados nos dois. Somas conferidas (613+6 e 634+6 com o teste novo).
+- **Mutações (#962 e #963, fechadas):** m1 (tirar `force_write(Refuse)`) derrubou só o teste novo; m2 (`keyring_has_entry` com `Some(_)`) derrubou os 2 previstos. Nomes lidos por `ci-falhas.sh`.
+- **`security-auditor` (só leitura):** sem achado de segurança bloqueante; 1 baixo/sugestão (`keyring_has_entry` é tautológico sob a leitura forçada) aceito e escrito no comentário/PENDING; confirma que o fixture não cria entrada real no keyring nem vaza segredo. `Entry` de produção (`lib.rs:687`) segue tocando o keyring real sob serviço único, limite anotado.
+- **Não verificado:** se `Entry::delete_password` sob serviço inexistente no macOS provoca prompt do keychain (auditor não mediu); a mutação do `Drop` (`clear`) não existe (serviço único).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Próximo:** PR 3 do P124 (EISDIR no Windows: decidir o texto esperado por SO) e PR 4 (matriz `test-os`); fonte: P124 do PENDING.
