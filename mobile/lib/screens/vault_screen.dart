@@ -296,9 +296,9 @@ class _VaultScreenState extends State<VaultScreen> {
     }
 
     // A identidade resolvida pelo controller (identity.id) é a que o
-    // updateVault vai atualizar; o id do storage só é fallback se a resolução
-    // do username/controller ainda não tiver terminado.
-    final identityId = _resolvedIdentityId ?? BigInt.parse(_identityId!);
+    // updateVault vai atualizar; `_smartAccountAddress` e `_resolvedIdentityId`
+    // são preenchidos no mesmo setState.
+    final identityId = _resolvedIdentityId!;
     setState(() { _publishing = true; _publishError = null; });
     try {
       if (_publishService == null) {
@@ -323,13 +323,18 @@ class _VaultScreenState extends State<VaultScreen> {
         identityId: identityId,
       );
       // Relê a versão on-chain (publicação concorrente pode ter avançado o
-      // contador além do +1 local); se a leitura falhar, cai para o +1.
+      // contador além do +1 local); timeout curto e falha caem para o +1
+      // para não prender o "Publicando..." quando o RPC cai depois do
+      // updateVault. Nunca aceita uma leitura defasada abaixo do +1.
+      final nextLocal = _vaultVersion == null ? null : _vaultVersion! + 1;
       int? refreshedVersion;
       try {
-        refreshedVersion = (await _blockchain.getVault(identityId)).version;
-      } catch (_) {
+        final read =
+            (await _blockchain.getVault(identityId).timeout(const Duration(seconds: 5))).version;
         refreshedVersion =
-            _vaultVersion == null ? null : _vaultVersion! + 1;
+            nextLocal == null || read >= nextLocal ? read : nextLocal;
+      } catch (_) {
+        refreshedVersion = nextLocal;
       }
       final pending = await _repository.pendingChanges();
       if (mounted) {

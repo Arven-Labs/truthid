@@ -439,8 +439,9 @@ void main() {
     });
 
     testWidgets(
-        'publicar a partir de 999 usa o identityId resolvido, relê a versão '
-        'on-chain (1000) e desabilita os botões no teto', (tester) async {
+        'publicar a partir de 900 usa o identityId resolvido, relê a versão '
+        'on-chain (1000 — não o +1 otimista) e desabilita no teto',
+        (tester) async {
       final mockPublishService = MockVaultPublishService();
       final smartAccount = EthereumAddress.fromHex(
           '0xabababababababababababababababababababab');
@@ -468,7 +469,7 @@ void main() {
           VaultSyncOutcome(
             status: VaultSyncStatus.synced,
             entries: [buildEntry('example.com')],
-            vaultVersion: 999,
+            vaultVersion: 900,
             legacyIpfsCid: true,
           ));
 
@@ -486,6 +487,56 @@ void main() {
             smartAccount,
             identityId: BigInt.from(7),
           )).called(1);
+      verify(() => mockBlockchain.getVault(BigInt.from(7))).called(1);
+      expect(
+        find.textContaining(
+            'Publication limit reached (1000 of 1000). Publishing is disabled.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ElevatedButton>(publishButton).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets(
+        'se a releitura on-chain falhar depois de publicar, usa o fallback '
+        '+1 (999 -> 1000) e desabilita no teto', (tester) async {
+      final mockPublishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async => const VaultPublishResult(
+            cid: 'ar://published',
+            contentHash: '0xhash',
+          ));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice'))
+          .thenAnswer((_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('RPC caiu depois do updateVault'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+            status: VaultSyncStatus.synced,
+            entries: [buildEntry('example.com')],
+            vaultVersion: 999,
+          ));
+
+      await tester.pumpWidget(buildScreen(publishService: mockPublishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      verify(() => mockBlockchain.getVault(BigInt.from(7))).called(1);
       expect(
         find.textContaining(
             'Publication limit reached (1000 of 1000). Publishing is disabled.'),
