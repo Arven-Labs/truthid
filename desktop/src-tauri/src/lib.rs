@@ -4598,10 +4598,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             // "indisponível" (P110b) em vez de "sem entrada". Os testes de
             // "indisponível" trocam isto por `KeyringRead::Unavailable`.
             config::test_keyring::force(&service, config::KeyringRead::Absent);
-            config::test_keyring::force_write(
-                &service,
-                config::test_keyring::KeyringWrite::Refuse,
-            );
             Self { service, dir }
         }
 
