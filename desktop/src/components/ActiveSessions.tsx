@@ -135,7 +135,7 @@ export function ActiveSessions() {
     if (!isConnected) { openConnectModal(); return; }
     if (!smartAccountAddress) return;
     sendRevokeAll({
-      address: smartAccountAddress,
+      address: DEVICE_REGISTRY_ADDRESS,
       abi: TRUTHID_ACCOUNT_ABI,
       functionName: "execute",
       args: [
