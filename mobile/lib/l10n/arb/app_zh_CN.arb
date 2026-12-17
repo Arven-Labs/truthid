@@ -952,6 +952,10 @@
   "@approvalScreenDoneMessage": {
     "description": "Message shown once the login response was successfully sent to the site"
   },
+  "approvalScreenDoneMessageNoCallback": "完成 — 未向网站发送任何内容。",
+  "@approvalScreenDoneMessageNoCallback": {
+    "description": "Message shown once the login request was completed without a callbackUrl, so no response was sent to the site"
+  },
   "approvalScreenBackButton": "返回",
   "@approvalScreenBackButton": {
     "description": "Button label to go back from the error screen"

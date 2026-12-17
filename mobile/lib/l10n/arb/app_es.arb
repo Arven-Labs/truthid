@@ -952,6 +952,10 @@
   "@approvalScreenDoneMessage": {
     "description": "Message shown once the login response was successfully sent to the site"
   },
+  "approvalScreenDoneMessageNoCallback": "Listo — no se envió nada al sitio.",
+  "@approvalScreenDoneMessageNoCallback": {
+    "description": "Message shown once the login request was completed without a callbackUrl, so no response was sent to the site"
+  },
   "approvalScreenBackButton": "Atrás",
   "@approvalScreenBackButton": {
     "description": "Button label to go back from the error screen"
