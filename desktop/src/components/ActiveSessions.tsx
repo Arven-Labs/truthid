@@ -94,7 +94,7 @@ export function ActiveSessions() {
     // msg.sender visto pelo registry ser a smart account (como ManageDevices/WithdrawModal).
     setRevokingHash(hash);
     sendRevokeOne({
-      address: smartAccountAddress,
+      address: DEVICE_REGISTRY_ADDRESS,
       abi: TRUTHID_ACCOUNT_ABI,
       functionName: "execute",
       args: [
