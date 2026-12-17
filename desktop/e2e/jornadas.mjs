@@ -161,6 +161,23 @@ await jornada(
 
 const CONECTADO = { handlers: { ...HANDLERS_SHELL, ...HANDLERS_COFRE, ...HANDLERS_CONECTADO }, semente: {}, comRpc: true };
 
+// Resumo da tx enviada para a asserção do J5/J6: se o app regredir para a chamada direta, o `func`
+// interno não existe e `interna` fica `null`, em vez de estourar um TypeError ao decodificar undefined.
+function resumoEnviada({ to, funcao, args }) {
+  const [dest, value, func] = args;
+  const interna =
+    typeof func === "string"
+      ? decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: func })
+      : null;
+  return {
+    to: to.toLowerCase(),
+    funcao,
+    dest: typeof dest === "string" ? dest.toLowerCase() : dest,
+    value: value ?? null,
+    interna: interna && { functionName: interna.functionName, args: interna.args ?? [] },
+  };
+}
+
 await jornada(
   "J5: revogar uma sessão manda execute na smart account com revokeSession ao SESSION_REGISTRY e a tela passa a Revoked",
   CONECTADO,
@@ -177,16 +194,7 @@ await jornada(
     await foto("j5-depois");
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => {
-        const interna = decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] });
-        return {
-          to: to.toLowerCase(),
-          funcao,
-          dest: args[0].toLowerCase(),
-          value: args[1],
-          interna: { functionName: interna.functionName, args: interna.args ?? [] },
-        };
-      }),
+      falso.mundo.enviadas.map(resumoEnviada),
       [
         {
           to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
@@ -212,16 +220,7 @@ await jornada(
     await page.getByText("Revoked", { exact: true }).waitFor({ timeout: 20000 });
 
     assert.deepEqual(
-      falso.mundo.enviadas.map(({ to, funcao, args }) => {
-        const interna = decodeFunctionData({ abi: contratos.SESSION_REGISTRY_ABI, data: args[2] });
-        return {
-          to: to.toLowerCase(),
-          funcao,
-          dest: args[0].toLowerCase(),
-          value: args[1],
-          interna: { functionName: interna.functionName, args: interna.args ?? [] },
-        };
-      }),
+      falso.mundo.enviadas.map(resumoEnviada),
       [
         {
           to: ENDERECO_SMART_ACCOUNT.toLowerCase(),
