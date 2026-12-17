@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { encodeFunctionData } from "viem";
 import { ActiveSessions } from "../ActiveSessions";
 import en from "../../i18n/locales/en/activeSessions.json";
 import ptBR from "../../i18n/locales/pt-BR/activeSessions.json";
@@ -33,7 +34,35 @@ vi.mock("../../config/contracts", () => ({
   DEVICE_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000001",
   DEVICE_REGISTRY_ABI: [],
   SESSION_REGISTRY_ADDRESS: "0x0000000000000000000000000000000000000002",
-  SESSION_REGISTRY_ABI: [],
+  SESSION_REGISTRY_ABI: [
+    {
+      type: "function",
+      name: "revokeSession",
+      inputs: [{ name: "hash", type: "bytes32" }],
+      outputs: [],
+      stateMutability: "nonpayable",
+    },
+    {
+      type: "function",
+      name: "revokeAllSessions",
+      inputs: [],
+      outputs: [],
+      stateMutability: "nonpayable",
+    },
+  ],
+  TRUTHID_ACCOUNT_ABI: [
+    {
+      type: "function",
+      name: "execute",
+      inputs: [
+        { name: "dest", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "func", type: "bytes" },
+      ],
+      outputs: [],
+      stateMutability: "nonpayable",
+    },
+  ],
 }));
 
 import {
@@ -45,6 +74,11 @@ import {
 import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
+import {
+  SESSION_REGISTRY_ABI,
+  SESSION_REGISTRY_ADDRESS,
+  TRUTHID_ACCOUNT_ABI,
+} from "../../config/contracts";
 
 const HASH_A = `0x${"a1".repeat(32)}` as const;
 const HASH_B = `0x${"b2".repeat(32)}` as const;
@@ -52,6 +86,18 @@ const TX_ONE = `0x${"01".repeat(32)}` as const;
 const TX_ALL = `0x${"02".repeat(32)}` as const;
 const DEVICE_A = "0x00000000000000000000000000000000000000a1";
 const DEVICE_B = "0x00000000000000000000000000000000000000b2";
+const SMART_ACCOUNT = "0x3333333333333333333333333333333333333333" as const;
+
+const callDataRevokeOne = (hash: `0x${string}`) =>
+  encodeFunctionData({ abi: SESSION_REGISTRY_ABI, functionName: "revokeSession", args: [hash] });
+const callDataRevokeAll = () =>
+  encodeFunctionData({ abi: SESSION_REGISTRY_ABI, functionName: "revokeAllSessions", args: [] });
+const expectedExecute = (callData: `0x${string}`) => ({
+  address: SMART_ACCOUNT,
+  abi: TRUTHID_ACCOUNT_ABI,
+  functionName: "execute",
+  args: [SESSION_REGISTRY_ADDRESS, 0n, callData],
+});
 
 // O resultado de cada hash é lido a cada render; o teste o troca e re-renderiza.
 let receipts: Record<string, TxOutcome> = {};
@@ -81,7 +127,7 @@ function setupMocks() {
   vi.mocked(useIdentity).mockReturnValue({
     username: "testuser",
     identityId: 1n,
-    smartAccountAddress: "0x3333333333333333333333333333333333333333",
+    smartAccountAddress: SMART_ACCOUNT,
   });
 
   vi.mocked(useReadContract).mockReturnValue({
@@ -146,12 +192,10 @@ describe("ActiveSessions: revogar uma sessão (P120)", () => {
     vi.clearAllMocks();
   });
 
-  it("envia revokeSession com o hash da sessão clicada", async () => {
+  it("envia revokeSession encapsulado em execute na smart account (controller), com valor 0", async () => {
     await revokeSecondSession();
 
-    expect(sendRevokeOne).toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: "revokeSession", args: [HASH_B] }),
-    );
+    expect(sendRevokeOne).toHaveBeenCalledWith(expectedExecute(callDataRevokeOne(HASH_B)));
   });
 
   it("recibo pending: o botão da sessão mostra 'aguardando a rede' e fica desabilitado (controle)", async () => {
@@ -214,9 +258,7 @@ describe("ActiveSessions: revogar uma sessão (P120)", () => {
     view.rerender(<ActiveSessions />);
 
     expect(sendRevokeOne).toHaveBeenCalledTimes(2);
-    expect(sendRevokeOne).toHaveBeenLastCalledWith(
-      expect.objectContaining({ functionName: "revokeSession", args: [HASH_A] }),
-    );
+    expect(sendRevokeOne).toHaveBeenLastCalledWith(expectedExecute(callDataRevokeOne(HASH_A)));
     expect(screen.queryByText(en.revokeOneReverted)).not.toBeInTheDocument();
   });
 
@@ -274,12 +316,10 @@ describe("ActiveSessions: revogar todas as sessões (P120)", () => {
     return view;
   }
 
-  it("envia revokeAllSessions sem argumentos", async () => {
+  it("envia revokeAllSessions encapsulado em execute na smart account (controller), com valor 0", async () => {
     await revokeAll();
 
-    expect(sendRevokeAll).toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: "revokeAllSessions", args: [] }),
-    );
+    expect(sendRevokeAll).toHaveBeenCalledWith(expectedExecute(callDataRevokeAll()));
   });
 
   it("recibo pending: o botão mostra 'aguardando a rede' e fica desabilitado (controle)", async () => {
@@ -391,10 +431,52 @@ describe("ActiveSessions: revogar todas as sessões (P120)", () => {
   });
 });
 
+describe("ActiveSessions: sem smart account e sem carteira (P122)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("com smartAccountAddress nulo, Revogar não envia nada", async () => {
+    setupMocks();
+    vi.mocked(useIdentity).mockReturnValue({ username: "testuser", identityId: 1n, smartAccountAddress: null });
+    renderSessions();
+
+    await userEvent.click(revokeButtons()[0]);
+
+    expect(sendRevokeOne).not.toHaveBeenCalled();
+  });
+
+  it("com smartAccountAddress nulo, Revogar todas não envia nada", async () => {
+    setupMocks();
+    vi.mocked(useIdentity).mockReturnValue({ username: "testuser", identityId: 1n, smartAccountAddress: null });
+    renderSessions();
+
+    await userEvent.click(revokeAllButton());
+
+    expect(sendRevokeAll).not.toHaveBeenCalled();
+  });
+
+  it("sem carteira conectada, Revogar e Revogar todas abrem o modal e não enviam", async () => {
+    setupMocks();
+    const openConnectModal = vi.fn();
+    vi.mocked(useWalletModal).mockReturnValue({ openConnectModal });
+    vi.mocked(useAccount).mockReturnValue({ isConnected: false } as ReturnType<typeof useAccount>);
+    renderSessions();
+
+    await userEvent.click(revokeButtons()[0]);
+    await userEvent.click(revokeAllButton());
+
+    expect(openConnectModal).toHaveBeenCalledTimes(2);
+    expect(sendRevokeOne).not.toHaveBeenCalled();
+    expect(sendRevokeAll).not.toHaveBeenCalled();
+  });
+});
+
 // Lê o texto direto do JSON, sem wagmi nem componente: prova o que a pessoa lê, não que o wagmi
-// produz o estado (mock, não prova o produto). A causa vem de `revokeAllSessions` chamar
-// `_getCallerIdentityId` (SessionRegistry.sol:147-148), que reverte com `NotIdentityController`
-// (IdentityResolver.sol:51-53) quando o chamador não é o controller de uma identidade.
+// produz o estado (mock, não prova o produto). A causa comum agora é o `TruthIDAccount.execute`
+// reverter `NotAuthorized` (TruthIDAccount.sol:201-204,331-335) quando a wallet conectada não é dona
+// da smart account; `NotIdentityController` (SessionRegistry.sol:147-148 via
+// IdentityResolver.sol:51-53) sobra se o controller mudar entre a leitura e a transação.
 describe("ActiveSessions: textos de revert e de resultado desconhecido (P120)", () => {
   type Trechos = {
     todas: string;

@@ -52,26 +52,47 @@ export function criarRpc({ abis, mundo }) {
   /** `eth_sendRawTransaction`: decodifica a tx pelos ABIs, aplica o efeito no mundo e devolve o hash (keccak da tx crua, como a rede). */
   function enviar(raw) {
     const tx = parseTransaction(raw);
+    const decodificado = aplicar(tx.data);
+    mundo.enviadas.push({ to: tx.to, funcao: decodificado.functionName, args: decodificado.args ?? [] });
+    const hash = keccak256(raw);
+    recibos.set(hash, { to: tx.to });
+    return hash;
+  }
+
+  /**
+   * Aplica a escrita no mundo pelo nome da função (e argumentos decodificados). `TruthIDAccount.execute`/`executeBatch`
+   * são transparentes como no contrato real: desempacotam a chamada interna (`func`) e aplicam a escrita de dentro
+   * (o contrato faz CALL a `dest`); a tx registrada em `enviadas` continua sendo a externa.
+   * Limite do fake: não confere `dest`, `to`, código do alvo nem autorização (quem chama) — as jornadas que dependem
+   * disso precisam conferir `to`, `dest`, `value` e a calldata interna em `enviadas` (como J5/J6).
+   */
+  function aplicar(data) {
     for (const abi of abis) {
       let decodificado;
       try {
-        decodificado = decodeFunctionData({ abi, data: tx.data });
+        decodificado = decodeFunctionData({ abi, data });
       } catch {
         continue;
+      }
+      const args = decodificado.args ?? [];
+      if (decodificado.functionName === "execute") {
+        aplicar(args[2]);
+        return decodificado;
+      }
+      if (decodificado.functionName === "executeBatch") {
+        for (const func of args[2]) aplicar(func);
+        return decodificado;
       }
       const escrita = mundo.escritas?.[decodificado.functionName];
       if (!escrita) {
         semResposta.add(`eth_sendRawTransaction ${decodificado.functionName}`);
         throw new Error(`sem escrita para ${decodificado.functionName}`);
       }
-      escrita(decodificado.args ?? []);
-      mundo.enviadas.push({ to: tx.to, funcao: decodificado.functionName, args: decodificado.args ?? [] });
-      const hash = keccak256(raw);
-      recibos.set(hash, { to: tx.to });
-      return hash;
+      escrita(args);
+      return decodificado;
     }
-    semResposta.add(`eth_sendRawTransaction seletor ${String(tx.data).slice(0, 10)}`);
-    throw new Error(`seletor ${String(tx.data).slice(0, 10)} não está em nenhum ABI`);
+    semResposta.add(`eth_sendRawTransaction seletor ${String(data).slice(0, 10)}`);
+    throw new Error(`seletor ${String(data).slice(0, 10)} não está em nenhum ABI`);
   }
 
   function recibo(hash) {

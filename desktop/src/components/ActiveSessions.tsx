@@ -6,11 +6,13 @@ import {
   useReadContracts,
   useWriteContract,
 } from "wagmi";
+import { encodeFunctionData } from "viem";
 import {
   DEVICE_REGISTRY_ADDRESS,
   DEVICE_REGISTRY_ABI,
   SESSION_REGISTRY_ADDRESS,
   SESSION_REGISTRY_ABI,
+  TRUTHID_ACCOUNT_ABI,
 } from "../config/contracts";
 import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
@@ -19,7 +21,7 @@ import { useTxOutcome } from "../hooks/useTxOutcome";
 
 export function ActiveSessions() {
   const { t, i18n } = useTranslation();
-  const { username, identityId } = useIdentity();
+  const { username, identityId, smartAccountAddress } = useIdentity();
   const { isConnected } = useAccount();
   const { openConnectModal } = useWalletModal();
 
@@ -86,12 +88,24 @@ export function ActiveSessions() {
 
   function handleRevokeOne(hash: `0x${string}`) {
     if (!isConnected) { openConnectModal(); return; }
+    if (!smartAccountAddress) return;
+    // P122: o SessionRegistry só aceita o controller da identidade (a smart account);
+    // chamar direto da EOA conectada reverte NotIdentityController. O execute faz o
+    // msg.sender visto pelo registry ser a smart account (como ManageDevices/WithdrawModal).
     setRevokingHash(hash);
     sendRevokeOne({
-      address: SESSION_REGISTRY_ADDRESS,
-      abi: SESSION_REGISTRY_ABI,
-      functionName: "revokeSession",
-      args: [hash],
+      address: smartAccountAddress,
+      abi: TRUTHID_ACCOUNT_ABI,
+      functionName: "execute",
+      args: [
+        SESSION_REGISTRY_ADDRESS,
+        0n,
+        encodeFunctionData({
+          abi: SESSION_REGISTRY_ABI,
+          functionName: "revokeSession",
+          args: [hash],
+        }),
+      ],
     });
   }
 
@@ -119,11 +133,20 @@ export function ActiveSessions() {
 
   function handleRevokeAll() {
     if (!isConnected) { openConnectModal(); return; }
+    if (!smartAccountAddress) return;
     sendRevokeAll({
-      address: SESSION_REGISTRY_ADDRESS,
-      abi: SESSION_REGISTRY_ABI,
-      functionName: "revokeAllSessions",
-      args: [],
+      address: smartAccountAddress,
+      abi: TRUTHID_ACCOUNT_ABI,
+      functionName: "execute",
+      args: [
+        SESSION_REGISTRY_ADDRESS,
+        0n,
+        encodeFunctionData({
+          abi: SESSION_REGISTRY_ABI,
+          functionName: "revokeAllSessions",
+          args: [],
+        }),
+      ],
     });
   }
 

@@ -30,6 +30,7 @@ export const HANDLERS_CONECTADO = {
  * Cada retorno segue os `outputs` do ABI em `src/config/contracts.ts`. `args` são os argumentos já decodificados.
  */
 const ENDERECO_DEVICE = "0x1111111111111111111111111111111111111111";
+export const ENDERECO_SMART_ACCOUNT = "0x3333333333333333333333333333333333333333";
 export const HASH_SESSAO = "0x00000000000000000000000000000000000000000000000000000000000000aa";
 
 /**
@@ -45,7 +46,7 @@ export function criarMundo() {
     enviadas,
     leituras: {
       getUsernameByController: () => "ana_teste",
-      getIdentity: () => ({ id: 1n, username: "ana_teste", controller: "0x3333333333333333333333333333333333333333", exists: true }),
+      getIdentity: () => ({ id: 1n, username: "ana_teste", controller: ENDERECO_SMART_ACCOUNT, exists: true }),
       isDeviceActive: ([pubKey]) => String(pubKey).toLowerCase() === ENDERECO_DEVICE,
       getDevicesByIdentity: () => [ENDERECO_DEVICE],
       getDevice: () => ({ identityId: 1n, pubKey: ENDERECO_DEVICE, label: "Este desktop", addedAt: 1_780_000_000n, revoked: false, exists: true }),
