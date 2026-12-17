@@ -53,6 +53,9 @@
     "vitest": "^4.1.9"
   },
   "overrides": {
+    "@reown/appkit": {
+      "semver": "7.8.6"
+    },
     "viem": {
       "ws": "8.23.1"
     }
