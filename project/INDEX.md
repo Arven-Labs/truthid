@@ -18,6 +18,7 @@ Leia o arquivo relevante para o que você precisa:
 | **Todas as fases detalhadas (1 a 15)** | **`PHASE.md`** |
 | Decisões de arquitetura | `ARCHITECTURE.md` |
 | ADRs (a partir de 2026-12-09): ECIES compartilhado | `adr/0001-ecies-compartilhado-e-seus-limites.md` |
+| ADR (2026-12-17): relay de QR no login e caminho de fechamento (P121) | `adr/0002-relay-de-qr-no-login-e-caminho-de-fechamento.md` |
 | **Pendências (resolvidas e não resolvidas)** | **`PENDING.md`** |
 | Roadmap, evoluções planejadas, monetização, backlog | `ROADMAP.md` |
 | Diagrama do fluxo de autenticação | `AUTH_FLOW.md` |
