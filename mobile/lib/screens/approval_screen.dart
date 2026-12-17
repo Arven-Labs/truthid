@@ -22,7 +22,7 @@ import '../widgets/info_row.dart';
 enum _Status {
   challenge, // challenge lido do QR — mostrando UI de aprovar/recusar
   submitting, // aprovado — criando a sessão on-chain via UserOperation
-  done, // sessão criada e site notificado
+  done, // sessão criada e fluxo concluído (site notificado só com callbackUrl)
   error, // algo deu errado
 }
 
