@@ -102,8 +102,8 @@ export function ActiveSessions() {
         0n,
         encodeFunctionData({
           abi: SESSION_REGISTRY_ABI,
-          functionName: "revokeSession",
-          args: [hash],
+          functionName: "revokeAllSessions",
+          args: [],
         }),
       ],
     });
