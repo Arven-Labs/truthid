@@ -870,6 +870,10 @@
   "@approvalScreenErrorMissingChallenge": {
     "description": "Error shown when the scanned QR payload has no challenge field"
   },
+  "approvalScreenErrorMalformedChallenge": "QR no válido: challenge malformado.",
+  "@approvalScreenErrorMalformedChallenge": {
+    "description": "Error shown when the challenge field in the QR/deep-link payload is not a JSON object"
+  },
   "approvalScreenErrorInvalidCallbackUrl": "QR no válido: callbackUrl debe usar https://.",
   "@approvalScreenErrorInvalidCallbackUrl": {
     "description": "Error shown when the QR's callbackUrl does not use https"
