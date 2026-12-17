@@ -8952,3 +8952,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** o que o check faz em push na `main` (o workflow não roda em push; só PR e `workflow_dispatch`).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
 - **Próximo:** nada pendente do P124 além do merge do #966; itens abertos do PENDING seguem (P125, P123, P122, ...).
+
+### Sessão 257 — 2026-12-17: P122 etapa 0, revokeSession/revokeAllSessions recusados da EOA com controller smart account; createSession não (individual)
+
+- **Decisão do dono (2026-12-17):** seguiu a recomendação do fechamento da Sessão 256 (etapa 0 do P122, só leitura e reprodução; a correção do Desktop não foi feita e segue §4).
+- **PR #967 (`0a64502`, rascunho):** só testes em `contracts/test/SessionRegistry.t.sol` (3 casos via `TruthIDAccountFactory` real, identidade com `controller` = smart account prevista), sem código de produção.
+- **Leitura:** `_getCallerIdentityId()` (`IdentityResolver.sol:51-55`) chama `getIdentityIdByController(msg.sender)` (`IdentityRegistry.sol:243-247`) e só aceita o `controller` gravado; `CreateIdentity.tsx:291` grava a smart account como controller, `IdentityContext.tsx:39-40` a expõe, e `ActiveSessions.tsx:87-96,120-127` envia `revokeSession`/`revokeAllSessions` direto da EOA (`useWriteContract`) → `NotIdentityController`; o Mobile já passa pela smart account (`session_creator.dart:120-135`). A hipótese de `createSession` era FALSA: `SessionRegistry.sol:95-129` não checa `msg.sender`; `QuickLogin.tsx:124-135` funciona da EOA.
+- **CI do PR:** só `CI Private Files` (`guard`), porque nenhum workflow roda `contracts/`; o teste **NÃO foi executado** (sem `forge` na VM; teste local proibido). Para rodar: `forge test --match-contract SessionRegistryTest` no PC do dono, ou decidir um workflow de contratos no CI (§4).
+- **Mutações:** não houve (o diff é só teste que documenta o comportamento atual; sem linha de produção no diff).
+- **Não verificado:** a execução dos testes Foundry e o app real; a conclusão do bug vem da leitura do contrato e da fiação do Desktop.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+- **Próximo:** decisão do dono sobre rodar o teste (PC ou CI de contratos) e, se for corrigir, o plano do P122 (`ActiveSessions` via `executeViaUserOp`, §4, `security-auditor`; conferir se existe identidade com controller EOA). Fonte: P122 do PENDING.
