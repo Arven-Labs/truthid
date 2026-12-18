@@ -2570,6 +2570,10 @@
   "@vaultEditApprovalScreenErrorMissingSessionId": {
     "description": "Validation error when the scanned QR payload is missing sessionId"
   },
+  "vaultEditApprovalScreenErrorInvalidSessionId": "二维码无效：sessionId 无效。",
+  "@vaultEditApprovalScreenErrorInvalidSessionId": {
+    "description": "Validation error when the scanned QR payload's sessionId is a non-empty string but not exactly 32 hexadecimal characters"
+  },
   "vaultEditApprovalScreenErrorMissingEphemeralPubKey": "二维码无效：缺少 ephemeralPubKey。",
   "@vaultEditApprovalScreenErrorMissingEphemeralPubKey": {
     "description": "Validation error when the scanned QR payload is missing ephemeralPubKey"
