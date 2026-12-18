@@ -118,6 +118,7 @@ end
 |----------|-------|
 | `"User rejected the login request"` | Usuário tocou em "Rejeitar" no celular |
 | `"Challenge expired"` | Mais de `ttl_ms` ms se passaram desde `issued_at` |
+| `"Challenge issuedAt is in the future"` | `issued_at` está mais de `ttl_ms` ms no futuro |
 | `"Nonce mismatch"` | O nonce da resposta não corresponde ao do desafio |
 | `"Invalid signature format"` | A assinatura está malformada |
 | `"Signature does not match device address"` | A assinatura não foi feita por `device_address` |

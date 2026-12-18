@@ -56,10 +56,16 @@ class TruthIDClient:
         if not response.approved:
             return VerifyAuthResult(valid=False, reason="User rejected the login request")
 
-        # 2. TTL expired
+        # 2. TTL expired. The same ttl_ms is the clock-skew tolerance for
+        # issuedAt in the future.
         now_ms = int(time.time() * 1000)
-        if now_ms - challenge.issuedAt > ttl_ms:
+        age_ms = now_ms - challenge.issuedAt
+        if age_ms > ttl_ms:
             return VerifyAuthResult(valid=False, reason="Challenge expired")
+        if age_ms < -ttl_ms:
+            return VerifyAuthResult(
+                valid=False, reason="Challenge issuedAt is in the future"
+            )
 
         # 3. Nonce must match the original challenge
         if challenge.nonce != response.nonce:

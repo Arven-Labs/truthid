@@ -43,10 +43,17 @@ module TruthID
         return VerifyAuthResult.new(valid: false, reason: "User rejected the login request")
       end
 
-      # 2. TTL expirado
+      # 2. TTL expirado. O mesmo ttl_ms é a tolerância de clock-skew para
+      # issued_at no futuro.
       now_ms = (Time.now.to_f * 1000).to_i
-      if now_ms - challenge.issued_at > ttl_ms
+      age_ms = now_ms - challenge.issued_at
+      if age_ms > ttl_ms
         return VerifyAuthResult.new(valid: false, reason: "Challenge expired")
+      end
+      if age_ms < -ttl_ms
+        return VerifyAuthResult.new(
+          valid: false, reason: "Challenge issuedAt is in the future"
+        )
       end
 
       # 3. Nonce bate com o challenge original

@@ -66,9 +66,17 @@ export class TruthIDClient {
       return { valid: false, reason: "User rejected the login request" };
     }
 
-    // 2. Challenge expired (time-based replay protection)
-    if (Date.now() - challenge.issuedAt > ttlMs) {
+    // 2. Challenge expired (time-based replay protection). The same ttlMs is
+    // the clock-skew tolerance for issuedAt in the future.
+    const age = Date.now() - challenge.issuedAt;
+    if (age > ttlMs) {
       return { valid: false, reason: "Challenge expired" };
+    }
+    if (age < -ttlMs) {
+      return {
+        valid: false,
+        reason: "Challenge issuedAt is in the future",
+      };
     }
 
     // 3. Response nonce must match the challenge nonce (content-based replay protection)
