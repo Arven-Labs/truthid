@@ -159,10 +159,19 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       return;
     }
     final callbackUrl = callbackUrlRaw as String?;
-    if (callbackUrl != null && !callbackUrl.startsWith('https://')) {
-      _status = _Status.error;
-      _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
-      return;
+    if (callbackUrl != null) {
+      // https obrigatório, parseável e com host não vazio: `Uri.tryParse`
+      // devolve Uri com host vazio para 'https://' e 'https:///path' (a tela
+      // mostrava só "https://" e o POST falhava depois de createSession) e
+      // null para 'https://[' (P121).
+      final callbackUri = Uri.tryParse(callbackUrl);
+      if (!callbackUrl.startsWith('https://') ||
+          callbackUri == null ||
+          callbackUri.host.isEmpty) {
+        _status = _Status.error;
+        _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
+        return;
+      }
     }
 
     final issuedAtMs = challenge['issuedAt'];
@@ -405,8 +414,8 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     // Sem callbackUrl, `Uri.tryParse('')` devolve um Uri não-nulo e o site
     // aparecia como "://"; nesse caso mostramos o `origin` do challenge
     // (string arbitrária que vem do QR, não verificada pelo app), checando o
-    // tipo antes de ler. Um callbackUrl presente mas malformado também cai
-    // no fallback — só o presente e parseável usa scheme/host.
+    // tipo antes de ler. Com callbackUrl presente a validação já garantiu
+    // https:// com host não vazio (P121), então o parse aqui não é nulo.
     final callbackUri =
         _callbackUrl != null ? Uri.tryParse(_callbackUrl!) : null;
     final rawOrigin = _challenge!['origin'];

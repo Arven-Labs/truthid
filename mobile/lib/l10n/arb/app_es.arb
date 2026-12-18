@@ -878,9 +878,9 @@
   "@approvalScreenErrorMalformedChallenge": {
     "description": "Error shown when the challenge field in the QR/deep-link payload is not a JSON object"
   },
-  "approvalScreenErrorInvalidCallbackUrl": "QR no válido: callbackUrl debe usar https://.",
+  "approvalScreenErrorInvalidCallbackUrl": "QR no válido: callbackUrl inválido.",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl is not a string or does not use https"
+    "description": "Error shown when the QR's callbackUrl is not a string or is not a valid https:// URL with a host"
   },
   "approvalScreenErrorMissingIssuedAt": "QR no válido: falta issuedAt.",
   "@approvalScreenErrorMissingIssuedAt": {

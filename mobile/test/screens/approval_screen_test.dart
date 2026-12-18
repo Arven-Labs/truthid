@@ -238,7 +238,8 @@ void main() {
       }));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.textContaining('https'), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
 
     testWidgets('shows error when callbackUrl is not a String', (tester) async {
@@ -252,9 +253,27 @@ void main() {
       }));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.text('Invalid QR: callbackUrl must use https://.'), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
       expect(find.text('Approve'), findsNothing);
     });
+
+    for (final badCallbackUrl in ['https://', 'https:///path', 'https://?q=1']) {
+      testWidgets('shows error when callbackUrl has an empty host: $badCallbackUrl',
+          (tester) async {
+        await tester.pumpWidget(buildScreen({
+          'challenge': {
+            'nonce': 'n',
+            'origin': 'example.com',
+            'issuedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+          'callbackUrl': badCallbackUrl,
+        }));
+
+        expect(find.byIcon(Icons.error_outline), findsOneWidget);
+        expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+      });
+    }
 
     testWidgets('shows error when issuedAt is missing', (tester) async {
       await tester.pumpWidget(buildScreen({
@@ -423,7 +442,7 @@ void main() {
       expect(find.text('  example.com  '), findsNothing);
     });
 
-    testWidgets('shows origin instead of "://" when callbackUrl is malformed',
+    testWidgets('shows invalid-callbackUrl error when callbackUrl is malformed',
         (tester) async {
       await tester.pumpWidget(buildScreen({
         'challenge': {
@@ -434,10 +453,9 @@ void main() {
         'callbackUrl': 'https://[',
       }));
 
-      expect(find.text('example.com'), findsOneWidget);
-      expect(find.text('://'), findsNothing);
-      expect(find.byIcon(Icons.error_outline), findsNothing);
-      expect(find.text('Approve'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
   });
 
