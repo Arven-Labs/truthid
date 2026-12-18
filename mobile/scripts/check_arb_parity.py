@@ -20,7 +20,7 @@ from pathlib import Path
 
 ARB_DIR = Path(__file__).resolve().parent.parent / "lib" / "l10n" / "arb"
 BASE_LOCALE = "en"
-TRANSLATED_LOCALES = ["pt_BR", "es", "zh_CN"]
+TRANSLATED_LOCALES = ["pt", "pt_BR", "es", "zh", "zh_CN"]
 
 PLACEHOLDER_RE = re.compile(r"\{(\w+)(?=[,}])", re.ASCII)
 
