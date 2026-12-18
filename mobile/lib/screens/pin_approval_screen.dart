@@ -88,6 +88,8 @@ class PinApprovalScreen extends StatefulWidget {
 }
 
 class _PinApprovalScreenState extends State<PinApprovalScreen> {
+  static final RegExp _sessionIdHexPattern = RegExp(r'^[0-9a-fA-F]{32}$');
+
   late _Status _status;
   String? _sessionId;
   String? _requesterPubKeyHex;
@@ -160,6 +162,10 @@ class _PinApprovalScreenState extends State<PinApprovalScreen> {
     final sessionId = widget.payload['sessionId'];
     if (sessionId is! String || sessionId.isEmpty) {
       _errorMsg = context.l10n.pinApprovalScreenErrorMissingSessionId;
+      return _Status.error;
+    }
+    if (!_sessionIdHexPattern.hasMatch(sessionId)) {
+      _errorMsg = context.l10n.pinApprovalScreenErrorInvalidSessionId;
       return _Status.error;
     }
 

@@ -993,6 +993,10 @@
   "@pinApprovalScreenErrorMissingSessionId": {
     "description": "Error shown when the scanned QR payload has no sessionId field"
   },
+  "pinApprovalScreenErrorInvalidSessionId": "QR inválido: sessionId inválido.",
+  "@pinApprovalScreenErrorInvalidSessionId": {
+    "description": "Validation error when the scanned QR payload's sessionId is a non-empty string but not exactly 32 hexadecimal characters"
+  },
   "pinApprovalScreenErrorMissingEphemeralPubKey": "QR inválido: falta o ephemeralPubKey.",
   "@pinApprovalScreenErrorMissingEphemeralPubKey": {
     "description": "Error shown when the scanned QR payload has no ephemeralPubKey field"
