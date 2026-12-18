@@ -26,6 +26,13 @@ enum _Status {
   error, // algo deu errado
 }
 
+// O site respondeu fora de 2xx ao POST da resposta: o erro não é de conexão,
+// então a tela mostra o status recebido em vez de mandar conferir a rede.
+class _PostResponseHttpException implements Exception {
+  final int statusCode;
+  const _PostResponseHttpException(this.statusCode);
+}
+
 class ApprovalScreen extends StatefulWidget {
   // payload vindo do QR: { action, challenge: {...}, callbackUrl }
   // O challenge já vem completo no QR — não precisamos de nenhuma rede pra
@@ -201,9 +208,16 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     final client = HttpClient();
     try {
       final request = await client.postUrl(Uri.parse(_callbackUrl!));
+      // Sem seguir 3xx automaticamente: um 303 em POST viraria GET e o
+      // status final (ex.: 200 de uma página de login) passaria como sucesso
+      // em vez de cair na checagem de 2xx abaixo.
+      request.followRedirects = false;
       request.headers.set('content-type', 'application/json');
       request.write(jsonEncode(response));
-      await request.close();
+      final httpResponse = await request.close();
+      if (httpResponse.statusCode < 200 || httpResponse.statusCode >= 300) {
+        throw _PostResponseHttpException(httpResponse.statusCode);
+      }
     } finally {
       client.close();
     }
@@ -323,6 +337,11 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
         'sessionSignature':
             sessionSignature, // personal_sign(keccak256(nonce)) — já registrado on-chain
       });
+    } on _PostResponseHttpException catch (e) {
+      if (!mounted) return;
+      _setError(
+          context.l10n.approvalScreenErrorPostResponseRejected(e.statusCode));
+      return;
     } catch (_) {
       if (!mounted) return;
       _setError(context.l10n.approvalScreenErrorPostResponseFailed);
@@ -343,8 +362,12 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     try {
       await _postResponse({'approved': false, 'nonce': _challenge!['nonce']});
     } catch (_) {
-      // Recusa é best-effort: se o POST falhar, o challenge expira pelo TTL
-      // no backend do site mesmo assim. Não vale travar o usuário aqui.
+      // Se o POST falhar, não afirma "Response sent!" nem faz pop automático:
+      // mostra o erro e deixa o usuário voltar; o challenge expira pelo TTL
+      // no backend do site mesmo assim.
+      if (!mounted) return;
+      _setError(context.l10n.approvalScreenErrorRejectNotSent);
+      return;
     }
 
     setState(() => _status = _Status.done);
