@@ -205,9 +205,18 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
       return;
     }
-    if (DateTime.now().difference(issuedAt) > _challengeTtl) {
+    final age = DateTime.now().difference(issuedAt);
+    if (age > _challengeTtl) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorExpiredInitial;
+      return;
+    }
+    // issuedAt no futuro também invalida o QR: sem isso a diferença negativa
+    // nunca passa do TTL e o QR valeria indefinidamente (P121). A mesma folga
+    // de `_challengeTtl` absorve skew de relógio entre o site e o aparelho.
+    if (age < -_challengeTtl) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorIssuedAtInFuture;
       return;
     }
 

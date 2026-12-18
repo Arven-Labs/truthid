@@ -886,6 +886,10 @@
   "@approvalScreenErrorMissingIssuedAt": {
     "description": "Error shown when the scanned QR payload has no issuedAt field"
   },
+  "approvalScreenErrorIssuedAtInFuture": "二维码无效：issuedAt 位于未来。",
+  "@approvalScreenErrorIssuedAtInFuture": {
+    "description": "Error shown when the scanned QR challenge's issuedAt is in the future beyond the local clock-skew tolerance"
+  },
   "approvalScreenErrorExpiredInitial": "此二维码已过期 — 请向网站请求一个新的登录二维码。",
   "@approvalScreenErrorExpiredInitial": {
     "description": "Error shown right after scanning when the QR challenge is already past its TTL"
