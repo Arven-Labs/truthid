@@ -79,6 +79,35 @@ class TestVerifyAuthResponse:
         assert result.valid is False
         assert result.reason == "Challenge expired"
 
+    def test_rejects_a_challenge_issued_too_far_in_the_future(self, client):
+        challenge = make_challenge(issuedAt=int(time.time() * 1000) + 60_000)
+        response = AuthResponse(
+            approved=True,
+            nonce=challenge.nonce,
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == "Challenge issuedAt is in the future"
+
+    def test_accepts_a_challenge_issued_within_the_future_tolerance(self, client):
+        challenge = make_challenge(issuedAt=int(time.time() * 1000) + 60_000)
+        response = AuthResponse(
+            approved=True,
+            nonce=challenge.nonce,
+            signature=sign_challenge(challenge),
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        client._devices.functions.isDeviceActive.return_value.call.return_value = True
+        client._devices.functions.getDevice.return_value.call.return_value = [
+            42, DEVICE_ADDRESS, "", 0, False, True
+        ]
+        result = client.verify_auth_response(challenge, response, ttl_ms=120_000)
+        assert result.valid is True
+        assert result.identity_id == 42
+        assert result.device_address == DEVICE_ADDRESS
+
     def test_rejects_a_nonce_mismatch(self, client):
         challenge = make_challenge()
         response = AuthResponse(
