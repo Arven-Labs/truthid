@@ -208,6 +208,10 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     final client = HttpClient();
     try {
       final request = await client.postUrl(Uri.parse(_callbackUrl!));
+      // Sem seguir 3xx automaticamente: um 303 em POST viraria GET e o
+      // status final (ex.: 200 de uma página de login) passaria como sucesso
+      // em vez de cair na checagem de 2xx abaixo.
+      request.followRedirects = false;
       request.headers.set('content-type', 'application/json');
       request.write(jsonEncode(response));
       final httpResponse = await request.close();

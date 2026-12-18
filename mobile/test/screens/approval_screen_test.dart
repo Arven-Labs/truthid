@@ -24,11 +24,15 @@ class MockLocalStorageService extends Mock implements LocalStorageService {}
 
 class _FakeHttpClient extends Mock implements HttpClient {
   final int statusCode;
+  final List<_FakeHttpClientRequest> requests = [];
   _FakeHttpClient(this.statusCode);
 
   @override
-  Future<HttpClientRequest> postUrl(Uri url) async =>
-      _FakeHttpClientRequest(statusCode);
+  Future<HttpClientRequest> postUrl(Uri url) async {
+    final request = _FakeHttpClientRequest(statusCode);
+    requests.add(request);
+    return request;
+  }
 
   @override
   void close({bool force = false}) {}
@@ -39,13 +43,17 @@ class _FakeHttpClientRequest extends Mock implements HttpClientRequest {
   _FakeHttpClientRequest(this.statusCode);
 
   @override
+  bool followRedirects = true;
+
+  @override
   HttpHeaders get headers => _FakeHttpHeaders();
 
   @override
   void write(Object? object) {}
 
   @override
-  Future<HttpClientResponse> close() async => _FakeHttpClientResponse(statusCode);
+  Future<HttpClientResponse> close() async =>
+      _FakeHttpClientResponse(statusCode);
 }
 
 class _FakeHttpHeaders extends Mock implements HttpHeaders {
@@ -489,10 +497,59 @@ void main() {
       expect(find.text('Response sent!'), findsNothing);
     });
 
+    for (final status in [199, 300, 302]) {
+      testWidgets('shows the site rejected message for non-2xx HTTP $status',
+          (tester) async {
+        await withFakeHttpStatus(status, () async {
+          await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+          await tester.pump();
+          await tester.tap(find.text('Approve'));
+          await tester.pumpAndSettle();
+        });
+
+        expect(find.byIcon(Icons.error_outline), findsOneWidget);
+        expect(find.text('The website rejected the response (HTTP $status).'),
+            findsOneWidget);
+        expect(find.text('Response sent!'), findsNothing);
+      });
+    }
+
+    testWidgets('does not follow redirects on the response POST',
+        (tester) async {
+      final client = _FakeHttpClient(303);
+      await HttpOverrides.runZoned(() async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.pump();
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+      }, createHttpClient: (_) => client);
+
+      expect(client.requests, hasLength(1));
+      expect(client.requests.single.followRedirects, isFalse);
+      expect(find.text('The website rejected the response (HTTP 303).'),
+          findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
+    });
+
     testWidgets(
         'shows Response sent! when the real response POST returns 200',
         (tester) async {
       await withFakeHttpStatus(200, () async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.pump();
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.text('Response sent!'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1000));
+    });
+
+    testWidgets(
+        'shows Response sent! when the real response POST returns 299',
+        (tester) async {
+      await withFakeHttpStatus(299, () async {
         await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
         await tester.pump();
         await tester.tap(find.text('Approve'));
@@ -680,6 +737,20 @@ void main() {
           find.text('Could not tell the website that the login was rejected.'),
           findsOneWidget);
       expect(find.text('Response sent!'), findsNothing);
+    });
+
+    testWidgets(
+        'shows Response sent! when the real reject POST returns 200',
+        (tester) async {
+      await withFakeHttpStatus(200, () async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.tap(find.text('Reject'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.text('Response sent!'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1000));
     });
 
     testWidgets(
