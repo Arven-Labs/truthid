@@ -184,6 +184,39 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Size: 3 bytes'), findsOneWidget);
+      verify(() => mockLanServer.receiveOnce(
+            sessionId: '000102030405060708090A0B0C0D0E0F',
+            expiresAt: any(named: 'expiresAt'),
+          )).called(1);
+    });
+
+    testWidgets('v inválido tem precedência sobre sessionId inválido',
+        (tester) async {
+      final payload = validPayload(
+        v: 2,
+        sessionId: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+        ephemeralPubKey: '',
+      );
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Invalid QR: unsupported schema version.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'sessionId inválido tem precedência sobre ephemeralPubKey vazio',
+        (tester) async {
+      final payload = validPayload(
+        sessionId: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+        ephemeralPubKey: '',
+      );
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invalid QR: invalid sessionId.'), findsOneWidget);
     });
 
     testWidgets('payload sem ephemeralPubKey mostra erro', (tester) async {
