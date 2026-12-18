@@ -57,6 +57,32 @@ RSpec.describe TruthID::Client do
       expect(result.reason).to eq("Challenge expired")
     end
 
+    it "rejects a challenge issued too far in the future" do
+      challenge = make_challenge(issued_at: (Time.now.to_f * 1000).to_i + 60_000)
+      response = TruthID::AuthResponse.new(
+        approved: true, nonce: challenge.nonce, signature: "0x", device_address: device_address
+      )
+      result = client.verify_auth_response(challenge, response, ttl_ms: 30_000)
+      expect(result.valid).to be(false)
+      expect(result.reason).to eq("Challenge issuedAt is in the future")
+    end
+
+    it "accepts a challenge issued within the future tolerance" do
+      challenge = make_challenge(issued_at: (Time.now.to_f * 1000).to_i + 60_000)
+      response = TruthID::AuthResponse.new(
+        approved: true, nonce: challenge.nonce, signature: sign_challenge(challenge), device_address: device_address
+      )
+      rpc = client.instance_variable_get(:@rpc)
+      allow(rpc).to receive(:call).with(anything, "isDeviceActive", device_address).and_return(true)
+      allow(rpc).to receive(:call).with(anything, "getDevice", device_address)
+        .and_return([42, device_address, "", 0, false, true])
+
+      result = client.verify_auth_response(challenge, response, ttl_ms: 120_000)
+      expect(result.valid).to be(true)
+      expect(result.identity_id).to eq(42)
+      expect(result.device_address).to eq(device_address)
+    end
+
     it "rejects a nonce mismatch" do
       challenge = make_challenge
       response = TruthID::AuthResponse.new(

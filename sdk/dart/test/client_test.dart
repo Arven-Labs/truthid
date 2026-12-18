@@ -97,6 +97,67 @@ void main() {
       expect(result.reason, 'Challenge expired');
     });
 
+    test('rejects a challenge issued too far in the future', () async {
+      final client = TruthIDClient(network: Network.baseSepolia);
+      final challenge = makeChallenge(
+        issuedAt: DateTime.now().millisecondsSinceEpoch + 60000,
+      );
+      final result = await client.verifyAuthResponse(
+        challenge,
+        AuthResponse(
+          approved: true,
+          nonce: challenge.nonce,
+          signature: '0x',
+          deviceAddress: deviceAddress,
+        ),
+        ttlMs: 30000,
+      );
+      expect(result.valid, isFalse);
+      expect(result.reason, 'Challenge issuedAt is in the future');
+    });
+
+    test('accepts a challenge issued within the future tolerance', () async {
+      final server = await FakeRpcServer.start();
+      addTearDown(server.close);
+      final client = TruthIDClient(
+        network: Network.baseSepolia,
+        rpcUrl: server.url,
+      );
+      final challenge = makeChallenge(
+        issuedAt: DateTime.now().millisecondsSinceEpoch + 60000,
+      );
+
+      server.enqueueResult(
+        encodeResult(deviceContract.function('isDeviceActive'), [true]),
+      );
+      server.enqueueResult(
+        encodeResult(deviceContract.function('getDevice'), [
+          [
+            BigInt.from(42),
+            signerKey.address,
+            '',
+            BigInt.zero,
+            false,
+            true,
+          ],
+        ]),
+      );
+
+      final result = await client.verifyAuthResponse(
+        challenge,
+        AuthResponse(
+          approved: true,
+          nonce: challenge.nonce,
+          signature: signChallenge(challenge),
+          deviceAddress: deviceAddress,
+        ),
+        ttlMs: 120000,
+      );
+      expect(result.valid, isTrue);
+      expect(result.identityId, BigInt.from(42));
+      expect(result.deviceAddress, deviceAddress);
+    });
+
     test('rejects a nonce mismatch', () async {
       final client = TruthIDClient(network: Network.baseSepolia);
       final challenge = makeChallenge();

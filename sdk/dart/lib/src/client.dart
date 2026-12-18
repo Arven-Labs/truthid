@@ -60,9 +60,17 @@ class TruthIDClient {
       );
     }
 
-    // 2. Challenge expired (time-based replay protection)
-    if (DateTime.now().millisecondsSinceEpoch - challenge.issuedAt > ttlMs) {
+    // 2. Challenge expired (time-based replay protection). The same ttlMs is
+    // the clock-skew tolerance for issuedAt in the future.
+    final age = DateTime.now().millisecondsSinceEpoch - challenge.issuedAt;
+    if (age > ttlMs) {
       return const VerifyAuthResult(valid: false, reason: 'Challenge expired');
+    }
+    if (age < -ttlMs) {
+      return const VerifyAuthResult(
+        valid: false,
+        reason: 'Challenge issuedAt is in the future',
+      );
     }
 
     // 3. Response nonce must match the challenge nonce (content-based replay protection)

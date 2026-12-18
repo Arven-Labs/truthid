@@ -87,6 +87,58 @@ describe("TruthIDClient", () => {
       expect(result).toEqual({ valid: false, reason: "Challenge expired" });
     });
 
+    it("rejects a challenge issued too far in the future", async () => {
+      const challenge = makeChallenge({ issuedAt: Date.now() + 60_000 });
+      const result = await client.verifyAuthResponse({
+        challenge,
+        response: {
+          approved: true,
+          nonce: challenge.nonce,
+          signature: "0x",
+          deviceAddress: DEVICE_ADDRESS,
+        },
+        ttlMs: 30_000,
+      });
+      expect(result).toEqual({
+        valid: false,
+        reason: "Challenge issuedAt is in the future",
+      });
+    });
+
+    it("accepts a challenge issued within the future tolerance", async () => {
+      recoverMessageAddressMock.mockResolvedValue(DEVICE_ADDRESS);
+      readContractMock.mockImplementation(async ({ functionName }) => {
+        if (functionName === "isDeviceActive") return true;
+        if (functionName === "getDevice") {
+          return {
+            identityId: 42n,
+            pubKey: DEVICE_ADDRESS,
+            label: "",
+            addedAt: 0n,
+            revoked: false,
+            exists: true,
+          };
+        }
+        throw new Error(`unexpected call: ${functionName}`);
+      });
+      const challenge = makeChallenge({ issuedAt: Date.now() + 60_000 });
+      const result = await client.verifyAuthResponse({
+        challenge,
+        response: {
+          approved: true,
+          nonce: challenge.nonce,
+          signature: "0xgood",
+          deviceAddress: DEVICE_ADDRESS,
+        },
+        ttlMs: 120_000,
+      });
+      expect(result).toEqual({
+        valid: true,
+        identityId: 42n,
+        deviceAddress: DEVICE_ADDRESS,
+      });
+    });
+
     it("rejects a nonce mismatch", async () => {
       const challenge = makeChallenge();
       const result = await client.verifyAuthResponse({

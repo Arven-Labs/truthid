@@ -101,6 +101,7 @@ if (result.valid) {
 |----------|-------|
 | `"User rejected the login request"` | User tapped "Reject" on their phone |
 | `"Challenge expired"` | More than `ttlMs` ms have passed since `issuedAt` |
+| `"Challenge issuedAt is in the future"` | `issuedAt` is more than `ttlMs` ms in the future |
 | `"Nonce mismatch"` | Response nonce doesn't match the challenge |
 | `"Invalid signature format"` | Signature is malformed |
 | `"Signature does not match device address"` | Signature was not made by `deviceAddress` |
