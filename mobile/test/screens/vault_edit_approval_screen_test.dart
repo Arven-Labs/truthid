@@ -1354,6 +1354,108 @@ void main() {
           ));
     });
 
+    testWidgets(
+        'lote com targetEntryId repetido é recusado inteiro antes do Approve',
+        (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [existingEntry]);
+      // Alvo repetido não adjacente, com uma criação no meio: o lote inteiro
+      // é recusado (nem a entrada nova é criada nem o alvo é atualizado).
+      await pumpWithContent(tester, [
+        validProposal()
+          ..['site'] = 'first-edit.example'
+          ..['targetEntryId'] = 'existing-id',
+        validProposal(),
+        validProposal()
+          ..['site'] = 'second-edit.example'
+          ..['targetEntryId'] = 'existing-id',
+      ]);
+
+      expectInvalidProposalShown();
+      verifyNever(() => mockRepository.listEntries());
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'lote com targetEntryId diferentes é aceito e atualiza cada entrada',
+        (tester) async {
+      final entryA = VaultEntry(
+        id: 'id-a',
+        site: 'old-a.example',
+        url: '',
+        username: 'old-a',
+        password: 'old-pass-a',
+        notes: 'old-notes-a',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final entryB = VaultEntry(
+        id: 'id-b',
+        site: 'old-b.example',
+        url: '',
+        username: 'old-b',
+        password: 'old-pass-b',
+        notes: 'old-notes-b',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [entryA, entryB]);
+      when(() => mockRepository.updateEntry(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] as VaultEntry,
+      );
+      await pumpWithContent(tester, [
+        validProposal()
+          ..['site'] = 'new-a.example'
+          ..['targetEntryId'] = 'id-a',
+        validProposal()
+          ..['site'] = 'new-b.example'
+          ..['targetEntryId'] = 'id-b',
+      ]);
+
+      expect(find.text('Approve'), findsOneWidget);
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockRepository.updateEntry(any())).called(2);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
     testWidgets('targetEntryId vazio continua criando entrada nova',
         (tester) async {
       await pumpWithContent(
