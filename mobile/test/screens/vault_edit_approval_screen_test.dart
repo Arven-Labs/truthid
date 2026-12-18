@@ -216,6 +216,17 @@ void main() {
       expect(find.textContaining('expired'), findsOneWidget);
     });
 
+    testWidgets('expiresAt ausente mostra erro de ausente', (tester) async {
+      await pumpAndOpen(tester, validPayload()..remove('expiresAt'));
+      expect(find.text('Invalid QR: missing expiresAt.'), findsOneWidget);
+    });
+
+    testWidgets('expiresAt com tipo errado mostra erro de inválido',
+        (tester) async {
+      await pumpAndOpen(tester, validPayload()..['expiresAt'] = '123');
+      expect(find.text('Invalid QR: invalid expiresAt.'), findsOneWidget);
+    });
+
     testWidgets('expiresAt acima do máximo representável mostra erro',
         (tester) async {
       await pumpAndOpen(

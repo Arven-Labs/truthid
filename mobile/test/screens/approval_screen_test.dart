@@ -294,8 +294,26 @@ void main() {
       }));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.textContaining('Invalid QR'), findsOneWidget);
+      expect(find.text('Invalid QR: missing issuedAt.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
+
+    for (final badIssuedAt in ['now', 1.5]) {
+      testWidgets('shows malformed-challenge error when issuedAt is not an int: $badIssuedAt',
+          (tester) async {
+        await tester.pumpWidget(buildScreen({
+          'challenge': {
+            'nonce': 'n',
+            'origin': 'x',
+            'issuedAt': badIssuedAt,
+          },
+        }));
+
+        expect(find.byIcon(Icons.error_outline), findsOneWidget);
+        expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+      });
+    }
 
     testWidgets('shows malformed-challenge error when issuedAt is too large',
         (tester) async {

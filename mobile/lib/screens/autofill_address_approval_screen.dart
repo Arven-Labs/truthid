@@ -152,8 +152,12 @@ class _AutofillAddressApprovalScreenState
     }
 
     final expiresAtMs = widget.payload['expiresAt'];
-    if (expiresAtMs is! int) {
+    if (expiresAtMs == null) {
       _errorMsg = context.l10n.autofillAddressApprovalScreenErrorMissingExpiresAt;
+      return _Status.error;
+    }
+    if (expiresAtMs is! int) {
+      _errorMsg = context.l10n.invalidExpiresAtError;
       return _Status.error;
     }
     final expiresAt = dateTimeFromMillisOrNull(expiresAtMs);

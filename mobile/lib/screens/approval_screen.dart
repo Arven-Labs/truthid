@@ -189,9 +189,14 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     }
 
     final issuedAtMs = challenge['issuedAt'];
-    if (issuedAtMs is! int) {
+    if (issuedAtMs == null) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorMissingIssuedAt;
+      return;
+    }
+    if (issuedAtMs is! int) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
       return;
     }
     final issuedAt = _issuedAtFromMillis(issuedAtMs);
