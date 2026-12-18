@@ -816,6 +816,167 @@ void main() {
     });
   });
 
+  group('conteúdo decifrado — forma e tipos', () {
+    Future<Uint8List> encryptContent(Object? content) async {
+      final key = deriveVaultEditContentKey(testSessionId);
+      final plaintext = Uint8List.fromList(utf8.encode(jsonEncode(content)));
+      return encryptVaultEditContent(plaintext, key);
+    }
+
+    Future<void> pumpWithContent(WidgetTester tester, Object? content) async {
+      final encrypted = await encryptContent(content);
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+      await pumpAndOpen(tester, validPayload());
+    }
+
+    Map<String, dynamic> validProposal() => {
+          'site': 'example.com',
+          'url': '',
+          'username': 'alice',
+          'password': 'hunter2',
+          'notes': '',
+        };
+
+    void expectInvalidProposalShown() {
+      expect(find.text('Invalid proposal received.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.text('Back'), findsOneWidget);
+    }
+
+    for (final content in <Object?>['not-a-proposal', 42, null]) {
+      testWidgets('conteúdo que não é objeto nem lista mostra erro: $content',
+          (tester) async {
+        await pumpWithContent(tester, content);
+        expectInvalidProposalShown();
+      });
+    }
+
+    testWidgets('lista com elemento que não é objeto mostra erro',
+        (tester) async {
+      await pumpWithContent(tester, [validProposal(), 123]);
+      expectInvalidProposalShown();
+    });
+
+    for (final field in [
+      'site',
+      'url',
+      'username',
+      'password',
+      'notes',
+      'targetEntryId',
+    ]) {
+      testWidgets('campo $field com tipo errado mostra erro', (tester) async {
+        await pumpWithContent(tester, validProposal()..[field] = 123);
+        expectInvalidProposalShown();
+      });
+    }
+
+    testWidgets('campos null continuam virando string vazia e são salvos',
+        (tester) async {
+      await pumpWithContent(tester, {
+        'site': null,
+        'url': null,
+        'username': null,
+        'password': null,
+        'notes': null,
+        'targetEntryId': null,
+        'passkey': null,
+      });
+
+      expect(
+        find.text('TruthID Extension wants to save a new credential'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockRepository.addEntry(
+            site: '',
+            url: '',
+            username: '',
+            password: '',
+            notes: '',
+            passkey: null,
+          )).called(1);
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets('passkey válido continua sendo salvo na entrada',
+        (tester) async {
+      await pumpWithContent(
+        tester,
+        validProposal()
+          ..['passkey'] = {
+            'rp_id': 'example.com',
+            'credential_id_b64': 'AAAA',
+            'user_handle_b64': 'BBBB',
+            'private_key_hex': 'cc' * 32,
+            'sign_count': 0,
+            'created_at': 0,
+          },
+      );
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      final captured = verify(() => mockRepository.addEntry(
+            site: 'example.com',
+            url: '',
+            username: 'alice',
+            password: 'hunter2',
+            notes: '',
+            passkey: captureAny(named: 'passkey'),
+          )).captured.single as Passkey;
+      expect(captured.rpId, 'example.com');
+      expect(captured.credentialIdB64, 'AAAA');
+      expect(captured.userHandleB64, 'BBBB');
+      expect(captured.privateKeyHex, 'cc' * 32);
+      expect(captured.signCount, 0);
+      expect(captured.createdAt,
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true));
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets('passkey com tipo errado mostra erro', (tester) async {
+      await pumpWithContent(tester, validProposal()..['passkey'] = 'nope');
+      expectInvalidProposalShown();
+    });
+
+    testWidgets('passkey com objeto malformado mostra erro', (tester) async {
+      await pumpWithContent(
+        tester,
+        validProposal()..['passkey'] = {'rp_id': 123},
+      );
+      expectInvalidProposalShown();
+    });
+
+    testWidgets(
+        'lote com proposta válida e proposta com tipo errado é recusado '
+        'inteiro, sem mostrar Approve nem persistir nada', (tester) async {
+      await pumpWithContent(tester, [validProposal(), {'site': 123}]);
+
+      expectInvalidProposalShown();
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+  });
+
   group('sync em lote (P29)', () {
     Future<Uint8List> encryptBatch(List<Map<String, dynamic>> proposals) async {
       final key = deriveVaultEditContentKey(testSessionId);

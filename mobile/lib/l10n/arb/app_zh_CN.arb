@@ -2596,6 +2596,10 @@
       }
     }
   },
+  "vaultEditApprovalScreenErrorInvalidProposal": "收到的提议无效。",
+  "@vaultEditApprovalScreenErrorInvalidProposal": {
+    "description": "Error shown when the decrypted vault edit content is not a JSON object or list of objects, a proposal field has the wrong type, or a passkey object is malformed"
+  },
   "vaultEditApprovalScreenErrorNotPaired": "此手机尚未与任何 TruthID 身份配对。",
   "@vaultEditApprovalScreenErrorNotPaired": {
     "description": "Error shown when the device has no paired identity"
