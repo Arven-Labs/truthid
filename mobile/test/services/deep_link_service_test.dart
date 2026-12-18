@@ -79,12 +79,16 @@ void main() {
     await openDeepLink(tester, signMessageUri());
 
     expect(find.text('Invalid QR: missing expiresAt.'), findsOneWidget);
+    expect(find.text('Invalid QR: invalid expiresAt.'), findsNothing);
   });
 
-  testWidgets('expiresAt não-numérico mostra erro de inválido', (tester) async {
-    await openDeepLink(tester, signMessageUri(expiresAt: 'abc'));
+  for (final badExpiresAt in ['abc', '', '99999999999999999999']) {
+    testWidgets('expiresAt inválido ("$badExpiresAt") mostra erro de inválido',
+        (tester) async {
+      await openDeepLink(tester, signMessageUri(expiresAt: badExpiresAt));
 
-    expect(find.text('Invalid QR: invalid expiresAt.'), findsOneWidget);
-    expect(find.text('Invalid QR: missing expiresAt.'), findsNothing);
-  });
+      expect(find.text('Invalid QR: invalid expiresAt.'), findsOneWidget);
+      expect(find.text('Invalid QR: missing expiresAt.'), findsNothing);
+    });
+  }
 }
