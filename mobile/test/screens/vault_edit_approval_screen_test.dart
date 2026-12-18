@@ -1652,11 +1652,11 @@ void main() {
         return listEntriesCalls <= 2 ? [entryA, entryB] : [entryB];
       });
       // 1ª tentativa: atualiza A e falha ao atualizar B; retry: só B.
-      var updateCalls = 0;
+      var updateAttempts = 0;
       when(() => mockRepository.updateEntry(any())).thenAnswer(
         (invocation) async {
-          updateCalls++;
-          if (updateCalls == 2) throw Exception('disk full');
+          updateAttempts++;
+          if (updateAttempts == 2) throw Exception('disk full');
           return invocation.positionalArguments[0] as VaultEntry;
         },
       );
@@ -1674,21 +1674,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Try again'), findsOneWidget);
+      // A 1ª falha veio do updateEntry(B) (disk full), não do hasMissingTarget.
+      expect(find.textContaining('disk full'), findsOneWidget);
+      expect(find.text('Invalid proposal received.'), findsNothing);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
 
       expect(find.text('Saved'), findsOneWidget);
-      expect(find.text('Invalid proposal received.'), findsNothing);
-      expect(updateCalls, 3);
+      expect(updateAttempts, 3);
       final updated = verify(() => mockRepository.updateEntry(captureAny()))
           .captured
           .cast<VaultEntry>();
       expect(
-        updated.map((e) => (e.id, e.site)).toList(),
+        updated.map((e) => (e.id, e.site, e.username)).toList(),
         [
-          ('id-a', 'edited-a.example'),
-          ('id-b', 'edited-b.example'),
-          ('id-b', 'edited-b.example'),
+          ('id-a', 'edited-a.example', 'alice'),
+          ('id-b', 'edited-b.example', 'alice'),
+          ('id-b', 'edited-b.example', 'alice'),
         ],
       );
       expect(listEntriesCalls, 3);
