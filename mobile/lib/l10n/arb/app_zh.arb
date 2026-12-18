@@ -298,7 +298,7 @@
   },
   "invalidExpiresAtError": "二维码无效：expiresAt 无效。",
   "@invalidExpiresAtError": {
-    "description": "Error shown on QR approval screens when the payload's expiresAt is not an integer or is outside the representable DateTime range"
+    "description": "Error shown on QR approval screens when the payload's expiresAt is non-null but is not an integer or is outside the representable DateTime range"
   },
   "scanScreenTitle": "扫描二维码",
   "@scanScreenTitle": {
@@ -876,7 +876,7 @@
   },
   "approvalScreenErrorMalformedChallenge": "二维码无效：challenge 格式无效。",
   "@approvalScreenErrorMalformedChallenge": {
-    "description": "Error shown when the QR/deep-link payload's challenge is not a JSON object, its nonce is not a string, or its issuedAt is not an integer in the representable DateTime range"
+    "description": "Error shown when the QR/deep-link payload's challenge is a non-null value that is not a JSON object, its nonce is not a string, or its issuedAt is non-null but is not an integer in the representable DateTime range"
   },
   "approvalScreenErrorInvalidCallbackUrl": "二维码无效：callbackUrl 无效。",
   "@approvalScreenErrorInvalidCallbackUrl": {
