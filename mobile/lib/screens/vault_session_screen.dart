@@ -14,6 +14,7 @@ import '../services/vault_lan_server_service.dart';
 import '../services/vault_repository.dart';
 import '../services/vault_sync_service.dart';
 import '../theme.dart';
+import '../utils/date_time_from_millis.dart';
 import '../widgets/info_row.dart';
 import '../l10n/l10n_extensions.dart';
 
@@ -146,7 +147,11 @@ class _VaultSessionScreenState extends State<VaultSessionScreen> {
       _errorMsg = context.l10n.vaultSessionScreenErrorMissingExpiresAt;
       return _Status.error;
     }
-    final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresAtMs);
+    final expiresAt = dateTimeFromMillisOrNull(expiresAtMs);
+    if (expiresAt == null) {
+      _errorMsg = context.l10n.invalidExpiresAtError;
+      return _Status.error;
+    }
     if (expiresAt.isBefore(DateTime.now())) {
       _errorMsg = context.l10n.vaultSessionScreenErrorExpiredQr;
       return _Status.error;
