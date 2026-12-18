@@ -36,6 +36,76 @@ enum _Status {
   error,
 }
 
+/// Proposal already parsed from the decrypted content. Everything in the
+/// decrypted JSON is external input: validating shape/types here once keeps
+/// the UI build and `_approve()` free of casts over untrusted maps and
+/// rejects a malformed batch before anything is shown or persisted (P121).
+class _VaultEditProposal {
+  final String site;
+  final String url;
+  final String username;
+  final String password;
+  final String notes;
+  final String? targetEntryId;
+  final Passkey? passkey;
+
+  const _VaultEditProposal({
+    required this.site,
+    required this.url,
+    required this.username,
+    required this.password,
+    required this.notes,
+    required this.targetEntryId,
+    required this.passkey,
+  });
+
+  static String _stringOrEmpty(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) return '';
+    if (value is! String) {
+      throw FormatException('proposal field "$key" must be a string');
+    }
+    return value;
+  }
+
+  static String? _optionalString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) return null;
+    if (value is! String) {
+      throw FormatException('proposal field "$key" must be a string or null');
+    }
+    return value;
+  }
+
+  static Passkey? _parsePasskey(Map<String, dynamic> json) {
+    final value = json['passkey'];
+    if (value == null) return null;
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('proposal field "passkey" must be an object');
+    }
+    try {
+      return Passkey.fromJson(value);
+    } catch (_) {
+      throw const FormatException('proposal field "passkey" is malformed');
+    }
+  }
+
+  factory _VaultEditProposal.fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('proposal must be a JSON object');
+    }
+    return _VaultEditProposal(
+      site: _stringOrEmpty(raw, 'site'),
+      url: _stringOrEmpty(raw, 'url'),
+      username: _stringOrEmpty(raw, 'username'),
+      password: _stringOrEmpty(raw, 'password'),
+      notes: _stringOrEmpty(raw, 'notes'),
+      targetEntryId: _optionalString(raw, 'targetEntryId'),
+      passkey: _parsePasskey(raw),
+    );
+  }
+}
+
 /// Tela de aprovação de `/truthid/v1/vault-edit` cross-device (Sessão 134,
 /// item 6 do roadmap) — a extensão de navegador propõe 1+ credenciais novas
 /// (senha e/ou passkey — sync em lote desde o P29, Sessão 166) e o celular
@@ -104,7 +174,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   // recebido pode ser tanto uma lista (extensão, depois do P29) quanto um
   // objeto único (SDK Dart's TruthIDRequester.vaultEdit, ainda manda uma
   // proposta por sessão — ver _receiveContent). Normalizado pra lista sempre.
-  List<Map<String, dynamic>>? _proposals;
+  List<_VaultEditProposal>? _proposals;
   String? _errorMsg;
   List<String> _localIps = [];
   final Set<int> _visiblePasswords = {};
@@ -259,9 +329,23 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       // A extensão manda uma lista desde o P29 (sync em lote); o SDK Dart's
       // TruthIDRequester.vaultEdit ainda manda um objeto único por sessão —
       // aceita os dois formatos sem exigir nenhuma mudança no SDK já lançado.
-      final proposals = decoded is List
-          ? decoded.cast<Map<String, dynamic>>()
-          : [decoded as Map<String, dynamic>];
+      // Valida a forma/tipos de todas as propostas antes de mostrar Approve:
+      // conteúdo decifrado malformado vira erro, nunca TypeError no build ou
+      // no _approve (que poderia deixar propostas anteriores do lote salvas).
+      final List<_VaultEditProposal> proposals;
+      try {
+        final rawProposals = decoded is List ? decoded : [decoded];
+        proposals = rawProposals
+            .map(_VaultEditProposal.fromJson)
+            .toList(growable: false);
+      } on FormatException {
+        if (!mounted) return;
+        setState(() {
+          _status = _Status.error;
+          _errorMsg = context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+        });
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _proposals = proposals;
@@ -423,8 +507,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       for (var i = 0; i < proposals.length; i++) {
         if (_persistedIndices.contains(i)) continue;
         final proposal = proposals[i];
-        final passkeyJson = proposal['passkey'] as Map<String, dynamic>?;
-        final targetEntryId = proposal['targetEntryId'] as String?;
+        final targetEntryId = proposal.targetEntryId;
         if (targetEntryId != null && targetEntryId.isNotEmpty) {
           // Edição de uma entrada já existente (formulário "Edit" da popup da
           // extensão) — busca a entrada real pra reusar `copyWith` (mesmo
@@ -434,20 +517,20 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           final existing = (await _repository.listEntries())
               .firstWhere((e) => e.id == targetEntryId);
           await _repository.updateEntry(existing.copyWith(
-            site: proposal['site'] as String? ?? '',
-            url: proposal['url'] as String? ?? '',
-            username: proposal['username'] as String? ?? '',
-            password: proposal['password'] as String? ?? '',
-            notes: proposal['notes'] as String? ?? '',
+            site: proposal.site,
+            url: proposal.url,
+            username: proposal.username,
+            password: proposal.password,
+            notes: proposal.notes,
           ));
         } else {
           await _repository.addEntry(
-            site: proposal['site'] as String? ?? '',
-            url: proposal['url'] as String? ?? '',
-            username: proposal['username'] as String? ?? '',
-            password: proposal['password'] as String? ?? '',
-            notes: proposal['notes'] as String? ?? '',
-            passkey: passkeyJson != null ? Passkey.fromJson(passkeyJson) : null,
+            site: proposal.site,
+            url: proposal.url,
+            username: proposal.username,
+            password: proposal.password,
+            notes: proposal.notes,
+            passkey: proposal.passkey,
           );
         }
         _persistedIndices.add(i);
@@ -545,13 +628,13 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     );
   }
 
-  Widget _buildProposalCard(int index, Map<String, dynamic> proposal) {
-    final site = proposal['site'] as String? ?? '';
-    final username = proposal['username'] as String? ?? '';
-    final password = proposal['password'] as String? ?? '';
-    final hasPasskey = proposal['passkey'] != null;
+  Widget _buildProposalCard(int index, _VaultEditProposal proposal) {
+    final site = proposal.site;
+    final username = proposal.username;
+    final password = proposal.password;
+    final hasPasskey = proposal.passkey != null;
     final showPassword = _visiblePasswords.contains(index);
-    final targetEntryId = proposal['targetEntryId'] as String?;
+    final targetEntryId = proposal.targetEntryId;
     final isUpdate = targetEntryId != null && targetEntryId.isNotEmpty;
 
     return Card(

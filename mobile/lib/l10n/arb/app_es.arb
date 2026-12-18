@@ -2596,6 +2596,10 @@
       }
     }
   },
+  "vaultEditApprovalScreenErrorInvalidProposal": "Propuesta no válida recibida.",
+  "@vaultEditApprovalScreenErrorInvalidProposal": {
+    "description": "Error shown when the decrypted vault edit content is not a JSON object or list of objects, or a proposal field has the wrong type"
+  },
   "vaultEditApprovalScreenErrorNotPaired": "Este teléfono aún no está emparejado con una identidad TruthID.",
   "@vaultEditApprovalScreenErrorNotPaired": {
     "description": "Error shown when the device has no paired identity"
