@@ -229,6 +229,124 @@ void main() {
       expect(find.text('Approve'), findsOneWidget);
       expect(find.text('Reject'), findsOneWidget);
     });
+
+    testWidgets('shows callbackUrl host instead of origin when callbackUrl is set',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'other.example',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://example.com/auth/verify',
+      }));
+
+      expect(find.text('https://example.com'), findsOneWidget);
+      expect(find.text('other.example'), findsNothing);
+    });
+
+    testWidgets('shows origin when callbackUrl is absent', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'example.com',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+      expect(find.text('unknown site'), findsNothing);
+    });
+
+    testWidgets('shows unknown site when callbackUrl and origin are absent',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
+    });
+
+    testWidgets(
+        'shows unknown site instead of throwing when origin is not a String',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 123,
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
+    });
+
+    testWidgets('shows unknown site when origin is empty', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+    });
+
+    testWidgets('shows unknown site when origin is whitespace only',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '   ',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+    });
+
+    testWidgets('trims surrounding whitespace from origin', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '  example.com  ',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('  example.com  '), findsNothing);
+    });
+
+    testWidgets('shows origin instead of "://" when callbackUrl is malformed',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'example.com',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://[',
+      }));
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
+    });
   });
 
   group('approve flow', () {
