@@ -130,14 +130,14 @@ class _VaultSessionScreenState extends State<VaultSessionScreen> {
       return _Status.error;
     }
 
-    final sessionId = widget.payload['sessionId'] as String?;
-    if (sessionId == null || sessionId.isEmpty) {
+    final sessionId = widget.payload['sessionId'];
+    if (sessionId is! String || sessionId.isEmpty) {
       _errorMsg = context.l10n.vaultSessionScreenErrorMissingSessionId;
       return _Status.error;
     }
 
-    final ephemeralPubKey = widget.payload['ephemeralPubKey'] as String?;
-    if (ephemeralPubKey == null || ephemeralPubKey.isEmpty) {
+    final ephemeralPubKey = widget.payload['ephemeralPubKey'];
+    if (ephemeralPubKey is! String || ephemeralPubKey.isEmpty) {
       _errorMsg = context.l10n.vaultSessionScreenErrorMissingEphemeralPubKey;
       return _Status.error;
     }

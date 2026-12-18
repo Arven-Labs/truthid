@@ -144,6 +144,83 @@ void main() {
   }
 
   group('validação do schema v1 do QR', () {
+    testWidgets('sessionId com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['sessionId'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing sessionId.'), findsOneWidget);
+    });
+
+    testWidgets('ephemeralPubKey com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['ephemeralPubKey'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invalid QR: missing ephemeralPubKey.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('appName com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['appName'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing appName.'), findsOneWidget);
+    });
+
+    testWidgets('dest com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['dest'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing dest.'), findsOneWidget);
+    });
+
+    testWidgets('callData com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['callData'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing callData.'), findsOneWidget);
+    });
+
+    testWidgets('functionSignature com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['functionSignature'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invalid QR: missing functionSignature.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('value com tipo errado cai no default 0 sem derrubar',
+        (tester) async {
+      final payload = validPayload()..['value'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Practice Valuation wants to execute a transaction'),
+        findsOneWidget,
+      );
+      expect(find.text('0'), findsOneWidget);
+    });
+
+    testWidgets('transport com tipo errado cai no default qr sem derrubar',
+        (tester) async {
+      final payload = validPayload()..['transport'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Practice Valuation wants to execute a transaction'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('payload sem sessionId mostra erro', (tester) async {
       await tester.pumpWidget(buildScreen(validPayload(sessionId: '')));
       await tester.pumpAndSettle();
@@ -531,6 +608,16 @@ void main() {
         ),
       );
     }
+
+    testWidgets('callback com tipo errado mostra erro', (tester) async {
+      final payload = deepLinkPayload()..['callback'] = 123;
+      await tester.pumpWidget(buildDeepLinkScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invalid request: missing or malformed callback.'),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('payload sem callback mostra erro (não exige ephemeralPubKey)',
         (tester) async {

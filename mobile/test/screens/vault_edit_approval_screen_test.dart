@@ -192,6 +192,30 @@ void main() {
   }
 
   group('validação do schema v1 do QR', () {
+    testWidgets('sessionId com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['sessionId'] = 123;
+      await pumpAndOpen(tester, payload);
+      expect(find.text('Invalid QR: missing sessionId.'), findsOneWidget);
+    });
+
+    testWidgets('ephemeralPubKey com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['ephemeralPubKey'] = 123;
+      await pumpAndOpen(tester, payload);
+      expect(
+        find.text('Invalid QR: missing ephemeralPubKey.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('appName com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['appName'] = 123;
+      await pumpAndOpen(tester, payload);
+      expect(find.text('Invalid QR: missing appName.'), findsOneWidget);
+    });
+
     testWidgets('payload sem sessionId mostra erro', (tester) async {
       await pumpAndOpen(tester, validPayload(sessionId: ''));
       expect(find.textContaining('Invalid QR'), findsOneWidget);
