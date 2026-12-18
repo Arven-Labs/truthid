@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:truthid_mobile/screens/autofill_system_fill_screen.dart';
 import 'package:truthid_mobile/services/app_lock_service.dart';
 import 'package:truthid_mobile/services/deep_link_router.dart';
 
@@ -153,6 +154,11 @@ void main() {
     });
 
     expect(find.text('Autofill request'), findsOneWidget);
+    final screen = tester.widget<AutofillSystemFillScreen>(
+      find.byType(AutofillSystemFillScreen),
+    );
+    expect(screen.entryType, 'credential');
+    expect(screen.requestingPackage, 'com.example.app');
   });
 
   testWidgets('autofill-system com requestingPackage não-String abre a tela',
@@ -164,6 +170,11 @@ void main() {
     });
 
     expect(find.text('Autofill request'), findsOneWidget);
+    final screen = tester.widget<AutofillSystemFillScreen>(
+      find.byType(AutofillSystemFillScreen),
+    );
+    expect(screen.entryType, 'credential');
+    expect(screen.requestingPackage, '');
   });
 
   group('gate de app-lock (M1)', () {
