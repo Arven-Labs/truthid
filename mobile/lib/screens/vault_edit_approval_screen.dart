@@ -393,8 +393,9 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           return;
         }
       } catch (_) {
-        // Se a leitura do vault falhar aqui, o _approve refaz a checagem
-        // antes de gravar e o erro continua virando SaveFailed, como antes.
+        // Se a leitura do vault falhar aqui, não prende a tela em
+        // receivingContent: o _approve refaz a checagem antes de gravar e o
+        // erro continua virando SaveFailed, como antes.
       }
     }
     if (!mounted) return;
@@ -700,8 +701,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     final password = proposal.password;
     final hasPasskey = proposal.passkey != null;
     final showPassword = _visiblePasswords.contains(index);
-    final targetEntryId = proposal.targetEntryId;
-    final isUpdate = targetEntryId != null && targetEntryId.isNotEmpty;
+    final isUpdate = proposal.existingEntryId != null;
 
     return Card(
       child: Padding(

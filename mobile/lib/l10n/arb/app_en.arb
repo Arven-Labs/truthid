@@ -2606,7 +2606,7 @@
   },
   "vaultEditApprovalScreenErrorInvalidProposal": "Invalid proposal received.",
   "@vaultEditApprovalScreenErrorInvalidProposal": {
-    "description": "Error shown when the decrypted vault edit content is not valid UTF-8 or not valid JSON, is an empty list, is not a JSON object or list of objects, a proposal field has the wrong type, a passkey object is malformed, or a targetEntryId does not match an existing vault entry"
+    "description": "Error shown when the decrypted vault edit content is not valid UTF-8 or not valid JSON, is an empty list, is not a JSON object or list of objects, a proposal field has the wrong type, a passkey object is malformed, or a non-empty targetEntryId does not match an existing vault entry"
   },
   "vaultEditApprovalScreenErrorNotPaired": "This phone isn't paired with a TruthID identity yet.",
   "@vaultEditApprovalScreenErrorNotPaired": {
