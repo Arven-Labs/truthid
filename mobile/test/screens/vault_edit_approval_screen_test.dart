@@ -906,6 +906,42 @@ void main() {
       expect(find.text('Saved'), findsOneWidget);
     });
 
+    testWidgets('passkey válido continua sendo salvo na entrada',
+        (tester) async {
+      await pumpWithContent(
+        tester,
+        validProposal()
+          ..['passkey'] = {
+            'rp_id': 'example.com',
+            'credential_id_b64': 'AAAA',
+            'user_handle_b64': 'BBBB',
+            'private_key_hex': 'cc' * 32,
+            'sign_count': 0,
+            'created_at': 0,
+          },
+      );
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      final captured = verify(() => mockRepository.addEntry(
+            site: 'example.com',
+            url: '',
+            username: 'alice',
+            password: 'hunter2',
+            notes: '',
+            passkey: captureAny(named: 'passkey'),
+          )).captured.single as Passkey;
+      expect(captured.rpId, 'example.com');
+      expect(captured.credentialIdB64, 'AAAA');
+      expect(captured.userHandleB64, 'BBBB');
+      expect(captured.privateKeyHex, 'cc' * 32);
+      expect(captured.signCount, 0);
+      expect(captured.createdAt,
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true));
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
     testWidgets('passkey com tipo errado mostra erro', (tester) async {
       await pumpWithContent(tester, validProposal()..['passkey'] = 'nope');
       expectInvalidProposalShown();
