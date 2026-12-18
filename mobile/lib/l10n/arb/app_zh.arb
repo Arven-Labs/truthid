@@ -908,7 +908,20 @@
   },
   "approvalScreenErrorPostResponseFailed": "无法向网站发送响应。请检查网络连接。",
   "@approvalScreenErrorPostResponseFailed": {
-    "description": "Error shown when posting the signed response back to the site fails"
+    "description": "Error shown when posting the signed response back to the site fails (network/connection error)"
+  },
+  "approvalScreenErrorPostResponseRejected": "网站拒绝了响应（HTTP {status}）。",
+  "@approvalScreenErrorPostResponseRejected": {
+    "description": "Error shown when the website answers the response POST with a non-2xx HTTP status",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "approvalScreenErrorRejectNotSent": "无法通知网站该登录已被拒绝。",
+  "@approvalScreenErrorRejectNotSent": {
+    "description": "Error shown when the POST telling the website about the rejection fails"
   },
   "approvalScreenUnknownSite": "未知网站",
   "@approvalScreenUnknownSite": {

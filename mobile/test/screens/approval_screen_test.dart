@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,43 @@ class MockBlockchainService extends Mock implements BlockchainService {}
 class MockSessionCreator extends Mock implements SessionCreator {}
 
 class MockLocalStorageService extends Mock implements LocalStorageService {}
+
+class _FakeHttpClient extends Mock implements HttpClient {
+  final int statusCode;
+  _FakeHttpClient(this.statusCode);
+
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) async =>
+      _FakeHttpClientRequest(statusCode);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _FakeHttpClientRequest extends Mock implements HttpClientRequest {
+  final int statusCode;
+  _FakeHttpClientRequest(this.statusCode);
+
+  @override
+  HttpHeaders get headers => _FakeHttpHeaders();
+
+  @override
+  void write(Object? object) {}
+
+  @override
+  Future<HttpClientResponse> close() async => _FakeHttpClientResponse(statusCode);
+}
+
+class _FakeHttpHeaders extends Mock implements HttpHeaders {
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
+}
+
+class _FakeHttpClientResponse extends Mock implements HttpClientResponse {
+  @override
+  final int statusCode;
+  _FakeHttpClientResponse(this.statusCode);
+}
 
 void main() {
   late MockDeviceKeyService mockKeyService;
@@ -74,7 +112,11 @@ void main() {
         ));
   });
 
-  Widget buildScreen(Map<String, dynamic> payload) {
+  Widget buildScreen(
+    Map<String, dynamic> payload, {
+    bool realHttp = false,
+    Future<void> Function(Map<String, dynamic>)? postResponse,
+  }) {
     return wrapForTest(
       ApprovalScreen(
         payload: payload,
@@ -82,8 +124,20 @@ void main() {
         blockchainService: mockBlockchainService,
         sessionCreator: mockSessionCreator,
         localStorageService: mockLocalStorageService,
-        postResponse: (r) async => capturedResponses.add(r),
+        postResponse: realHttp
+            ? null
+            : (postResponse ?? (r) async => capturedResponses.add(r)),
       ),
+    );
+  }
+
+  Future<void> withFakeHttpStatus(
+    int statusCode,
+    Future<void> Function() body,
+  ) {
+    return HttpOverrides.runZoned(
+      body,
+      createHttpClient: (_) => _FakeHttpClient(statusCode),
     );
   }
 
@@ -420,6 +474,56 @@ void main() {
     });
 
     testWidgets(
+        'shows the site rejected message when the response POST returns 500',
+        (tester) async {
+      await withFakeHttpStatus(500, () async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.pump();
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('The website rejected the response (HTTP 500).'),
+          findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
+    });
+
+    testWidgets(
+        'shows Response sent! when the real response POST returns 200',
+        (tester) async {
+      await withFakeHttpStatus(200, () async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.pump();
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.text('Response sent!'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1000));
+    });
+
+    testWidgets(
+        'shows the connection message when posting the response throws',
+        (tester) async {
+      await tester.pumpWidget(buildScreen(
+        validPayload,
+        postResponse: (_) async => throw Exception('network down'),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(
+          find.text(
+              'Could not send response to the website. Check your connection.'),
+          findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
+    });
+
+    testWidgets(
         'creates on-chain session without posting when callbackUrl is absent',
         (tester) async {
       final payloadWithoutCallback = {
@@ -535,12 +639,47 @@ void main() {
       expect(capturedResponses, hasLength(1));
       expect(capturedResponses[0]['approved'], isFalse);
       expect(capturedResponses[0]['nonce'], 'test-nonce-123');
+      expect(find.text('Response sent!'), findsOneWidget);
 
       verifyNever(() => mockKeyService.signChallenge(any()));
       verifyNever(() => mockKeyService.signHash(any()));
 
       // Flush do timer de 800ms
       await tester.pump(const Duration(milliseconds: 1000));
+    });
+
+    testWidgets(
+        'shows an error instead of Response sent! when the reject POST throws',
+        (tester) async {
+      await tester.pumpWidget(buildScreen(
+        validPayload,
+        postResponse: (_) async => throw Exception('network down'),
+      ));
+
+      await tester.tap(find.text('Reject'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(
+          find.text('Could not tell the website that the login was rejected.'),
+          findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
+    });
+
+    testWidgets(
+        'shows an error instead of Response sent! when the reject POST returns 500',
+        (tester) async {
+      await withFakeHttpStatus(500, () async {
+        await tester.pumpWidget(buildScreen(validPayload, realHttp: true));
+        await tester.tap(find.text('Reject'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(
+          find.text('Could not tell the website that the login was rejected.'),
+          findsOneWidget);
+      expect(find.text('Response sent!'), findsNothing);
     });
 
     testWidgets(

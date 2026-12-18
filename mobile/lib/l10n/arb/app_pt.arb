@@ -908,7 +908,20 @@
   },
   "approvalScreenErrorPostResponseFailed": "Não foi possível enviar a resposta ao site. Verifique sua conexão.",
   "@approvalScreenErrorPostResponseFailed": {
-    "description": "Error shown when posting the signed response back to the site fails"
+    "description": "Error shown when posting the signed response back to the site fails (network/connection error)"
+  },
+  "approvalScreenErrorPostResponseRejected": "O site recusou a resposta (HTTP {status}).",
+  "@approvalScreenErrorPostResponseRejected": {
+    "description": "Error shown when the website answers the response POST with a non-2xx HTTP status",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "approvalScreenErrorRejectNotSent": "Não foi possível avisar o site que o login foi recusado.",
+  "@approvalScreenErrorRejectNotSent": {
+    "description": "Error shown when the POST telling the website about the rejection fails"
   },
   "approvalScreenUnknownSite": "site desconhecido",
   "@approvalScreenUnknownSite": {
