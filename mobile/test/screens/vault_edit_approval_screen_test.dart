@@ -727,6 +727,61 @@ void main() {
     });
 
     testWidgets(
+        'targetEntryId que some entre o recebimento e o Approve não grava '
+        'nada e mostra Invalid proposal', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      var listEntriesCalls = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        listEntriesCalls++;
+        return listEntriesCalls == 1 ? [existingEntry] : <VaultEntry>[];
+      });
+
+      final encrypted = await encryptProposal({
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+        'targetEntryId': 'existing-id',
+        'createdAtMs': 0,
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invalid proposal received.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
         'duplo toque em Approve persiste a entrada só uma vez (M7, achado '
         'do /code-review high: _entryPersisted só era checado depois de um '
         'await, então 2 chamadas concorrentes passavam pela checagem antes '
@@ -1050,6 +1105,57 @@ void main() {
         'lote com proposta válida e proposta com tipo errado é recusado '
         'inteiro, sem mostrar Approve nem persistir nada', (tester) async {
       await pumpWithContent(tester, [validProposal(), {'site': 123}]);
+
+      expectInvalidProposalShown();
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'targetEntryId apontando entrada inexistente é recusado antes do Approve',
+        (tester) async {
+      when(() => mockRepository.listEntries()).thenAnswer((_) async => []);
+      await pumpWithContent(
+        tester,
+        validProposal()..['targetEntryId'] = 'missing-id',
+      );
+
+      expectInvalidProposalShown();
+      verify(() => mockRepository.listEntries()).called(1);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'lote com entrada nova e targetEntryId inexistente é recusado inteiro '
+        'antes do Approve', (tester) async {
+      when(() => mockRepository.listEntries()).thenAnswer((_) async => []);
+      await pumpWithContent(tester, [
+        validProposal(),
+        validProposal()..['targetEntryId'] = 'missing-id',
+      ]);
 
       expectInvalidProposalShown();
       verifyNever(() => mockRepository.addEntry(

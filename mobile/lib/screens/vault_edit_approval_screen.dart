@@ -59,6 +59,11 @@ class _VaultEditProposal {
     required this.passkey,
   });
 
+  String? get existingEntryId {
+    final id = targetEntryId;
+    return id == null || id.isEmpty ? null : id;
+  }
+
   static String _stringOrEmpty(Map<String, dynamic> json, String key) {
     final value = json[key];
     if (value == null) return '';
@@ -370,6 +375,28 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       });
       return;
     }
+    if (proposals.any((p) => p.existingEntryId != null)) {
+      try {
+        final existingIds =
+            (await _repository.listEntries()).map((e) => e.id).toSet();
+        final hasMissingTarget = proposals.any((p) {
+          final targetId = p.existingEntryId;
+          return targetId != null && !existingIds.contains(targetId);
+        });
+        if (hasMissingTarget) {
+          if (!mounted) return;
+          setState(() {
+            _status = _Status.error;
+            _errorMsg =
+                context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+          });
+          return;
+        }
+      } catch (_) {
+        // Se a leitura do vault falhar aqui, o _approve refaz a checagem
+        // antes de gravar e o erro continua virando SaveFailed, como antes.
+      }
+    }
     if (!mounted) return;
     setState(() {
       _proposals = proposals;
@@ -520,18 +547,41 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       await ensureVaultHistoryHasRoom(_blockchain, identityId);
 
       final proposals = _proposals!;
+      final existingEntriesById = <String, VaultEntry>{};
+      final hasPendingUpdates = proposals.asMap().entries.any((entry) =>
+          !_persistedIndices.contains(entry.key) &&
+          entry.value.existingEntryId != null);
+      if (hasPendingUpdates) {
+        for (final entry in await _repository.listEntries()) {
+          existingEntriesById[entry.id] = entry;
+        }
+        final hasMissingTarget = proposals.asMap().entries.any((entry) {
+          if (_persistedIndices.contains(entry.key)) return false;
+          final targetId = entry.value.existingEntryId;
+          return targetId != null && !existingEntriesById.containsKey(targetId);
+        });
+        if (hasMissingTarget) {
+          if (!mounted) return;
+          setState(() {
+            _proposals = null;
+            _status = _Status.error;
+            _errorMsg =
+                context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+          });
+          return;
+        }
+      }
       for (var i = 0; i < proposals.length; i++) {
         if (_persistedIndices.contains(i)) continue;
         final proposal = proposals[i];
-        final targetEntryId = proposal.targetEntryId;
-        if (targetEntryId != null && targetEntryId.isNotEmpty) {
+        final targetEntryId = proposal.existingEntryId;
+        if (targetEntryId != null) {
           // Edição de uma entrada já existente (formulário "Edit" da popup da
           // extensão) — busca a entrada real pra reusar `copyWith` (mesmo
           // padrão de `vault_entry_form_screen.dart::_save()` no branch de
           // edição), preservando id/createdAt e só renovando os campos
           // propostos + updatedAt.
-          final existing = (await _repository.listEntries())
-              .firstWhere((e) => e.id == targetEntryId);
+          final existing = existingEntriesById[targetEntryId]!;
           await _repository.updateEntry(existing.copyWith(
             site: proposal.site,
             url: proposal.url,
