@@ -46,15 +46,22 @@ class DeepLinkService {
     final context = navigatorKey.currentState?.context;
     if (context == null) return;
 
-    // `Uri.queryParameters` só devolve String — `v`/`expiresAt` precisam
-    // virar int de novo pra baterem com o mesmo formato que o payload do QR
-    // já usa (`_validatePayload` das telas de aprovação checa `is! int`).
+    // `Uri.queryParameters` só devolve String — `v`/`expiresAt` numérico
+    // precisam virar int de novo pra baterem com o mesmo formato que o
+    // payload do QR já usa (`_validatePayload` das telas de aprovação checa
+    // `is! int`).
+    // `expiresAt` presente mas não-numérico mantém o valor cru em vez de
+    // virar null: o `is! int` das telas mostra "invalid expiresAt" em vez de
+    // classificar como "missing expiresAt" (P121).
+    final rawExpiresAt = uri.queryParameters['expiresAt'];
     final payload = <String, dynamic>{
       ...uri.queryParameters,
       'action': 'truthid-${uri.host}',
       'transport': 'deeplink',
       'v': int.tryParse(uri.queryParameters['v'] ?? ''),
-      'expiresAt': int.tryParse(uri.queryParameters['expiresAt'] ?? ''),
+      'expiresAt': rawExpiresAt == null
+          ? null
+          : int.tryParse(rawExpiresAt) ?? rawExpiresAt,
     };
     await DeepLinkRouter.handlePayload(context, payload);
   }
