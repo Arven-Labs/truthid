@@ -1440,7 +1440,16 @@ void main() {
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
-      verify(() => mockRepository.updateEntry(any())).called(2);
+      final updatedEntries = verify(() => mockRepository.updateEntry(captureAny()))
+          .captured
+          .cast<VaultEntry>();
+      expect(updatedEntries, hasLength(2));
+      final updatedById = {for (final entry in updatedEntries) entry.id: entry};
+      expect(updatedById.keys.toSet(), {'id-a', 'id-b'});
+      expect(updatedById['id-a']!.site, 'new-a.example');
+      expect(updatedById['id-a']!.username, 'alice');
+      expect(updatedById['id-b']!.site, 'new-b.example');
+      expect(updatedById['id-b']!.username, 'alice');
       verifyNever(() => mockRepository.addEntry(
             site: any(named: 'site'),
             url: any(named: 'url'),
@@ -1449,6 +1458,96 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'lote com targetEntryId vazio repetido e ausente cria três entradas',
+        (tester) async {
+      // Dois alvos vazios não podem colidir entre si nem com alvo ausente
+      // (a checagem de duplicata usa `existingEntryId`, normalizado para null).
+      await pumpWithContent(tester, [
+        validProposal()
+          ..['site'] = 'empty-target-a.example'
+          ..['targetEntryId'] = '',
+        validProposal()
+          ..['site'] = 'empty-target-b.example'
+          ..['targetEntryId'] = '',
+        validProposal()..['site'] = 'absent-target.example',
+      ]);
+
+      expect(find.text('Approve'), findsOneWidget);
+      verifyNever(() => mockRepository.listEntries());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      for (final site in [
+        'empty-target-a.example',
+        'empty-target-b.example',
+        'absent-target.example',
+      ]) {
+        verify(() => mockRepository.addEntry(
+              site: site,
+              url: '',
+              username: 'alice',
+              password: 'hunter2',
+              notes: '',
+              passkey: null,
+            )).called(1);
+      }
+      verifyNever(() => mockRepository.updateEntry(any()));
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'lote misto (edição + criação) é aceito e persiste os dois',
+        (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [existingEntry]);
+      when(() => mockRepository.updateEntry(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] as VaultEntry,
+      );
+      await pumpWithContent(tester, [
+        validProposal()
+          ..['site'] = 'edited.example'
+          ..['targetEntryId'] = 'existing-id',
+        validProposal()..['site'] = 'created.example',
+      ]);
+
+      expect(find.text('Approve'), findsOneWidget);
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      final updatedEntries = verify(() => mockRepository.updateEntry(captureAny()))
+          .captured
+          .cast<VaultEntry>();
+      expect(updatedEntries, hasLength(1));
+      expect(updatedEntries.single.id, 'existing-id');
+      expect(updatedEntries.single.site, 'edited.example');
+      verify(() => mockRepository.addEntry(
+            site: 'created.example',
+            url: '',
+            username: 'alice',
+            password: 'hunter2',
+            notes: '',
+            passkey: null,
+          )).called(1);
       verify(() => mockPublishService.publish(
             smartAccountAddress,
             identityId: BigInt.one,
