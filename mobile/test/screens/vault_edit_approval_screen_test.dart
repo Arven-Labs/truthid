@@ -679,8 +679,18 @@ void main() {
         createdAt: DateTime.utc(2026, 1, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
+      final unrelatedEntry = VaultEntry(
+        id: 'unrelated-id',
+        site: 'other.example',
+        url: '',
+        username: 'other',
+        password: 'other-pass',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
       when(() => mockRepository.listEntries())
-          .thenAnswer((_) async => [existingEntry]);
+          .thenAnswer((_) async => [unrelatedEntry, existingEntry]);
       when(() => mockRepository.updateEntry(any()))
           .thenAnswer((invocation) async => invocation.positionalArguments[0] as VaultEntry);
 
@@ -724,6 +734,210 @@ void main() {
             identityId: BigInt.one,
           )).called(1);
       expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'targetEntryId que some entre o recebimento e o Approve não grava '
+        'nada e mostra Invalid proposal', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final unrelatedEntry = VaultEntry(
+        id: 'unrelated-id',
+        site: 'other.example',
+        url: '',
+        username: 'other',
+        password: 'other-pass',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      var listEntriesCalls = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        listEntriesCalls++;
+        return listEntriesCalls == 1
+            ? [unrelatedEntry, existingEntry]
+            : [unrelatedEntry];
+      });
+
+      final encrypted = await encryptProposal({
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+        'targetEntryId': 'existing-id',
+        'createdAtMs': 0,
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invalid proposal received.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'lote misto cujo alvo some entre o recebimento e o Approve não grava '
+        'a entrada nova', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final unrelatedEntry = VaultEntry(
+        id: 'unrelated-id',
+        site: 'other.example',
+        url: '',
+        username: 'other',
+        password: 'other-pass',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      var listEntriesCalls = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        listEntriesCalls++;
+        return listEntriesCalls == 1
+            ? [unrelatedEntry, existingEntry]
+            : [unrelatedEntry];
+      });
+      final key = deriveVaultEditContentKey(testSessionId);
+      final encrypted = await encryptVaultEditContent(
+        Uint8List.fromList(utf8.encode(jsonEncode([
+          {
+            'site': 'new.example',
+            'url': '',
+            'username': 'new-user',
+            'password': 'new-pass',
+            'notes': '',
+          },
+          {
+            'site': 'example.com',
+            'url': '',
+            'username': 'alice',
+            'password': 'hunter2',
+            'notes': '',
+            'targetEntryId': 'existing-id',
+          },
+        ]))),
+        key,
+      );
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invalid proposal received.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'retry de update depois de falha no publish não atualiza de novo nem '
+        'relê o vault', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [existingEntry]);
+      when(() => mockRepository.updateEntry(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] as VaultEntry,
+      );
+      var publishCallCount = 0;
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
+        publishCallCount++;
+        if (publishCallCount == 1) throw Exception('bundler timeout');
+        return const VaultPublishResult(
+          cid: 'bafy123',
+          contentHash: '0xhash',
+        );
+      });
+      final encrypted = await encryptProposal({
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+        'targetEntryId': 'existing-id',
+        'createdAtMs': 0,
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsOneWidget);
+      verify(() => mockRepository.updateEntry(any())).called(1);
+      verify(() => mockRepository.listEntries()).called(2);
+      expect(publishCallCount, 2);
     });
 
     testWidgets(
@@ -1065,6 +1279,145 @@ void main() {
             any(),
             identityId: any(named: 'identityId'),
           ));
+    });
+
+    testWidgets(
+        'targetEntryId apontando entrada inexistente é recusado antes do Approve',
+        (tester) async {
+      final unrelatedEntry = VaultEntry(
+        id: 'unrelated-id',
+        site: 'other.example',
+        url: '',
+        username: 'other',
+        password: 'other-pass',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [unrelatedEntry]);
+      await pumpWithContent(
+        tester,
+        validProposal()..['targetEntryId'] = 'missing-id',
+      );
+
+      expectInvalidProposalShown();
+      verify(() => mockRepository.listEntries()).called(1);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets(
+        'lote com entrada nova e targetEntryId inexistente é recusado inteiro '
+        'antes do Approve', (tester) async {
+      final unrelatedEntry = VaultEntry(
+        id: 'unrelated-id',
+        site: 'other.example',
+        url: '',
+        username: 'other',
+        password: 'other-pass',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      when(() => mockRepository.listEntries())
+          .thenAnswer((_) async => [unrelatedEntry]);
+      await pumpWithContent(tester, [
+        validProposal(),
+        validProposal()..['targetEntryId'] = 'missing-id',
+      ]);
+
+      expectInvalidProposalShown();
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
+
+    testWidgets('targetEntryId vazio continua criando entrada nova',
+        (tester) async {
+      await pumpWithContent(
+        tester,
+        validProposal()..['targetEntryId'] = '',
+      );
+
+      expect(
+        find.text('TruthID Extension wants to save a new credential'),
+        findsOneWidget,
+      );
+      verifyNever(() => mockRepository.listEntries());
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockRepository.addEntry(
+            site: 'example.com',
+            url: '',
+            username: 'alice',
+            password: 'hunter2',
+            notes: '',
+            passkey: null,
+          )).called(1);
+      verifyNever(() => mockRepository.updateEntry(any()));
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'falha ao ler o vault no recebimento não prende a tela e o Approve '
+        'refaz a checagem', (tester) async {
+      final existingEntry = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      var listEntriesCalls = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        listEntriesCalls++;
+        if (listEntriesCalls == 1) throw Exception('vault read failed');
+        return [existingEntry];
+      });
+      when(() => mockRepository.updateEntry(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] as VaultEntry,
+      );
+      await pumpWithContent(
+        tester,
+        validProposal()..['targetEntryId'] = 'existing-id',
+      );
+
+      expect(find.text('Invalid proposal received.'), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockRepository.updateEntry(any())).called(1);
+      verify(() => mockRepository.listEntries()).called(2);
+      expect(find.text('Saved'), findsOneWidget);
     });
   });
 
