@@ -2572,7 +2572,7 @@
   },
   "vaultEditApprovalScreenErrorInvalidSessionId": "Invalid QR: invalid sessionId.",
   "@vaultEditApprovalScreenErrorInvalidSessionId": {
-    "description": "Validation error when the scanned QR payload's sessionId is not 32 hexadecimal characters"
+    "description": "Validation error when the scanned QR payload's sessionId is a non-empty string but not exactly 32 hexadecimal characters"
   },
   "vaultEditApprovalScreenErrorMissingEphemeralPubKey": "Invalid QR: missing ephemeralPubKey.",
   "@vaultEditApprovalScreenErrorMissingEphemeralPubKey": {

@@ -218,7 +218,8 @@ void main() {
 
     testWidgets('payload sem sessionId mostra erro', (tester) async {
       await pumpAndOpen(tester, validPayload(sessionId: ''));
-      expect(find.textContaining('Invalid QR'), findsOneWidget);
+      expect(find.text('Invalid QR: missing sessionId.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
 
     for (final badSessionId in [
@@ -230,15 +231,16 @@ void main() {
     ]) {
       testWidgets('sessionId inválido mostra erro: $badSessionId',
           (tester) async {
-        when(() => mockLanServer.receiveOnce(
-              sessionId: any(named: 'sessionId'),
-              expiresAt: any(named: 'expiresAt'),
-            )).thenAnswer((_) async => null);
-
         await pumpAndOpen(tester, validPayload(sessionId: badSessionId));
 
         expect(find.text('Invalid QR: invalid sessionId.'), findsOneWidget);
         expect(find.text('Approve'), findsNothing);
+        verifyNever(() => mockLanServer.receiveOnce(
+              sessionId: any(named: 'sessionId'),
+              expiresAt: any(named: 'expiresAt'),
+            ));
+        verifyNever(() => mockDeadDropPollingService.pollUntil(any(), any(),
+            isCancelled: any(named: 'isCancelled')));
       });
     }
 
