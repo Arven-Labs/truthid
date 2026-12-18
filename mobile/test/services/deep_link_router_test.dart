@@ -138,6 +138,34 @@ void main() {
     expect(find.textContaining('no action'), findsOneWidget);
   });
 
+  testWidgets('action não-String mostra snackbar sem lançar', (tester) async {
+    await pumpRouter(tester, {'action': 123});
+
+    expect(find.text('Unrecognized request: no action'), findsOneWidget);
+  });
+
+  testWidgets('autofill-system com entryType não-String abre a tela',
+      (tester) async {
+    await pumpRouter(tester, {
+      'action': 'truthid-autofill-system',
+      'entryType': 123,
+      'requestingPackage': 'com.example.app',
+    });
+
+    expect(find.text('Autofill request'), findsOneWidget);
+  });
+
+  testWidgets('autofill-system com requestingPackage não-String abre a tela',
+      (tester) async {
+    await pumpRouter(tester, {
+      'action': 'truthid-autofill-system',
+      'entryType': 'credential',
+      'requestingPackage': 123,
+    });
+
+    expect(find.text('Autofill request'), findsOneWidget);
+  });
+
   group('gate de app-lock (M1)', () {
     testWidgets('bloqueado: só navega depois de desbloquear', (tester) async {
       AppLockService.isLockedNotifier.value = true;
