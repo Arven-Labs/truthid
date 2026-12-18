@@ -1620,6 +1620,93 @@ void main() {
       verify(() => mockRepository.listEntries()).called(2);
       expect(find.text('Saved'), findsOneWidget);
     });
+
+    testWidgets(
+        'retry de lote com update já persistido ignora o alvo sumido no '
+        'hasMissingTarget e atualiza só o pendente', (tester) async {
+      final entryA = VaultEntry(
+        id: 'id-a',
+        site: 'old-a.example',
+        url: '',
+        username: 'old-a',
+        password: 'old-pass-a',
+        notes: 'old-notes-a',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final entryB = VaultEntry(
+        id: 'id-b',
+        site: 'old-b.example',
+        url: '',
+        username: 'old-b',
+        password: 'old-pass-b',
+        notes: 'old-notes-b',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      // 1ª leitura: validação do recebimento; 2ª: hasMissingTarget da 1ª
+      // tentativa (A e B existem); 3ª: retry, já sem o alvo de A (persistido).
+      var listEntriesCalls = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        listEntriesCalls++;
+        return listEntriesCalls <= 2 ? [entryA, entryB] : [entryB];
+      });
+      // 1ª tentativa: atualiza A e falha ao atualizar B; retry: só B.
+      var updateAttempts = 0;
+      when(() => mockRepository.updateEntry(any())).thenAnswer(
+        (invocation) async {
+          updateAttempts++;
+          if (updateAttempts == 2) throw Exception('disk full');
+          return invocation.positionalArguments[0] as VaultEntry;
+        },
+      );
+      await pumpWithContent(tester, [
+        validProposal()
+          ..['site'] = 'edited-a.example'
+          ..['targetEntryId'] = 'id-a',
+        validProposal()
+          ..['site'] = 'edited-b.example'
+          ..['targetEntryId'] = 'id-b',
+      ]);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Try again'), findsOneWidget);
+      // A 1ª falha veio do updateEntry(B) (disk full), não do hasMissingTarget.
+      expect(find.textContaining('disk full'), findsOneWidget);
+      expect(find.text('Invalid proposal received.'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(updateAttempts, 3);
+      final updated = verify(() => mockRepository.updateEntry(captureAny()))
+          .captured
+          .cast<VaultEntry>();
+      expect(
+        updated.map((e) => (e.id, e.site, e.username)).toList(),
+        [
+          ('id-a', 'edited-a.example', 'alice'),
+          ('id-b', 'edited-b.example', 'alice'),
+          ('id-b', 'edited-b.example', 'alice'),
+        ],
+      );
+      expect(listEntriesCalls, 3);
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+    });
   });
 
   group('sync em lote (P29)', () {
