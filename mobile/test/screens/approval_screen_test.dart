@@ -370,6 +370,45 @@ void main() {
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
       expect(find.textContaining('expired'), findsOneWidget);
     });
+
+    testWidgets('shows error when issuedAt is in the future', (tester) async {
+      // 35s no futuro: acima da tolerância de 30s, com 5s de margem para o
+      // tempo do próprio teste (pega mutação que amplie a folga).
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'x',
+          'issuedAt': DateTime.now()
+              .add(const Duration(seconds: 35))
+              .millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(
+          find.text('Invalid QR: issuedAt is in the future.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    testWidgets('accepts issuedAt slightly ahead within clock-skew tolerance',
+        (tester) async {
+      // 25s no futuro: dentro da tolerância de 30s, com 5s de margem para o
+      // tempo do teste (pega mutação que reduza a folga).
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'x',
+          'issuedAt': DateTime.now()
+              .add(const Duration(seconds: 25))
+              .millisecondsSinceEpoch,
+        },
+      }));
+      await tester.pump();
+
+      expect(find.text('Login request received'), findsOneWidget);
+      expect(find.text('Approve'), findsOneWidget);
+      expect(find.text('Invalid QR: issuedAt is in the future.'), findsNothing);
+    });
   });
 
   group('challenge UI', () {

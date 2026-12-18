@@ -886,6 +886,10 @@
   "@approvalScreenErrorMissingIssuedAt": {
     "description": "Error shown when the scanned QR payload has no issuedAt field"
   },
+  "approvalScreenErrorIssuedAtInFuture": "QR no válido: issuedAt está en el futuro.",
+  "@approvalScreenErrorIssuedAtInFuture": {
+    "description": "Error shown when the scanned QR challenge's issuedAt is in the future beyond the local clock-skew tolerance"
+  },
   "approvalScreenErrorExpiredInitial": "Este código QR ha expirado — pide al sitio un nuevo código QR de inicio de sesión.",
   "@approvalScreenErrorExpiredInitial": {
     "description": "Error shown right after scanning when the QR challenge is already past its TTL"

@@ -205,9 +205,18 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
       return;
     }
-    if (DateTime.now().difference(issuedAt) > _challengeTtl) {
+    final age = DateTime.now().difference(issuedAt);
+    if (age > _challengeTtl) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorExpiredInitial;
+      return;
+    }
+    // issuedAt no futuro também invalida o QR: sem isso a diferença negativa
+    // nunca passa do TTL e o QR valeria indefinidamente (P121). A mesma folga
+    // de `_challengeTtl` absorve skew de relógio entre o site e o aparelho.
+    if (age < -_challengeTtl) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorIssuedAtInFuture;
       return;
     }
 
@@ -256,7 +265,11 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   Future<void> _approve() async {
     if (_challenge == null || _responded) return;
     // Re-checa a expiração aqui também — pode ter passado tempo entre o scan
-    // do QR (initState) e o usuário efetivamente tocar em "Approve".
+    // do QR (initState) e o usuário efetivamente tocar em "Approve". Só o
+    // passado é checado de propósito: depois de aceito no scan a idade só
+    // cresce enquanto o relógio do aparelho não anda para trás, e o
+    // backend/site decide o TTL real (um QR aceito na folga de 30s pode ser
+    // aprovado até ~60s após o scan).
     if (DateTime.now().difference(_issuedAt!) > _challengeTtl) {
       _setError(context.l10n.approvalScreenErrorExpiredOnApprove);
       return;
