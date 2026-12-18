@@ -257,8 +257,18 @@ void main() {
       expect(find.text('Approve'), findsNothing);
     });
 
-    for (final badCallbackUrl in ['https://', 'https:///path', 'https://?q=1']) {
-      testWidgets('shows error when callbackUrl has an empty host: $badCallbackUrl',
+    const badCallbackUrls = [
+      'https://',
+      'https:///path',
+      'https://?q=1',
+      'https://example.com:99999/auth/verify',
+      'https://example.com:65536/auth/verify',
+      'https://example.com:0/auth/verify',
+      'https://exa mple.com/auth/verify',
+      'https://example.com/auth/verify ',
+    ];
+    for (final badCallbackUrl in badCallbackUrls) {
+      testWidgets('shows error when callbackUrl is invalid: $badCallbackUrl',
           (tester) async {
         await tester.pumpWidget(buildScreen({
           'challenge': {
@@ -354,6 +364,23 @@ void main() {
 
       expect(find.text('https://example.com'), findsOneWidget);
       expect(find.text('other.example'), findsNothing);
+    });
+
+    testWidgets('accepts callbackUrl with an explicit valid port',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'other.example',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://example.com:8443/auth/verify',
+      }));
+
+      expect(find.text('Login request received'), findsOneWidget);
+      expect(find.text('https://example.com'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
     });
 
     testWidgets('shows origin when callbackUrl is absent', (tester) async {

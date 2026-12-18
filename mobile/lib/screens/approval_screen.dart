@@ -160,14 +160,20 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
     }
     final callbackUrl = callbackUrlRaw as String?;
     if (callbackUrl != null) {
-      // https obrigatório, parseável e com host não vazio: `Uri.tryParse`
-      // devolve Uri com host vazio para 'https://' e 'https:///path' (a tela
-      // mostrava só "https://" e o POST falhava depois de createSession) e
-      // null para 'https://[' (P121).
+      // https obrigatório, parseável, sem espaço em branco cru e com host não
+      // vazio e porta em faixa válida: `Uri.tryParse` devolve Uri com host
+      // vazio para 'https://' e 'https:///path' (a tela mostrava só
+      // "https://" e o POST falhava depois de createSession), null para
+      // 'https://[', aceita porta fora de 1..65535 (o postUrl lança
+      // InvalidArgumentError depois de createSession) e percent-encoda
+      // espaço no host / remove tab e newline (P121).
       final callbackUri = Uri.tryParse(callbackUrl);
       if (!callbackUrl.startsWith('https://') ||
           callbackUri == null ||
-          callbackUri.host.isEmpty) {
+          callbackUri.host.isEmpty ||
+          (callbackUri.hasPort &&
+              (callbackUri.port < 1 || callbackUri.port > 65535)) ||
+          RegExp(r'\s').hasMatch(callbackUrl)) {
         _status = _Status.error;
         _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
         return;
