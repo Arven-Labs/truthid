@@ -203,6 +203,36 @@ void main() {
       expect(find.textContaining('Invalid QR'), findsOneWidget);
     });
 
+    testWidgets('shows malformed-challenge error when issuedAt is too large',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'x',
+          'issuedAt': 8640000000000001,
+        },
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    testWidgets('shows malformed-challenge error when issuedAt is too small',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'x',
+          'issuedAt': -8640000000000001,
+        },
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: malformed challenge.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
     testWidgets('shows error when the challenge has expired', (tester) async {
       await tester.pumpWidget(buildScreen({
         'challenge': {

@@ -66,6 +66,17 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   // vazado podia ser aprovado a qualquer momento sem nenhum aviso local.
   static const _challengeTtl = Duration(seconds: 30);
 
+  // `DateTime.fromMillisecondsSinceEpoch` lança RangeError fora da faixa
+  // representável (P121); o `issuedAt` vem do QR, então tratamos como
+  // challenge malformado em vez de derrubar a tela.
+  static DateTime? _issuedAtFromMillis(int ms) {
+    try {
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   late _Status _status;
   String _statusMsg = '';
   Map<String, dynamic>? _challenge;
@@ -153,7 +164,12 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       _statusMsg = context.l10n.approvalScreenErrorMissingIssuedAt;
       return;
     }
-    final issuedAt = DateTime.fromMillisecondsSinceEpoch(issuedAtMs);
+    final issuedAt = _issuedAtFromMillis(issuedAtMs);
+    if (issuedAt == null) {
+      _status = _Status.error;
+      _statusMsg = context.l10n.approvalScreenErrorMalformedChallenge;
+      return;
+    }
     if (DateTime.now().difference(issuedAt) > _challengeTtl) {
       _status = _Status.error;
       _statusMsg = context.l10n.approvalScreenErrorExpiredInitial;
@@ -377,11 +393,8 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
         : (origin.isNotEmpty
             ? origin
             : context.l10n.approvalScreenUnknownSite);
-    final issuedAt = _challenge!['issuedAt'] as int?;
-    final time = issuedAt != null
-        ? TimeOfDay.fromDateTime(
-            DateTime.fromMillisecondsSinceEpoch(issuedAt),
-          ).format(context)
+    final time = _issuedAt != null
+        ? TimeOfDay.fromDateTime(_issuedAt!).format(context)
         : '—';
 
     return SingleChildScrollView(
