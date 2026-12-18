@@ -880,7 +880,7 @@
   },
   "approvalScreenErrorInvalidCallbackUrl": "Invalid QR: invalid callbackUrl.",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl is not a string or is not a valid https:// URL with a host"
+    "description": "Error shown when the QR's callbackUrl is non-null and not a string, or is a string that does not start with https://, cannot be parsed as a URI, has an empty host, has an explicit port outside 1..65535, or contains raw whitespace (absent or null callbackUrl is allowed)"
   },
   "approvalScreenErrorMissingIssuedAt": "Invalid QR: missing issuedAt.",
   "@approvalScreenErrorMissingIssuedAt": {

@@ -399,7 +399,7 @@ The examples above use random UUIDs as session tokens. In production, use signed
 
 ### HTTPS only
 
-Always serve your `/auth/*` endpoints over HTTPS. The phone POSTs the signed response directly to your `callbackUrl` — the TruthID mobile app refuses callback URLs that are not a valid `https://` URL with a host, but your endpoint still needs a valid TLS cert for that to work.
+Always serve your `/auth/*` endpoints over HTTPS. The phone POSTs the signed response directly to your `callbackUrl` — the TruthID mobile app refuses a non-null `callbackUrl` that is not a string, or is a string that does not start with `https://`, cannot be parsed as a URI with a non-empty host, has an explicit port outside 1..65535, or contains raw whitespace (omitting `callbackUrl` is allowed); your endpoint still needs a valid TLS cert for that to work.
 
 ### QR-relay phishing (cross-device login is a proof of concept)
 
