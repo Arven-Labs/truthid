@@ -264,8 +264,11 @@ void main() {
       'https://example.com:99999/auth/verify',
       'https://example.com:65536/auth/verify',
       'https://example.com:0/auth/verify',
+      'https://example.com:9223372036854775808/auth/verify',
       'https://exa mple.com/auth/verify',
       'https://example.com/auth/verify ',
+      'https://example.com/auth\tverify',
+      'https://example.com/auth\nverify',
     ];
     for (final badCallbackUrl in badCallbackUrls) {
       testWidgets('shows error when callbackUrl is invalid: $badCallbackUrl',

@@ -166,14 +166,22 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
       // "https://" e o POST falhava depois de createSession), null para
       // 'https://[', aceita porta fora de 1..65535 (o postUrl lança
       // InvalidArgumentError depois de createSession) e percent-encoda
-      // espaço no host / remove tab e newline (P121).
-      final callbackUri = Uri.tryParse(callbackUrl);
-      if (!callbackUrl.startsWith('https://') ||
-          callbackUri == null ||
-          callbackUri.host.isEmpty ||
-          (callbackUri.hasPort &&
-              (callbackUri.port < 1 || callbackUri.port > 65535)) ||
-          RegExp(r'\s').hasMatch(callbackUrl)) {
+      // espaço no host / remove tab e newline. `.port` é lazy e lança
+      // FormatException para número maior que int64 — capturado como inválido
+      // em vez de derrubar didChangeDependencies (P121).
+      bool validCallbackUrl;
+      try {
+        final callbackUri = Uri.tryParse(callbackUrl);
+        validCallbackUrl = callbackUrl.startsWith('https://') &&
+            callbackUri != null &&
+            callbackUri.host.isNotEmpty &&
+            (!callbackUri.hasPort ||
+                (callbackUri.port >= 1 && callbackUri.port <= 65535)) &&
+            !RegExp(r'\s').hasMatch(callbackUrl);
+      } on FormatException {
+        validCallbackUrl = false;
+      }
+      if (!validCallbackUrl) {
         _status = _Status.error;
         _statusMsg = context.l10n.approvalScreenErrorInvalidCallbackUrl;
         return;
