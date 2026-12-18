@@ -878,9 +878,9 @@
   "@approvalScreenErrorMalformedChallenge": {
     "description": "Error shown when the challenge field in the QR/deep-link payload is not a JSON object"
   },
-  "approvalScreenErrorInvalidCallbackUrl": "二维码无效：callbackUrl 必须使用 https://。",
+  "approvalScreenErrorInvalidCallbackUrl": "二维码无效：callbackUrl 无效。",
   "@approvalScreenErrorInvalidCallbackUrl": {
-    "description": "Error shown when the QR's callbackUrl is not a string or does not use https"
+    "description": "Error shown when the QR's callbackUrl is not a string or is not a valid https:// URL with a host"
   },
   "approvalScreenErrorMissingIssuedAt": "二维码无效：缺少 issuedAt。",
   "@approvalScreenErrorMissingIssuedAt": {

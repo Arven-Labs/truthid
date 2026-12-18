@@ -238,7 +238,8 @@ void main() {
       }));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.textContaining('https'), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
 
     testWidgets('shows error when callbackUrl is not a String', (tester) async {
@@ -252,9 +253,40 @@ void main() {
       }));
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.text('Invalid QR: callbackUrl must use https://.'), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
       expect(find.text('Approve'), findsNothing);
     });
+
+    const badCallbackUrls = [
+      'https://',
+      'https:///path',
+      'https://?q=1',
+      'https://example.com:99999/auth/verify',
+      'https://example.com:65536/auth/verify',
+      'https://example.com:0/auth/verify',
+      'https://example.com:9223372036854775808/auth/verify',
+      'https://exa mple.com/auth/verify',
+      'https://example.com/auth/verify ',
+      'https://example.com/auth\tverify',
+      'https://example.com/auth\nverify',
+    ];
+    for (final badCallbackUrl in badCallbackUrls) {
+      testWidgets('shows error when callbackUrl is invalid: $badCallbackUrl',
+          (tester) async {
+        await tester.pumpWidget(buildScreen({
+          'challenge': {
+            'nonce': 'n',
+            'origin': 'example.com',
+            'issuedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+          'callbackUrl': badCallbackUrl,
+        }));
+
+        expect(find.byIcon(Icons.error_outline), findsOneWidget);
+        expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+      });
+    }
 
     testWidgets('shows error when issuedAt is missing', (tester) async {
       await tester.pumpWidget(buildScreen({
@@ -335,6 +367,23 @@ void main() {
 
       expect(find.text('https://example.com'), findsOneWidget);
       expect(find.text('other.example'), findsNothing);
+    });
+
+    testWidgets('accepts callbackUrl with an explicit valid port',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'other.example',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://example.com:8443/auth/verify',
+      }));
+
+      expect(find.text('Login request received'), findsOneWidget);
+      expect(find.text('https://example.com'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
     });
 
     testWidgets('shows origin when callbackUrl is absent', (tester) async {
@@ -423,7 +472,7 @@ void main() {
       expect(find.text('  example.com  '), findsNothing);
     });
 
-    testWidgets('shows origin instead of "://" when callbackUrl is malformed',
+    testWidgets('shows invalid-callbackUrl error when callbackUrl is malformed',
         (tester) async {
       await tester.pumpWidget(buildScreen({
         'challenge': {
@@ -434,10 +483,9 @@ void main() {
         'callbackUrl': 'https://[',
       }));
 
-      expect(find.text('example.com'), findsOneWidget);
-      expect(find.text('://'), findsNothing);
-      expect(find.byIcon(Icons.error_outline), findsNothing);
-      expect(find.text('Approve'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: invalid callbackUrl.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
     });
   });
 
