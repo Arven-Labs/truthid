@@ -160,7 +160,8 @@ class _SignRequestApprovalScreenState
   @override
   void initState() {
     super.initState();
-    _transport = widget.payload['transport'] as String? ?? 'qr';
+    final transportRaw = widget.payload['transport'];
+    _transport = transportRaw is String ? transportRaw : 'qr';
     _blockchain = widget.blockchainService ?? BlockchainService();
     _storage = widget.localStorageService ?? LocalStorageService();
     _bundlerConfigService =
@@ -210,23 +211,24 @@ class _SignRequestApprovalScreenState
       return _Status.error;
     }
 
-    final sessionId = widget.payload['sessionId'] as String?;
-    if (sessionId == null || sessionId.isEmpty) {
+    final sessionId = widget.payload['sessionId'];
+    if (sessionId is! String || sessionId.isEmpty) {
       _errorMsg = context.l10n.signRequestApprovalScreenErrorMissingSessionId;
       return _Status.error;
     }
 
     if (_transport == 'deeplink') {
-      final callback = widget.payload['callback'] as String?;
-      final callbackUri = callback != null ? Uri.tryParse(callback) : null;
+      final callbackRaw = widget.payload['callback'];
+      final callbackUri =
+          callbackRaw is String ? Uri.tryParse(callbackRaw) : null;
       if (callbackUri == null || callbackUri.scheme.isEmpty) {
         _errorMsg = context.l10n.signRequestApprovalScreenErrorInvalidCallback;
         return _Status.error;
       }
       _callbackUri = callbackUri;
     } else {
-      final ephemeralPubKey = widget.payload['ephemeralPubKey'] as String?;
-      if (ephemeralPubKey == null || ephemeralPubKey.isEmpty) {
+      final ephemeralPubKey = widget.payload['ephemeralPubKey'];
+      if (ephemeralPubKey is! String || ephemeralPubKey.isEmpty) {
         _errorMsg =
             context.l10n.signRequestApprovalScreenErrorMissingEphemeralPubKey;
         return _Status.error;
@@ -253,26 +255,27 @@ class _SignRequestApprovalScreenState
       return _Status.error;
     }
 
-    final appName = (widget.payload['appName'] as String?)?.trim() ?? '';
+    final appNameRaw = widget.payload['appName'];
+    final appName = appNameRaw is String ? appNameRaw.trim() : '';
     if (appName.isEmpty) {
       _errorMsg = context.l10n.signRequestApprovalScreenErrorMissingAppName;
       return _Status.error;
     }
 
-    final dest = widget.payload['dest'] as String?;
-    if (dest == null || dest.isEmpty) {
+    final dest = widget.payload['dest'];
+    if (dest is! String || dest.isEmpty) {
       _errorMsg = context.l10n.signRequestApprovalScreenErrorMissingDest;
       return _Status.error;
     }
 
-    final callData = widget.payload['callData'] as String?;
-    if (callData == null || callData.isEmpty) {
+    final callData = widget.payload['callData'];
+    if (callData is! String || callData.isEmpty) {
       _errorMsg = context.l10n.signRequestApprovalScreenErrorMissingCallData;
       return _Status.error;
     }
 
-    final functionSignature = widget.payload['functionSignature'] as String?;
-    if (functionSignature == null || functionSignature.isEmpty) {
+    final functionSignature = widget.payload['functionSignature'];
+    if (functionSignature is! String || functionSignature.isEmpty) {
       _errorMsg =
           context.l10n.signRequestApprovalScreenErrorMissingFunctionSignature;
       return _Status.error;
@@ -280,7 +283,8 @@ class _SignRequestApprovalScreenState
 
     // "value" tem o mesmo default "0" que SignRequestBody tem do lado Rust
     // (`#[serde(default = "default_value")]`).
-    final value = (widget.payload['value'] as String?) ?? '0';
+    final valueRaw = widget.payload['value'];
+    final value = valueRaw is String ? valueRaw : '0';
 
     _sessionId = sessionId;
     _expiresAt = expiresAt;

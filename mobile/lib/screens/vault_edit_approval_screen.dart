@@ -189,14 +189,14 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       return _Status.error;
     }
 
-    final sessionId = widget.payload['sessionId'] as String?;
-    if (sessionId == null || sessionId.isEmpty) {
+    final sessionId = widget.payload['sessionId'];
+    if (sessionId is! String || sessionId.isEmpty) {
       _errorMsg = context.l10n.vaultEditApprovalScreenErrorMissingSessionId;
       return _Status.error;
     }
 
-    final ephemeralPubKey = widget.payload['ephemeralPubKey'] as String?;
-    if (ephemeralPubKey == null || ephemeralPubKey.isEmpty) {
+    final ephemeralPubKey = widget.payload['ephemeralPubKey'];
+    if (ephemeralPubKey is! String || ephemeralPubKey.isEmpty) {
       _errorMsg =
           context.l10n.vaultEditApprovalScreenErrorMissingEphemeralPubKey;
       return _Status.error;
@@ -221,7 +221,8 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       return _Status.error;
     }
 
-    final appName = (widget.payload['appName'] as String?)?.trim() ?? '';
+    final appNameRaw = widget.payload['appName'];
+    final appName = appNameRaw is String ? appNameRaw.trim() : '';
     if (appName.isEmpty) {
       _errorMsg = context.l10n.vaultEditApprovalScreenErrorMissingAppName;
       return _Status.error;

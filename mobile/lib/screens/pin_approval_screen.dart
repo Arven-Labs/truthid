@@ -157,14 +157,14 @@ class _PinApprovalScreenState extends State<PinApprovalScreen> {
       return _Status.error;
     }
 
-    final sessionId = widget.payload['sessionId'] as String?;
-    if (sessionId == null || sessionId.isEmpty) {
+    final sessionId = widget.payload['sessionId'];
+    if (sessionId is! String || sessionId.isEmpty) {
       _errorMsg = context.l10n.pinApprovalScreenErrorMissingSessionId;
       return _Status.error;
     }
 
-    final ephemeralPubKey = widget.payload['ephemeralPubKey'] as String?;
-    if (ephemeralPubKey == null || ephemeralPubKey.isEmpty) {
+    final ephemeralPubKey = widget.payload['ephemeralPubKey'];
+    if (ephemeralPubKey is! String || ephemeralPubKey.isEmpty) {
       _errorMsg = context.l10n.pinApprovalScreenErrorMissingEphemeralPubKey;
       return _Status.error;
     }
@@ -188,7 +188,8 @@ class _PinApprovalScreenState extends State<PinApprovalScreen> {
       return _Status.error;
     }
 
-    final appName = (widget.payload['appName'] as String?)?.trim() ?? '';
+    final appNameRaw = widget.payload['appName'];
+    final appName = appNameRaw is String ? appNameRaw.trim() : '';
     if (appName.isEmpty) {
       _errorMsg = context.l10n.pinApprovalScreenErrorMissingAppName;
       return _Status.error;
