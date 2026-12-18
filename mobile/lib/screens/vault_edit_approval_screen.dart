@@ -343,17 +343,20 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     // errados são todos "Invalid proposal received.": nenhum deles é falha
     // de decrypt, e nenhum pode chegar ao build/_approve como TypeError ou
     // deixar propostas anteriores do lote salvas.
-    final List<_VaultEditProposal> proposals;
+    List<_VaultEditProposal>? parsed;
     try {
       final decoded = jsonDecode(utf8.decode(content));
       final rawProposals = decoded is List ? decoded : [decoded];
-      if (rawProposals.isEmpty) {
-        throw const FormatException('proposal content must not be empty');
+      if (rawProposals.isNotEmpty) {
+        parsed = rawProposals
+            .map(_VaultEditProposal.fromJson)
+            .toList(growable: false);
       }
-      proposals = rawProposals
-          .map(_VaultEditProposal.fromJson)
-          .toList(growable: false);
-    } on FormatException {
+    } catch (_) {
+      parsed = null;
+    }
+    final proposals = parsed;
+    if (proposals == null) {
       if (!mounted) return;
       setState(() {
         _status = _Status.error;
