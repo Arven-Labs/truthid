@@ -35,7 +35,11 @@ class DeepLinkRouter {
     }
     if (!context.mounted) return;
 
-    final action = payload['action'] as String?;
+    // O payload vem de QR/deep link (não confiável): sem cast `as String?`,
+    // um `action`/`entryType`/`requestingPackage` de tipo errado lançaria
+    // TypeError em vez de cair no caminho de erro/default (P121).
+    final rawAction = payload['action'];
+    final action = rawAction is String ? rawAction : null;
 
     if (action == 'truthid-auth') {
       Navigator.of(context).push(
@@ -82,11 +86,14 @@ class DeepLinkRouter {
         ),
       );
     } else if (action == 'truthid-autofill-system') {
+      final rawEntryType = payload['entryType'];
+      final rawRequestingPackage = payload['requestingPackage'];
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => AutofillSystemFillScreen(
-            entryType: payload['entryType'] as String? ?? 'credential',
-            requestingPackage: payload['requestingPackage'] as String? ?? '',
+            entryType: rawEntryType is String ? rawEntryType : 'credential',
+            requestingPackage:
+                rawRequestingPackage is String ? rawRequestingPackage : '',
           ),
         ),
       );
