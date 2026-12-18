@@ -97,6 +97,57 @@ void main() {
   }
 
   group('validação do schema v1 do QR', () {
+    testWidgets('sessionId com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['sessionId'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing sessionId.'), findsOneWidget);
+    });
+
+    testWidgets('ephemeralPubKey com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['ephemeralPubKey'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invalid QR: missing ephemeralPubKey.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('appName com tipo errado mostra erro de ausente',
+        (tester) async {
+      final payload = validPayload()..['appName'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: missing appName.'), findsOneWidget);
+    });
+
+    testWidgets('purpose com tipo errado mostra erro de inválido',
+        (tester) async {
+      final payload = validPayload()..['purpose'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Invalid QR: purpose must be 1-64 chars of [A-Za-z0-9_.-].',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('transport com tipo errado cai no default qr sem derrubar',
+        (tester) async {
+      final payload = validPayload()..['transport'] = 123;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('TruthID Message Signing: Practice Valuation:vault-sync-key'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('payload sem sessionId mostra erro', (tester) async {
       await tester.pumpWidget(buildScreen(validPayload(sessionId: '')));
       await tester.pumpAndSettle();
@@ -360,6 +411,16 @@ void main() {
         ),
       );
     }
+
+    testWidgets('callback com tipo errado mostra erro', (tester) async {
+      final payload = deepLinkPayload()..['callback'] = 123;
+      await tester.pumpWidget(buildDeepLinkScreen(payload));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invalid request: missing or malformed callback.'),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('payload sem callback mostra erro (não exige ephemeralPubKey)',
         (tester) async {
