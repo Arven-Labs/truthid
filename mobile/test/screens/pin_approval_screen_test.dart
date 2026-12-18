@@ -124,7 +124,99 @@ void main() {
     testWidgets('payload sem sessionId mostra erro', (tester) async {
       await tester.pumpWidget(buildScreen(validPayload(sessionId: '')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Invalid QR'), findsOneWidget);
+      expect(find.text('Invalid QR: missing sessionId.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+      verifyNever(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          ));
+    });
+
+    for (final badSessionId in [
+      'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+      '000102030405060708090a0b0c0d0e0',
+      '000102030405060708090a0b0c0d0e',
+      '000102030405060708090a0b0c0d0e0f00',
+      '0x000102030405060708090a0b0c0d0e0f',
+    ]) {
+      testWidgets('sessionId inválido mostra erro: $badSessionId',
+          (tester) async {
+        when(() => mockLanServer.receiveOnce(
+              sessionId: any(named: 'sessionId'),
+              expiresAt: any(named: 'expiresAt'),
+            )).thenAnswer((_) => Completer<Uint8List?>().future);
+
+        await tester.pumpWidget(
+          buildScreen(validPayload(sessionId: badSessionId)),
+        );
+        await tester.pump();
+
+        expect(find.text('Invalid QR: invalid sessionId.'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+        verifyNever(() => mockLanServer.receiveOnce(
+              sessionId: any(named: 'sessionId'),
+              expiresAt: any(named: 'expiresAt'),
+            ));
+        verifyNever(() => mockDelivery.deliver(
+              result: any(named: 'result'),
+              sessionId: any(named: 'sessionId'),
+              expiresAt: any(named: 'expiresAt'),
+            ));
+      });
+    }
+
+    testWidgets('sessionId em hex maiúsculo é aceito', (tester) async {
+      final key = derivePinContentKey(testSessionId);
+      final encrypted =
+          await encryptPinContent(Uint8List.fromList([1, 2, 3]), key);
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await tester.pumpWidget(buildScreen(
+        validPayload(sessionId: '000102030405060708090A0B0C0D0E0F'),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Practice Valuation wants to publish content to Arweave'),
+        findsOneWidget,
+      );
+      expect(find.text('Size: 3 bytes'), findsOneWidget);
+      verify(() => mockLanServer.receiveOnce(
+            sessionId: '000102030405060708090A0B0C0D0E0F',
+            expiresAt: any(named: 'expiresAt'),
+          )).called(1);
+    });
+
+    testWidgets('v inválido tem precedência sobre sessionId inválido',
+        (tester) async {
+      final payload = validPayload(
+        v: 2,
+        sessionId: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+        ephemeralPubKey: '',
+      );
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Invalid QR: unsupported schema version.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'sessionId inválido tem precedência sobre ephemeralPubKey vazio',
+        (tester) async {
+      final payload = validPayload(
+        sessionId: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+        ephemeralPubKey: '',
+      );
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invalid QR: invalid sessionId.'), findsOneWidget);
     });
 
     testWidgets('payload sem ephemeralPubKey mostra erro', (tester) async {
