@@ -372,12 +372,14 @@ void main() {
     });
 
     testWidgets('shows error when issuedAt is in the future', (tester) async {
+      // 35s no futuro: 5s acima da tolerância de 30s, com margem para o
+      // tempo do próprio teste (pega mutação que amplie a folga para >= 35s).
       await tester.pumpWidget(buildScreen({
         'challenge': {
           'nonce': 'n',
           'origin': 'x',
           'issuedAt': DateTime.now()
-              .add(const Duration(minutes: 5))
+              .add(const Duration(seconds: 35))
               .millisecondsSinceEpoch,
         },
       }));
@@ -390,12 +392,14 @@ void main() {
 
     testWidgets('accepts issuedAt slightly ahead within clock-skew tolerance',
         (tester) async {
+      // 25s no futuro: dentro da tolerância de 30s (pega mutação que reduza
+      // a folga para <= 25s), com 5s de margem para o tempo do teste.
       await tester.pumpWidget(buildScreen({
         'challenge': {
           'nonce': 'n',
           'origin': 'x',
           'issuedAt': DateTime.now()
-              .add(const Duration(seconds: 20))
+              .add(const Duration(seconds: 25))
               .millisecondsSinceEpoch,
         },
       }));

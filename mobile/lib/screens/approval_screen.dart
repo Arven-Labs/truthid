@@ -265,7 +265,10 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   Future<void> _approve() async {
     if (_challenge == null || _responded) return;
     // Re-checa a expiração aqui também — pode ter passado tempo entre o scan
-    // do QR (initState) e o usuário efetivamente tocar em "Approve".
+    // do QR (initState) e o usuário efetivamente tocar em "Approve". Só o
+    // passado é checado de propósito: depois de aceito no scan a idade só
+    // cresce com relógio monotônico, e o backend/site decide o TTL real
+    // (um QR aceito na folga de 30s pode ser aprovado até ~60s após o scan).
     if (DateTime.now().difference(_issuedAt!) > _challengeTtl) {
       _setError(context.l10n.approvalScreenErrorExpiredOnApprove);
       return;
