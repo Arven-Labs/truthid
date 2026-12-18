@@ -375,6 +375,22 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       });
       return;
     }
+    // Duas propostas editando a mesma entrada no mesmo lote se perderiam
+    // silenciosamente (a segunda sobrescreve a primeira a partir do snapshot
+    // lido antes do loop): recusa o lote inteiro como proposta inválida (P121).
+    final seenTargetIds = <String>{};
+    final hasDuplicateTarget = proposals.any((p) {
+      final targetId = p.existingEntryId;
+      return targetId != null && !seenTargetIds.add(targetId);
+    });
+    if (hasDuplicateTarget) {
+      if (!mounted) return;
+      setState(() {
+        _status = _Status.error;
+        _errorMsg = context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+      });
+      return;
+    }
     if (proposals.any((p) => p.existingEntryId != null)) {
       try {
         final existingIds =
