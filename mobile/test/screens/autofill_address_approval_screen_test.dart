@@ -120,6 +120,22 @@ void main() {
       expect(find.textContaining('expired'), findsOneWidget);
     });
 
+    testWidgets('expiresAt acima do máximo representável mostra erro',
+        (tester) async {
+      final payload = validPayload()..['expiresAt'] = 8640000000000001;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: invalid expiresAt.'), findsOneWidget);
+    });
+
+    testWidgets('expiresAt abaixo do mínimo representável mostra erro',
+        (tester) async {
+      final payload = validPayload()..['expiresAt'] = -8640000000000001;
+      await tester.pumpWidget(buildScreen(payload));
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid QR: invalid expiresAt.'), findsOneWidget);
+    });
+
     testWidgets('payload sem appName mostra erro', (tester) async {
       await tester.pumpWidget(buildScreen(validPayload(appName: '')));
       await tester.pumpAndSettle();

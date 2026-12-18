@@ -19,6 +19,7 @@ import '../services/vault_history_check.dart';
 import '../services/vault_publish_service.dart';
 import '../services/vault_repository.dart';
 import '../theme.dart';
+import '../utils/date_time_from_millis.dart';
 import '../l10n/l10n_extensions.dart';
 
 // Diferente do irmão `PinApprovalScreen`, aqui não há fase 2 de entrega de
@@ -206,7 +207,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       _errorMsg = context.l10n.vaultEditApprovalScreenErrorMissingExpiresAt;
       return _Status.error;
     }
-    final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresAtMs);
+    final expiresAt = dateTimeFromMillisOrNull(expiresAtMs);
+    if (expiresAt == null) {
+      _errorMsg = context.l10n.invalidExpiresAtError;
+      return _Status.error;
+    }
     if (expiresAt.isBefore(DateTime.now())) {
       _errorMsg = context.l10n.vaultEditApprovalScreenErrorExpiredQr;
       return _Status.error;

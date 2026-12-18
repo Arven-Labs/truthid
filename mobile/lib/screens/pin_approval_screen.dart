@@ -14,6 +14,7 @@ import '../services/remote_signer_lan_server.dart';
 import '../services/result_delivery_channel.dart';
 import '../services/vault_lan_server_service.dart';
 import '../theme.dart';
+import '../utils/date_time_from_millis.dart';
 
 // Estados da tela — diferente do irmão sign-message, aqui o "esperando rede"
 // vem PRIMEIRO (fase 1, recebendo o conteúdo a pinar), não por último. Só
@@ -173,7 +174,11 @@ class _PinApprovalScreenState extends State<PinApprovalScreen> {
       _errorMsg = context.l10n.pinApprovalScreenErrorMissingExpiresAt;
       return _Status.error;
     }
-    final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresAtMs);
+    final expiresAt = dateTimeFromMillisOrNull(expiresAtMs);
+    if (expiresAt == null) {
+      _errorMsg = context.l10n.invalidExpiresAtError;
+      return _Status.error;
+    }
     if (expiresAt.isBefore(DateTime.now())) {
       _errorMsg = context.l10n.pinApprovalScreenErrorExpired;
       return _Status.error;

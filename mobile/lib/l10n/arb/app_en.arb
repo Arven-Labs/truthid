@@ -296,6 +296,10 @@
   "@scanScreenInvalidMessage": {
     "description": "Default snackbar message on the generic Scan screen when the scanned QR code fails to parse (used when no custom invalidMessage is supplied)."
   },
+  "invalidExpiresAtError": "Invalid QR: invalid expiresAt.",
+  "@invalidExpiresAtError": {
+    "description": "Error shown on QR approval screens when the payload's expiresAt is outside the representable DateTime range"
+  },
   "scanScreenTitle": "Scan QR",
   "@scanScreenTitle": {
     "description": "Default app bar title on the generic Scan screen (used when no custom title is supplied)."

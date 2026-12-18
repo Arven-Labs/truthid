@@ -13,6 +13,7 @@ import '../services/remote_signer_lan_server.dart';
 import '../services/result_delivery_channel.dart';
 import '../services/vault_lan_server_service.dart';
 import '../theme.dart';
+import '../utils/date_time_from_millis.dart';
 import '../widgets/info_row.dart';
 
 // Estados possíveis da tela — do QR escaneado até a entrega do resultado.
@@ -180,7 +181,11 @@ class _SignMessageApprovalScreenState
       _errorMsg = context.l10n.signMessageApprovalScreenErrorMissingExpiresAt;
       return _Status.error;
     }
-    final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresAtMs);
+    final expiresAt = dateTimeFromMillisOrNull(expiresAtMs);
+    if (expiresAt == null) {
+      _errorMsg = context.l10n.invalidExpiresAtError;
+      return _Status.error;
+    }
     if (expiresAt.isBefore(DateTime.now())) {
       _errorMsg = context.l10n.signMessageApprovalScreenErrorExpired;
       return _Status.error;
