@@ -298,6 +298,17 @@ void main() {
       expect(find.text('Approve'), findsNothing);
     });
 
+    testWidgets('shows missing-issuedAt error when issuedAt is null',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {'nonce': 'n', 'origin': 'x', 'issuedAt': null},
+      }));
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Invalid QR: missing issuedAt.'), findsOneWidget);
+      expect(find.text('Approve'), findsNothing);
+    });
+
     for (final badIssuedAt in ['now', 1.5]) {
       testWidgets('shows malformed-challenge error when issuedAt is not an int: $badIssuedAt',
           (tester) async {

@@ -298,7 +298,7 @@
   },
   "invalidExpiresAtError": "QR inválido: expiresAt inválido.",
   "@invalidExpiresAtError": {
-    "description": "Error shown on QR approval screens when the payload's expiresAt is outside the representable DateTime range"
+    "description": "Error shown on QR approval screens when the payload's expiresAt is not an integer or is outside the representable DateTime range"
   },
   "scanScreenTitle": "Escanear QR",
   "@scanScreenTitle": {
@@ -876,7 +876,7 @@
   },
   "approvalScreenErrorMalformedChallenge": "QR inválido: challenge malformado.",
   "@approvalScreenErrorMalformedChallenge": {
-    "description": "Error shown when the challenge field in the QR/deep-link payload is not a JSON object"
+    "description": "Error shown when the QR/deep-link payload's challenge is not a JSON object, its nonce is not a string, or its issuedAt is not an integer in the representable DateTime range"
   },
   "approvalScreenErrorInvalidCallbackUrl": "QR inválido: callbackUrl inválido.",
   "@approvalScreenErrorInvalidCallbackUrl": {
