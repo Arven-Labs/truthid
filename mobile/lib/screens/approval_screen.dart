@@ -364,15 +364,17 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
 
   Widget _buildChallengeUI() {
     // Sem callbackUrl, `Uri.tryParse('')` devolve um Uri não-nulo e o site
-    // aparecia como "://"; nesse caso mostramos o `origin` assinado (que vem
-    // do QR, então checamos o tipo antes do cast). Só o callbackUrl presente
-    // evita o fallback — se ele for malformado, cai no mesmo caminho seguro.
+    // aparecia como "://"; nesse caso mostramos o `origin` do challenge
+    // (string arbitrária que vem do QR, não verificada pelo app), checando o
+    // tipo antes de ler. Um callbackUrl presente mas malformado também cai
+    // no fallback — só o presente e parseável usa scheme/host.
     final callbackUri =
         _callbackUrl != null ? Uri.tryParse(_callbackUrl!) : null;
-    final origin = _challenge!['origin'];
+    final rawOrigin = _challenge!['origin'];
+    final origin = rawOrigin is String ? rawOrigin.trim() : '';
     final displaySite = callbackUri != null
         ? '${callbackUri.scheme}://${callbackUri.host}'
-        : (origin is String && origin.trim().isNotEmpty
+        : (origin.isNotEmpty
             ? origin
             : context.l10n.approvalScreenUnknownSite);
     final issuedAt = _challenge!['issuedAt'] as int?;

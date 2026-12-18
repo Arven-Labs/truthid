@@ -290,6 +290,63 @@ void main() {
       expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(find.text('Approve'), findsOneWidget);
     });
+
+    testWidgets('shows unknown site when origin is empty', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+    });
+
+    testWidgets('shows unknown site when origin is whitespace only',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '   ',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('unknown site'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+    });
+
+    testWidgets('trims surrounding whitespace from origin', (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': '  example.com  ',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      }));
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('  example.com  '), findsNothing);
+    });
+
+    testWidgets('shows origin instead of "://" when callbackUrl is malformed',
+        (tester) async {
+      await tester.pumpWidget(buildScreen({
+        'challenge': {
+          'nonce': 'n',
+          'origin': 'example.com',
+          'issuedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        'callbackUrl': 'https://[',
+      }));
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('://'), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('Approve'), findsOneWidget);
+    });
   });
 
   group('approve flow', () {
