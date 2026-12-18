@@ -221,6 +221,49 @@ void main() {
       expect(find.textContaining('Invalid QR'), findsOneWidget);
     });
 
+    for (final badSessionId in [
+      'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+      '000102030405060708090a0b0c0d0e0',
+      '000102030405060708090a0b0c0d0e',
+      '000102030405060708090a0b0c0d0e0f00',
+      '0x000102030405060708090a0b0c0d0e0f',
+    ]) {
+      testWidgets('sessionId inválido mostra erro: $badSessionId',
+          (tester) async {
+        when(() => mockLanServer.receiveOnce(
+              sessionId: any(named: 'sessionId'),
+              expiresAt: any(named: 'expiresAt'),
+            )).thenAnswer((_) async => null);
+
+        await pumpAndOpen(tester, validPayload(sessionId: badSessionId));
+
+        expect(find.text('Invalid QR: invalid sessionId.'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+      });
+    }
+
+    testWidgets('sessionId em hex maiúsculo é aceito', (tester) async {
+      final encrypted = await encryptProposal({
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(
+        tester,
+        validPayload(sessionId: '000102030405060708090A0B0C0D0E0F'),
+      );
+
+      expect(find.text('TruthID Extension wants to save a new credential'),
+          findsOneWidget);
+    });
+
     testWidgets('payload sem ephemeralPubKey mostra erro', (tester) async {
       await pumpAndOpen(tester, validPayload(ephemeralPubKey: ''));
       expect(find.textContaining('Invalid QR'), findsOneWidget);
