@@ -322,35 +322,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       return;
     }
 
+    final Uint8List content;
     try {
       final key = deriveVaultEditContentKey(_sessionId!);
-      final content = await decryptVaultEditContent(encrypted, key);
-      final decoded = jsonDecode(utf8.decode(content));
-      // A extensão manda uma lista desde o P29 (sync em lote); o SDK Dart's
-      // TruthIDRequester.vaultEdit ainda manda um objeto único por sessão —
-      // aceita os dois formatos sem exigir nenhuma mudança no SDK já lançado.
-      // Valida a forma/tipos de todas as propostas antes de mostrar Approve:
-      // conteúdo decifrado malformado vira erro, nunca TypeError no build ou
-      // no _approve (que poderia deixar propostas anteriores do lote salvas).
-      final List<_VaultEditProposal> proposals;
-      try {
-        final rawProposals = decoded is List ? decoded : [decoded];
-        proposals = rawProposals
-            .map(_VaultEditProposal.fromJson)
-            .toList(growable: false);
-      } on FormatException {
-        if (!mounted) return;
-        setState(() {
-          _status = _Status.error;
-          _errorMsg = context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
-        });
-        return;
-      }
-      if (!mounted) return;
-      setState(() {
-        _proposals = proposals;
-        _status = _Status.awaitingApproval;
-      });
+      content = await decryptVaultEditContent(encrypted, key);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -358,7 +333,42 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
         _errorMsg = context.l10n
             .vaultEditApprovalScreenErrorDecryptFailed(e.toString());
       });
+      return;
     }
+
+    // A extensão manda uma lista desde o P29 (sync em lote); o SDK Dart's
+    // TruthIDRequester.vaultEdit ainda manda um objeto único por sessão —
+    // aceita os dois formatos sem exigir nenhuma mudança no SDK já lançado.
+    // Depois de decifrar, UTF-8/JSON inválido, lista vazia e forma/tipos
+    // errados são todos "Invalid proposal received.": nenhum deles é falha
+    // de decrypt, e nenhum pode chegar ao build/_approve como TypeError ou
+    // deixar propostas anteriores do lote salvas.
+    List<_VaultEditProposal>? parsed;
+    try {
+      final decoded = jsonDecode(utf8.decode(content));
+      final rawProposals = decoded is List ? decoded : [decoded];
+      if (rawProposals.isNotEmpty) {
+        parsed = rawProposals
+            .map(_VaultEditProposal.fromJson)
+            .toList(growable: false);
+      }
+    } catch (_) {
+      parsed = null;
+    }
+    final proposals = parsed;
+    if (proposals == null) {
+      if (!mounted) return;
+      setState(() {
+        _status = _Status.error;
+        _errorMsg = context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _proposals = proposals;
+      _status = _Status.awaitingApproval;
+    });
   }
 
   // Corrida entre os dois canais de entrega da proposta cifrada (item 6 do

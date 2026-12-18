@@ -840,12 +840,58 @@ void main() {
           'notes': '',
         };
 
+    Future<Uint8List> encryptBytes(List<int> bytes) async {
+      final key = deriveVaultEditContentKey(testSessionId);
+      return encryptVaultEditContent(Uint8List.fromList(bytes), key);
+    }
+
+    Future<void> pumpWithBytes(WidgetTester tester, List<int> bytes) async {
+      final encrypted = await encryptBytes(bytes);
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+      await pumpAndOpen(tester, validPayload());
+    }
+
     void expectInvalidProposalShown() {
       expect(find.text('Invalid proposal received.'), findsOneWidget);
       expect(find.text('Approve'), findsNothing);
       expect(find.text('Try again'), findsNothing);
       expect(find.text('Back'), findsOneWidget);
     }
+
+    testWidgets('conteúdo decifrado que não é UTF-8 válido mostra erro',
+        (tester) async {
+      await pumpWithBytes(tester, [0xff, 0xfe]);
+      expectInvalidProposalShown();
+    });
+
+    testWidgets('conteúdo decifrado que não é JSON válido mostra erro',
+        (tester) async {
+      await pumpWithBytes(tester, utf8.encode('not json'));
+      expectInvalidProposalShown();
+    });
+
+    testWidgets('lista vazia é recusada sem mostrar Approve nem publicar',
+        (tester) async {
+      await pumpWithContent(tester, <Object?>[]);
+
+      expectInvalidProposalShown();
+      verifyNever(() => mockRepository.addEntry(
+            site: any(named: 'site'),
+            url: any(named: 'url'),
+            username: any(named: 'username'),
+            password: any(named: 'password'),
+            notes: any(named: 'notes'),
+            passkey: any(named: 'passkey'),
+          ));
+      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+    });
 
     for (final content in <Object?>['not-a-proposal', 42, null]) {
       testWidgets('conteúdo que não é objeto nem lista mostra erro: $content',
