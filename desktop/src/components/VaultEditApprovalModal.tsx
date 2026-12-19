@@ -70,7 +70,8 @@ export function VaultEditApprovalModal({
       // a extensão só conhece site/url/usuário/senha/notas. Para editar uma
       // entrada existente, lê o cofre uma vez (antes de gravar qualquer coisa:
       // se a leitura falhar, nada é gravado) e mescla por cima da entrada
-      // atual, preservando TOTP, perfis, favorito, passkey, tipo e datas.
+      // atual, preservando TOTP, perfis, favorito, passkey e tipo (as datas
+      // quem renova é o `Vault::upsert`).
       const hasEdits = request.entries.some((p) => p.targetEntryId);
       const existingById = new Map<string, VaultEntry>();
       if (hasEdits) {

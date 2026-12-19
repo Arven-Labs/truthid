@@ -178,7 +178,7 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
     await waitFor(() => expect(clearMock).toHaveBeenCalled());
   }
 
-  it("a entrada gravada troca só os campos editados e mantém TOTP, perfis, favorito, passkey e datas", async () => {
+  it("a entrada gravada recebe os 5 campos da proposta e mantém TOTP, perfis, favorito e passkey", async () => {
     stubVault([storedEntry("e1")]);
     currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "e1" })] };
 
@@ -208,7 +208,9 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
       expiresAtMs: Date.now() + 600_000,
       entries: [
         proposal({ targetEntryId: "e1", passkey: NEW_PASSKEY }),
-        proposal({ targetEntryId: "e2" }),
+        // O IPC real entrega `null` (Option::None sem skip_serializing_if), não
+        // `undefined`: o cast reproduz isso, e o `??` tem de tratar os dois.
+        proposal({ targetEntryId: "e2", passkey: null as unknown as undefined }),
       ],
     };
 
@@ -231,6 +233,28 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
     expect(entry.id).toBe("d1");
     expect(entry.type).toBe("document");
     expect(entry.document).toEqual(document);
+  });
+
+  it("preserva os grupos de dados de cartão e endereço", async () => {
+    const credit_card = { card_number: "4111" } as unknown as VaultEntry["credit_card"];
+    const address = { street: "Rua A" } as unknown as VaultEntry["address"];
+    stubVault([
+      storedEntry("c1", { type: "creditCard", credit_card, passkey: undefined }),
+      storedEntry("a1", { type: "address", address, passkey: undefined }),
+    ]);
+    currentRequest = {
+      id: "r",
+      expiresAtMs: Date.now() + 600_000,
+      entries: [proposal({ targetEntryId: "c1" }), proposal({ targetEntryId: "a1" })],
+    };
+
+    await approve();
+
+    const [card, addr] = chamadasAoUpsert().map((c) => (c[1] as { entry: VaultEntry }).entry);
+    expect(card.type).toBe("creditCard");
+    expect(card.credit_card).toEqual(credit_card);
+    expect(addr.type).toBe("address");
+    expect(addr.address).toEqual(address);
   });
 
   it("lê o cofre uma vez só, mesmo com várias edições no lote", async () => {
