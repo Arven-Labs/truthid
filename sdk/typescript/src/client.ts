@@ -69,7 +69,7 @@ export class TruthIDClient {
     // 2. Challenge expired (time-based replay protection). The same ttlMs is
     // the clock-skew tolerance for issuedAt in the future.
     const age = Date.now() - challenge.issuedAt;
-    if (age > ttlMs) {
+    if (age >= ttlMs) {
       return { valid: false, reason: "Challenge expired" };
     }
     if (age < -ttlMs) {
