@@ -259,6 +259,26 @@ async fn handle_incoming_with_timeout(
         return VaultEditOutcome::Invalid(text);
     }
 
+    // P121: alvo inexistente no cofre local é recusado antes de estacionar,
+    // DEPOIS da permissão por `pub_key`: quem declara um device sem permissão
+    // recebe o mesmo erro de antes e não descobre se um id existe. Limite: sem
+    // `pub_key` a rota é tratada como o próprio Desktop (sem autenticação, CORS
+    // aberto) e `target entry not found` revela, a quem chuta um id, que ele
+    // não existe; a defesa é o id ter 128 bits aleatórios. Nenhum teste prende
+    // essa ordem (o laço de `pub_key` chama `vault::load()` de verdade). Só um lote
+    // com alvo (não vazio) lê o cofre. O Desktop confere na chegada; se a
+    // entrada sumir entre estacionar e aprovar, o modal grava como antes
+    // (o celular confere de novo na aprovação, o Desktop não).
+    if body.iter().any(|e| target_of(e).is_some()) {
+        let known_ids = match load_known_ids() {
+            Ok(ids) => ids,
+            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
+        };
+        if let Err(text) = check_targets(&body, &known_ids) {
+            return VaultEditOutcome::Invalid(text);
+        }
+    }
+
     // Se algum entry identifica um dispositivo (pub_key), verifica permissão
     // de escrita (canWriteVault) contra o vault local antes de estacionar —
     // mesma checagem de antes, agora repetida por entrada (uma sessão em
@@ -286,26 +306,6 @@ async fn handle_incoming_with_timeout(
                 }
                 _ => {} // tem permissão de escrita, segue
             }
-        }
-    }
-
-    // P121: alvo inexistente no cofre local é recusado antes de estacionar,
-    // DEPOIS da permissão por `pub_key`: quem declara um device sem permissão
-    // recebe o mesmo erro de antes e não descobre se um id existe. Limite: sem
-    // `pub_key` a rota é tratada como o próprio Desktop (sem autenticação, CORS
-    // aberto) e `target entry not found` revela, a quem chuta um id, que ele
-    // não existe; a defesa é o id ter 128 bits aleatórios. Nenhum teste prende
-    // essa ordem (o laço de `pub_key` chama `vault::load()` de verdade). Só um lote
-    // com alvo (não vazio) lê o cofre. O Desktop confere na chegada; se a
-    // entrada sumir entre estacionar e aprovar, o modal grava como antes
-    // (o celular confere de novo na aprovação, o Desktop não).
-    if body.iter().any(|e| target_of(e).is_some()) {
-        let known_ids = match load_known_ids() {
-            Ok(ids) => ids,
-            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
-        };
-        if let Err(text) = check_targets(&body, &known_ids) {
-            return VaultEditOutcome::Invalid(text);
         }
     }
 
