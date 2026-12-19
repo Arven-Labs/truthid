@@ -66,11 +66,9 @@ export async function addPendingEdit(
   // apagada assim que o PUT devolve 200, antes da aprovação. Criações (sem
   // `targetEntryId`, ou vazio) nunca colidem, como na normalização do celular.
   const targetId = proposal.targetEntryId;
-  const proposals = (await loadAll()).filter(
-    (p) => !targetId || p.targetEntryId !== targetId,
-  );
+  const proposals = await loadAll();
   proposals.push(proposal);
-  await saveAll(proposals);
+  await saveAll(proposals.filter((p) => !targetId || p.targetEntryId !== targetId));
   return proposal;
 }
 
