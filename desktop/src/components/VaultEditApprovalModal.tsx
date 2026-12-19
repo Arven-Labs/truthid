@@ -65,21 +65,43 @@ export function VaultEditApprovalModal({
       // antes de gravar qualquer coisa. A checagem também roda dentro de
       // `publishVaultViaDeviceKey` (protege o upload): as duas são de propósito.
       await ensureVaultHistoryHasRoom(smartAccountAddress);
+
+      // P121: `vault_upsert_entry` troca a entrada INTEIRA (`Vault::upsert`), e
+      // a extensão só conhece site/url/usuário/senha/notas. Para editar uma
+      // entrada existente, lê o cofre uma vez (antes de gravar qualquer coisa:
+      // se a leitura falhar, nada é gravado) e mescla por cima da entrada
+      // atual, preservando TOTP, perfis, favorito, passkey e tipo (as datas
+      // quem renova é o `Vault::upsert`).
+      const hasEdits = request.entries.some((p) => p.targetEntryId);
+      const existingById = new Map<string, VaultEntry>();
+      if (hasEdits) {
+        const loaded = await invoke<{ entries: VaultEntry[] }>("vault_load_all");
+        for (const existing of loaded.entries) existingById.set(existing.id, existing);
+      }
+
       for (const proposal of request.entries) {
-        const entry: VaultEntry = {
-          id: proposal.targetEntryId ?? "",
+        const existing = proposal.targetEntryId
+          ? existingById.get(proposal.targetEntryId)
+          : undefined;
+        const edited = {
           site: proposal.site,
           url: proposal.url,
           username: proposal.username,
           password: proposal.password,
           notes: proposal.notes,
-          profiles: [],
-          passkey: proposal.passkey,
-          favorite: false,
-          type: "credential",
-          created_at: 0,
-          updated_at: 0,
         };
+        const entry: VaultEntry = existing
+          ? { ...existing, ...edited, passkey: proposal.passkey ?? existing.passkey }
+          : {
+              id: proposal.targetEntryId ?? "",
+              ...edited,
+              profiles: [],
+              passkey: proposal.passkey,
+              favorite: false,
+              type: "credential",
+              created_at: 0,
+              updated_at: 0,
+            };
         await invoke<VaultEntry>("vault_upsert_entry", { entry });
       }
       await publishVaultViaDeviceKey(smartAccountAddress);
