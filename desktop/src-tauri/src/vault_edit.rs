@@ -215,7 +215,9 @@ fn check_repeated_target(body: &[VaultEditRequestBody]) -> Result<(), String> {
 }
 
 /// Recusa o lote cujo alvo se repete ou aponta uma entrada que não existe
-/// (`target entry not found in vault`). O repetido vence o inexistente.
+/// (`target entry not found in vault`). O repetido vence o inexistente. No
+/// handler o repetido já saiu antes (`check_repeated_target`); a chamada aqui
+/// mantém o contrato desta função verificável sozinha.
 fn check_targets(body: &[VaultEditRequestBody], known_ids: &HashSet<String>) -> Result<(), String> {
     check_repeated_target(body)?;
     if body
@@ -289,7 +291,11 @@ async fn handle_incoming_with_timeout(
 
     // P121: alvo inexistente no cofre local é recusado antes de estacionar,
     // DEPOIS da permissão por `pub_key`: quem declara um device sem permissão
-    // recebe o mesmo erro de antes e não descobre se um id existe. Só um lote
+    // recebe o mesmo erro de antes e não descobre se um id existe. Limite: sem
+    // `pub_key` a rota é tratada como o próprio Desktop (sem autenticação, CORS
+    // aberto) e `target entry not found` revela, a quem chuta um id, que ele
+    // não existe; a defesa é o id ter 128 bits aleatórios. Nenhum teste prende
+    // essa ordem (o laço de `pub_key` chama `vault::load()` de verdade). Só um lote
     // com alvo (não vazio) lê o cofre. O Desktop confere na chegada; se a
     // entrada sumir entre estacionar e aprovar, o modal grava como antes
     // (o celular confere de novo na aprovação, o Desktop não).
