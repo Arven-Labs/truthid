@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -180,7 +181,36 @@ pub async fn handle_incoming(
     body: Vec<VaultEditRequestBody>,
     notify: impl FnOnce(&VaultEditApprovalPayload),
 ) -> VaultEditOutcome {
-    handle_incoming_with_timeout(state, body, notify, VAULT_EDIT_REQUEST_TIMEOUT).await
+    handle_incoming_with_timeout(
+        state,
+        body,
+        notify,
+        VAULT_EDIT_REQUEST_TIMEOUT,
+        real_known_ids,
+    )
+    .await
+}
+
+/// Ids das entradas do cofre local, lidos de verdade (`$HOME/.truthid`).
+fn real_known_ids() -> Result<HashSet<String>, String> {
+    Ok(vault::load()?.entries.into_iter().map(|e| e.id).collect())
+}
+
+/// Alvo de edição de uma proposta: ausente e `""` são criação (como no modal
+/// e na extensão); a comparação é exata, sem trim nem caixa.
+fn target_of(entry: &VaultEditRequestBody) -> Option<&str> {
+    entry.target_entry_id.as_deref().filter(|t| !t.is_empty())
+}
+
+/// Recusa o lote cujo alvo se repete (`duplicate target entry in batch`) ou
+/// aponta uma entrada que não existe (`target entry not found in vault`).
+/// O repetido vence o inexistente. Os textos não citam o id recebido.
+#[allow(dead_code)] // esqueleto (rodada vermelha): ligado na implementação
+fn check_targets(
+    _body: &[VaultEditRequestBody],
+    _known_ids: &HashSet<String>,
+) -> Result<(), String> {
+    Ok(())
 }
 
 async fn handle_incoming_with_timeout(
@@ -188,6 +218,7 @@ async fn handle_incoming_with_timeout(
     body: Vec<VaultEditRequestBody>,
     notify: impl FnOnce(&VaultEditApprovalPayload),
     timeout: Duration,
+    _load_known_ids: impl FnOnce() -> Result<HashSet<String>, String>,
 ) -> VaultEditOutcome {
     if body.is_empty() {
         return VaultEditOutcome::Invalid(
@@ -492,10 +523,185 @@ mod tests {
             vec![body("example.com")],
             |_| {},
             Duration::from_millis(50),
+            no_vault_read,
         )
         .await;
 
         assert!(matches!(outcome, VaultEditOutcome::TimedOut));
+        assert!(current(&state).await.is_none());
+    }
+
+    // --- alvo repetido ou inexistente (P121) -------------------------------
+
+    fn to(id: Option<&str>) -> VaultEditRequestBody {
+        let mut b = body("example.com");
+        b.target_entry_id = id.map(str::to_string);
+        b
+    }
+
+    fn known(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    const DUPLICATE: &str = "duplicate target entry in batch";
+    const NOT_FOUND: &str = "target entry not found in vault";
+
+    /// Carregador que não pode ser chamado: prova que o cofre não é lido.
+    fn no_vault_read() -> Result<HashSet<String>, String> {
+        panic!("o cofre não devia ser lido neste cenário");
+    }
+
+    #[test]
+    fn check_targets_refuses_a_repeated_target() {
+        let r = check_targets(&[to(Some("e1")), to(Some("e1"))], &known(&["e1"]));
+        assert_eq!(r, Err(DUPLICATE.to_string()));
+    }
+
+    #[test]
+    fn check_targets_accepts_distinct_known_targets() {
+        let r = check_targets(&[to(Some("e1")), to(Some("e2"))], &known(&["e1", "e2"]));
+        assert_eq!(r, Ok(()));
+    }
+
+    #[test]
+    fn check_targets_refuses_an_unknown_target() {
+        let r = check_targets(&[to(Some("e1"))], &known(&[]));
+        assert_eq!(r, Err(NOT_FOUND.to_string()));
+    }
+
+    #[test]
+    fn check_targets_lets_creations_coexist_without_reading_known_ids() {
+        let batch = [to(None), to(Some("")), to(Some("")), to(None)];
+        assert_eq!(check_targets(&batch, &known(&[])), Ok(()));
+    }
+
+    #[test]
+    fn check_targets_compares_exactly_without_trim_or_case() {
+        // Premissa: o conjunto tem só `e1`; `E1` e `e1 ` são ids diferentes.
+        let ok = check_targets(
+            &[to(Some("e1")), to(Some("E1")), to(Some("e1 "))],
+            &known(&["e1", "E1", "e1 "]),
+        );
+        assert_eq!(
+            ok,
+            Ok(()),
+            "alvos que só diferem em caixa/espaço não se repetem"
+        );
+
+        let unknown = check_targets(&[to(Some("E1"))], &known(&["e1"]));
+        assert_eq!(unknown, Err(NOT_FOUND.to_string()), "E1 não casa com e1");
+    }
+
+    #[test]
+    fn check_targets_reports_the_repeat_before_the_unknown() {
+        let r = check_targets(&[to(Some("x")), to(Some("x"))], &known(&[]));
+        assert_eq!(r, Err(DUPLICATE.to_string()));
+    }
+
+    async fn run_with(
+        state: &VaultEditState,
+        batch: Vec<VaultEditRequestBody>,
+        loader: impl FnOnce() -> Result<HashSet<String>, String>,
+        notified: &mut bool,
+    ) -> VaultEditOutcome {
+        handle_incoming_with_timeout(
+            state,
+            batch,
+            |_| *notified = true,
+            Duration::from_millis(50),
+            loader,
+        )
+        .await
+    }
+
+    fn invalid_text(outcome: VaultEditOutcome) -> String {
+        match outcome {
+            VaultEditOutcome::Invalid(text) => text,
+            _ => panic!("expected Invalid"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repeated_target_is_refused_before_reading_the_vault() {
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(Some("e1")), to(Some("e1"))],
+            no_vault_read,
+            &mut notified,
+        )
+        .await;
+
+        assert_eq!(invalid_text(outcome), DUPLICATE);
+        assert!(!notified);
+        assert!(current(&state).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_batch_of_creations_never_reads_the_vault() {
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(None), to(Some(""))],
+            no_vault_read,
+            &mut notified,
+        )
+        .await;
+
+        // Sem aprovação o pedido expira (50 ms): chegou a estacionar e notificar.
+        assert!(matches!(outcome, VaultEditOutcome::TimedOut));
+        assert!(notified);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_target_is_refused_and_never_parks() {
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(Some("e1"))],
+            || Ok(known(&[])),
+            &mut notified,
+        )
+        .await;
+
+        assert_eq!(invalid_text(outcome), NOT_FOUND);
+        assert!(!notified);
+        assert!(current(&state).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_known_target_parks_for_approval() {
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(Some("e1"))],
+            || Ok(known(&["e1"])),
+            &mut notified,
+        )
+        .await;
+
+        assert!(matches!(outcome, VaultEditOutcome::TimedOut));
+        assert!(notified);
+    }
+
+    #[tokio::test]
+    async fn a_vault_read_error_is_refused_with_its_cause_and_never_parks() {
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(Some("e1"))],
+            || Err("boom".to_string()),
+            &mut notified,
+        )
+        .await;
+
+        assert_eq!(invalid_text(outcome), "vault read failed: boom");
+        assert!(!notified);
         assert!(current(&state).await.is_none());
     }
 }
