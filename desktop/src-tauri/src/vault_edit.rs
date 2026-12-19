@@ -205,11 +205,12 @@ fn target_of(entry: &VaultEditRequestBody) -> Option<&str> {
 /// Recusa o lote cujo alvo se repete (`duplicate target entry in batch`).
 /// Não lê o cofre: roda antes de qualquer I/O. Os textos não citam o id.
 fn check_repeated_target(body: &[VaultEditRequestBody]) -> Result<(), String> {
-    let mut seen = HashSet::new();
+    let mut prev: Option<&str> = None;
     for target in body.iter().filter_map(target_of) {
-        if !seen.insert(target) {
+        if prev == Some(target) {
             return Err("duplicate target entry in batch".to_string());
         }
+        prev = Some(target);
     }
     Ok(())
 }
