@@ -79,7 +79,7 @@ Keep the challenge server-side, keyed by `nonce`, until `verifyAuthResponse` run
 Verifies the signed response received from the user's phone. Runs six checks in sequence and stops at the first failure:
 
 1. User approved (not rejected)
-2. Challenge is within TTL (default: 30 seconds)
+2. Challenge `issuedAt` is a finite number and within TTL (default: 30 seconds)
 3. Nonce matches the original challenge
 4. Cryptographic signature is valid
 5. Device is registered and active on the blockchain
@@ -110,6 +110,7 @@ if (result.valid) {
 | `reason` | Cause |
 |----------|-------|
 | `"User rejected the login request"` | User tapped "Reject" on their phone |
+| `"Challenge issuedAt is invalid"` | `issuedAt` is not a finite number |
 | `"Challenge expired"` | More than `ttlMs` ms have passed since `issuedAt` |
 | `"Challenge issuedAt is in the future"` | `issuedAt` is more than `ttlMs` ms in the future |
 | `"Nonce mismatch"` | Response nonce doesn't match the challenge |

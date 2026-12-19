@@ -79,7 +79,7 @@ Mantenha o desafio no servidor, indexado por `nonce`, até `verifyAuthResponse` 
 Verifica a resposta assinada recebida do celular do usuário. Executa seis verificações em sequência e para na primeira falha:
 
 1. O usuário aprovou (não rejeitou)
-2. O desafio está dentro do TTL (padrão: 30 segundos)
+2. O `issuedAt` do desafio é um número finito e está dentro do TTL (padrão: 30 segundos)
 3. O nonce corresponde ao desafio original
 4. A assinatura criptográfica é válida
 5. O dispositivo está registrado e ativo na blockchain
@@ -110,6 +110,7 @@ if (result.valid) {
 | `reason` | Causa |
 |----------|-------|
 | `"User rejected the login request"` | Usuário tocou em "Rejeitar" no celular |
+| `"Challenge issuedAt is invalid"` | `issuedAt` não é um número finito |
 | `"Challenge expired"` | Mais de `ttlMs` ms se passaram desde `issuedAt` |
 | `"Challenge issuedAt is in the future"` | `issuedAt` está mais de `ttlMs` ms no futuro |
 | `"Nonce mismatch"` | O nonce da resposta não corresponde ao do desafio |

@@ -139,6 +139,78 @@ describe("TruthIDClient", () => {
       });
     });
 
+    describe("issuedAt that is not a finite number", () => {
+      // Without the validation, NaN / undefined / a non-numeric string make
+      // `age` NaN, so both TTL comparisons are false and the challenge passes
+      // the TTL check; a numeric string is coerced and ends in "expired",
+      // ±Infinity in "future"/"expired". The response nonce differs on
+      // purpose: the NaN cases then end in "Nonce mismatch".
+      const cases: Array<[string, unknown]> = [
+        ["NaN", NaN],
+        ["undefined", undefined],
+        ["a non-numeric string", "abc"],
+        ["a numeric string", "1734000000000"],
+        ["Infinity", Infinity],
+        ["-Infinity", -Infinity],
+      ];
+
+      it("rejects each of them as invalid", async () => {
+        const wrong: string[] = [];
+        for (const [label, issuedAt] of cases) {
+          const challenge = makeChallenge({ issuedAt });
+          const result = await client.verifyAuthResponse({
+            challenge,
+            response: {
+              approved: true,
+              nonce: "different-nonce",
+              signature: "0x",
+              deviceAddress: DEVICE_ADDRESS,
+            },
+            ttlMs: 30_000,
+          });
+          if (
+            result.valid !== false ||
+            result.reason !== "Challenge issuedAt is invalid"
+          ) {
+            wrong.push(`${label}: ${JSON.stringify(result)}`);
+          }
+        }
+        expect(wrong).toEqual([]);
+      });
+
+      it("a finite non-integer issuedAt is still a finite number (passes the check)", async () => {
+        const challenge = makeChallenge({ issuedAt: Date.now() + 0.5 });
+        const result = await client.verifyAuthResponse({
+          challenge,
+          response: {
+            approved: true,
+            nonce: "different-nonce",
+            signature: "0x",
+            deviceAddress: DEVICE_ADDRESS,
+          },
+          ttlMs: 30_000,
+        });
+        expect(result).toEqual({ valid: false, reason: "Nonce mismatch" });
+      });
+
+      it("reports the user declining before an invalid issuedAt", async () => {
+        const challenge = makeChallenge({ issuedAt: NaN });
+        const result = await client.verifyAuthResponse({
+          challenge,
+          response: {
+            approved: false,
+            nonce: challenge.nonce,
+            signature: "0x",
+            deviceAddress: DEVICE_ADDRESS,
+          },
+        });
+        expect(result).toEqual({
+          valid: false,
+          reason: "User rejected the login request",
+        });
+      });
+    });
+
     describe("exact TTL boundary (frozen clock, ttlMs = 30_000)", () => {
       const NOW = 1_800_000_000_000;
       const TTL = 30_000;

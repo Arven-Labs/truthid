@@ -74,7 +74,7 @@ challenge = truthid.create_challenge("yoursite.com")
 验证从用户手机收到的已签名响应。依次运行六项检查，在第一次失败时停止：
 
 1. 用户已批准（未拒绝）
-2. 挑战在 TTL 之内（默认：30 秒）
+2. 挑战的 `issuedAt` 是有限数字，且在 TTL 之内（默认：30 秒）
 3. Nonce 与原始挑战匹配
 4. 密码学签名有效
 5. 设备已在区块链上注册且处于活跃状态
@@ -117,6 +117,7 @@ else:
 | `reason` | 原因 |
 |----------|-------|
 | `"User rejected the login request"` | 用户在手机上点击了"拒绝" |
+| `"Challenge issuedAt is invalid"` | `issuedAt` 不是有限数字 |
 | `"Challenge expired"` | 自 `issuedAt` 起，经过的时间超过了 `ttl_ms` 毫秒 |
 | `"Challenge issuedAt is in the future"` | `issuedAt` 比当前时间超前超过 `ttl_ms` 毫秒 |
 | `"Nonce mismatch"` | 响应的 nonce 与挑战的不匹配 |

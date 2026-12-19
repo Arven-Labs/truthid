@@ -79,7 +79,7 @@ Mantén el desafío del lado del servidor, indexado por `nonce`, hasta que se ej
 Verifica la respuesta firmada recibida del teléfono del usuario. Ejecuta seis verificaciones en secuencia y se detiene en el primer fallo:
 
 1. El usuario aprobó (no rechazó)
-2. El desafío está dentro del TTL (predeterminado: 30 segundos)
+2. El `issuedAt` del desafío es un número finito y está dentro del TTL (predeterminado: 30 segundos)
 3. El nonce coincide con el desafío original
 4. La firma criptográfica es válida
 5. El dispositivo está registrado y activo en la blockchain
@@ -110,6 +110,7 @@ if (result.valid) {
 | `reason` | Causa |
 |----------|-------|
 | `"User rejected the login request"` | El usuario tocó "Rechazar" en su teléfono |
+| `"Challenge issuedAt is invalid"` | `issuedAt` no es un número finito |
 | `"Challenge expired"` | Pasaron más de `ttlMs` ms desde `issuedAt` |
 | `"Challenge issuedAt is in the future"` | `issuedAt` está más de `ttlMs` ms en el futuro |
 | `"Nonce mismatch"` | El nonce de la respuesta no coincide con el del desafío |

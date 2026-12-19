@@ -108,6 +108,73 @@ class TestVerifyAuthResponse:
         assert result.identity_id == 42
         assert result.device_address == DEVICE_ADDRESS
 
+    # issuedAt that is not a finite int/float. Without the validation: NaN
+    # passes both TTL comparisons (fail-open) and ends in "Nonce mismatch";
+    # None / "abc" raise TypeError; inf / -inf / True are refused with the
+    # "future" / "expired" reason. The response nonce differs on purpose.
+    @pytest.mark.parametrize(
+        "issued_at",
+        [float("nan"), float("inf"), float("-inf"), None, "abc", True],
+        ids=["nan", "inf", "-inf", "none", "str", "bool"],
+    )
+    def test_rejects_an_issued_at_that_is_not_a_finite_number(self, client, issued_at):
+        challenge = make_challenge(issuedAt=issued_at)
+        response = AuthResponse(
+            approved=True,
+            nonce="different-nonce",
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == "Challenge issuedAt is invalid"
+
+    # A huge int is finite: it keeps the old reasons (and must not raise
+    # OverflowError by going through math.isfinite).
+    @pytest.mark.parametrize(
+        ("issued_at", "reason"),
+        [
+            (10**400, "Challenge issuedAt is in the future"),
+            (-(10**400), "Challenge expired"),
+        ],
+        ids=["huge-positive", "huge-negative"],
+    )
+    def test_a_huge_int_keeps_the_ttl_reasons(self, client, issued_at, reason):
+        challenge = make_challenge(issuedAt=issued_at)
+        response = AuthResponse(
+            approved=True,
+            nonce="different-nonce",
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == reason
+
+    def test_a_finite_float_issued_at_passes_the_check(self, client):
+        challenge = make_challenge(issuedAt=float(int(time.time() * 1000)))
+        response = AuthResponse(
+            approved=True,
+            nonce="different-nonce",
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == "Nonce mismatch"
+
+    def test_the_user_declining_is_reported_before_an_invalid_issued_at(self, client):
+        challenge = make_challenge(issuedAt=float("nan"))
+        response = AuthResponse(
+            approved=False,
+            nonce=challenge.nonce,
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response)
+        assert result.valid is False
+        assert result.reason == "User rejected the login request"
+
     # Exact TTL boundary with a frozen clock (ttl_ms = 30_000). A response with
     # a different nonce only reaches "Nonce mismatch" if the TTL / future checks
     # let the challenge through (step 3 comes after them).
