@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "../../i18n";
+import type { IncomingVaultEditRequest } from "../../hooks/useIncomingVaultEditRequest";
+import type { Passkey, VaultEntry } from "../../types";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -16,8 +18,11 @@ const REQUEST = {
     { site: "b.example", url: "https://b.example", username: "bia", password: "p2", notes: "" },
   ],
 };
+// O pedido que o hook devolve; os testes de edição trocam por outro (e voltam
+// ao `REQUEST` no `afterEach`).
+let currentRequest: IncomingVaultEditRequest = REQUEST;
 vi.mock("../../hooks/useIncomingVaultEditRequest", () => ({
-  useIncomingVaultEditRequest: () => ({ request: REQUEST, clear: clearMock }),
+  useIncomingVaultEditRequest: () => ({ request: currentRequest, clear: clearMock }),
 }));
 vi.mock("../../hooks/useRequestExpiry", () => ({ useRequestExpiry: () => false }));
 vi.mock("../../services/vaultPublishViaDeviceKey", () => ({ publishVaultViaDeviceKey: vi.fn() }));
@@ -93,5 +98,193 @@ describe("VaultEditApprovalModal — teto de publicações (P92)", () => {
     await waitFor(() => expect(ensureVaultHistoryHasRoom).toHaveBeenCalledTimes(2));
 
     expect(chamadasAoUpsert()).toHaveLength(0);
+  });
+});
+
+// P121: `vault_upsert_entry` troca a entrada INTEIRA (vault.rs, `Vault::upsert`),
+// e a extensão só conhece site/url/usuário/senha/notas. Aprovar uma edição
+// precisa preservar o resto (TOTP, perfis, favorito, passkey, tipo e dados do
+// tipo) lendo a entrada atual.
+const OLD_PASSKEY: Passkey = {
+  rp_id: "old.example",
+  credential_id_b64: "Y3JlZA",
+  user_handle_b64: "dXNlcg",
+  private_key_hex: "aa",
+  sign_count: 3,
+  created_at: 111,
+};
+const NEW_PASSKEY: Passkey = { ...OLD_PASSKEY, rp_id: "new.example", sign_count: 0 };
+
+function storedEntry(id: string, overrides: Partial<VaultEntry> = {}): VaultEntry {
+  return {
+    id,
+    site: "old-site.example",
+    url: "https://old-site.example",
+    username: "old-user",
+    password: "old-pass",
+    notes: "old notes",
+    profiles: ["Trabalho"],
+    totp_secret: "JBSWY3DPEHPK3PXP",
+    passkey: OLD_PASSKEY,
+    favorite: true,
+    type: "credential",
+    created_at: 1000,
+    updated_at: 2000,
+    ...overrides,
+  };
+}
+
+function proposal(overrides: Partial<IncomingVaultEditRequest["entries"][number]> = {}) {
+  return {
+    site: "new-site.example",
+    url: "https://new-site.example",
+    username: "new-user",
+    password: "new-pass",
+    notes: "new notes",
+    ...overrides,
+  };
+}
+
+function stubVault(entries: VaultEntry[] | Error) {
+  invokeMock.mockImplementation(async (command: string) => {
+    if (command === "vault_load_all") {
+      if (entries instanceof Error) throw entries;
+      return { entries, permissions: [], profiles: [], pending_changes: 0 };
+    }
+    return undefined;
+  });
+}
+
+function leituras() {
+  return invokeMock.mock.calls.filter((c) => c[0] === "vault_load_all");
+}
+
+describe("VaultEditApprovalModal — editar uma entrada existente preserva o resto (P121)", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    clearMock.mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockResolvedValue(undefined);
+    vi.mocked(publishVaultViaDeviceKey).mockReset();
+    vi.mocked(publishVaultViaDeviceKey).mockResolvedValue({ transactionHash: "0xab" });
+  });
+  afterEach(() => {
+    currentRequest = REQUEST;
+  });
+
+  async function approve() {
+    render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+    fireEvent.click(screen.getByText("Approve"));
+    await waitFor(() => expect(clearMock).toHaveBeenCalled());
+  }
+
+  it("a entrada gravada troca só os campos editados e mantém TOTP, perfis, favorito, passkey e datas", async () => {
+    stubVault([storedEntry("e1")]);
+    currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "e1" })] };
+
+    await approve();
+
+    // Premissa: uma gravação, da entrada alvo, com a senha nova.
+    expect(chamadasAoUpsert()).toHaveLength(1);
+    const { entry } = chamadasAoUpsert()[0][1] as { entry: VaultEntry };
+    expect(entry.id).toBe("e1");
+    expect(entry.password).toBe("new-pass");
+
+    expect(entry).toEqual(
+      storedEntry("e1", {
+        site: "new-site.example",
+        url: "https://new-site.example",
+        username: "new-user",
+        password: "new-pass",
+        notes: "new notes",
+      }),
+    );
+  });
+
+  it("a passkey da proposta vence a da entrada; sem passkey na proposta, mantém a da entrada", async () => {
+    stubVault([storedEntry("e1"), storedEntry("e2")]);
+    currentRequest = {
+      id: "r",
+      expiresAtMs: Date.now() + 600_000,
+      entries: [
+        proposal({ targetEntryId: "e1", passkey: NEW_PASSKEY }),
+        proposal({ targetEntryId: "e2" }),
+      ],
+    };
+
+    await approve();
+
+    const gravadas = chamadasAoUpsert().map((c) => (c[1] as { entry: VaultEntry }).entry);
+    expect(gravadas.map((e) => e.id)).toEqual(["e1", "e2"]);
+    expect(gravadas[0].passkey).toEqual(NEW_PASSKEY);
+    expect(gravadas[1].passkey).toEqual(OLD_PASSKEY);
+  });
+
+  it("preserva o tipo e os dados do tipo de uma entrada que não é credencial", async () => {
+    const document = { document_type: "passport" } as unknown as VaultEntry["document"];
+    stubVault([storedEntry("d1", { type: "document", document, passkey: undefined })]);
+    currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "d1" })] };
+
+    await approve();
+
+    const { entry } = chamadasAoUpsert()[0][1] as { entry: VaultEntry };
+    expect(entry.id).toBe("d1");
+    expect(entry.type).toBe("document");
+    expect(entry.document).toEqual(document);
+  });
+
+  it("lê o cofre uma vez só, mesmo com várias edições no lote", async () => {
+    stubVault([storedEntry("e1"), storedEntry("e2")]);
+    currentRequest = {
+      id: "r",
+      expiresAtMs: Date.now() + 600_000,
+      entries: [proposal({ targetEntryId: "e1" }), proposal({ targetEntryId: "e2" })],
+    };
+
+    await approve();
+
+    expect(chamadasAoUpsert()).toHaveLength(2);
+    expect(leituras()).toHaveLength(1);
+  });
+
+  it("alvo que sumiu do cofre: grava como antes (o Rust cria com esse id)", async () => {
+    stubVault([storedEntry("outra")]);
+    currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "sumiu" })] };
+
+    await approve();
+
+    const { entry } = chamadasAoUpsert()[0][1] as { entry: VaultEntry };
+    expect(entry.id).toBe("sumiu");
+    expect(entry.password).toBe("new-pass");
+    expect(entry.profiles).toEqual([]);
+    expect(entry.favorite).toBe(false);
+    expect(entry.totp_secret).toBeUndefined();
+  });
+
+  it("criação (sem alvo) não lê o cofre e grava como antes", async () => {
+    stubVault([storedEntry("e1")]);
+    currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal()] };
+
+    await approve();
+
+    expect(leituras()).toHaveLength(0);
+    const { entry } = chamadasAoUpsert()[0][1] as { entry: VaultEntry };
+    expect(entry.id).toBe("");
+    expect(entry.profiles).toEqual([]);
+    expect(entry.favorite).toBe(false);
+    expect(entry.type).toBe("credential");
+  });
+
+  it("se a leitura do cofre falha, nada é gravado nem publicado e o pedido segue pendente", async () => {
+    stubVault(new Error("cofre indisponível"));
+    currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "e1" })] };
+    render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+    fireEvent.click(screen.getByText("Approve"));
+
+    expect(await screen.findByText(/cofre indisponível/)).toBeTruthy();
+    expect(chamadasAoUpsert()).toHaveLength(0);
+    expect(publishVaultViaDeviceKey).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith("respond_to_vault_edit_request", expect.anything());
+    expect(clearMock).not.toHaveBeenCalled();
   });
 });

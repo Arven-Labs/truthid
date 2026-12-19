@@ -2113,6 +2113,36 @@ mod tests {
         assert!(entry.validate().is_err());
     }
 
+    // Contrato que obriga o chamador a mandar a entrada COMPLETA: `upsert` com
+    // id existente troca a entrada inteira, e o que não vier (TOTP, perfis,
+    // favorito, passkey) volta ao default. É por isso que o modal de aprovação
+    // de /vault-edit lê a entrada atual e a mescla antes de gravar (P121).
+    // Caracterização: verde de primeira, nenhum código de produção mudou.
+    #[test]
+    fn upsert_with_existing_id_replaces_the_whole_entry() {
+        let mut vault = Vault::default();
+        let mut full = make_entry("", "github.com");
+        full.totp_secret = Some("JBSWY3DPEHPK3PXP".to_string());
+        full.profiles = vec!["Trabalho".to_string()];
+        full.favorite = true;
+        let saved = vault.upsert(full).unwrap();
+
+        // Premissa: a entrada gravada tem mesmo os campos que vão se perder.
+        assert_eq!(saved.totp_secret.as_deref(), Some("JBSWY3DPEHPK3PXP"));
+        assert!(saved.favorite);
+
+        let mut only_basic_fields = make_entry(&saved.id, "github.com");
+        only_basic_fields.password = "new".to_string();
+        let after = vault.upsert(only_basic_fields).unwrap();
+
+        assert_eq!(after.password, "new");
+        assert_eq!(after.totp_secret, None);
+        assert!(after.profiles.is_empty());
+        assert!(!after.favorite);
+        assert_eq!(vault.entries.len(), 1);
+        assert_eq!(vault.entries[0].totp_secret, None);
+    }
+
     #[test]
     fn upsert_rejects_invalid_entry_and_does_not_bump_version() {
         let mut vault = Vault::default();
