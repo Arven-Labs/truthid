@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const readContractMock = vi.fn();
 const recoverMessageAddressMock = vi.fn();
@@ -136,6 +136,66 @@ describe("TruthIDClient", () => {
         valid: true,
         identityId: 42n,
         deviceAddress: DEVICE_ADDRESS,
+      });
+    });
+
+    describe("exact TTL boundary (frozen clock, ttlMs = 30_000)", () => {
+      const NOW = 1_800_000_000_000;
+      const TTL = 30_000;
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NOW);
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      // A response with a different nonce only reaches "Nonce mismatch" if the
+      // TTL / future checks let the challenge through (step 3 comes after them).
+      async function verifyAt(age: number) {
+        const challenge = makeChallenge({ issuedAt: NOW - age });
+        return client.verifyAuthResponse({
+          challenge,
+          response: {
+            approved: true,
+            nonce: "different-nonce",
+            signature: "0x",
+            deviceAddress: DEVICE_ADDRESS,
+          },
+          ttlMs: TTL,
+        });
+      }
+
+      it("accepts age == ttl (passes the TTL check)", async () => {
+        expect(Date.now()).toBe(NOW);
+        expect(await verifyAt(TTL)).toEqual({
+          valid: false,
+          reason: "Nonce mismatch",
+        });
+      });
+
+      it("rejects age == ttl + 1 as expired", async () => {
+        expect(await verifyAt(TTL + 1)).toEqual({
+          valid: false,
+          reason: "Challenge expired",
+        });
+      });
+
+      it("accepts age == -ttl (passes the future check)", async () => {
+        expect(Date.now()).toBe(NOW);
+        expect(await verifyAt(-TTL)).toEqual({
+          valid: false,
+          reason: "Nonce mismatch",
+        });
+      });
+
+      it("rejects age == -ttl - 1 as issued in the future", async () => {
+        expect(await verifyAt(-TTL - 1)).toEqual({
+          valid: false,
+          reason: "Challenge issuedAt is in the future",
+        });
       });
     });
 

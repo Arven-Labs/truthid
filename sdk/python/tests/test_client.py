@@ -108,6 +108,33 @@ class TestVerifyAuthResponse:
         assert result.identity_id == 42
         assert result.device_address == DEVICE_ADDRESS
 
+    # Exact TTL boundary with a frozen clock (ttl_ms = 30_000). A response with
+    # a different nonce only reaches "Nonce mismatch" if the TTL / future checks
+    # let the challenge through (step 3 comes after them).
+    @pytest.mark.parametrize(
+        ("age_ms", "reason"),
+        [
+            (30_000, "Nonce mismatch"),
+            (30_001, "Challenge expired"),
+            (-30_000, "Nonce mismatch"),
+            (-30_001, "Challenge issuedAt is in the future"),
+        ],
+    )
+    def test_exact_ttl_boundary(self, client, monkeypatch, age_ms, reason):
+        now_ms = 1_800_000_000_000
+        monkeypatch.setattr(time, "time", lambda: now_ms / 1000)
+        assert int(time.time() * 1000) == now_ms
+        challenge = make_challenge(issuedAt=now_ms - age_ms)
+        response = AuthResponse(
+            approved=True,
+            nonce="different-nonce",
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == reason
+
     def test_rejects_a_nonce_mismatch(self, client):
         challenge = make_challenge()
         response = AuthResponse(
