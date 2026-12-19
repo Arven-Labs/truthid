@@ -55,7 +55,7 @@ module TruthID
       # issued_at no futuro.
       now_ms = (Time.now.to_f * 1000).to_i
       age_ms = now_ms - challenge.issued_at
-      if age_ms > ttl_ms
+      if age_ms >= ttl_ms
         return VerifyAuthResult.new(valid: false, reason: "Challenge expired")
       end
       if age_ms < -ttl_ms
