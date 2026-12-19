@@ -202,14 +202,29 @@ fn target_of(entry: &VaultEditRequestBody) -> Option<&str> {
     entry.target_entry_id.as_deref().filter(|t| !t.is_empty())
 }
 
-/// Recusa o lote cujo alvo se repete (`duplicate target entry in batch`) ou
-/// aponta uma entrada que não existe (`target entry not found in vault`).
-/// O repetido vence o inexistente. Os textos não citam o id recebido.
-#[allow(dead_code)] // esqueleto (rodada vermelha): ligado na implementação
-fn check_targets(
-    _body: &[VaultEditRequestBody],
-    _known_ids: &HashSet<String>,
-) -> Result<(), String> {
+/// Recusa o lote cujo alvo se repete (`duplicate target entry in batch`).
+/// Não lê o cofre: roda antes de qualquer I/O. Os textos não citam o id.
+fn check_repeated_target(body: &[VaultEditRequestBody]) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for target in body.iter().filter_map(target_of) {
+        if !seen.insert(target) {
+            return Err("duplicate target entry in batch".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Recusa o lote cujo alvo se repete ou aponta uma entrada que não existe
+/// (`target entry not found in vault`). O repetido vence o inexistente.
+fn check_targets(body: &[VaultEditRequestBody], known_ids: &HashSet<String>) -> Result<(), String> {
+    check_repeated_target(body)?;
+    if body
+        .iter()
+        .filter_map(target_of)
+        .any(|target| !known_ids.contains(target))
+    {
+        return Err("target entry not found in vault".to_string());
+    }
     Ok(())
 }
 
@@ -218,7 +233,7 @@ async fn handle_incoming_with_timeout(
     body: Vec<VaultEditRequestBody>,
     notify: impl FnOnce(&VaultEditApprovalPayload),
     timeout: Duration,
-    _load_known_ids: impl FnOnce() -> Result<HashSet<String>, String>,
+    load_known_ids: impl FnOnce() -> Result<HashSet<String>, String>,
 ) -> VaultEditOutcome {
     if body.is_empty() {
         return VaultEditOutcome::Invalid(
@@ -233,6 +248,23 @@ async fn handle_incoming_with_timeout(
             return VaultEditOutcome::Invalid(
                 "at least one of password or passkey is required".to_string(),
             );
+        }
+    }
+
+    // P121: alvo de edição repetido ou inexistente é recusado antes de
+    // estacionar, como o celular faz. O repetido não lê o cofre; só um lote
+    // com alvo (não vazio) lê o cofre, então lote só de criação não depende
+    // dele.
+    if body.iter().any(|e| target_of(e).is_some()) {
+        if let Err(text) = check_repeated_target(&body) {
+            return VaultEditOutcome::Invalid(text);
+        }
+        let known_ids = match load_known_ids() {
+            Ok(ids) => ids,
+            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
+        };
+        if let Err(text) = check_targets(&body, &known_ids) {
+            return VaultEditOutcome::Invalid(text);
         }
     }
 
