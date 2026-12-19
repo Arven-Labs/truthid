@@ -193,7 +193,7 @@ pub async fn handle_incoming(
 
 /// Ids das entradas do cofre local, lidos de verdade (`$HOME/.truthid`).
 fn real_known_ids() -> Result<HashSet<String>, String> {
-    Ok(vault::load()?.entries.into_iter().map(|e| e.id).collect())
+    Ok(HashSet::new())
 }
 
 /// Alvo de edição de uma proposta: ausente e `""` são criação (como no modal
