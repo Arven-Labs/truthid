@@ -91,7 +91,7 @@ export function VaultEditApprovalModal({
           notes: proposal.notes,
         };
         const entry: VaultEntry = existing
-          ? { ...existing, ...edited, passkey: proposal.passkey ?? existing.passkey }
+          ? { ...existing, ...edited, passkey: proposal.passkey !== undefined ? proposal.passkey : existing.passkey }
           : {
               id: proposal.targetEntryId ?? "",
               ...edited,
