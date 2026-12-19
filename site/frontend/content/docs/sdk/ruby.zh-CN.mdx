@@ -81,7 +81,7 @@ challenge.issued_at  #=> 1718000000000
 验证从用户手机收到的已签名响应。依次运行六项检查，在第一次失败时停止：
 
 1. 用户已批准（未拒绝）
-2. 挑战在 TTL 之内（默认：30 秒）
+2. 挑战的 `issued_at` 是有限数字，且在 TTL 之内（默认：30 秒）
 3. Nonce 与原始挑战匹配
 4. 密码学签名有效
 5. 设备已在区块链上注册且处于活跃状态
@@ -119,6 +119,7 @@ end
 | `"User rejected the login request"` | 用户在手机上点击了"拒绝" |
 | `"Challenge expired"` | 自 `issued_at` 起，经过的时间超过了 `ttl_ms` 毫秒 |
 | `"Challenge issuedAt is in the future"` | `issued_at` 比当前时间超前超过 `ttl_ms` 毫秒 |
+| `"Challenge issuedAt is invalid"` | `issued_at` 不是有限数字 |
 | `"Nonce mismatch"` | 响应的 nonce 与挑战的不匹配 |
 | `"Invalid signature format"` | 签名格式不正确 |
 | `"Signature does not match device address"` | 签名不是由 `device_address` 做出的 |

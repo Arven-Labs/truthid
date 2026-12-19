@@ -43,6 +43,12 @@ module TruthID
         return VerifyAuthResult.new(valid: false, reason: "User rejected the login request")
       end
 
+      # 1b. issued_at precisa ser um número finito. NaN faria as duas
+      # comparações de TTL abaixo darem falso e deixaria o challenge passar.
+      unless challenge.issued_at.is_a?(Numeric) && challenge.issued_at.finite?
+        return VerifyAuthResult.new(valid: false, reason: "Challenge issuedAt is invalid")
+      end
+
       # 2. TTL expirado. O mesmo ttl_ms é a tolerância de clock-skew para
       # issued_at no futuro.
       now_ms = (Time.now.to_f * 1000).to_i

@@ -1,4 +1,5 @@
 import json
+import math
 import time
 import uuid
 from dataclasses import asdict
@@ -55,6 +56,17 @@ class TruthIDClient:
         # 1. User rejected
         if not response.approved:
             return VerifyAuthResult(valid=False, reason="User rejected the login request")
+
+        # 1b. issuedAt must be a finite int or float (not bool). NaN would make
+        # both TTL comparisons below false and let the challenge through. An
+        # int is always finite, and math.isfinite on a huge int would raise
+        # OverflowError, so only floats go through it.
+        issued_at = challenge.issuedAt
+        if isinstance(issued_at, bool) or not (
+            isinstance(issued_at, int)
+            or (isinstance(issued_at, float) and math.isfinite(issued_at))
+        ):
+            return VerifyAuthResult(valid=False, reason="Challenge issuedAt is invalid")
 
         # 2. TTL expired. The same ttl_ms is the clock-skew tolerance for
         # issuedAt in the future.

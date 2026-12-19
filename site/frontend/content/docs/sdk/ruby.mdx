@@ -81,7 +81,7 @@ Keep the challenge server-side, keyed by `nonce`, until `verify_auth_response` r
 Verifies the signed response received from the user's phone. Runs six checks in sequence and stops at the first failure:
 
 1. User approved (not rejected)
-2. Challenge is within TTL (default: 30 seconds)
+2. Challenge `issued_at` is a finite number and within TTL (default: 30 seconds)
 3. Nonce matches the original challenge
 4. Cryptographic signature is valid
 5. Device is registered and active on the blockchain
@@ -119,6 +119,7 @@ end
 | `"User rejected the login request"` | User tapped "Reject" on their phone |
 | `"Challenge expired"` | More than `ttl_ms` ms have passed since `issued_at` |
 | `"Challenge issuedAt is in the future"` | `issued_at` is more than `ttl_ms` ms in the future |
+| `"Challenge issuedAt is invalid"` | `issued_at` is not a finite number |
 | `"Nonce mismatch"` | Response nonce doesn't match the challenge |
 | `"Invalid signature format"` | Signature is malformed |
 | `"Signature does not match device address"` | Signature was not made by `device_address` |
