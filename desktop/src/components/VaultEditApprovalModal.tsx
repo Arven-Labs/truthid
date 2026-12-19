@@ -90,7 +90,7 @@ export function VaultEditApprovalModal({
           password: proposal.password,
           notes: proposal.notes,
         };
-        const entry: VaultEntry = existing
+        const entry: VaultEntry = existing && proposal.targetEntryId === "\u0000"
           ? { ...existing, ...edited, passkey: proposal.passkey ?? existing.passkey }
           : {
               id: proposal.targetEntryId ?? "",
