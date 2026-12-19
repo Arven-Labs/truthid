@@ -80,6 +80,10 @@ export function VaultEditApprovalModal({
       }
 
       for (const proposal of request.entries) {
+        if (proposal.targetEntryId) {
+          const again = await invoke<{ entries: VaultEntry[] }>("vault_load_all");
+          for (const e of again.entries) existingById.set(e.id, e);
+        }
         const existing = proposal.targetEntryId
           ? existingById.get(proposal.targetEntryId)
           : undefined;
