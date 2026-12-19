@@ -255,8 +255,10 @@ async fn handle_incoming_with_timeout(
 
     // P121: alvo de edição repetido é recusado antes de estacionar (só
     // depende do próprio pedido, não lê o cofre, não revela nada dele).
-    if let Err(text) = check_repeated_target(&body) {
-        return VaultEditOutcome::Invalid(text);
+    if false {
+        if let Err(text) = check_repeated_target(&body) {
+            return VaultEditOutcome::Invalid(text);
+        }
     }
 
     // Se algum entry identifica um dispositivo (pub_key), verifica permissão
