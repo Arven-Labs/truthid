@@ -70,9 +70,6 @@ export class TruthIDClient {
     // comparisons below false and let the challenge through. Read once, so the
     // value checked is the value used for the TTL and for the signed message.
     const issuedAt = challenge.issuedAt;
-    if (!Number.isFinite(issuedAt)) {
-      return { valid: false, reason: "Challenge issuedAt is invalid" };
-    }
 
     // 2. Challenge expired (time-based replay protection). The same ttlMs is
     // the clock-skew tolerance for issuedAt in the future.
@@ -85,6 +82,9 @@ export class TruthIDClient {
         valid: false,
         reason: "Challenge issuedAt is in the future",
       };
+    }
+    if (!Number.isFinite(issuedAt)) {
+      return { valid: false, reason: "Challenge issuedAt is invalid" };
     }
 
     // 3. Response nonce must match the challenge nonce (content-based replay protection)
