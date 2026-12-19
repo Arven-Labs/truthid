@@ -1,0 +1,57 @@
+name: Medicao SDKs
+
+# MEDICAO DESCARTAVEL (P126), NAO MESCLAR. Mede o custo de rodar os testes dos
+# SDKs Python e Ruby no runner do GitHub, com dependencias soltas (nao ha
+# lockfile versionado). Fecha-se com `gh pr close --delete-branch`.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/medicao-sdks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: pip install
+        run: pip install -e sdk/python pytest
+
+      - name: Versoes resolvidas
+        run: pip list 2>/dev/null | grep -iE '^(web3|eth|pytest|truthid|hexbytes|pydantic)'
+
+      - name: pytest
+        run: python -m pytest sdk/python/tests -q
+
+  ruby:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: gem install
+        run: gem install eth:'~> 0.5' rspec:'~> 3.13' --no-document
+
+      - name: Versoes resolvidas
+        run: gem list 2>/dev/null | grep -E '^(eth|rspec|ffi|keccak|rbsecp256k1|konstructor|scrypt) '
+
+      - name: rspec
+        working-directory: sdk/ruby
+        run: rspec
