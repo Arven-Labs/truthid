@@ -84,11 +84,11 @@ RSpec.describe TruthID::Client do
       expect(result.device_address).to eq(device_address)
     end
 
-    # issued_at that is not a finite number. NaN (Float and BigDecimal) passes
-    # both TTL comparisons today (fail-open); nil / "abc" / true raise
-    # TypeError; the infinities are refused with the "future" / "expired"
-    # reason. The response nonce differs so that, without the validation, the
-    # call would end in "Nonce mismatch".
+    # issued_at that is not a finite real number. Without the validation: NaN
+    # (Float and BigDecimal) passes both TTL comparisons (fail-open) and ends
+    # in "Nonce mismatch"; nil / "abc" / true / Complex raise (TypeError,
+    # NoMethodError); the infinities are refused with the "future" /
+    # "expired" reason. The response nonce differs on purpose.
     {
       "Float::NAN" => -> { Float::NAN },
       "BigDecimal NaN" => -> { BigDecimal("NaN") },
@@ -97,6 +97,7 @@ RSpec.describe TruthID::Client do
       "nil" => -> { nil },
       "a string" => -> { "abc" },
       "true" => -> { true },
+      "a Complex" => -> { Complex(1_800_000_000_000, 0) },
     }.each do |label, build|
       it "rejects issued_at = #{label} as invalid" do
         challenge = make_challenge(issued_at: build.call)
@@ -107,6 +108,33 @@ RSpec.describe TruthID::Client do
         expect(result.valid).to be(false)
         expect(result.reason).to eq("Challenge issuedAt is invalid")
       end
+    end
+
+    # A huge Integer is finite: it keeps the old reasons (a to_f-based check
+    # would turn it into Infinity and report "invalid").
+    {
+      10**400 => "Challenge issuedAt is in the future",
+      -(10**400) => "Challenge expired",
+    }.each do |issued_at, reason|
+      it "keeps #{reason.inspect} for a huge Integer (#{issued_at.positive? ? 'positive' : 'negative'})" do
+        challenge = make_challenge(issued_at: issued_at)
+        response = TruthID::AuthResponse.new(
+          approved: true, nonce: "different-nonce", signature: "0x", device_address: device_address
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms: 30_000)
+        expect(result.valid).to be(false)
+        expect(result.reason).to eq(reason)
+      end
+    end
+
+    it "a finite Float issued_at passes the check" do
+      challenge = make_challenge(issued_at: (Time.now.to_f * 1000).to_f)
+      response = TruthID::AuthResponse.new(
+        approved: true, nonce: "different-nonce", signature: "0x", device_address: device_address
+      )
+      result = client.verify_auth_response(challenge, response, ttl_ms: 30_000)
+      expect(result.valid).to be(false)
+      expect(result.reason).to eq("Nonce mismatch")
     end
 
     it "reports the user declining before an invalid issued_at" do

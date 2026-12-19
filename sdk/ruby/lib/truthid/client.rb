@@ -43,9 +43,11 @@ module TruthID
         return VerifyAuthResult.new(valid: false, reason: "User rejected the login request")
       end
 
-      # 1b. issued_at precisa ser um número finito. NaN faria as duas
-      # comparações de TTL abaixo darem falso e deixaria o challenge passar.
-      unless challenge.issued_at.is_a?(Numeric) && challenge.issued_at.finite?
+      # 1b. issued_at precisa ser um número real finito. NaN faria as duas
+      # comparações de TTL abaixo darem falso e deixaria o challenge passar;
+      # Complex lançaria NoMethodError no `>`.
+      unless challenge.issued_at.is_a?(Numeric) && challenge.issued_at.real? &&
+             challenge.issued_at.finite?
         return VerifyAuthResult.new(valid: false, reason: "Challenge issuedAt is invalid")
       end
 

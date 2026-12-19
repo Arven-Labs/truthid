@@ -117,9 +117,9 @@ end
 | `reason` | 原因 |
 |----------|-------|
 | `"User rejected the login request"` | 用户在手机上点击了"拒绝" |
+| `"Challenge issuedAt is invalid"` | `issued_at` 不是有限数字 |
 | `"Challenge expired"` | 自 `issued_at` 起，经过的时间超过了 `ttl_ms` 毫秒 |
 | `"Challenge issuedAt is in the future"` | `issued_at` 比当前时间超前超过 `ttl_ms` 毫秒 |
-| `"Challenge issuedAt is invalid"` | `issued_at` 不是有限数字 |
 | `"Nonce mismatch"` | 响应的 nonce 与挑战的不匹配 |
 | `"Invalid signature format"` | 签名格式不正确 |
 | `"Signature does not match device address"` | 签名不是由 `device_address` 做出的 |

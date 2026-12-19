@@ -117,9 +117,9 @@ end
 | `reason` | Causa |
 |----------|-------|
 | `"User rejected the login request"` | Usuário tocou em "Rejeitar" no celular |
+| `"Challenge issuedAt is invalid"` | `issued_at` não é um número finito |
 | `"Challenge expired"` | Mais de `ttl_ms` ms se passaram desde `issued_at` |
 | `"Challenge issuedAt is in the future"` | `issued_at` está mais de `ttl_ms` ms no futuro |
-| `"Challenge issuedAt is invalid"` | `issued_at` não é um número finito |
 | `"Nonce mismatch"` | O nonce da resposta não corresponde ao do desafio |
 | `"Invalid signature format"` | A assinatura está malformada |
 | `"Signature does not match device address"` | A assinatura não foi feita por `device_address` |

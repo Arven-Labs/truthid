@@ -110,9 +110,9 @@ if (result.valid) {
 | `reason` | Causa |
 |----------|-------|
 | `"User rejected the login request"` | El usuario tocó "Rechazar" en su teléfono |
+| `"Challenge issuedAt is invalid"` | `issuedAt` no es un número finito |
 | `"Challenge expired"` | Pasaron más de `ttlMs` ms desde `issuedAt` |
 | `"Challenge issuedAt is in the future"` | `issuedAt` está más de `ttlMs` ms en el futuro |
-| `"Challenge issuedAt is invalid"` | `issuedAt` no es un número finito |
 | `"Nonce mismatch"` | El nonce de la respuesta no coincide con el del desafío |
 | `"Invalid signature format"` | La firma está mal formada |
 | `"Signature does not match device address"` | La firma no fue hecha por `deviceAddress` |

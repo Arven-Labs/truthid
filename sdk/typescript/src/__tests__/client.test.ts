@@ -140,10 +140,11 @@ describe("TruthIDClient", () => {
     });
 
     describe("issuedAt that is not a finite number", () => {
-      // Today NaN / undefined / strings make `age` NaN, so both TTL
-      // comparisons are false and the challenge passes the TTL check. The
-      // response nonce differs on purpose: without the validation the call
-      // ends in "Nonce mismatch" (or "expired"/"future" for ±Infinity).
+      // Without the validation, NaN / undefined / a non-numeric string make
+      // `age` NaN, so both TTL comparisons are false and the challenge passes
+      // the TTL check; a numeric string is coerced and ends in "expired",
+      // ±Infinity in "future"/"expired". The response nonce differs on
+      // purpose: the NaN cases then end in "Nonce mismatch".
       const cases: Array<[string, unknown]> = [
         ["NaN", NaN],
         ["undefined", undefined],
@@ -177,7 +178,22 @@ describe("TruthIDClient", () => {
         expect(wrong).toEqual([]);
       });
 
-      it("still rejects an issuedAt after the user declined first", async () => {
+      it("a finite non-integer issuedAt is still a finite number (passes the check)", async () => {
+        const challenge = makeChallenge({ issuedAt: Date.now() + 0.5 });
+        const result = await client.verifyAuthResponse({
+          challenge,
+          response: {
+            approved: true,
+            nonce: "different-nonce",
+            signature: "0x",
+            deviceAddress: DEVICE_ADDRESS,
+          },
+          ttlMs: 30_000,
+        });
+        expect(result).toEqual({ valid: false, reason: "Nonce mismatch" });
+      });
+
+      it("reports the user declining before an invalid issuedAt", async () => {
         const challenge = makeChallenge({ issuedAt: NaN });
         const result = await client.verifyAuthResponse({
           challenge,

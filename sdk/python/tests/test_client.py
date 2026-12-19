@@ -108,11 +108,10 @@ class TestVerifyAuthResponse:
         assert result.identity_id == 42
         assert result.device_address == DEVICE_ADDRESS
 
-    # issuedAt that is not a finite int/float. NaN passes both TTL comparisons
-    # today (fail-open); None / "abc" raise TypeError; inf / -inf / True are
-    # already refused, but with the "future" / "expired" reason. The response
-    # nonce differs so that, without the validation, the call would end in
-    # "Nonce mismatch".
+    # issuedAt that is not a finite int/float. Without the validation: NaN
+    # passes both TTL comparisons (fail-open) and ends in "Nonce mismatch";
+    # None / "abc" raise TypeError; inf / -inf / True are refused with the
+    # "future" / "expired" reason. The response nonce differs on purpose.
     @pytest.mark.parametrize(
         "issued_at",
         [float("nan"), float("inf"), float("-inf"), None, "abc", True],
@@ -138,6 +137,7 @@ class TestVerifyAuthResponse:
             (10**400, "Challenge issuedAt is in the future"),
             (-(10**400), "Challenge expired"),
         ],
+        ids=["huge-positive", "huge-negative"],
     )
     def test_a_huge_int_keeps_the_ttl_reasons(self, client, issued_at, reason):
         challenge = make_challenge(issuedAt=issued_at)
@@ -150,6 +150,18 @@ class TestVerifyAuthResponse:
         result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
         assert result.valid is False
         assert result.reason == reason
+
+    def test_a_finite_float_issued_at_passes_the_check(self, client):
+        challenge = make_challenge(issuedAt=float(int(time.time() * 1000)))
+        response = AuthResponse(
+            approved=True,
+            nonce="different-nonce",
+            signature="0x",
+            deviceAddress=DEVICE_ADDRESS,
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms=30_000)
+        assert result.valid is False
+        assert result.reason == "Nonce mismatch"
 
     def test_the_user_declining_is_reported_before_an_invalid_issued_at(self, client):
         challenge = make_challenge(issuedAt=float("nan"))

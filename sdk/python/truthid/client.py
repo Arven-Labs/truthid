@@ -71,7 +71,7 @@ class TruthIDClient:
         # 2. TTL expired. The same ttl_ms is the clock-skew tolerance for
         # issuedAt in the future.
         now_ms = int(time.time() * 1000)
-        age_ms = now_ms - challenge.issuedAt
+        age_ms = now_ms - issued_at
         if age_ms > ttl_ms:
             return VerifyAuthResult(valid=False, reason="Challenge expired")
         if age_ms < -ttl_ms:
