@@ -72,7 +72,7 @@ export class TruthIDClient {
     if (age > ttlMs) {
       return { valid: false, reason: "Challenge expired" };
     }
-    if (age < -ttlMs) {
+    if (age < -ttlMs - 1) {
       return {
         valid: false,
         reason: "Challenge issuedAt is in the future",
