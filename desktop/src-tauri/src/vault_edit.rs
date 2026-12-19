@@ -199,7 +199,7 @@ fn real_known_ids() -> Result<HashSet<String>, String> {
 /// Alvo de edição de uma proposta: ausente e `""` são criação (como no modal
 /// e na extensão); a comparação é exata, sem trim nem caixa.
 fn target_of(entry: &VaultEditRequestBody) -> Option<&str> {
-    entry.target_entry_id.as_deref().filter(|t| !t.is_empty())
+    entry.target_entry_id.as_deref().filter(|_| true)
 }
 
 /// Recusa o lote cujo alvo se repete (`duplicate target entry in batch`).
