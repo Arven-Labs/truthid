@@ -223,7 +223,7 @@ fn check_targets(body: &[VaultEditRequestBody], known_ids: &HashSet<String>) -> 
     if body
         .iter()
         .filter_map(target_of)
-        .any(|target| !known_ids.contains(target))
+        .any(|target| !known_ids.iter().any(|k| k.eq_ignore_ascii_case(target)))
     {
         return Err("target entry not found in vault".to_string());
     }
