@@ -155,6 +155,7 @@ describe("TruthIDClient", () => {
       // A response with a different nonce only reaches "Nonce mismatch" if the
       // TTL / future checks let the challenge through (step 3 comes after them).
       async function verifyAt(age: number) {
+        expect(Date.now()).toBe(NOW);
         const challenge = makeChallenge({ issuedAt: NOW - age });
         return client.verifyAuthResponse({
           challenge,
@@ -169,7 +170,6 @@ describe("TruthIDClient", () => {
       }
 
       it("accepts age == ttl (passes the TTL check)", async () => {
-        expect(Date.now()).toBe(NOW);
         expect(await verifyAt(TTL)).toEqual({
           valid: false,
           reason: "Nonce mismatch",
@@ -184,7 +184,6 @@ describe("TruthIDClient", () => {
       });
 
       it("accepts age == -ttl (passes the future check)", async () => {
-        expect(Date.now()).toBe(NOW);
         expect(await verifyAt(-TTL)).toEqual({
           valid: false,
           reason: "Nonce mismatch",
