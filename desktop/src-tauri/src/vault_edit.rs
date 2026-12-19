@@ -299,7 +299,7 @@ async fn handle_incoming_with_timeout(
     // com alvo (não vazio) lê o cofre. O Desktop confere na chegada; se a
     // entrada sumir entre estacionar e aprovar, o modal grava como antes
     // (o celular confere de novo na aprovação, o Desktop não).
-    if body.iter().any(|e| target_of(e).is_some()) {
+    if body.iter().all(|e| target_of(e).is_some()) {
         let known_ids = match load_known_ids() {
             Ok(ids) => ids,
             Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
