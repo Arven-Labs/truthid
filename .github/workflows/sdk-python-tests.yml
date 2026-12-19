@@ -1,0 +1,39 @@
+name: SDK Python tests
+
+# Roda em PR que toca o SDK Python (truthid-sdk no PyPI) ou este workflow, e sob
+# demanda. Não roda em push na main nem em tag. Antes deste workflow só o SDK
+# TypeScript tinha CI (sdk-tests.yml); os testes de borda do TTL em Python só
+# rodavam na máquina de quem os escrevia (P126).
+# As dependências ficam soltas (não há lockfile): uma versão nova de `web3` pode
+# derrubar o job sem mudança de código. Custo medido: ~20 s por rodada.
+# Este check NÃO está no ruleset de `main`: não bloqueia merge até o dono incluí-lo.
+on:
+  pull_request:
+    paths:
+      - 'sdk/python/**'
+      - '.github/workflows/sdk-python-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: pip install
+        run: pip install -e sdk/python pytest
+
+      - name: pytest
+        run: python -m pytest sdk/python/tests -q

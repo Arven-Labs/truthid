@@ -9356,3 +9356,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **O que NÃO foi verificado:** Dart; Python e Ruby no CI (P126); `numpy`; passo 4 (assinatura) com `Decimal`/`BigDecimal`/`Rational` (só leitura); execução contra RPC real; `integration/e2e_*.ts` (fail-open de NaN nas cópias).
 - **Produto da vez:** `anchor`; endurecimento dos SDKs do truthid, não aproxima o primeiro pagante.
 - **Próximo:** P121 segue aberto; decisões do dono listadas no `PENDING.md` (texto do site em Python, float finito sim ou não); limites restantes: `SessionInfo` sem site, `DeepLinkService`, `expiresAt` em ano distante, login no computador, cópias do verify em `integration/`, extensão e `vault_edit` em lote.
+
+### Sessão 290 — 2026-12-19: P126, CI para os SDKs Python e Ruby — PR #1024 (individual, mudança de CI §4)
+
+- **Decisão do dono (2026-12-19):** "siga a recomendação" (P126 primeiro); plano aprovado em plan mode; escolhas: Python e Ruby (Dart fora), dependências soltas.
+- **O que mudou:** `.github/workflows/sdk-python-tests.yml` e `sdk-ruby-tests.yml` (`pull_request` com `paths` próprios, `workflow_dispatch`, `permissions: contents: read`, `timeout-minutes: 10`; mesmos comandos medidos no #1016). Nenhum código de SDK mudou.
+- **Verdes no head `8679149`:** `SDK Python tests` (run 50519673103) `33 passed`; `SDK Ruby tests` (run 50519672984) `35 examples, 0 failures`; `CI Private Files` (50519672877) success.
+- **Mutações (base `8679149`, `>` → `>=` no TTL):** #1025 (Python) caiu em `test_exact_ttl_boundary[30000-Nonce mismatch]`; #1026 (Ruby) caiu em "at age 30000 ms (ttl 30_000) returns Nonce mismatch". Os dois fechados e a branch apagada. Previsão e resultado bateram.
+- **`security-auditor`:** nenhum crítico/alto/médio; baixos registrados no P126 (dependências soltas, actions por tag, `persist-credentials`) e o nome de job `test` repetido. Nada aplicado.
+- **Não verificado:** Dart; run de PR vindo de fork (só a doc e as configurações); `pip-audit` e `bundle audit` das versões resolvidas; os checks **não bloqueiam merge** (ruleset só exige `guard`).
+- **Produto da vez:** `anchor`; processo dos SDKs do truthid, não aproxima o primeiro pagante.
+- **Próximo:** o dono decide o merge do #1024 (CI é só dele) e, depois, se inclui os checks no ruleset (com nome de job único); Dart segue aberto no P126.
