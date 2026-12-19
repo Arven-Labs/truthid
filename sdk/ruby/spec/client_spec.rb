@@ -83,6 +83,29 @@ RSpec.describe TruthID::Client do
       expect(result.device_address).to eq(device_address)
     end
 
+    # Exact TTL boundary with a frozen clock (ttl_ms = 30_000). A response with
+    # a different nonce only reaches "Nonce mismatch" if the TTL / future checks
+    # let the challenge through (step 3 comes after them).
+    {
+      30_000 => "Nonce mismatch",
+      30_001 => "Challenge expired",
+      -30_000 => "Nonce mismatch",
+      -30_001 => "Challenge issuedAt is in the future",
+    }.each do |age_ms, reason|
+      it "at age #{age_ms} ms (ttl 30_000) returns #{reason.inspect}" do
+        now_ms = 1_800_000_000_000
+        allow(Time).to receive(:now).and_return(Time.at(now_ms / 1000))
+        expect((Time.now.to_f * 1000).to_i).to eq(now_ms)
+        challenge = make_challenge(issued_at: now_ms - age_ms)
+        response = TruthID::AuthResponse.new(
+          approved: true, nonce: "different-nonce", signature: "0x", device_address: device_address
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms: 30_000)
+        expect(result.valid).to be(false)
+        expect(result.reason).to eq(reason)
+      end
+    end
+
     it "rejects a nonce mismatch" do
       challenge = make_challenge
       response = TruthID::AuthResponse.new(
