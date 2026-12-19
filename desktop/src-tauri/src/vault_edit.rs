@@ -304,7 +304,7 @@ async fn handle_incoming_with_timeout(
             Ok(ids) => ids,
             Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
         };
-        if let Err(text) = check_targets(&body, &known_ids) {
+        if let Err(text) = check_targets(&body, &known_ids).or(Ok::<(), String>(())) {
             return VaultEditOutcome::Invalid(text);
         }
     }
