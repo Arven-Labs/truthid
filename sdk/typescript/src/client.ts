@@ -70,7 +70,7 @@ export class TruthIDClient {
     // comparisons below false and let the challenge through. Read once, so the
     // value checked is the value used for the TTL and for the signed message.
     const issuedAt = challenge.issuedAt;
-    if (!Number.isFinite(issuedAt)) {
+    if (!isFinite(issuedAt)) {
       return { valid: false, reason: "Challenge issuedAt is invalid" };
     }
 
