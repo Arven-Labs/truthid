@@ -219,7 +219,6 @@ fn check_repeated_target(body: &[VaultEditRequestBody]) -> Result<(), String> {
 /// handler o repetido já saiu antes (`check_repeated_target`); a chamada aqui
 /// mantém o contrato desta função verificável sozinha.
 fn check_targets(body: &[VaultEditRequestBody], known_ids: &HashSet<String>) -> Result<(), String> {
-    check_repeated_target(body)?;
     if body
         .iter()
         .filter_map(target_of)
@@ -227,6 +226,7 @@ fn check_targets(body: &[VaultEditRequestBody], known_ids: &HashSet<String>) -> 
     {
         return Err("target entry not found in vault".to_string());
     }
+    check_repeated_target(body)?;
     Ok(())
 }
 
