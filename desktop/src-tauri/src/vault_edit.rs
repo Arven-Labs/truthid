@@ -251,21 +251,10 @@ async fn handle_incoming_with_timeout(
         }
     }
 
-    // P121: alvo de edição repetido ou inexistente é recusado antes de
-    // estacionar, como o celular faz. O repetido não lê o cofre; só um lote
-    // com alvo (não vazio) lê o cofre, então lote só de criação não depende
-    // dele.
-    if body.iter().any(|e| target_of(e).is_some()) {
-        if let Err(text) = check_repeated_target(&body) {
-            return VaultEditOutcome::Invalid(text);
-        }
-        let known_ids = match load_known_ids() {
-            Ok(ids) => ids,
-            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
-        };
-        if let Err(text) = check_targets(&body, &known_ids) {
-            return VaultEditOutcome::Invalid(text);
-        }
+    // P121: alvo de edição repetido é recusado antes de estacionar (só
+    // depende do próprio pedido, não lê o cofre, não revela nada dele).
+    if let Err(text) = check_repeated_target(&body) {
+        return VaultEditOutcome::Invalid(text);
     }
 
     // Se algum entry identifica um dispositivo (pub_key), verifica permissão
@@ -295,6 +284,22 @@ async fn handle_incoming_with_timeout(
                 }
                 _ => {} // tem permissão de escrita, segue
             }
+        }
+    }
+
+    // P121: alvo inexistente no cofre local é recusado antes de estacionar,
+    // DEPOIS da permissão por `pub_key`: quem declara um device sem permissão
+    // recebe o mesmo erro de antes e não descobre se um id existe. Só um lote
+    // com alvo (não vazio) lê o cofre. O Desktop confere na chegada; se a
+    // entrada sumir entre estacionar e aprovar, o modal grava como antes
+    // (o celular confere de novo na aprovação, o Desktop não).
+    if body.iter().any(|e| target_of(e).is_some()) {
+        let known_ids = match load_known_ids() {
+            Ok(ids) => ids,
+            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
+        };
+        if let Err(text) = check_targets(&body, &known_ids) {
+            return VaultEditOutcome::Invalid(text);
         }
     }
 
@@ -609,7 +614,8 @@ mod tests {
 
     #[test]
     fn check_targets_compares_exactly_without_trim_or_case() {
-        // Premissa: o conjunto tem só `e1`; `E1` e `e1 ` são ids diferentes.
+        // `e1`, `E1` e `e1 ` são ids diferentes: no lote e no conjunto conhecido
+        // os três coexistem sem repetição e sem "inexistente".
         let ok = check_targets(
             &[to(Some("e1")), to(Some("E1")), to(Some("e1 "))],
             &known(&["e1", "E1", "e1 "]),
@@ -622,6 +628,32 @@ mod tests {
 
         let unknown = check_targets(&[to(Some("E1"))], &known(&["e1"]));
         assert_eq!(unknown, Err(NOT_FOUND.to_string()), "E1 não casa com e1");
+
+        let padded = check_targets(&[to(Some("e1 "))], &known(&["e1"]));
+        assert_eq!(padded, Err(NOT_FOUND.to_string()), "`e1 ` não casa com e1");
+    }
+
+    #[test]
+    fn check_targets_treats_a_blank_target_as_a_target_not_a_creation() {
+        // Só `""` é criação: `" "` é um alvo (o modal e o celular também o
+        // tratam como alvo) e, não existindo, é recusado.
+        let r = check_targets(&[to(Some(" "))], &known(&[]));
+        assert_eq!(r, Err(NOT_FOUND.to_string()));
+    }
+
+    #[test]
+    fn check_targets_refuses_a_batch_with_one_known_and_one_unknown_target() {
+        let r = check_targets(&[to(Some("e1")), to(Some("e2"))], &known(&["e1"]));
+        assert_eq!(r, Err(NOT_FOUND.to_string()));
+    }
+
+    #[test]
+    fn check_targets_refuses_a_non_adjacent_repeated_target() {
+        let batch = [to(Some("e1")), to(Some("e2")), to(Some("e1"))];
+        assert_eq!(
+            check_targets(&batch, &known(&["e1", "e2"])),
+            Err(DUPLICATE.to_string())
+        );
     }
 
     #[test]
@@ -694,6 +726,24 @@ mod tests {
         let outcome = run_with(
             &state,
             vec![to(Some("e1"))],
+            || Ok(known(&[])),
+            &mut notified,
+        )
+        .await;
+
+        assert_eq!(invalid_text(outcome), NOT_FOUND);
+        assert!(!notified);
+        assert!(current(&state).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_creation_next_to_an_unknown_target_is_still_refused() {
+        // Lote misto: a criação não pode esconder o alvo inexistente.
+        let state = VaultEditState::default();
+        let mut notified = false;
+        let outcome = run_with(
+            &state,
+            vec![to(None), to(Some("x"))],
             || Ok(known(&[])),
             &mut notified,
         )
