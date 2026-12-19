@@ -67,7 +67,7 @@ export async function addPendingEdit(
   // `targetEntryId`, ou vazio) nunca colidem, como na normalização do celular.
   const targetId = proposal.targetEntryId;
   const proposals = (await loadAll()).filter(
-    (p) => !targetId || p.targetEntryId !== targetId,
+    (p) => !targetId || p.targetEntryId === targetId,
   );
   proposals.push(proposal);
   await saveAll(proposals);
