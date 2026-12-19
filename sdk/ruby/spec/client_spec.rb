@@ -1,5 +1,6 @@
 require "spec_helper"
 require "json"
+require "bigdecimal"
 
 RSpec.describe TruthID::Client do
   let(:client) { described_class.new(network: "base-sepolia") }
@@ -81,6 +82,41 @@ RSpec.describe TruthID::Client do
       expect(result.valid).to be(true)
       expect(result.identity_id).to eq(42)
       expect(result.device_address).to eq(device_address)
+    end
+
+    # issued_at that is not a finite number. NaN (Float and BigDecimal) passes
+    # both TTL comparisons today (fail-open); nil / "abc" / true raise
+    # TypeError; the infinities are refused with the "future" / "expired"
+    # reason. The response nonce differs so that, without the validation, the
+    # call would end in "Nonce mismatch".
+    {
+      "Float::NAN" => -> { Float::NAN },
+      "BigDecimal NaN" => -> { BigDecimal("NaN") },
+      "Float::INFINITY" => -> { Float::INFINITY },
+      "-Float::INFINITY" => -> { -Float::INFINITY },
+      "nil" => -> { nil },
+      "a string" => -> { "abc" },
+      "true" => -> { true },
+    }.each do |label, build|
+      it "rejects issued_at = #{label} as invalid" do
+        challenge = make_challenge(issued_at: build.call)
+        response = TruthID::AuthResponse.new(
+          approved: true, nonce: "different-nonce", signature: "0x", device_address: device_address
+        )
+        result = client.verify_auth_response(challenge, response, ttl_ms: 30_000)
+        expect(result.valid).to be(false)
+        expect(result.reason).to eq("Challenge issuedAt is invalid")
+      end
+    end
+
+    it "reports the user declining before an invalid issued_at" do
+      challenge = make_challenge(issued_at: Float::NAN)
+      response = TruthID::AuthResponse.new(
+        approved: false, nonce: challenge.nonce, signature: "0x", device_address: device_address
+      )
+      result = client.verify_auth_response(challenge, response)
+      expect(result.valid).to be(false)
+      expect(result.reason).to eq("User rejected the login request")
     end
 
     # Exact TTL boundary with a frozen clock (ttl_ms = 30_000). A response with
