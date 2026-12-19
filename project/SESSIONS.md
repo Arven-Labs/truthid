@@ -9367,3 +9367,16 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** Dart; run de PR vindo de fork (só a doc e as configurações); `pip-audit` e `bundle audit` das versões resolvidas; os checks **não bloqueiam merge** (ruleset só exige `guard`).
 - **Produto da vez:** `anchor`; processo dos SDKs do truthid, não aproxima o primeiro pagante.
 - **Próximo:** o dono decide o merge do #1024 (CI é só dele) e, depois, se inclui os checks no ruleset (com nome de job único); Dart segue aberto no P126.
+- **Continuação (mesma sessão; #1024 mesclado pelo dono em `1fd9849`):** `scripts/pos-merge.sh` apagou a branch e a `main` local está atualizada.
+
+### Sessão 291 — 2026-12-19: P121, a fila de edições da extensão não empilha a mesma entrada — PR #1027 (individual)
+
+- **Decisão do dono (2026-12-19):** "quero continuar aqui" e "sim" à recomendação (fila da extensão); plano aprovado em plan mode; escolha: a 2ª edição substitui a anterior (última vence), sem texto novo; sobre o QR aberto: registrar como limite, tela intacta.
+- **Premissa lida, não reproduzida de ponta a ponta:** `popup/main.ts:290-298` + `pendingEdits.ts` empilhavam sem dedup; o celular recusa o lote com `targetEntryId` repetido (Sessão 285); a fila some no PUT 200 (`lanDelivery.ts:35`, `popup/main.ts:578-583`). Só o lado da extensão tem teste; a recusa do celular e a perda pelo PUT são leitura.
+- **Rodada vermelha (`5026a23`, só o teste novo; CI `Extension tests`, run 50525849841):** 2 testes caíram por asserção (`a segunda edição da mesma entrada substitui a anterior`, `substituir uma entrada não toca nas outras edições nem nas criações`); os outros 3 passaram de primeira (caracterização).
+- **Implementação (`85da0bc`):** `addPendingEdit` filtra as propostas de mesmo `targetEntryId` não vazio antes do `push`. Achado do revisor aplicado em `aa8e0f9`: teste de comparação exata (espaço e caixa). CI verde (`Extension tests` e `CI Private Files`) em `85da0bc` e `aa8e0f9`.
+- **Revisão (`adversarial-reviewer`, `85da0bc`, rodou 8 mutações em cópia):** nenhum crítico; 1 importante (a sessão de celular aberta guarda a cópia da fila; decisão do dono: limite, não mudei a tela); M8 (`trim`) sobrevivia, virou teste. Hipóteses fora do PR registradas no PENDING (bridge sem sanitizar `targetEntryId`; aprovação no Desktop parece sobrescrever passkey, perfis e favorito).
+- **Mutações (base `aa8e0f9`, #1028 a #1032, fechados; todas caíram):** sem filtro → 2 testes; filtra alvo vazio → `criações sem alvo coexistem`; `===` → 4; filtra depois do push → 5; `trim` → `a comparação do alvo é exata`.
+- **Não verificado:** os cenários A e B do QR (leitura); o Desktop além de `vault_edit.rs`; a perda de passkey no Desktop (hipótese); qualquer teste de unidade do `popup/main.ts`; condição da corrida load-modify-save (pré-existente).
+- **Produto da vez:** `anchor`; endurecimento da extensão, não aproxima o primeiro pagante.
+- **Próximo:** P121 segue aberto (PUT apaga a fila; QR com cópia da fila; `SessionInfo` sem site, `DeepLinkService`, `expiresAt` em ano distante, login no computador, `vault_edit` em lote); a hipótese da perda de passkey no Desktop merece medição antes de virar item.
