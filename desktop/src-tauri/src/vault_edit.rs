@@ -302,7 +302,7 @@ async fn handle_incoming_with_timeout(
     if body.iter().any(|e| target_of(e).is_some()) {
         let known_ids = match load_known_ids() {
             Ok(ids) => ids,
-            Err(e) => return VaultEditOutcome::Invalid(format!("vault read failed: {e}")),
+            Err(_) => HashSet::new(),
         };
         if let Err(text) = check_targets(&body, &known_ids) {
             return VaultEditOutcome::Invalid(text);
