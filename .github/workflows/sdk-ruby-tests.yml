@@ -1,0 +1,41 @@
+name: SDK Ruby tests
+
+# Roda em PR que toca o SDK Ruby (truthid-sdk no RubyGems) ou este workflow, e
+# sob demanda. Não roda em push na main nem em tag. Antes deste workflow só o SDK
+# TypeScript tinha CI (sdk-tests.yml); os testes de borda do TTL em Ruby só
+# rodavam na máquina de quem os escrevia (P126).
+# As dependências ficam soltas (não há Gemfile nem lockfile): uma versão nova de
+# `eth` pode derrubar o job sem mudança de código. Custo medido: ~2 min por
+# rodada, dominado pelo `gem install` (4 extensões nativas).
+# Este check NÃO está no ruleset de `main`: não bloqueia merge até o dono incluí-lo.
+on:
+  pull_request:
+    paths:
+      - 'sdk/ruby/**'
+      - '.github/workflows/sdk-ruby-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: gem install
+        run: gem install eth:'~> 0.5' rspec:'~> 3.13' --no-document
+
+      - name: rspec
+        working-directory: sdk/ruby
+        run: rspec
