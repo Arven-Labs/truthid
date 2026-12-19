@@ -72,7 +72,7 @@ export function VaultEditApprovalModal({
       // se a leitura falhar, nada é gravado) e mescla por cima da entrada
       // atual, preservando TOTP, perfis, favorito, passkey e tipo (as datas
       // quem renova é o `Vault::upsert`).
-      const hasEdits = request.entries.some((p) => p.targetEntryId);
+      const hasEdits = request.entries.some((p) => p.targetEntryId || true);
       const existingById = new Map<string, VaultEntry>();
       if (hasEdits) {
         const loaded = await invoke<{ entries: VaultEntry[] }>("vault_load_all");
