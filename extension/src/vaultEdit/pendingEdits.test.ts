@@ -59,6 +59,19 @@ describe('addPendingEdit', () => {
     ]);
   });
 
+  it('a comparação do alvo é exata (espaço e caixa contam, como no celular)', async () => {
+    await addPendingEdit(edit({ targetEntryId: 'e1', password: 'a' }));
+    await addPendingEdit(edit({ targetEntryId: ' e1', password: 'b' }));
+    await addPendingEdit(edit({ targetEntryId: 'E1', password: 'c' }));
+
+    const queue = await listPendingEdits();
+    expect(queue.map((p) => [p.targetEntryId, p.password])).toEqual([
+      ['e1', 'a'],
+      [' e1', 'b'],
+      ['E1', 'c'],
+    ]);
+  });
+
   it('criações sem alvo coexistem (ausente e vazio)', async () => {
     await addPendingEdit(edit({ password: 'c1' }));
     await addPendingEdit(edit({ targetEntryId: '', password: 'c2' }));
