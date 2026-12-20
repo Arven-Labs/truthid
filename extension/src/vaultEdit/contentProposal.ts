@@ -242,7 +242,7 @@ export function onEnqueueMessage(
   now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
-  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
+  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() }).then((stored) =>
     sendResponse({ stored }),
   );
   return true;
