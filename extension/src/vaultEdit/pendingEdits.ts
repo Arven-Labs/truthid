@@ -52,7 +52,7 @@ async function saveAll(proposals: VaultEditProposal[]): Promise<void> {
 
 // Chave do teto por site: o host sem o ponto final (`a.com.` e `a.com` são o mesmo).
 function siteKey(site: string): string {
-  return site.endsWith('.') ? site.slice(0, -1) : site;
+  return site;
 }
 
 export async function listPendingEdits(): Promise<VaultEditProposal[]> {
