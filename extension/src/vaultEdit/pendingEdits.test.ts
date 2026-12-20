@@ -299,6 +299,8 @@ describe('addPendingEdit: teto da fila (P128 a)', () => {
     expect(await listPendingEdits()).toHaveLength(51);
   });
 
+  // Nenhum código de produção alcança isto hoje (o canal remove o `targetEntryId` e a popup
+  // não passa `limits`); prende a ordem filtro-depois-contagem para quem passar a juntar os dois.
   it('uma edição que SUBSTITUI uma entrada não cresce a fila: passa mesmo com 50 (contagem depois do filtro)', async () => {
     await encher(sitesDistintos(49));
     await addPendingEdit(edit({ site: 'alvo.com', targetEntryId: 'e1' }));
@@ -318,6 +320,7 @@ describe('addPendingEdit: teto da fila (P128 a)', () => {
       addPendingEdit(edit({ site: 'b.com' }), { limits: DEFAULT_QUEUE_LIMITS }),
     ]);
     expect(recusada.status).toBe('rejected');
+    expect((recusada as PromiseRejectedResult).reason).toBeInstanceOf(QueueFullError);
     expect(aceita.status).toBe('fulfilled');
   });
 });

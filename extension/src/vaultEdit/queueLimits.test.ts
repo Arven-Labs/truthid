@@ -54,13 +54,21 @@ describe('createInFlightGate', () => {
     expect(gate.tryEnter('tab:2')).not.toBeNull();
   });
 
-  it('soltar a vaga libera para a mesma chave e para o total', () => {
+  it('soltar a vaga libera o teto global para outra chave', () => {
     const gate = createInFlightGate({ max: 2, maxPerKey: 2 });
     const a = gate.tryEnter('a');
     gate.tryEnter('b');
     expect(gate.tryEnter('c')).toBeNull();
     a?.();
     expect(gate.tryEnter('c')).not.toBeNull();
+  });
+
+  it('soltar a vaga libera o teto da própria chave', () => {
+    const gate = createInFlightGate({ max: 50, maxPerKey: 1 });
+    const a = gate.tryEnter('a');
+    expect(gate.tryEnter('a')).toBeNull();
+    a?.();
+    expect(gate.tryEnter('a')).not.toBeNull();
   });
 
   it('soltar duas vezes a mesma vaga só libera UMA (idempotente)', () => {

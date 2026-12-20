@@ -740,7 +740,79 @@ describe('handleEnqueueMessage: tetos da fila (P128 a)', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it('imprime o tamanho real de uma proposta legítima de passkey e de senha (medição, não asserção)', () => {
+  // O teto mede a proposta SANEADA (a que vai para a fila), não o corpo cru da página:
+  // `site` e `url` do corpo são trocados pelos da aba, e campos extras são descartados.
+  it('campo extra grande que o saneamento descarta: a proposta é gravada (o teto mede o saneado, não o cru)', async () => {
+    const add = vi.fn(async () => undefined);
+    const comExtra = body({ extra: 'z'.repeat(40_000) }) as unknown as ContentProposal;
+    // Premissa: o corpo cru passa do teto, o saneado não.
+    expect(utf8Size(JSON.stringify(comExtra))).toBeGreaterThan(MAX_PROPOSAL_BYTES);
+    expect(tamanhoDa(comExtra as unknown as Record<string, unknown>)).toBeLessThan(MAX_PROPOSAL_BYTES);
+    expect(await handleEnqueueMessage(msg(comExtra), { url: TAB }, add)).toBe(true);
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('o saneado passa do teto por causa do site/url da aba (mais longos que os do corpo): recusa, mesmo com o cru abaixo', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const curto = (senha: string) => body({ site: 'a', url: 'b', password: senha });
+      const base = tamanhoDa(curto('x'));
+      // Senha que deixa o saneado em MAX+1 bytes; o cru fica ~28 bytes menor.
+      const senha = 'x'.repeat(MAX_PROPOSAL_BYTES - base + 2);
+      expect(tamanhoDa(curto(senha))).toBe(MAX_PROPOSAL_BYTES + 1);
+      expect(utf8Size(JSON.stringify(curto(senha)))).toBeLessThanOrEqual(MAX_PROPOSAL_BYTES);
+      const add = vi.fn(async () => undefined);
+      expect(await handleEnqueueMessage(msg(curto(senha) as unknown as ContentProposal), { url: TAB }, add)).toBe(false);
+      expect(add).not.toHaveBeenCalled();
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  // Pré-teto do `length` cru: recusa ANTES da regex, do `JSON.stringify` e do `TextEncoder`.
+  // O resultado é o mesmo do teto de bytes; o que muda é o custo, e é isso que se observa
+  // (nenhum `JSON.stringify` roda).
+  it('campos crus passando do teto (um só, ou a soma de vários): false sem custo e sem chamar o add', async () => {
+    const casos: Array<[string, Record<string, unknown>]> = [
+      ['password sozinha', body({ password: 'x'.repeat(MAX_PROPOSAL_BYTES + 1) })],
+      ['username sozinho', body({ username: 'x'.repeat(MAX_PROPOSAL_BYTES + 1) })],
+      ['notes sozinhas', body({ notes: 'x'.repeat(MAX_PROPOSAL_BYTES + 1) })],
+      [
+        'soma de username e notes',
+        body({ username: 'x'.repeat(MAX_PROPOSAL_BYTES / 2 + 1), notes: 'x'.repeat(MAX_PROPOSAL_BYTES / 2) }),
+      ],
+      ['campo da passkey', body({ password: '', passkey: passkey({ private_key_hex: 'a'.repeat(MAX_PROPOSAL_BYTES + 1) }) })],
+    ];
+    const errados: string[] = [];
+    for (const [nome, proposta] of casos) {
+      const stringify = vi.spyOn(JSON, 'stringify');
+      const add = vi.fn(async () => undefined);
+      try {
+        const stored = await handleEnqueueMessage(msg(proposta as unknown as ContentProposal), { url: TAB }, add);
+        const chamadas = stringify.mock.calls.length;
+        if (stored !== false || add.mock.calls.length !== 0 || chamadas !== 0) {
+          errados.push(`${nome}: stored=${stored} add=${add.mock.calls.length} stringify=${chamadas}`);
+        }
+      } finally {
+        stringify.mockRestore();
+      }
+    }
+    expect(errados).toEqual([]);
+  });
+
+  it('o pré-teto não recusa o que cabe: soma exatamente no teto passa para o teto de bytes', async () => {
+    // Soma de unidades == MAX: o pré-teto (`>`) deixa passar; quem decide é o teto de bytes.
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      const add = vi.fn(async () => undefined);
+      await handleEnqueueMessage(msg(body({ password: 'x'.repeat(MAX_PROPOSAL_BYTES) }) as unknown as ContentProposal), { url: TAB }, add);
+      expect(stringify.mock.calls.length).toBeGreaterThan(0);
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it('imprime o tamanho de uma proposta de FIXTURE de passkey e de senha (medição, não asserção; não é uma captura real)', () => {
     const passkeyReal = body({ password: '', passkey: passkey() });
     console.log(
       `P128a tamanho (bytes): passkey=${tamanhoDa(passkeyReal)} senha=${tamanhoDa(comSenha('senha-de-exemplo'))} teto=${MAX_PROPOSAL_BYTES}`,

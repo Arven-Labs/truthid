@@ -225,8 +225,9 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  * tetos da fila (`limits`, P128 a) vão SEMPRE, para senha também.
  *
  * Teto (P128 a), na ordem do mais barato ao mais caro: `gate` (pedidos em voo, em
- * memória, por aba), filtro, tamanho em bytes da proposta saneada, e por fim a
- * contagem da fila dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
+ * memória, por aba), tamanho CRU dos campos (`exceedsRawSize`, antes de qualquer regex
+ * ou cópia), filtro, tamanho em bytes da proposta SANEADA, e por fim a contagem da fila
+ * dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
  * A recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
  * O `add` tem de ser CHAMADO antes de qualquer `await` (os testes confiam nisso).
  */
@@ -241,6 +242,7 @@ export async function handleEnqueueMessage(
   const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
   if (release === null) return false;
   try {
+    if (exceedsRawSize(message.proposal)) return false;
     const accepted = acceptContentProposal(message.proposal, sender?.url);
     if (!accepted) return false;
     if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
@@ -263,8 +265,34 @@ export async function handleEnqueueMessage(
   }
 }
 
-// Chave do teto de pedidos em voo: a aba que mandou (o produtor legítimo manda 1 por vez
-// por aba). Sem aba (não deveria ocorrer: content script sempre tem) cai num balde só.
+// Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) dos campos que
+// entram na proposta salva (`username`, `password`, `notes` e as strings da passkey).
+// Em string bem formada os bytes UTF-8 nunca são menos que as unidades, e o JSON só
+// acrescenta, então passar do teto aqui garante passar nos bytes do saneado: esta
+// recusa nunca tira o que o teto de bytes aceitaria. Evita a regex de surrogate, o
+// `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de MB postados em laço
+// (o gate não limita esse custo: tudo é síncrono). `site`, `url` e campos extras não
+// contam: o saneamento os troca ou descarta.
+function exceedsRawSize(proposal: unknown): boolean {
+  if (!isRecord(proposal)) return false;
+  let units = 0;
+  for (const key of ['username', 'password', 'notes'] as const) {
+    const value = proposal[key];
+    if (typeof value === 'string') units += value.length;
+  }
+  const passkey = proposal.passkey;
+  if (isRecord(passkey)) {
+    for (const key of ['rp_id', 'credential_id_b64', 'user_handle_b64', 'private_key_hex'] as const) {
+      const value = passkey[key];
+      if (typeof value === 'string') units += value.length;
+    }
+  }
+  return units > MAX_PROPOSAL_BYTES;
+}
+
+// Chave do teto de pedidos em voo: a aba que mandou. Há dois produtores legítimos por
+// aba (a captura de senha, pelo content script, e a passkey, pelo bridge): por isso 2.
+// Sem aba (não deveria ocorrer: content script sempre tem) cai num balde só.
 function senderKey(sender: EnqueueSender | undefined): string {
   const id = sender?.tab?.id;
   return id === undefined ? 'sem-aba' : `tab:${id}`;

@@ -5,6 +5,13 @@
 // Valem só para propostas do canal `__truthid_vault_edit__`; a popup chama
 // `addPendingEdit` sem `limits` e nunca é recusada. Decisões do dono (2026-12-20):
 // ao estourar, descarta a proposta NOVA, sem aviso.
+//
+// LIMITES ACEITOS (P128 a no PENDING): sem lista de sufixos públicos, o teto por site
+// não segura quem tem DNS curinga (s1.evil.com, s2.evil.com…): em poucas navegações ele
+// enche os 50 do total, e a senha legítima capturada em outro site passa a ser descartada
+// em silêncio (antes do PR era sempre gravada) até a fila ser enviada ao Device. Quem
+// controla um subdomínio de `bank.com` também enche a chave `bank.com` (o `rp_id` pode
+// ser o domínio pai). Só o envio do lote esvazia a fila.
 
 /** Propostas na fila com o mesmo `site` (`rp_id` na passkey, host da aba na senha). */
 export const MAX_PER_SITE = 10;
@@ -14,7 +21,7 @@ export const MAX_TOTAL = 50;
 export const MAX_PROPOSAL_BYTES = 32 * 1024;
 /** Pedidos do canal esperando a cadeia de gravação ao mesmo tempo, no background todo. */
 export const MAX_IN_FLIGHT = 50;
-/** Pedidos do canal em voo por aba: o produtor legítimo manda 1 por vez. */
+/** Pedidos do canal em voo por aba: há 2 produtores legítimos (senha e passkey). */
 export const MAX_IN_FLIGHT_PER_TAB = 2;
 
 export interface QueueLimits {
@@ -22,7 +29,10 @@ export interface QueueLimits {
   maxTotal: number;
 }
 
-export const DEFAULT_QUEUE_LIMITS: QueueLimits = { maxPerSite: MAX_PER_SITE, maxTotal: MAX_TOTAL };
+export const DEFAULT_QUEUE_LIMITS: Readonly<QueueLimits> = Object.freeze({
+  maxPerSite: MAX_PER_SITE,
+  maxTotal: MAX_TOTAL,
+});
 
 /** A fila já tem o máximo (por site ou no total): a proposta nova não é gravada. */
 export class QueueFullError extends Error {
@@ -44,8 +54,10 @@ export interface InFlightGate {
 /**
  * Conta, em memória e sem I/O, quantos pedidos do canal esperam a cadeia de gravação.
  * Uma instância por background (não é estado de módulo: cada teste cria a sua). A vaga
- * solta é idempotente. Se uma promise de `storage.session` nunca resolver, a vaga fica
- * presa até o service worker reiniciar (os pedidos seguintes da aba viram `stored:false`).
+ * solta é idempotente. Se uma promise de `storage.session` nunca resolver, a cadeia de
+ * gravação inteira (`pendingEdits.ts`) para: os pedidos de qualquer aba ficam pendurados
+ * até lotar as vagas da aba e, depois, as globais, e daí viram `stored:false` até o
+ * service worker reiniciar. `max` e `maxPerKey` não são validados (hoje só constantes).
  */
 export function createInFlightGate(options: { max?: number; maxPerKey?: number } = {}): InFlightGate {
   const max = options.max ?? MAX_IN_FLIGHT;
