@@ -44,7 +44,8 @@ export async function decideCreate(input: CreateInput, deps: CreateDeps): Promis
   };
   if (acceptContentProposal(proposal, deps.location.href) === null) return null;
   try {
-    return (await deps.requestStore(proposal)) ? passkey : null;
+    await deps.requestStore(proposal);
+    return passkey;
   } catch {
     return null;
   }
