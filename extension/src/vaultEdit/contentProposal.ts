@@ -242,9 +242,9 @@ export async function handleEnqueueMessage(
   const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
   if (release === null) return false;
   try {
-    if (exceedsRawSize(message.proposal)) return false;
     const accepted = acceptContentProposal(message.proposal, sender?.url);
     if (!accepted) return false;
+    if (exceedsRawSize(message.proposal)) return false;
     if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
