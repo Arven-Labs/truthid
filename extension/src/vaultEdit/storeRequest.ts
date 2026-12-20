@@ -65,7 +65,7 @@ export function requestStore(
       ) {
         return;
       }
-      finish(data.stored === true);
+      finish(Boolean(data.stored));
     }
 
     win.addEventListener('message', onMessage);
