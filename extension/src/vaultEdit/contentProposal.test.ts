@@ -484,7 +484,32 @@ describe('onEnqueueMessage: o listener do background', () => {
     expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
   });
 
-  it('o add recebe o prazo para começar a gravar: agora + ENQUEUE_DEADLINE_MS, menor que o do MAIN world', async () => {
+  // O prazo existe por causa da passkey órfã (o site já caiu no `create` nativo e a
+  // proposta seria gravada tarde). Senha capturada (`newCredentialCapture.ts`, fire-and-
+  // forget, ninguém espera) continua sendo gravada mesmo com a fila lenta, como antes.
+  const comPasskey = (): ContentProposal =>
+    body({ password: '', passkey: passkey() }) as unknown as ContentProposal;
+
+  it('proposta de passkey: o add recebe o prazo agora + ENQUEUE_DEADLINE_MS, menor que o do MAIN world', async () => {
+    const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
+    const sendResponse = vi.fn();
+    onEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comPasskey() },
+      { url: TAB },
+      sendResponse,
+      add,
+      () => 1_000_000,
+    );
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add.mock.calls[0][1]).toStrictEqual({ notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS });
+    // O background desiste antes de o MAIN world cair no `create` nativo (sem a folga
+    // da ida e volta, que não está medida: ver o limite (3) do P128 no PENDING).
+    expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
+    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
+  });
+
+  it('proposta de senha (sem passkey): o add é chamado SEM prazo', async () => {
     const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
     const sendResponse = vi.fn();
     onEnqueueMessage(
@@ -496,25 +521,9 @@ describe('onEnqueueMessage: o listener do background', () => {
     );
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
     expect(add).toHaveBeenCalledTimes(1);
-    expect(add.mock.calls[0][1]).toStrictEqual({ notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS });
-    // O background desiste antes de o MAIN world cair no `create` nativo.
-    expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
-    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
-  });
-
-  it('prazo vencido (add rejeita): responde { stored: false } e não grava depois', async () => {
-    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      const add = vi.fn(async () => {
-        throw new Error('prazo');
-      });
-      const sendResponse = vi.fn();
-      onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, sendResponse, add, () => 0);
-      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
-      expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: false }]);
-    } finally {
-      aviso.mockRestore();
-    }
+    // Premissa: a proposta de senha chegou ao `add` e foi aceita.
+    expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
+    expect(add.mock.calls[0]).toHaveLength(1);
   });
 
   it('add rejeita ou filtro recusa: responde { stored: false } uma vez', async () => {

@@ -28,9 +28,10 @@ export interface WindowLike {
 }
 
 // Prazo do MAIN world para o background confirmar que a proposta foi gravada:
-// HIPÓTESE, não medida (a gravação leva milissegundos). O background desiste ANTES
-// (`ENQUEUE_DEADLINE_MS`, em `contentProposal.ts`, menor que este), para não gravar
-// uma proposta cuja passkey o site já não vai receber.
+// HIPÓTESE, não medida (a gravação leva milissegundos). O background desiste de
+// COMEÇAR a gravar antes (`ENQUEUE_DEADLINE_MS`, em `contentProposal.ts`, menor que
+// este), para reduzir a chance de gravar uma proposta cuja passkey o site já não vai
+// receber; não é uma garantia (os dois relógios começam em pontos diferentes).
 export const STORE_CONFIRMATION_TIMEOUT_MS = 5000;
 
 export interface StoreRequestOptions {

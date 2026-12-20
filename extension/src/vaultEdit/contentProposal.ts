@@ -189,12 +189,14 @@ export interface AddOptions {
   notAfterMs?: number;
 }
 
-// Prazo do background para COMEÇAR a gravar uma proposta pedida pelo MAIN world,
-// menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
+// Prazo do background para COMEÇAR a gravar uma proposta de PASSKEY pedida pelo MAIN
+// world, menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
 // gravação atrasar além disso, o background desiste (`stored: false`) em vez de
 // gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não
-// medida. Limite: vale para o INÍCIO da gravação; uma gravação que começa aos 3,9 s
-// e termina depois dos 5 s do MAIN ainda deixa uma proposta órfã.
+// medida. REDUZ a órfã, não a fecha: os 4 s contam a partir de quando o background
+// RECEBE o pedido (depois da ida pelo bridge e de acordar o service worker) e a
+// gravação (get + set da fila inteira) e a volta ainda correm depois; a órfã aparece
+// quando ida + espera + gravação + volta passam dos 5 s do MAIN (P128, limite 3).
 export const ENQUEUE_DEADLINE_MS = 4000;
 
 /**
@@ -214,7 +216,9 @@ export async function handleEnqueueMessage(
   const accepted = acceptContentProposal(message.proposal, sender?.url);
   if (!accepted) return false;
   try {
-    await (options === undefined ? add(accepted) : add(accepted, options));
+    // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
+    // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
+    await (options === undefined || accepted.passkey === undefined ? add(accepted) : add(accepted, options));
     return true;
   } catch {
     // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
