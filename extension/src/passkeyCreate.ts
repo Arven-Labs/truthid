@@ -46,6 +46,6 @@ export async function decideCreate(input: CreateInput, deps: CreateDeps): Promis
   try {
     return (await deps.requestStore(proposal)) ? passkey : null;
   } catch {
-    return null;
+    return passkey;
   }
 }
