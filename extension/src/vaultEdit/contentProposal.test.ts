@@ -143,7 +143,7 @@ describe('acceptContentProposal: forma do corpo', () => {
     expect(acceptContentProposal(body({ password: '', passkey: passkey() }), TAB)).not.toBeNull();
   });
 
-  it('string com surrogate isolado em qualquer campo é recusada (o serde do Desktop recusa o corpo todo)', () => {
+  it('string com surrogate isolado em qualquer campo é recusada (o serde do Desktop recusaria o corpo todo)', () => {
     const loneHigh = 'a\ud800b';
     const loneLow = 'a\udc00b';
     const casos: Array<[string, unknown]> = [
@@ -252,7 +252,14 @@ describe('acceptContentProposal: passkey e rp_id', () => {
     expect(ok('https://example.com./', 'example.com.')).toBe(true);
     expect(ok('https://example.com./', 'example.com')).toBe(true);
     expect(ok('https://login.example.com./', 'example.com.')).toBe(true);
-    expect(ok('https://example.com/', 'example.com.')).toBe(true);
+    // rp com ponto final só vale em aba com ponto final (o valor gravado é o cru).
+    expect(ok('https://example.com/', 'example.com.')).toBe(false);
+    expect(
+      acceptContentProposal(
+        body({ password: '', passkey: passkey({ rp_id: 'example.com.' }) }),
+        'https://example.com./',
+      ),
+    ).toMatchObject({ site: 'example.com.', passkey: { rp_id: 'example.com.' } });
     expect(ok('https://example.com./', 'other.com.')).toBe(false);
     expect(ok('https://example.com./', 'example.com..')).toBe(false);
   });
@@ -269,7 +276,12 @@ describe('acceptContentProposal: passkey e rp_id', () => {
     expect(comPasskey('http://login.example.com/', 'example.com')).toBe(false);
     expect(comPasskey('https://example.com/', 'example.com')).toBe(true);
     expect(comPasskey('http://localhost:3000/', 'localhost')).toBe(true);
+    expect(comPasskey('http://localhost./', 'localhost.')).toBe(true);
+    // `foo.localhost` ainda é recusado só pela regra de contexto (o rp casa por sufixo).
+    expect(comPasskey('http://foo.localhost/', 'foo.localhost')).toBe(false);
     expect(comPasskey('http://foo.localhost/', 'localhost')).toBe(false);
+    expect(comPasskey('http://localhost.evil.com/', 'localhost.evil.com')).toBe(false);
+    expect(comPasskey('http://127.0.0.1/', '127.0.0.1')).toBe(false);
     expect(acceptContentProposal(body(), 'http://example.com/')).not.toBeNull();
   });
 
@@ -377,15 +389,24 @@ describe('handleEnqueueMessage', () => {
       const promessa = { catch: vi.fn() };
       promessa.catch.mockReturnValue(promessa);
       const add = vi.fn(() => promessa as unknown as Promise<unknown>);
-      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
+      // Proposta com passkey e valores-sentinela em todos os campos: qualquer um deles
+      // (ou o erro) que chegasse ao log apareceria nos argumentos do `console.warn`.
+      const comSegredos = body({
+        username: 'SENT-user',
+        password: '',
+        notes: 'SENT-notes',
+        passkey: passkey({ private_key_hex: 'SENT-priv', credential_id_b64: 'SENT-cred' }),
+      }) as unknown as ContentProposal;
+      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comSegredos }, { url: TAB }, add);
       expect(add).toHaveBeenCalledTimes(1);
       expect(promessa.catch).toHaveBeenCalledTimes(1);
 
       const tratador = promessa.catch.mock.calls[0]?.[0] as (e: unknown) => void;
-      expect(() => tratador(new Error('quota'))).not.toThrow();
-      expect(aviso).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(aviso.mock.calls)).not.toContain('"p"');
-      expect(JSON.stringify(aviso.mock.calls)).not.toContain('quota');
+      expect(() => tratador(new Error('quota SENT-erro'))).not.toThrow();
+      // Argumentos exatos: só o texto fixo, nenhum segundo argumento (nem o erro).
+      expect(aviso.mock.calls).toEqual([
+        ['TruthID: falha ao gravar uma proposta na fila (storage da sessão).'],
+      ]);
     } finally {
       aviso.mockRestore();
     }

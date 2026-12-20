@@ -55,6 +55,10 @@ function stripTrailingDot(host: string): string {
 // Forma canônica de um `rp_id` que é só um host (sem esquema, porta, caminho,
 // usuário, espaço): a mesma que o navegador usa no host da aba (minúsculas,
 // punycode). `null` se não for um host puro ou tiver rótulo vazio.
+// Defesa em profundidade: quem impõe "o texto cru já é canônico" é a comparação do
+// `rp` cru com o host da aba, que já vem canônico (`rpIdBelongsToHost`); esta
+// função só pega, sozinha, host de aba com rótulo vazio (`a..b`). Nenhum teste
+// a prova isoladamente (medido pelo revisor: apagá-la não derruba nenhum caso).
 function canonicalRpId(rpId: string): string | null {
   if (rpId === '' || rpId.endsWith('.') || rpId.includes('..') || rpId.startsWith('.')) return null;
   // `new URL` apaga a porta padrão (`example.com:443` viraria `example.com`), então
@@ -81,12 +85,14 @@ function canonicalRpId(rpId: string): string | null {
 // Regra do WebAuthn: o `rp_id` é o host da aba ou um domínio pai dele. O texto
 // cru tem de já ser canônico (minúsculas, punycode, sem `%`): o que o usuário
 // lê na aprovação é o `rp_id` como a página o mandou, então uma forma que só
-// parece com o host (cirílico, `%2e`, largura total) é descartada. Um ponto
-// final do FQDN (`example.com.`, o `location.hostname` de uma aba assim) é
-// aceito. IP e host sem ponto (`localhost`) só casam por igualdade.
-// Limite conhecido: sem lista de sufixos públicos, `github.io` passa numa aba
-// `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
+// parece com o host (cirílico, `%2e`, largura total) é descartada. Um `rp_id`
+// com ponto final (`example.com.`, o `location.hostname` de uma aba FQDN) só vale
+// numa aba que também tem ponto final; o valor gravado fica como veio (é o que
+// entrou no hash da assinatura). IP e host sem ponto (`localhost`) só casam por
+// igualdade. Limite conhecido: sem lista de sufixos públicos, `github.io` passa
+// numa aba `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
 function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
+  if (rpId.endsWith('.') && !tabHostname.endsWith('.')) return false;
   const rp = stripTrailingDot(rpId);
   if (canonicalRpId(rp) !== rp) return false;
   const host = stripTrailingDot(tabHostname);
@@ -95,9 +101,11 @@ function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
   return rp.includes('.') && host.endsWith(`.${rp}`);
 }
 
-// Passkey só em contexto seguro (WebAuthn): `https:`, ou `localhost` em dev.
+// Passkey só em `https:`, ou em `localhost` (com ou sem ponto final) em dev. É
+// mais estreito que o contexto seguro do navegador: `http://127.0.0.1`,
+// `http://[::1]` e `http://*.localhost` ficam de fora (descartados em silêncio).
 function isSecureContextUrl(tab: URL): boolean {
-  return tab.protocol === 'https:' || tab.hostname === 'localhost';
+  return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
 }
 
 // Espelha o que o Desktop (`vault_edit.rs:30-31`) e o celular recusam: o lote
@@ -128,8 +136,9 @@ function acceptPasskey(raw: unknown): Passkey | null {
 /**
  * Devolve a proposta saneada, ou `null` se ela deve ser descartada sem aviso.
  * `url` sai do `senderUrl` (do navegador), nunca do corpo; `site` também,
- * salvo com passkey, onde é o `rp_id` (já provado host da aba ou domínio pai,
- * e canônico). `targetEntryId` nunca passa (o canal é só de criação); só os
+ * salvo com passkey, onde é o `rp_id` como a página o mandou (provado igual ao
+ * host da aba ou a um domínio pai dele, na forma canônica, com no máximo um
+ * ponto final). `targetEntryId` nunca passa (o canal é só de criação); só os
  * campos conhecidos saem.
  */
 export function acceptContentProposal(
