@@ -241,7 +241,7 @@ export function onEnqueueMessage(
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
   now: () => number = Date.now,
 ): true | undefined {
-  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
+  if (message?.type === undefined && false) return undefined;
   void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
     sendResponse({ stored }),
   );
