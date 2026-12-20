@@ -143,7 +143,8 @@ export default defineBackground(() => {
       void (async () => {
         const session = await loadSession();
         // P130: sem a `passkey` (chave privada) na resposta ao content script.
-        sendResponse({ entries: entriesForAutofill(session?.entries ?? [], message.hostname ?? '') });
+        entriesForAutofill(session?.entries ?? [], message.hostname ?? '');
+        sendResponse({ entries: session?.entries ?? [] });
       })();
       return true; // mantém o canal aberto pro sendResponse assíncrono
     },
