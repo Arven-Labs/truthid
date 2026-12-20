@@ -9,8 +9,11 @@ import { VAULT_EDIT_CHANNEL } from './bridgeRelay';
 // O pedido volta ao próprio ouvinte como eco (`postMessage` na mesma janela): por
 // isso o filtro exige `direction === 'response'`, além de canal e `requestId`.
 //
-// A página pode forjar a resposta (o `requestId` está no pedido que ela vê), mas
-// quem faz isso já lê a chave privada desse mesmo pedido: só se prejudica.
+// A página pode forjar a resposta (o `requestId` está no pedido que ela vê). Um
+// `stored: true` forjado entrega ao site uma passkey que o cofre pode não ter (ela
+// só prejudica a pessoa naquele site); um `false` só leva ao `create` nativo. Quem
+// forja já lê a chave privada desse mesmo pedido (qualquer script da página, inclusive
+// de terceiros: vazamento anterior, P132 no PENDING).
 //
 // Módulo sem `chrome`; o `win` entra por parâmetro (testável com uma janela falsa).
 export interface MessageEventLike {
