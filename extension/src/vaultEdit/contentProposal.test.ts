@@ -802,10 +802,15 @@ describe('handleEnqueueMessage: tetos da fila (P128 a)', () => {
 
   it('o pré-teto não recusa o que cabe: soma exatamente no teto passa para o teto de bytes', async () => {
     // Soma de unidades == MAX: o pré-teto (`>`) deixa passar; quem decide é o teto de bytes.
+    // `body()` já traz username 'u' e notes 'n' (2 unidades), por isso a senha tem MAX - 2.
     const stringify = vi.spyOn(JSON, 'stringify');
     try {
       const add = vi.fn(async () => undefined);
-      await handleEnqueueMessage(msg(body({ password: 'x'.repeat(MAX_PROPOSAL_BYTES) }) as unknown as ContentProposal), { url: TAB }, add);
+      await handleEnqueueMessage(
+        msg(body({ password: 'x'.repeat(MAX_PROPOSAL_BYTES - 2) }) as unknown as ContentProposal),
+        { url: TAB },
+        add,
+      );
       expect(stringify.mock.calls.length).toBeGreaterThan(0);
     } finally {
       stringify.mockRestore();
