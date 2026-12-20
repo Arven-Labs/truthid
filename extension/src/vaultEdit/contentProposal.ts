@@ -176,7 +176,7 @@ export function acceptContentProposal(
   if (!isSecureContextUrl(tab)) return null;
   const passkey = acceptPasskey(raw.passkey);
   if (passkey === null || !rpIdBelongsToHost(passkey.rp_id, tab.hostname)) return null;
-  return { ...base, site: passkey.rp_id, passkey };
+  return { ...base, passkey };
 }
 
 export function handleEnqueueMessage(
