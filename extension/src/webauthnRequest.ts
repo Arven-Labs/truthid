@@ -108,7 +108,7 @@ export function handleSignAssertion(
   if (!tab) return refused;
   const index = entries.findIndex((entry) => entry.id === message?.entryId);
   const passkey = index >= 0 ? entries[index].passkey : undefined;
-  if (!passkey || !message?.challenge || !rpIdBelongsToHost(passkey.rp_id, tab.host)) return refused;
+  if (!passkey || !message?.challenge) return refused;
 
   const assertion = signAssertion({
     privateKeyHex: passkey.private_key_hex,
