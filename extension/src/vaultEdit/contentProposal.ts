@@ -265,18 +265,22 @@ export async function handleEnqueueMessage(
   }
 }
 
-// Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) dos campos que
-// entram na proposta salva (`username`, `password`, `notes` e as strings da passkey).
-// Em string bem formada os bytes UTF-8 nunca são menos que as unidades, e o JSON só
-// acrescenta, então passar do teto aqui garante passar nos bytes do saneado: esta
-// recusa nunca tira o que o teto de bytes aceitaria. Evita a regex de surrogate, o
-// `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de MB postados em laço
-// (o gate não limita esse custo: tudo é síncrono). `site`, `url` e campos extras não
-// contam: o saneamento os troca ou descarta.
+// Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) das strings que
+// a regex de surrogate varreria: `username`, `password`, `notes`, as da passkey e também
+// `site` e `url` (o saneamento os troca pelos da aba, mas a regex os varre antes; decisão
+// do dono, 2026-12-20; o produtor legítimo manda hostname e origin, poucas dezenas de
+// bytes). Evita a regex, o `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de
+// MB postados em laço (o gate não limita esse custo: tudo é síncrono).
+// Para `username`, `password`, `notes` e a passkey, que entram na proposta salva sem
+// mudança, vale: em string bem formada os bytes UTF-8 nunca são menos que as unidades e o
+// JSON só acrescenta, então passar do teto aqui garante passar nos bytes do saneado (string
+// mal formada é recusada pelo filtro de qualquer jeito). `site` e `url` são a exceção: uma
+// página que os enche passa a ser recusada mesmo que o saneado coubesse. Campos extras
+// não contam: nada os lê.
 function exceedsRawSize(proposal: unknown): boolean {
   if (!isRecord(proposal)) return false;
   let units = 0;
-  for (const key of ['username', 'password', 'notes'] as const) {
+  for (const key of ['site', 'url', 'username', 'password', 'notes'] as const) {
     const value = proposal[key];
     if (typeof value === 'string') units += value.length;
   }

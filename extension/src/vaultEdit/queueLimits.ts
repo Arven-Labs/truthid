@@ -11,7 +11,9 @@
 // enche os 50 do total, e a senha legítima capturada em outro site passa a ser descartada
 // em silêncio (antes do PR era sempre gravada) até a fila ser enviada ao Device. Quem
 // controla um subdomínio de `bank.com` também enche a chave `bank.com` (o `rp_id` pode
-// ser o domínio pai). Só o envio do lote esvazia a fila.
+// ser o domínio pai). Só o envio do lote esvazia a fila. Além disso, o `stored` que a
+// página recebe do bridge é um oráculo: com `stored:false` antes de 10 do próprio site,
+// ela deduz quanto a fila já tem de OUTROS sites e da popup (sinal de atividade).
 
 /** Propostas na fila com o mesmo `site` (`rp_id` na passkey, host da aba na senha). */
 export const MAX_PER_SITE = 10;
