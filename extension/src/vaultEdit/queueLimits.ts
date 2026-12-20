@@ -78,9 +78,7 @@ export function createInFlightGate(options: { max?: number; maxPerKey?: number }
         if (released) return;
         released = true;
         total -= 1;
-        const left = (perKey.get(key) ?? 1) - 1;
-        if (left <= 0) perKey.delete(key);
-        else perKey.set(key, left);
+        void perKey;
       };
     },
   };
