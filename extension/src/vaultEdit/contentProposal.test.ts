@@ -128,14 +128,41 @@ describe('acceptContentProposal: forma do corpo', () => {
   });
 
   it('senha vazia ou só de espaços sem passkey é recusada (o Desktop recusaria o lote inteiro)', () => {
-    const aceitos = ['', ' ', '   ', '\t\n']
+    // U+0085 (NEL): o `trim()` do JS não o remove, o `str::trim` do Rust (Desktop) sim.
+    const aceitos = ['', ' ', '   ', '\t\n', '\u0085', ' \u0085 ']
       .filter((password) => acceptContentProposal(body({ password }), TAB) !== null)
       .map((p) => JSON.stringify(p));
     expect(aceitos).toEqual([]);
   });
 
+  it('senha com conteúdo, mesmo cercada de espaços, é aceita e sai como veio', () => {
+    expect(acceptContentProposal(body({ password: ' p ' }), TAB)).toMatchObject({ password: ' p ' });
+  });
+
   it('senha vazia COM passkey é aceita', () => {
     expect(acceptContentProposal(body({ password: '', passkey: passkey() }), TAB)).not.toBeNull();
+  });
+
+  it('string com surrogate isolado em qualquer campo é recusada (o serde do Desktop recusa o corpo todo)', () => {
+    const loneHigh = 'a\ud800b';
+    const loneLow = 'a\udc00b';
+    const casos: Array<[string, unknown]> = [
+      ['site', body({ site: loneHigh })],
+      ['url', body({ url: loneLow })],
+      ['username', body({ username: loneHigh })],
+      ['password', body({ password: loneLow })],
+      ['notes', body({ notes: loneHigh })],
+      ['rp_id', body({ password: '', passkey: passkey({ rp_id: loneHigh }) })],
+      ['credential_id_b64', body({ password: '', passkey: passkey({ credential_id_b64: loneLow }) })],
+      ['user_handle_b64', body({ password: '', passkey: passkey({ user_handle_b64: loneHigh }) })],
+      ['private_key_hex', body({ password: '', passkey: passkey({ private_key_hex: loneLow }) })],
+    ];
+    const aceitos = casos.filter(([, c]) => acceptContentProposal(c, TAB) !== null).map(([n]) => n);
+    expect(aceitos).toEqual([]);
+  });
+
+  it('par de surrogates válido (emoji) é aceito', () => {
+    expect(acceptContentProposal(body({ notes: 'ok 😀' }), TAB)).toMatchObject({ notes: 'ok 😀' });
   });
 });
 
@@ -173,8 +200,20 @@ describe('acceptContentProposal: passkey e rp_id', () => {
       ['https://example.com/', 'example.com/x'],
       ['https://example.com/', 'user@example.com'],
       ['https://example.com/', 'example.com:443'],
-      ['https://example.com/', 'example.com.'],
       ['https://example.com./', 'com.'],
+      // Formas que só PARECEM o host: o texto cru tem de já ser canônico.
+      ['https://example.com/', 'EXAMPLE.com'],
+      ['https://example.com/', 'ex%61mple.com'],
+      ['https://example.com/', 'ｅｘａｍｐｌｅ.com'],
+      ['https://example.com/', 'example。com'],
+      ['https://example.com/', 'exa\u00admple.com'],
+      ['https://example.com/', 'ex\u200bample.com'],
+      ['https://xn--bnk-6cd.com/', 'bаnk.com'],
+      ['https://bank.com.evil.com/', 'bank.com%2eevil.com'],
+      ['https://[::1]/', '[::1]:443'],
+      ['https://127.0.0.1/', '0x7f.1'],
+      ['https://127.0.0.1/', '2130706433'],
+      ['https://127.0.0.1/', '127.1'],
       ['https://example.com/', '.example.com'],
       ['https://a.b.example.com/', '..example.com'],
     ];
@@ -198,12 +237,40 @@ describe('acceptContentProposal: passkey e rp_id', () => {
     expect(aceitos).toEqual([]);
   });
 
-  it('caixa e IDN: o rp_id é comparado pela forma canônica do host', () => {
+  it('caixa e IDN: o host da aba vem canônico; o rp_id cru tem de ser a forma canônica', () => {
     const ok = (tab: string, rp: string) =>
       acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
-    expect(ok('https://Example.COM/', 'EXAMPLE.com')).toBe(true);
-    expect(ok('https://bücher.example/', 'bücher.example')).toBe(true);
+    expect(ok('https://Example.COM/', 'example.com')).toBe(true);
+    expect(ok('https://bücher.example/', 'xn--bcher-kva.example')).toBe(true);
+    expect(ok('https://bücher.example/', 'bücher.example')).toBe(false);
     expect(ok('https://bücher.example/', 'bucher.example')).toBe(false);
+  });
+
+  it('aba com ponto final (FQDN): o rp padrão (location.hostname) é aceito', () => {
+    const ok = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(ok('https://example.com./', 'example.com.')).toBe(true);
+    expect(ok('https://example.com./', 'example.com')).toBe(true);
+    expect(ok('https://login.example.com./', 'example.com.')).toBe(true);
+    expect(ok('https://example.com/', 'example.com.')).toBe(true);
+    expect(ok('https://example.com./', 'other.com.')).toBe(false);
+    expect(ok('https://example.com./', 'example.com..')).toBe(false);
+  });
+
+  it('com passkey a senha tem de ser vazia (senha junto herdaria o site de um domínio pai)', () => {
+    expect(acceptContentProposal(body({ password: 'x', passkey: passkey() }), TAB)).toBeNull();
+    expect(acceptContentProposal(body({ password: ' ', passkey: passkey() }), TAB)).toBeNull();
+  });
+
+  it('passkey só em contexto seguro: https, ou localhost; senha sem passkey vale em http', () => {
+    const comPasskey = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(comPasskey('http://example.com/', 'example.com')).toBe(false);
+    expect(comPasskey('http://login.example.com/', 'example.com')).toBe(false);
+    expect(comPasskey('https://example.com/', 'example.com')).toBe(true);
+    expect(comPasskey('http://localhost:3000/', 'localhost')).toBe(true);
+    expect(comPasskey('http://foo.localhost/', 'localhost')).toBe(false);
+    expect(acceptContentProposal(body(), 'http://example.com/')).not.toBeNull();
   });
 
   it('passkey malformada é recusada', () => {
@@ -218,7 +285,14 @@ describe('acceptContentProposal: passkey e rp_id', () => {
       ['created_at -1', passkey({ created_at: -1 })],
       ['created_at 1.5', passkey({ created_at: 1.5 })],
       ['created_at acima do inteiro seguro', passkey({ created_at: Number.MAX_SAFE_INTEGER + 2 })],
+      // Teto do celular (`DateTime.fromMillisecondsSinceEpoch(created_at * 1000)` lança acima).
+      ['created_at 8640000000001', passkey({ created_at: 8_640_000_000_001 })],
       ['private_key_hex número', passkey({ private_key_hex: 1 })],
+      ['rp_id número', passkey({ rp_id: 1 })],
+      ['credential_id_b64 número', passkey({ credential_id_b64: 1 })],
+      ['user_handle_b64 número', passkey({ user_handle_b64: 1 })],
+      ['user_handle_b64 null', passkey({ user_handle_b64: null })],
+      ['created_at string', passkey({ created_at: '1700000000000' })],
       ['passkey string', 'x'],
       ['passkey array', []],
     ];
@@ -234,7 +308,7 @@ describe('acceptContentProposal: passkey e rp_id', () => {
     expect(ok({ sign_count: 0 })).toBe(true);
     expect(ok({ sign_count: 2 ** 32 - 1 })).toBe(true);
     expect(ok({ created_at: 0 })).toBe(true);
-    expect(ok({ created_at: Number.MAX_SAFE_INTEGER })).toBe(true);
+    expect(ok({ created_at: 8_640_000_000_000 })).toBe(true);
   });
 
   it('passkey null ou ausente vira "sem passkey" e o campo não sai', () => {
@@ -294,15 +368,26 @@ describe('handleEnqueueMessage', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it('add que falha tem a rejeição tratada pelo handler (`.catch` na promise devolvida)', () => {
+  it('add que falha: o handler trata a rejeição sem lançar e avisa com texto fixo, sem a proposta', () => {
     // A rejeição sem tratamento não é observável de dentro do runner (a 1ª versão,
     // com `unhandledRejection`, passou sobre o esqueleto). A prova é o contrato:
-    // o handler chama `.catch` na promise de `add`.
-    const promessa = { catch: vi.fn() };
-    promessa.catch.mockReturnValue(promessa);
-    const add = vi.fn(() => promessa as unknown as Promise<unknown>);
-    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
-    expect(add).toHaveBeenCalledTimes(1);
-    expect(promessa.catch).toHaveBeenCalledTimes(1);
+    // o handler chama `.catch` na promise de `add`, e o tratador não lança.
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const promessa = { catch: vi.fn() };
+      promessa.catch.mockReturnValue(promessa);
+      const add = vi.fn(() => promessa as unknown as Promise<unknown>);
+      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(promessa.catch).toHaveBeenCalledTimes(1);
+
+      const tratador = promessa.catch.mock.calls[0]?.[0] as (e: unknown) => void;
+      expect(() => tratador(new Error('quota'))).not.toThrow();
+      expect(aviso).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(aviso.mock.calls)).not.toContain('"p"');
+      expect(JSON.stringify(aviso.mock.calls)).not.toContain('quota');
+    } finally {
+      aviso.mockRestore();
+    }
   });
 });
