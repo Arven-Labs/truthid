@@ -13,14 +13,14 @@ import {
   AUTOFILL_START_DEAD_DROP_POLL_MESSAGE,
   AUTOFILL_SWEEP_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
-  VAULT_EDIT_ENQUEUE_MESSAGE,
   VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { fetchMobileBlobAt, sweepMobileForBlob } from '../src/autofill/lanPull';
 import { signAssertion } from '../src/webauthn';
-import { addPendingEdit, type VaultEditProposal } from '../src/vaultEdit/pendingEdits';
+import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
+import { handleEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { publishDeadDrop } from '../src/vaultEdit/deadDropPublish';
 import { base64ToBytes } from '../src/util/bytes';
 
@@ -216,9 +216,8 @@ export default defineBackground(() => {
   // Brave (achado real da Sessão 135); mesmo motivo do canal
   // GET_MATCHING_ENTRIES_MESSAGE acima.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: string; proposal?: Omit<VaultEditProposal, 'id' | 'createdAtMs'> } | undefined) => {
-      if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return;
-      void addPendingEdit(message.proposal);
+    (message: EnqueueMessage | undefined, sender) => {
+      handleEnqueueMessage(message, sender, addPendingEdit);
     },
   );
 
