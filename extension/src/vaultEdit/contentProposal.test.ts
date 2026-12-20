@@ -294,22 +294,16 @@ describe('handleEnqueueMessage', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it('add que falha não deixa rejeição sem tratamento', async () => {
-    // `process` não tem tipo aqui (sem @types/node direto); o runner do vitest é Node.
-    const proc = (globalThis as unknown as {
-      process: { on: (e: string, f: () => void) => void; off: (e: string, f: () => void) => void };
-    }).process;
-    const unhandled = vi.fn();
-    proc.on('unhandledRejection', unhandled);
-    try {
-      const add = vi.fn(() => Promise.reject(new Error('storage cheio')));
-      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
-      await new Promise((r) => setTimeout(r, 20));
-      expect(add).toHaveBeenCalledTimes(1);
-      expect(unhandled).not.toHaveBeenCalled();
-    } finally {
-      proc.off('unhandledRejection', unhandled);
-    }
+  it('add que falha tem a rejeição tratada pelo handler (`.catch` na promise devolvida)', () => {
+    // A rejeição sem tratamento não é observável de dentro do runner (a 1ª versão,
+    // com `unhandledRejection`, passou sobre o esqueleto). A prova é o contrato:
+    // o handler chama `.catch` na promise de `add`.
+    const promessa = { catch: vi.fn() };
+    promessa.catch.mockReturnValue(promessa);
+    const add = vi.fn(() => promessa as unknown as Promise<unknown>);
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(promessa.catch).toHaveBeenCalledTimes(1);
   });
 });
 
