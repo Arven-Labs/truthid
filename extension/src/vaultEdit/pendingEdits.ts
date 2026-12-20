@@ -64,7 +64,7 @@ export async function listPendingEdits(): Promise<VaultEditProposal[]> {
 let writeChain: Promise<unknown> = Promise.resolve();
 
 function serialized<T>(operation: () => Promise<T>): Promise<T> {
-  const run = writeChain.then(operation);
+  const run = operation();
   writeChain = run.then(
     () => undefined,
     () => undefined,
