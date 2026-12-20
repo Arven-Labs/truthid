@@ -37,14 +37,13 @@ export interface AutofillSender {
 // `https://*/*` (`autofill.content.ts`). Sem `sender.url` válido, devolve vazio.
 //
 // Limites conhecidos (decisão do dono, 2026-12-20: o resto fica no P133 do PENDING):
-// (1) `matchesOrigin` casa por sufixo nos DOIS sentidos, sem lista de sufixos públicos:
-// uma página em `evil.github.io` recebe a entrada `github.io`, e uma página cujo host É o
-// sufixo (`com`, `com.br`, `github.io`) recebe as entradas de tudo abaixo dele. Para
-// chegar ali sem controlar o DNS o atacante não consegue (o host é o do documento); com
-// DNS falso numa rede hostil e `http://com/`, o autofill roda e oferece as entradas
-// `.com` (hipótese do auditor, não medida; por `https:` não há certificado). Também: o
-// esquema e a porta da entrada não entram na comparação (uma entrada `https://bank.com`
-// é oferecida em `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
+// (1) `matchesOrigin` não conhece a lista de sufixos públicos: uma página em
+// `evil.github.io` recebe a entrada `github.io` (a página é subdomínio da entrada). O
+// sentido inverso, que deixava uma página cujo host É o sufixo (`com`, `co.uk`, o apex
+// `github.io`) receber as entradas de tudo abaixo dele, saiu no P133 (b) (Sessão 303; custo:
+// quem só cadastrou um subdomínio perde o autofill no domínio-base). Também: o esquema e a
+// porta da entrada não entram na comparação (uma entrada `https://bank.com` é oferecida em
+// `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
 // como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje
 // (sem `allFrames`, lido); com site isolation um renderer comprometido só alcança frames
 // do próprio processo, sem ele (Firefox para Android sem Fission) a premissa "só no
