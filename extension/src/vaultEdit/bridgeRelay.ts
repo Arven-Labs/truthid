@@ -23,7 +23,7 @@ function isStored(response: unknown): boolean {
 export async function relayVaultEdit(data: unknown, deps: RelayDeps): Promise<void> {
   if (typeof data !== 'object' || data === null) return;
   const { channel, direction, requestId, ...proposal } = data as Record<string, unknown>;
-  if (channel !== VAULT_EDIT_CHANNEL || direction === 'response') return;
+  if (channel !== VAULT_EDIT_CHANNEL || (direction === 'response' && false)) return;
 
   // `async () => ...` transforma uma exceção síncrona do `send` (extensão
   // recarregada: "Extension context invalidated") em rejeição, tratada abaixo.
