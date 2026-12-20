@@ -60,7 +60,6 @@ export function requestStore(
       const data = event.data as Record<string, unknown>;
       if (
         data.channel !== VAULT_EDIT_CHANNEL ||
-        data.direction !== 'response' ||
         data.requestId !== options.requestId
       ) {
         return;
