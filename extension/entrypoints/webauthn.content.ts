@@ -1,14 +1,14 @@
 import { decideCreate } from '../src/passkeyCreate';
-import { requestStore, type WindowLike } from '../src/vaultEdit/storeRequest';
+import { requestStore, STORE_CONFIRMATION_TIMEOUT_MS, type WindowLike } from '../src/vaultEdit/storeRequest';
 import { base64UrlDecode, createPasskey } from '../src/webauthn';
 
 // Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
-// canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido e a
-// espera da confirmação) e `src/vaultEdit/bridgeRelay.ts` (o lado do bridge).
-// Prazo para o background confirmar que a proposta foi gravada: HIPÓTESE, não
-// medida (a gravação leva milissegundos; o prazo só pesa se o bridge morreu ou ainda
-// não carregou, e então o site espera esse tempo antes do `create` nativo).
-const STORE_CONFIRMATION_TIMEOUT_MS = 5000;
+// canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a
+// espera da confirmação e o prazo, `STORE_CONFIRMATION_TIMEOUT_MS`) e
+// `src/vaultEdit/bridgeRelay.ts` (o lado do bridge). O site espera até esse prazo
+// antes do `create` nativo quando a confirmação não chega: bridge ainda não carregado
+// (`document_idle` contra o `document_start` deste script), background lento ou com a
+// fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
 
 // Intercepta `navigator.credentials.get()` de verdade na página (Sessão
 // 132) — precisa rodar no main-world (o mesmo contexto JS da página, não o

@@ -72,8 +72,10 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// ESQUELETO (P128 b, 2ª rodada, Sessão 297): `notAfterMs` ainda é ignorado.
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
+  _options?: { notAfterMs?: number },
 ): Promise<VaultEditProposal> {
   return serialized(async () => {
     const proposal: VaultEditProposal = {

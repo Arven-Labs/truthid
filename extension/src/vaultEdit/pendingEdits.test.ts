@@ -34,10 +34,10 @@ function edit(
 // `addPendingEdit` lia, acrescentava e gravava sem trava: duas chamadas intercaladas
 // devolviam sucesso e uma proposta sumia. Aqui o storage falso cede a vez entre o
 // `get` e o `set` (como o real, que é assíncrono) e pode falhar uma gravação.
-function stubSlowSessionStorage(options: { failSetTimes?: number } = {}): void {
+function stubSlowSessionStorage(options: { failSetTimes?: number; delayMs?: number } = {}): void {
   const store: Record<string, unknown> = {};
   let falhas = options.failSetTimes ?? 0;
-  const ceder = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const ceder = () => new Promise<void>((resolve) => setTimeout(resolve, options.delayMs ?? 0));
   vi.stubGlobal('chrome', {
     storage: {
       session: {
@@ -78,6 +78,55 @@ describe('addPendingEdit: gravações concorrentes', () => {
     const queue = await listPendingEdits();
     expect(queue).toHaveLength(20);
     expect(new Set(queue.map((p) => p.id))).toEqual(new Set(feitos.map((p) => p.id)));
+  });
+});
+
+describe('addPendingEdit e removePendingEdits no mesmo contexto', () => {
+  beforeEach(() => stubSlowSessionStorage());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('um remove concorrente com um add não apaga a proposta nova', async () => {
+    const velha = await addPendingEdit(edit({ site: 'velha.com' }));
+    // Premissa: a fila tem a proposta velha antes da corrida.
+    expect((await listPendingEdits()).map((p) => p.id)).toEqual([velha.id]);
+    const [, nova] = await Promise.all([removePendingEdits([velha.id]), addPendingEdit(edit({ site: 'bank.com' }))]);
+    const queue = await listPendingEdits();
+    expect(queue.map((p) => p.id)).toEqual([nova.id]);
+  });
+});
+
+// P128 b (Sessão 297): o background desiste de GRAVAR depois de um prazo (menor que o
+// do MAIN world), para não gravar tarde uma proposta cuja passkey o site já não recebeu.
+describe('addPendingEdit: prazo para começar a gravar', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('prazo já vencido: rejeita e não grava', async () => {
+    stubSlowSessionStorage();
+    await expect(addPendingEdit(edit({ site: 'tarde.com' }), { notAfterMs: Date.now() - 1 })).rejects.toThrow();
+    expect(await listPendingEdits()).toEqual([]);
+  });
+
+  it('prazo no futuro: grava normalmente', async () => {
+    stubSlowSessionStorage();
+    const proposta = await addPendingEdit(edit({ site: 'bank.com' }), { notAfterMs: Date.now() + 60_000 });
+    expect((await listPendingEdits()).map((p) => p.id)).toEqual([proposta.id]);
+  });
+
+  it('vence enquanto espera a vez na cadeia: rejeita e não grava; a anterior grava', async () => {
+    stubSlowSessionStorage({ delayMs: 40 });
+    const primeira = addPendingEdit(edit({ site: 'primeira.com' }));
+    // A primeira leva ~80 ms (get + set com 40 ms cada); esta vence em 10 ms.
+    const segunda = addPendingEdit(edit({ site: 'bank.com' }), { notAfterMs: Date.now() + 10 });
+    const [a, b] = await Promise.allSettled([primeira, segunda]);
+    expect(a.status).toBe('fulfilled');
+    expect(b.status).toBe('rejected');
+    expect((await listPendingEdits()).map((p) => p.site)).toEqual(['primeira.com']);
+  });
+
+  it('sem prazo (popup): nunca vence, mesmo esperando na cadeia', async () => {
+    stubSlowSessionStorage({ delayMs: 40 });
+    const [a, b] = await Promise.all([addPendingEdit(edit({ site: 'a.com' })), addPendingEdit(edit({ site: 'b.com' }))]);
+    expect((await listPendingEdits()).map((p) => p.id).sort()).toEqual([a.id, b.id].sort());
   });
 });
 

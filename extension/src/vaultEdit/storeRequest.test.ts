@@ -71,6 +71,19 @@ describe('requestStore', () => {
     await expect(w.promessa).resolves.toBe(true);
   });
 
+  it('os campos do protocolo não podem ser sobrescritos por uma proposta que traga os mesmos nomes', async () => {
+    const w = fakeWindow();
+    const promessa = requestStore(
+      w.win,
+      { ...PROPOSTA, channel: 'forjado', direction: 'response', requestId: 'forjado' },
+      { requestId: 'r1', targetOrigin: 'https://bank.com', timeoutMs: TIMEOUT },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.posted[0].message).toMatchObject({ channel: VAULT_EDIT_CHANNEL, direction: 'request', requestId: 'r1' });
+    w.deliver(resposta({ stored: false }));
+    await expect(promessa).resolves.toBe(false);
+  });
+
   it('o eco do próprio pedido não resolve nada; a resposta seguinte vale', async () => {
     const w = await iniciar();
     // Premissa: o eco do pedido (direction request, mesmo requestId) já chegou aos ouvintes.

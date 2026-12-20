@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
+import { STORE_CONFIRMATION_TIMEOUT_MS } from './storeRequest';
 import {
+  ENQUEUE_DEADLINE_MS,
   acceptContentProposal,
   handleEnqueueMessage,
   onEnqueueMessage,
@@ -480,6 +482,39 @@ describe('onEnqueueMessage: o listener do background', () => {
     expect(retorno).toBe(true);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
     expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
+  });
+
+  it('o add recebe o prazo para começar a gravar: agora + ENQUEUE_DEADLINE_MS, menor que o do MAIN world', async () => {
+    const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
+    const sendResponse = vi.fn();
+    onEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+      { url: TAB },
+      sendResponse,
+      add,
+      () => 1_000_000,
+    );
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add.mock.calls[0][1]).toStrictEqual({ notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS });
+    // O background desiste antes de o MAIN world cair no `create` nativo.
+    expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
+    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
+  });
+
+  it('prazo vencido (add rejeita): responde { stored: false } e não grava depois', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const add = vi.fn(async () => {
+        throw new Error('prazo');
+      });
+      const sendResponse = vi.fn();
+      onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, sendResponse, add, () => 0);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+      expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: false }]);
+    } finally {
+      aviso.mockRestore();
+    }
   });
 
   it('add rejeita ou filtro recusa: responde { stored: false } uma vez', async () => {

@@ -190,10 +190,23 @@ export function acceptContentProposal(
  * falha ou mensagem de outro tipo viram `false` (P128 b: o interceptor só entrega
  * a passkey ao site com `true`).
  */
+export interface AddOptions {
+  /** Instante (ms desde a época) depois do qual a gravação não deve mais começar. */
+  notAfterMs?: number;
+}
+
+// Prazo do background para COMEÇAR a gravar uma proposta pedida pelo MAIN world,
+// menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
+// gravação atrasar além disso, o background desiste (`stored: false`) em vez de
+// gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não medida.
+export const ENQUEUE_DEADLINE_MS = 4000;
+
+// ESQUELETO (P128 b, 2ª rodada, Sessão 297): o prazo ainda não é repassado ao `add`.
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
   sender: { url?: string } | undefined,
-  add: (proposal: ContentProposal) => Promise<unknown>,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  _options?: AddOptions,
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
@@ -219,7 +232,8 @@ export function onEnqueueMessage(
   message: EnqueueMessage | undefined,
   sender: { url?: string } | undefined,
   sendResponse: (response: { stored: boolean }) => void,
-  add: (proposal: ContentProposal) => Promise<unknown>,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  _now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
   void handleEnqueueMessage(message, sender, add).then((stored) => sendResponse({ stored }));
