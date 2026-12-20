@@ -21,7 +21,7 @@ export interface EnqueueMessage {
 const MAX_U32 = 2 ** 32 - 1;
 // O celular lê `created_at` como segundos e faz `DateTime.fromMillisecondsSinceEpoch(created_at * 1000)`
 // (`mobile/lib/services/vault_repository.dart:52-55`), que lança acima de 8,64e15 ms.
-const MAX_CREATED_AT = 8_640_000_000_000;
+const MAX_CREATED_AT = Number.MAX_SAFE_INTEGER;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
