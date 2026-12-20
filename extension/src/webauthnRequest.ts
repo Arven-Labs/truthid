@@ -27,7 +27,7 @@ import { signAssertion } from './webauthn';
 // memória sobe. (3) A fiação (`background.ts`, e o prompt com
 // `location.hostname` no bridge) não tem teste.
 //
-// ⚠️ Só o `background` importa este módulo (a fiação do listener fica lá).
+// ⚠️ Só o `background` importa este módulo, fora dos testes (a fiação do listener fica lá).
 export interface PasskeySender {
   url?: string;
 }

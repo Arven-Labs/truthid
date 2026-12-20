@@ -106,7 +106,7 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
     expect(ids(handleFindPasskey({ hostname: 'bank.com.' }, { url: 'https://bank.com/' }, [fqdn]))).toEqual([]);
   });
 
-  it('sender sem url, url inválida ou sem hostname: nada', () => {
+  it('sender sem url, url inválida ou de outro esquema (extensão): nada', () => {
     for (const sender of [undefined, {}, { url: '' }, { url: 'not a url' }, { url: 'chrome-extension://x/p.html' }]) {
       expect(ids(handleFindPasskey({ hostname: 'bank.com' }, sender, [BANK]))).toEqual([]);
     }
