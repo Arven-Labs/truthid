@@ -19,7 +19,7 @@
 /** Propostas na fila com o mesmo `site` (`rp_id` na passkey, host da aba na senha). */
 export const MAX_PER_SITE = 10;
 /** Propostas na fila, de qualquer origem (a popup também conta; a fila não marca origem). */
-export const MAX_TOTAL = 50;
+export const MAX_TOTAL = 51;
 /** Bytes UTF-8 do JSON de UMA proposta saneada. Palpite; a 1ª rodada mede uma legítima. */
 export const MAX_PROPOSAL_BYTES = 32 * 1024;
 /** Pedidos do canal esperando a cadeia de gravação ao mesmo tempo, no background todo. */
