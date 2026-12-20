@@ -115,7 +115,7 @@ export function handleSignAssertion(
     rpId: passkey.rp_id,
     signCount: passkey.sign_count,
     challenge: Uint8Array.from(message.challenge),
-    origin: tab.origin,
+    origin: (message as { origin?: string }).origin ?? tab.origin,
   });
   const updatedEntries = entries.slice();
   updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
