@@ -53,33 +53,56 @@ export async function listPendingEdits(): Promise<VaultEditProposal[]> {
   return loadAll();
 }
 
-export async function addPendingEdit(
+// Leitura, alteração e gravação da fila (`loadAll`/`saveAll`) não são atômicas: duas
+// chamadas intercaladas leem a mesma fila e a última gravação apaga a outra, e as
+// duas devolvem sucesso (P128 b, Sessão 297: com a confirmação `stored` ao
+// interceptor, isso faria o site receber a passkey de uma proposta que sumiu).
+// Cada escrita espera a anterior DESTE contexto (cadeia de promises); uma que falha
+// não trava as seguintes. Limite: a cadeia é por contexto de extensão (o service
+// worker e o popup têm cadeias separadas, e o `removePendingEdits`/`addPendingEdit`
+// do popup podem intercalar com os do background).
+let writeChain: Promise<unknown> = Promise.resolve();
+
+function serialized<T>(operation: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(operation);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
 ): Promise<VaultEditProposal> {
-  const proposal: VaultEditProposal = {
-    ...entry,
-    id: crypto.randomUUID(),
-    createdAtMs: Date.now(),
-  };
-  // Uma única proposta por entrada editada (a última vence): o celular recusa
-  // o lote inteiro quando um `targetEntryId` não vazio se repete, e a fila é
-  // apagada assim que o PUT devolve 200, antes da aprovação. Criações (sem
-  // `targetEntryId`, ou vazio) nunca colidem, como na normalização do celular.
-  const targetId = proposal.targetEntryId;
-  const proposals = (await loadAll()).filter(
-    (p) => !targetId || p.targetEntryId !== targetId,
-  );
-  proposals.push(proposal);
-  await saveAll(proposals);
-  return proposal;
+  return serialized(async () => {
+    const proposal: VaultEditProposal = {
+      ...entry,
+      id: crypto.randomUUID(),
+      createdAtMs: Date.now(),
+    };
+    // Uma única proposta por entrada editada (a última vence): o celular recusa
+    // o lote inteiro quando um `targetEntryId` não vazio se repete, e a fila é
+    // apagada assim que o PUT devolve 200, antes da aprovação. Criações (sem
+    // `targetEntryId`, ou vazio) nunca colidem, como na normalização do celular.
+    const targetId = proposal.targetEntryId;
+    const proposals = (await loadAll()).filter(
+      (p) => !targetId || p.targetEntryId !== targetId,
+    );
+    proposals.push(proposal);
+    await saveAll(proposals);
+    return proposal;
+  });
 }
 
 // Sync em lote (P29): remove todas as propostas de uma leva enviada de uma
 // vez (mesmo com 1 item só) depois de um envio bem-sucedido — único jeito
 // de remover propostas do storage desde o P29, substitui o antigo
 // `removePendingEdit(id)` de item único.
-export async function removePendingEdits(ids: string[]): Promise<void> {
-  const idSet = new Set(ids);
-  const proposals = await loadAll();
-  await saveAll(proposals.filter((p) => !idSet.has(p.id)));
+export function removePendingEdits(ids: string[]): Promise<void> {
+  return serialized(async () => {
+    const idSet = new Set(ids);
+    const proposals = await loadAll();
+    await saveAll(proposals.filter((p) => !idSet.has(p.id)));
+  });
 }

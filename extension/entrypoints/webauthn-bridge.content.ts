@@ -4,7 +4,7 @@ import {
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { showWebauthnConfirmPrompt } from '../src/webauthnPrompt';
-import type { VaultEditProposal } from '../src/vaultEdit/pendingEdits';
+import { relayVaultEdit, VAULT_EDIT_CHANNEL } from '../src/vaultEdit/bridgeRelay';
 
 // Companheiro isolated-world de webauthn.content.ts (main-world, Sessão
 // 132) — MAIN-world scripts não têm acesso às APIs de extensão
@@ -13,10 +13,11 @@ import type { VaultEditProposal } from '../src/vaultEdit/pendingEdits';
 // canais normais (mesmo padrão de GET_MATCHING_ENTRIES_MESSAGE já usado
 // pelo autofill) e devolve o resultado do mesmo jeito.
 const CHANNEL = '__truthid_webauthn__';
-// Canal irmão, fire-and-forget (Sessão 134) — enfileira uma proposta de
-// credencial nova (`chrome.storage.session`, via pendingEdits.ts); nunca
-// espera resposta, então não usa o protocolo request/response acima.
-const VAULT_EDIT_CHANNEL = '__truthid_vault_edit__';
+// Canal irmão (Sessão 134, `VAULT_EDIT_CHANNEL`) — enfileira uma proposta de
+// credencial nova (`chrome.storage.session`, via background). Desde o P128 b
+// (Sessão 297) o MAIN world espera a confirmação `{ stored }`, devolvida por
+// `relayVaultEdit` (`src/vaultEdit/bridgeRelay.ts`, que é onde moram a regra e os
+// testes; aqui só a fiação, sem teste).
 
 interface BridgeRequest {
   channel: typeof CHANNEL;
@@ -27,11 +28,6 @@ interface BridgeRequest {
   challenge: Uint8Array;
 }
 
-type VaultEditEnqueueMessage = { channel: typeof VAULT_EDIT_CHANNEL } & Omit<
-  VaultEditProposal,
-  'id' | 'createdAtMs'
->;
-
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   main() {
@@ -41,10 +37,12 @@ export default defineContentScript({
       // frame) fala nesse canal.
       if (event.source !== window) return;
 
-      const vaultEditData = event.data as Partial<VaultEditEnqueueMessage> | undefined;
+      const vaultEditData = event.data as { channel?: unknown } | null | undefined;
       if (vaultEditData?.channel === VAULT_EDIT_CHANNEL) {
-        const { channel: _channel, ...proposal } = vaultEditData as VaultEditEnqueueMessage;
-        void chrome.runtime.sendMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal }).catch(() => {});
+        void relayVaultEdit(event.data, {
+          send: (proposal) => chrome.runtime.sendMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal }),
+          post: (response) => window.postMessage(response, location.origin),
+        });
         return;
       }
 
