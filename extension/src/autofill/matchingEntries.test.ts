@@ -131,15 +131,15 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://example.com/', [BANK])).toEqual([]);
   });
 
-  // Limite aceito (P133, decisão do dono): quando o host do PRÓPRIO documento é um sufixo,
-  // o `matchesOrigin` casa as entradas de tudo abaixo dele. Só se chega ali com DNS falso
-  // (`http://com/`) ou numa página realmente hospedada no sufixo (`github.io`). O teste
-  // fixa o comportamento atual; se virar recusa, ele muda de propósito.
-  it('limite aceito: página cujo host é um sufixo (com, github.io) recebe as entradas de baixo (caracterização)', () => {
+  // P133 (b), Sessão 303: quando o host do PRÓPRIO documento é um sufixo (`http://com/` por
+  // DNS falso, o apex `github.io`), a página não recebe mais as entradas de tudo abaixo dele.
+  it('página cujo host é um sufixo (com, github.io) não recebe as entradas de baixo', () => {
     const mail = entry('mail', 'mail.google.com');
     const me = entry('me', 'me.github.io');
-    expect(ids('http://com/', [BANK, mail, EVIL, me])).toEqual(['bank', 'mail', 'evil']);
-    expect(ids('https://github.io/', [BANK, me])).toEqual(['me']);
+    expect(ids('https://bank.com/', [BANK, mail, EVIL, me])).toEqual(['bank']);
+    expect(ids('http://com/', [BANK, mail, EVIL, me])).toEqual([]);
+    expect(ids('https://github.io/', [BANK, me])).toEqual([]);
+    expect(ids('https://me.github.io/', [BANK, me])).toEqual(['me']);
   });
 
   it('host com ponto final não casa, como o location.hostname já não casava (caracterização)', () => {
