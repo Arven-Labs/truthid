@@ -23,5 +23,7 @@ export type AutofillEntry = Omit<VaultEntry, 'passkey'>;
 export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
   return entries
     .filter((entry) => matchesOrigin(entry, hostname))
-    .map(({ passkey: _passkey, ...rest }) => rest);
+    .map((entry) =>
+      entry.passkey ? { ...entry, passkey: { ...entry.passkey, private_key_hex: '' } } : entry,
+    );
 }
