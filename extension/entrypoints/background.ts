@@ -217,7 +217,7 @@ export default defineBackground(() => {
   // GET_MATCHING_ENTRIES_MESSAGE acima.
   chrome.runtime.onMessage.addListener(
     (message: EnqueueMessage | undefined, sender) => {
-      handleEnqueueMessage(message, sender, addPendingEdit);
+      handleEnqueueMessage(message, undefined, addPendingEdit);
     },
   );
 
