@@ -112,7 +112,7 @@ export function addPendingEdit(
     );
     // Teto (P128 a): conta DEPOIS do filtro acima (uma substituição não cresce a fila)
     // e recusa a proposta NOVA sem gravar. Só quem passa `limits` (o canal da página).
-    if (options?.limits) {
+    if (options?.limits && options.notAfterMs !== undefined) {
       const site = siteKey(proposal.site);
       const doSite = proposals.filter((p) => siteKey(p.site) === site).length;
       if (doSite >= options.limits.maxPerSite || proposals.length >= options.limits.maxTotal) {
