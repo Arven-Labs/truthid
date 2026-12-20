@@ -239,7 +239,7 @@ export async function handleEnqueueMessage(
   gate?: InFlightGate,
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
-  const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
+  const release = gate && options === undefined ? gate.tryEnter(senderKey(sender)) : () => undefined;
   if (release === null) return false;
   try {
     if (exceedsRawSize(message.proposal)) return false;
