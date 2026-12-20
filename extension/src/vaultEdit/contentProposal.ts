@@ -19,13 +19,37 @@ export interface EnqueueMessage {
 }
 
 const MAX_U32 = 2 ** 32 - 1;
+// O celular lê `created_at` como segundos e faz `DateTime.fromMillisecondsSinceEpoch(created_at * 1000)`
+// (`mobile/lib/services/vault_repository.dart:52-55`), que lança acima de 8,64e15 ms.
+const MAX_CREATED_AT = 8_640_000_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// Surrogate isolado: o `serde_json` do Desktop recusa o corpo inteiro (o
+// `JSON.stringify` o emite como `\udXXX`).
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+function isWellFormedString(value: unknown): value is string {
+  return typeof value === 'string' && !LONE_SURROGATE.test(value);
+}
+
+// `str::trim` do Rust (que o Desktop usa em `vault_edit.rs`) remove U+0085; o
+// `trim()` do JS não. O `\s` do JS também remove U+FEFF, que o Rust não: o
+// filtro fica um pouco mais estrito, o que é inofensivo.
+function isBlank(value: string): boolean {
+  return /^[\s\u0085]*$/.test(value);
+}
+
+// Defesa em profundidade, sem teste que a prove: o `new URL` já normaliza as
+// formas de IP (`0.10` vira `0.0.0.10`), e a regra de sufixo não as casa.
 function isIpHost(hostname: string): boolean {
   return hostname.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname);
+}
+
+function stripTrailingDot(host: string): string {
+  return host.endsWith('.') ? host.slice(0, -1) : host;
 }
 
 // Forma canônica de um `rp_id` que é só um host (sem esquema, porta, caminho,
@@ -54,37 +78,47 @@ function canonicalRpId(rpId: string): string | null {
   return bare ? parsed.hostname : null;
 }
 
-// Regra do WebAuthn: o `rp_id` é o host da aba ou um domínio pai dele. IP e
-// host sem ponto (`localhost`) só casam por igualdade. Limite conhecido: sem
-// lista de sufixos públicos, `co.uk` passa numa aba `x.co.uk` (o dano é o
-// `site` mostrado ser `co.uk`).
+// Regra do WebAuthn: o `rp_id` é o host da aba ou um domínio pai dele. O texto
+// cru tem de já ser canônico (minúsculas, punycode, sem `%`): o que o usuário
+// lê na aprovação é o `rp_id` como a página o mandou, então uma forma que só
+// parece com o host (cirílico, `%2e`, largura total) é descartada. Um ponto
+// final do FQDN (`example.com.`, o `location.hostname` de uma aba assim) é
+// aceito. IP e host sem ponto (`localhost`) só casam por igualdade.
+// Limite conhecido: sem lista de sufixos públicos, `github.io` passa numa aba
+// `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
 function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
-  const rp = canonicalRpId(rpId);
-  if (rp === null) return false;
-  const host = tabHostname.endsWith('.') ? tabHostname.slice(0, -1) : tabHostname;
+  const rp = stripTrailingDot(rpId);
+  if (canonicalRpId(rp) !== rp) return false;
+  const host = stripTrailingDot(tabHostname);
   if (rp === host) return true;
   if (isIpHost(host) || isIpHost(rp)) return false;
   return rp.includes('.') && host.endsWith(`.${rp}`);
 }
 
+// Passkey só em contexto seguro (WebAuthn): `https:`, ou `localhost` em dev.
+function isSecureContextUrl(tab: URL): boolean {
+  return tab.protocol === 'https:' || tab.hostname === 'localhost';
+}
+
 // Espelha o que o Desktop (`vault_edit.rs:30-31`) e o celular recusam: o lote
-// inteiro cai se uma passkey tem `sign_count` fora de u32 ou `created_at`
-// fora de u64. Monta o objeto campo a campo (nada além dos 6 campos sai).
+// inteiro cai se uma passkey tem `sign_count` fora de u32 ou `created_at` fora
+// de faixa. Monta o objeto campo a campo (nada além dos 6 campos sai).
 function acceptPasskey(raw: unknown): Passkey | null {
   if (!isRecord(raw)) return null;
   const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } = raw;
   if (
-    typeof rp_id !== 'string' ||
-    typeof credential_id_b64 !== 'string' ||
-    typeof user_handle_b64 !== 'string' ||
-    typeof private_key_hex !== 'string' ||
+    !isWellFormedString(rp_id) ||
+    !isWellFormedString(credential_id_b64) ||
+    !isWellFormedString(user_handle_b64) ||
+    !isWellFormedString(private_key_hex) ||
     typeof sign_count !== 'number' ||
     !Number.isInteger(sign_count) ||
     sign_count < 0 ||
     sign_count > MAX_U32 ||
     typeof created_at !== 'number' ||
     !Number.isSafeInteger(created_at) ||
-    created_at < 0
+    created_at < 0 ||
+    created_at > MAX_CREATED_AT
   ) {
     return null;
   }
@@ -93,9 +127,10 @@ function acceptPasskey(raw: unknown): Passkey | null {
 
 /**
  * Devolve a proposta saneada, ou `null` se ela deve ser descartada sem aviso.
- * `site` e `url` saem do `senderUrl` (do navegador), nunca do corpo;
- * `targetEntryId` nunca passa (o canal é só de criação); só os campos
- * conhecidos saem.
+ * `url` sai do `senderUrl` (do navegador), nunca do corpo; `site` também,
+ * salvo com passkey, onde é o `rp_id` (já provado host da aba ou domínio pai,
+ * e canônico). `targetEntryId` nunca passa (o canal é só de criação); só os
+ * campos conhecidos saem.
  */
 export function acceptContentProposal(
   raw: unknown,
@@ -113,19 +148,23 @@ export function acceptContentProposal(
   if (!isRecord(raw)) return null;
   const { site, url, username, password, notes } = raw;
   if (
-    typeof site !== 'string' ||
-    typeof url !== 'string' ||
-    typeof username !== 'string' ||
-    typeof password !== 'string' ||
-    typeof notes !== 'string'
+    !isWellFormedString(site) ||
+    !isWellFormedString(url) ||
+    !isWellFormedString(username) ||
+    !isWellFormedString(password) ||
+    !isWellFormedString(notes)
   ) {
     return null;
   }
 
   const base = { site: tab.hostname, url: tab.origin, username, password, notes };
   if (raw.passkey === undefined || raw.passkey === null) {
-    return password.trim() === '' ? null : base;
+    return isBlank(password) ? null : base;
   }
+  // Com passkey o produtor legítimo manda `password: ''`: uma senha junto herdaria
+  // o `site` de um domínio pai.
+  if (password !== '') return null;
+  if (!isSecureContextUrl(tab)) return null;
   const passkey = acceptPasskey(raw.passkey);
   if (passkey === null || !rpIdBelongsToHost(passkey.rp_id, tab.hostname)) return null;
   return { ...base, site: passkey.rp_id, passkey };
@@ -139,5 +178,8 @@ export function handleEnqueueMessage(
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
   if (!accepted) return;
-  add(accepted).catch(() => {});
+  // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
+  add(accepted).catch(() => {
+    console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
+  });
 }
