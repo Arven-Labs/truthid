@@ -9407,3 +9407,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** o Desktop rodando; o carregador real; o item (d) acima.
 - **Produto da vez:** `anchor`; endurecimento, não aproxima o primeiro pagante.
 - **Próximo:** P121 segue aberto (bridge sem sanitizar `targetEntryId`; PUT que apaga a fila; QR; `SessionInfo`; `DeepLinkService`; `expiresAt`; login no computador; mescla definitiva no Rust sob trava; item (d) acima).
+
+### Sessão 294 — 2026-12-19: P121, leitura do item (d) e registro do limite — PR de docs (individual)
+
+- **Abertura:** `main` em dia, sem PR aberto, 0 alertas do Dependabot, disco em 21%. A branch local `p121-gate` era a do #1003 (já mesclado, mesma ponta `07406b76`); o `pos-merge.sh` recusou por nome de branch diferente e o dono a apagou com `branch -D`.
+- **Leitura (sem código novo, nada executado):** o item (d) da Sessão 293 deixou de ser hipótese. `real_known_ids` lê só o `vault.enc` local (`desktop/src-tauri/src/vault_edit.rs:195-197`) e a recusa vem em `:303-309`. O Desktop só publica (`storage/mod.rs:22`, `arweave_provider.rs:14`) e não achei caminho que traga o cofre publicado; o celular lê (`vault_sync_service.dart`) e publica o que aprova (`vault_edit_approval_screen.dart:623`). Antes do #1043 o modal recriava a entrada reduzida (`VaultEditApprovalModal.tsx:83-103`).
+- **Decisão do dono (2026-12-19, "segue a recomendação"):** deixar como limite agora; o texto do erro não muda e nenhum código muda.
+- **Não verificado:** busca por nome (um pull com outro nome passaria); sem reprodução com dois aparelhos; `vault_import_backup` não lido; se editar direto no celular é uma saída de fato.
+- **Produto da vez:** `anchor`; registro de limite, não aproxima o primeiro pagante.
+- **Próximo:** P121 segue aberto, como na Sessão 293; o Desktop puxar o cofre publicado é item novo, §4, com ADR antes (não li o PENDING do P90 nem o ADR do vault por-entrada para ver se já cobrem isso).
