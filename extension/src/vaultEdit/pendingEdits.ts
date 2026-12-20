@@ -1,4 +1,5 @@
 import type { Passkey } from '../session/sessionState';
+import type { QueueLimits } from './queueLimits';
 
 // Fila de propostas de credencial nova, geradas pela extensão a partir de
 // `navigator.credentials.create()` interceptado num site real (Sessão 134,
@@ -81,7 +82,7 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
  */
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
-  options?: { notAfterMs?: number },
+  options?: { notAfterMs?: number; limits?: QueueLimits },
 ): Promise<VaultEditProposal> {
   return serialized(async () => {
     if (options?.notAfterMs !== undefined && Date.now() > options.notAfterMs) {

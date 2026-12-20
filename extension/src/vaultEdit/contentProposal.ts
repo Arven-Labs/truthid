@@ -1,6 +1,7 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
 import type { VaultEditProposal } from './pendingEdits';
+import type { InFlightGate, QueueLimits } from './queueLimits';
 
 // Proposta de credencial vinda de um content script (página real). O corpo
 // da mensagem é controlado pela página (qualquer script dela pode postar no
@@ -187,6 +188,14 @@ export function acceptContentProposal(
 export interface AddOptions {
   /** Instante (ms desde a época) depois do qual a gravação não deve mais começar. */
   notAfterMs?: number;
+  /** Tetos da fila (P128 a): quem passa isto pode ter a proposta recusada com `QueueFullError`. */
+  limits?: QueueLimits;
+}
+
+/** O que o background lê do `sender` do navegador (`tab.id` identifica a aba). */
+export interface EnqueueSender {
+  url?: string;
+  tab?: { id?: number };
 }
 
 // Prazo do background para COMEÇAR a gravar uma proposta de PASSKEY pedida pelo MAIN
@@ -208,10 +217,12 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
-  sender: { url?: string } | undefined,
+  sender: EnqueueSender | undefined,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
   options?: AddOptions,
+  gate?: InFlightGate,
 ): Promise<boolean> {
+  void gate; // esqueleto: ainda sem teto
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
   if (!accepted) return false;
@@ -236,13 +247,14 @@ export async function handleEnqueueMessage(
  */
 export function onEnqueueMessage(
   message: EnqueueMessage | undefined,
-  sender: { url?: string } | undefined,
+  sender: EnqueueSender | undefined,
   sendResponse: (response: { stored: boolean }) => void,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  gate: InFlightGate,
   now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
-  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
+  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }, gate).then((stored) =>
     sendResponse({ stored }),
   );
   return true;
