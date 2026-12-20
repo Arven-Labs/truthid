@@ -197,7 +197,7 @@ export interface AddOptions {
 // RECEBE o pedido (depois da ida pelo bridge e de acordar o service worker) e a
 // gravação (get + set da fila inteira) e a volta ainda correm depois; a órfã aparece
 // quando ida + espera + gravação + volta passam dos 5 s do MAIN (P128, limite 3).
-export const ENQUEUE_DEADLINE_MS = 4000;
+export const ENQUEUE_DEADLINE_MS = 5000;
 
 /**
  * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
