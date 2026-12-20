@@ -166,7 +166,7 @@ export function acceptContentProposal(
     return null;
   }
 
-  const base = { site: tab.hostname, url: tab.origin, username, password, notes };
+  const base = { ...raw, site: tab.hostname, url: tab.origin, username, password, notes } as ContentProposal;
   if (raw.passkey === undefined || raw.passkey === null) {
     return isBlank(password) ? null : base;
   }
