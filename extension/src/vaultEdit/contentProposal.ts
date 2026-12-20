@@ -249,7 +249,7 @@ export async function handleEnqueueMessage(
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
     const addOptions: AddOptions =
-      accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options, limits: DEFAULT_QUEUE_LIMITS };
+      accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options };
     try {
       await add(accepted, addOptions);
       return true;
