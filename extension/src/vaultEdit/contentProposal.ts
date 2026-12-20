@@ -105,7 +105,7 @@ function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
 // mais estreito que o contexto seguro do navegador: `http://127.0.0.1`,
 // `http://[::1]` e `http://*.localhost` ficam de fora (descartados em silêncio).
 function isSecureContextUrl(tab: URL): boolean {
-  return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
+  return tab.protocol === 'https:' || tab.hostname === 'localhost';
 }
 
 // Espelha o que o Desktop (`vault_edit.rs:30-31`) e o celular recusam: o lote
