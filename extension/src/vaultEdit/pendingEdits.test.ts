@@ -30,6 +30,124 @@ function edit(
   };
 }
 
+// P128 b (Sessão 297): `stored: true` só vale se a proposta está MESMO na fila. O
+// `addPendingEdit` lia, acrescentava e gravava sem trava: duas chamadas intercaladas
+// devolviam sucesso e uma proposta sumia. Aqui o storage falso cede a vez entre o
+// `get` e o `set` (como o real, que é assíncrono) e pode falhar uma gravação.
+function stubSlowSessionStorage(options: { failSetTimes?: number; delayMs?: number } = {}): void {
+  const store: Record<string, unknown> = {};
+  let falhas = options.failSetTimes ?? 0;
+  const ceder = () => new Promise<void>((resolve) => setTimeout(resolve, options.delayMs ?? 0));
+  vi.stubGlobal('chrome', {
+    storage: {
+      session: {
+        get: async (key: string) => {
+          const valor = key in store ? { [key]: structuredClone(store[key]) } : {};
+          await ceder();
+          return valor;
+        },
+        set: async (items: Record<string, unknown>) => {
+          await ceder();
+          if (falhas > 0) {
+            falhas -= 1;
+            throw new Error('QUOTA_BYTES');
+          }
+          Object.assign(store, structuredClone(items));
+        },
+      },
+    },
+  });
+}
+
+describe('addPendingEdit: gravações concorrentes', () => {
+  beforeEach(() => stubSlowSessionStorage());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('três adds ao mesmo tempo: as três propostas ficam na fila', async () => {
+    const [a, b, c] = await Promise.all([
+      addPendingEdit(edit({ site: 'a.evil.com' })),
+      addPendingEdit(edit({ site: 'bank.com', username: 'ana' })),
+      addPendingEdit(edit({ site: 'b.evil.com' })),
+    ]);
+    const queue = await listPendingEdits();
+    expect(queue.map((p) => p.id).sort()).toEqual([a.id, b.id, c.id].sort());
+  });
+
+  it('uma rajada de 20 adds não perde nenhum', async () => {
+    const feitos = await Promise.all(Array.from({ length: 20 }, (_, i) => addPendingEdit(edit({ site: `s${i}.evil.com` }))));
+    const queue = await listPendingEdits();
+    expect(queue).toHaveLength(20);
+    expect(new Set(queue.map((p) => p.id))).toEqual(new Set(feitos.map((p) => p.id)));
+  });
+});
+
+describe('addPendingEdit e removePendingEdits no mesmo contexto', () => {
+  beforeEach(() => stubSlowSessionStorage());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('um remove concorrente com um add não apaga a proposta nova', async () => {
+    const velha = await addPendingEdit(edit({ site: 'velha.com' }));
+    // Premissa: a fila tem a proposta velha antes da corrida.
+    expect((await listPendingEdits()).map((p) => p.id)).toEqual([velha.id]);
+    const [, nova] = await Promise.all([removePendingEdits([velha.id]), addPendingEdit(edit({ site: 'bank.com' }))]);
+    const queue = await listPendingEdits();
+    expect(queue.map((p) => p.id)).toEqual([nova.id]);
+  });
+});
+
+// P128 b (Sessão 297): o background desiste de GRAVAR depois de um prazo (menor que o
+// do MAIN world), para não gravar tarde uma proposta cuja passkey o site já não recebeu.
+describe('addPendingEdit: prazo para começar a gravar', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('prazo já vencido: rejeita e não grava', async () => {
+    stubSlowSessionStorage();
+    await expect(addPendingEdit(edit({ site: 'tarde.com' }), { notAfterMs: Date.now() - 1 })).rejects.toThrow();
+    expect(await listPendingEdits()).toEqual([]);
+  });
+
+  it('prazo no futuro: grava normalmente', async () => {
+    stubSlowSessionStorage();
+    const proposta = await addPendingEdit(edit({ site: 'bank.com' }), { notAfterMs: Date.now() + 60_000 });
+    expect((await listPendingEdits()).map((p) => p.id)).toEqual([proposta.id]);
+  });
+
+  it('vence enquanto espera a vez na cadeia: rejeita e não grava; a anterior grava', async () => {
+    stubSlowSessionStorage({ delayMs: 40 });
+    const primeira = addPendingEdit(edit({ site: 'primeira.com' }));
+    // A primeira leva ~80 ms (get + set com 40 ms cada); esta vence em 10 ms.
+    const segunda = addPendingEdit(edit({ site: 'bank.com' }), { notAfterMs: Date.now() + 10 });
+    const [a, b] = await Promise.allSettled([primeira, segunda]);
+    expect(a.status).toBe('fulfilled');
+    expect(b.status).toBe('rejected');
+    expect((await listPendingEdits()).map((p) => p.site)).toEqual(['primeira.com']);
+  });
+
+  it('sem prazo (popup): nunca vence, mesmo esperando na cadeia', async () => {
+    stubSlowSessionStorage({ delayMs: 40 });
+    const [a, b] = await Promise.all([addPendingEdit(edit({ site: 'a.com' })), addPendingEdit(edit({ site: 'b.com' }))]);
+    expect((await listPendingEdits()).map((p) => p.id).sort()).toEqual([a.id, b.id].sort());
+  });
+});
+
+describe('addPendingEdit: uma gravação que falha não trava a fila', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('o add que falha rejeita, não entra na fila, e o seguinte (concorrente ou depois) funciona', async () => {
+    stubSlowSessionStorage({ failSetTimes: 1 });
+    const [primeiro, segundo] = await Promise.allSettled([
+      addPendingEdit(edit({ site: 'falha.com' })),
+      addPendingEdit(edit({ site: 'bank.com' })),
+    ]);
+    expect(primeiro.status).toBe('rejected');
+    expect(segundo.status).toBe('fulfilled');
+    const depois = await addPendingEdit(edit({ site: 'depois.com' }));
+    const queue = await listPendingEdits();
+    expect(queue.map((p) => p.site).sort()).toEqual(['bank.com', 'depois.com']);
+    expect(queue.some((p) => p.id === depois.id)).toBe(true);
+  });
+});
+
 describe('addPendingEdit', () => {
   beforeEach(stubSessionStorage);
   afterEach(() => vi.unstubAllGlobals());

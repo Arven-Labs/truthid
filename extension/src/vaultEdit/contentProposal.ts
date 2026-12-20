@@ -9,7 +9,12 @@ import type { VaultEditProposal } from './pendingEdits';
 // `sender` autêntico do navegador, e é aqui que a origem e a forma são
 // conferidas (P121, Sessão 294).
 //
-// ⚠️ Só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
+// O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
+// módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
+// site: é seguro porque aqui só há `import` de constantes (`autofill/messages`) e
+// `import type`, nada de `chrome.*`. O que NÃO pode ir ao MAIN é `pendingEdits.ts`.
+//
+// ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
 // `chrome.storage.session`; ver o aviso em `pendingEdits.ts`).
 export type ContentProposal = Omit<VaultEditProposal, 'id' | 'createdAtMs'>;
 
@@ -179,16 +184,66 @@ export function acceptContentProposal(
   return { ...base, site: passkey.rp_id, passkey };
 }
 
-export function handleEnqueueMessage(
+export interface AddOptions {
+  /** Instante (ms desde a época) depois do qual a gravação não deve mais começar. */
+  notAfterMs?: number;
+}
+
+// Prazo do background para COMEÇAR a gravar uma proposta de PASSKEY pedida pelo MAIN
+// world, menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
+// gravação atrasar além disso, o background desiste (`stored: false`) em vez de
+// gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não
+// medida. REDUZ a órfã, não a fecha: os 4 s contam a partir de quando o background
+// RECEBE o pedido (depois da ida pelo bridge e de acordar o service worker) e a
+// gravação (get + set da fila inteira) e a volta ainda correm depois; a órfã aparece
+// quando ida + espera + gravação + volta passam dos 5 s do MAIN (P128, limite 3).
+export const ENQUEUE_DEADLINE_MS = 4000;
+
+/**
+ * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
+ * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
+ * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
+ * (P128 b: o interceptor só entrega a passkey ao site com `true`). `options` é
+ * repassado ao `add` SÓ para proposta com passkey (senha nunca recebe prazo).
+ */
+export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
   sender: { url?: string } | undefined,
-  add: (proposal: ContentProposal) => Promise<unknown>,
-): void {
-  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return;
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  options?: AddOptions,
+): Promise<boolean> {
+  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
-  if (!accepted) return;
-  // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-  add(accepted).catch(() => {
+  if (!accepted) return false;
+  try {
+    // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
+    // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
+    await (options === undefined || accepted.passkey === undefined ? add(accepted) : add(accepted, options));
+    return true;
+  } catch {
+    // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
     console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
-  });
+    return false;
+  }
+}
+
+/**
+ * Listener de `chrome.runtime.onMessage` do background. Só responde às mensagens
+ * DESTE tipo e devolve `undefined` nas outras: os outros handlers (autofill, login
+ * por passkey) respondem de forma assíncrona e a primeira resposta ganha, então uma
+ * resposta a todo tipo os derrubaria. `true` mantém o canal aberto para o
+ * `sendResponse` assíncrono (não torne o listener `async`).
+ */
+export function onEnqueueMessage(
+  message: EnqueueMessage | undefined,
+  sender: { url?: string } | undefined,
+  sendResponse: (response: { stored: boolean }) => void,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  now: () => number = Date.now,
+): true | undefined {
+  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
+  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
+    sendResponse({ stored }),
+  );
+  return true;
 }

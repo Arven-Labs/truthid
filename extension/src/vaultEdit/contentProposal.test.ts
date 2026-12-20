@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
+import { STORE_CONFIRMATION_TIMEOUT_MS } from './storeRequest';
 import {
+  ENQUEUE_DEADLINE_MS,
   acceptContentProposal,
   handleEnqueueMessage,
+  onEnqueueMessage,
   type ContentProposal,
 } from './contentProposal';
 
@@ -380,15 +383,14 @@ describe('handleEnqueueMessage', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it('add que falha: o handler trata a rejeição sem lançar e avisa com texto fixo, sem a proposta', () => {
-    // A rejeição sem tratamento não é observável de dentro do runner (a 1ª versão,
-    // com `unhandledRejection`, passou sobre o esqueleto). A prova é o contrato:
-    // o handler chama `.catch` na promise de `add`, e o tratador não lança.
+  it('add que falha: devolve false sem lançar e avisa com texto fixo, sem a proposta', async () => {
+    // P128 b: o handler agora devolve uma promise que NUNCA rejeita (a 1ª versão deste
+    // teste, de antes do `stored`, usava um thenable só com `.catch`; foi reescrita).
     const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const promessa = { catch: vi.fn() };
-      promessa.catch.mockReturnValue(promessa);
-      const add = vi.fn(() => promessa as unknown as Promise<unknown>);
+      const add = vi.fn(async () => {
+        throw new Error('quota SENT-erro');
+      });
       // Proposta com passkey e valores-sentinela em todos os campos: qualquer um deles
       // (ou o erro) que chegasse ao log apareceria nos argumentos do `console.warn`.
       const comSegredos = body({
@@ -397,16 +399,152 @@ describe('handleEnqueueMessage', () => {
         notes: 'SENT-notes',
         passkey: passkey({ private_key_hex: 'SENT-priv', credential_id_b64: 'SENT-cred' }),
       }) as unknown as ContentProposal;
-      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comSegredos }, { url: TAB }, add);
+      const stored = await handleEnqueueMessage(
+        { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comSegredos },
+        { url: TAB },
+        add,
+      );
       expect(add).toHaveBeenCalledTimes(1);
-      expect(promessa.catch).toHaveBeenCalledTimes(1);
-
-      const tratador = promessa.catch.mock.calls[0]?.[0] as (e: unknown) => void;
-      expect(() => tratador(new Error('quota SENT-erro'))).not.toThrow();
+      expect(stored).toBe(false);
       // Argumentos exatos: só o texto fixo, nenhum segundo argumento (nem o erro).
       expect(aviso.mock.calls).toEqual([
         ['TruthID: falha ao gravar uma proposta na fila (storage da sessão).'],
       ]);
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+});
+
+// P128 b (Sessão 297): o background confirma ao bridge se a proposta ficou gravada,
+// para o interceptor só entregar a passkey ao site nesse caso.
+describe('handleEnqueueMessage: devolve se a proposta ficou gravada', () => {
+  const valida = (): ContentProposal => body() as unknown as ContentProposal;
+
+  it('proposta aceita e add resolve: true, depois de esperar o add', async () => {
+    let gravou = false;
+    const add = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      gravou = true;
+    });
+    const stored = await handleEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+      { url: TAB },
+      add,
+    );
+    expect(stored).toBe(true);
+    // `stored` só vale depois de a gravação terminar (não antes).
+    expect(gravou).toBe(true);
+  });
+
+  it('proposta recusada pelo filtro: false e add não é chamado', async () => {
+    const add = vi.fn(async () => undefined);
+    const vazia = body({ password: '' }) as unknown as ContentProposal;
+    expect(await handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: vazia }, { url: TAB }, add)).toBe(false);
+    expect(await handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, {}, add)).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('mensagem de outro tipo ou sem proposta: false', async () => {
+    const add = vi.fn(async () => undefined);
+    expect(await handleEnqueueMessage({ type: 'outro', proposal: valida() }, { url: TAB }, add)).toBe(false);
+    expect(await handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE }, { url: TAB }, add)).toBe(false);
+    expect(await handleEnqueueMessage(undefined, { url: TAB }, add)).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+  });
+});
+
+// O listener do background só pode responder às mensagens DESTE tipo: os outros
+// handlers (autofill, login por passkey) respondem de forma assíncrona e a primeira
+// resposta ganha, então uma resposta a todo tipo os derrubaria.
+describe('onEnqueueMessage: o listener do background', () => {
+  const valida = (): ContentProposal => body() as unknown as ContentProposal;
+
+  it('mensagem de outro tipo: devolve undefined e não responde nem chama add', async () => {
+    const add = vi.fn(async () => undefined);
+    const sendResponse = vi.fn();
+    const retorno = onEnqueueMessage({ type: 'outro', proposal: valida() }, { url: TAB }, sendResponse, add);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(retorno).toBeUndefined();
+    expect(sendResponse).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('o próprio tipo: devolve true (canal aberto) e responde { stored: true } depois de gravar', async () => {
+    const add = vi.fn(async () => undefined);
+    const sendResponse = vi.fn();
+    const retorno = onEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+      { url: TAB },
+      sendResponse,
+      add,
+    );
+    expect(retorno).toBe(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
+  });
+
+  // O prazo existe por causa da passkey órfã (o site já caiu no `create` nativo e a
+  // proposta seria gravada tarde). Senha capturada (`newCredentialCapture.ts`, fire-and-
+  // forget, ninguém espera) continua sendo gravada mesmo com a fila lenta, como antes.
+  const comPasskey = (): ContentProposal =>
+    body({ password: '', passkey: passkey() }) as unknown as ContentProposal;
+
+  it('proposta de passkey: o add recebe o prazo agora + ENQUEUE_DEADLINE_MS, menor que o do MAIN world', async () => {
+    const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
+    const sendResponse = vi.fn();
+    onEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comPasskey() },
+      { url: TAB },
+      sendResponse,
+      add,
+      () => 1_000_000,
+    );
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add.mock.calls[0][1]).toStrictEqual({ notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS });
+    // O background desiste antes de o MAIN world cair no `create` nativo (sem a folga
+    // da ida e volta, que não está medida: ver o limite (3) do P128 no PENDING).
+    expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
+    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
+  });
+
+  it('proposta de senha (sem passkey): o add é chamado SEM prazo', async () => {
+    const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
+    const sendResponse = vi.fn();
+    onEnqueueMessage(
+      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+      { url: TAB },
+      sendResponse,
+      add,
+      () => 1_000_000,
+    );
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(add).toHaveBeenCalledTimes(1);
+    // Premissa: a proposta de senha chegou ao `add` e foi aceita.
+    expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
+    expect(add.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('add rejeita ou filtro recusa: responde { stored: false } uma vez', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const falha = vi.fn(async () => {
+        throw new Error('quota');
+      });
+      const respostaA = vi.fn();
+      expect(
+        onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, respostaA, falha),
+      ).toBe(true);
+      await vi.waitFor(() => expect(respostaA).toHaveBeenCalledTimes(1));
+      expect(respostaA.mock.calls[0]).toStrictEqual([{ stored: false }]);
+
+      const respostaB = vi.fn();
+      const add = vi.fn(async () => undefined);
+      expect(onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, {}, respostaB, add)).toBe(true);
+      await vi.waitFor(() => expect(respostaB).toHaveBeenCalledTimes(1));
+      expect(respostaB.mock.calls[0]).toStrictEqual([{ stored: false }]);
+      expect(add).not.toHaveBeenCalled();
     } finally {
       aviso.mockRestore();
     }

@@ -1,11 +1,14 @@
+import { decideCreate } from '../src/passkeyCreate';
+import { requestStore, STORE_CONFIRMATION_TIMEOUT_MS, type WindowLike } from '../src/vaultEdit/storeRequest';
 import { base64UrlDecode, createPasskey } from '../src/webauthn';
 
-// Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap) —
-// separado do canal de login (CHANNEL abaixo) de propósito: é fire-and-
-// forget (a página não espera resposta, só o resultado normal do
-// create()), então não precisa do protocolo request/response com
-// requestId/timeout que o login exige.
-const VAULT_EDIT_CHANNEL = '__truthid_vault_edit__';
+// Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
+// canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a
+// espera da confirmação e o prazo, `STORE_CONFIRMATION_TIMEOUT_MS`) e
+// `src/vaultEdit/bridgeRelay.ts` (o lado do bridge). O site espera até esse prazo
+// antes do `create` nativo quando a confirmação não chega: bridge ainda não carregado
+// (`document_idle` contra o `document_start` deste script), background lento ou com a
+// fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
 
 // Intercepta `navigator.credentials.get()` de verdade na página (Sessão
 // 132) — precisa rodar no main-world (o mesmo contexto JS da página, não o
@@ -83,35 +86,30 @@ export default defineContentScript({
       if (!publicKey) return originalCreate(options);
 
       // Gera a passkey localmente — não precisa de aprovação do Device pra
-      // *gerar* (só pra *persistir*), então nenhum round-trip pro bridge
-      // aqui: o site nunca fica esperando o usuário aprovar em outro
-      // dispositivo só pra terminar o próprio fluxo de cadastro.
-      const rpId = publicKey.rp?.id ?? location.hostname;
-      const challenge = toUint8Array(publicKey.challenge as BufferSource);
-      const passkey = createPasskey({ rpId, challenge, origin: location.origin });
-
-      // Fire-and-forget pro bridge — a proposta fica pendente até o
-      // usuário mandar pra aprovação (popup da extensão), sem bloquear o
-      // resultado que a página está esperando.
-      window.postMessage(
+      // *gerar* (só pra *persistir*): o site não espera o usuário aprovar em outro
+      // dispositivo. P128 b (Sessão 297): mas só recebe a credencial depois de o
+      // background confirmar que a proposta ficou gravada na fila (e de o filtro
+      // do #1059 aceitá-la); senão `decideCreate` devolve `null` e roda o `create`
+      // nativo. A regra e os testes moram em `src/passkeyCreate.ts` (aqui só a
+      // fiação, sem teste).
+      const passkey = await decideCreate(
         {
-          channel: VAULT_EDIT_CHANNEL,
-          site: rpId,
-          url: location.origin,
-          username: publicKey.user?.name ?? '',
-          password: '',
-          notes: '',
-          passkey: {
-            rp_id: rpId,
-            credential_id_b64: passkey.credentialIdB64,
-            user_handle_b64: passkey.userHandleB64,
-            private_key_hex: passkey.privateKeyHex,
-            sign_count: passkey.signCount,
-            created_at: passkey.createdAt,
-          },
+          rpId: publicKey.rp?.id,
+          userName: publicKey.user?.name,
+          challenge: toUint8Array(publicKey.challenge as BufferSource),
         },
-        location.origin,
+        {
+          createPasskey,
+          requestStore: (proposal) =>
+            requestStore(window as unknown as WindowLike, proposal, {
+              requestId: crypto.randomUUID(),
+              targetOrigin: location.origin,
+              timeoutMs: STORE_CONFIRMATION_TIMEOUT_MS,
+            }),
+          location: { href: location.href, origin: location.origin, hostname: location.hostname },
+        },
       );
+      if (passkey === null) return originalCreate(options);
 
       return {
         id: passkey.credentialIdB64,
