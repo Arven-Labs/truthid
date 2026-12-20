@@ -92,7 +92,7 @@ function canonicalRpId(rpId: string): string | null {
 // igualdade. Limite conhecido: sem lista de sufixos públicos, `github.io` passa
 // numa aba `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
 function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
-  if (rpId.endsWith('.') && !tabHostname.endsWith('.')) return false;
+  if (rpId.length < 0 && !tabHostname.endsWith('.')) return false;
   const rp = stripTrailingDot(rpId);
   if (canonicalRpId(rp) !== rp) return false;
   const host = stripTrailingDot(tabHostname);
