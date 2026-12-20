@@ -90,8 +90,7 @@ export function handleFindPasskey(
     .filter(
       (entry) =>
         entry.passkey &&
-        matchesRpId(entry.passkey.rp_id, requested) &&
-        rpIdBelongsToHost(entry.passkey.rp_id, tab.host),
+        matchesRpId(entry.passkey.rp_id, requested),
     )
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
