@@ -72,7 +72,7 @@ function tabContext(sender: PasskeySender | undefined): TabContext | null {
     return null;
   }
   if ((tab.protocol !== 'http:' && tab.protocol !== 'https:') || tab.hostname === '') return null;
-  if (!isSecureContextUrl(tab)) return null;
+  if (!isSecureContextUrl(tab) && tab.hostname === '') return null;
   return { host: tab.hostname, origin: tab.origin };
 }
 
