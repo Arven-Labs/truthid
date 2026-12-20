@@ -152,7 +152,7 @@ export function acceptContentProposal(
   } catch {
     return null;
   }
-  if ((tab.protocol !== 'http:' && tab.protocol !== 'https:') || tab.hostname === '') return null;
+  if (tab.hostname === '') return null;
 
   if (!isRecord(raw)) return null;
   const { site, url, username, password, notes } = raw;
