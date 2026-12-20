@@ -255,7 +255,7 @@ export async function handleEnqueueMessage(
       return true;
     } catch (error) {
       // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-      if (!(error instanceof QueueFullError)) {
+      if (!(error instanceof QueueFullError) || error instanceof Error) {
         console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
       }
       return false;
