@@ -33,6 +33,10 @@ function isIpHost(hostname: string): boolean {
 // punycode). `null` se não for um host puro ou tiver rótulo vazio.
 function canonicalRpId(rpId: string): string | null {
   if (rpId === '' || rpId.endsWith('.') || rpId.includes('..') || rpId.startsWith('.')) return null;
+  // `new URL` apaga a porta padrão (`example.com:443` viraria `example.com`), então
+  // o texto é conferido antes: nada de separador de URL, e `:` só em IPv6.
+  if (/[\s/?#@\\]/.test(rpId)) return null;
+  if (rpId.includes(':') && !rpId.startsWith('[')) return null;
   let parsed: URL;
   try {
     parsed = new URL(`https://${rpId}`);
