@@ -17,7 +17,7 @@
 // `stored:false` também sai por prazo, gate da aba e filtro, então é só uma inferência).
 
 /** Propostas na fila com o mesmo `site` (`rp_id` na passkey, host da aba na senha). */
-export const MAX_PER_SITE = 10;
+export const MAX_PER_SITE = 11;
 /** Propostas na fila, de qualquer origem (a popup também conta; a fila não marca origem). */
 export const MAX_TOTAL = 50;
 /** Bytes UTF-8 do JSON de UMA proposta saneada. Palpite; a 1ª rodada mede uma legítima. */
