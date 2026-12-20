@@ -184,12 +184,6 @@ export function acceptContentProposal(
   return { ...base, site: passkey.rp_id, passkey };
 }
 
-/**
- * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
- * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
- * falha ou mensagem de outro tipo viram `false` (P128 b: o interceptor só entrega
- * a passkey ao site com `true`).
- */
 export interface AddOptions {
   /** Instante (ms desde a época) depois do qual a gravação não deve mais começar. */
   notAfterMs?: number;
@@ -198,21 +192,29 @@ export interface AddOptions {
 // Prazo do background para COMEÇAR a gravar uma proposta pedida pelo MAIN world,
 // menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
 // gravação atrasar além disso, o background desiste (`stored: false`) em vez de
-// gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não medida.
+// gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não
+// medida. Limite: vale para o INÍCIO da gravação; uma gravação que começa aos 3,9 s
+// e termina depois dos 5 s do MAIN ainda deixa uma proposta órfã.
 export const ENQUEUE_DEADLINE_MS = 4000;
 
-// ESQUELETO (P128 b, 2ª rodada, Sessão 297): o prazo ainda não é repassado ao `add`.
+/**
+ * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
+ * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
+ * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
+ * (P128 b: o interceptor só entrega a passkey ao site com `true`). `options` é
+ * repassado ao `add`.
+ */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
   sender: { url?: string } | undefined,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
-  _options?: AddOptions,
+  options?: AddOptions,
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
   if (!accepted) return false;
   try {
-    await add(accepted);
+    await (options === undefined ? add(accepted) : add(accepted, options));
     return true;
   } catch {
     // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
@@ -233,9 +235,11 @@ export function onEnqueueMessage(
   sender: { url?: string } | undefined,
   sendResponse: (response: { stored: boolean }) => void,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
-  _now: () => number = Date.now,
+  now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
-  void handleEnqueueMessage(message, sender, add).then((stored) => sendResponse({ stored }));
+  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
+    sendResponse({ stored }),
+  );
   return true;
 }

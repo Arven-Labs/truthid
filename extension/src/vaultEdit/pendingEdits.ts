@@ -72,12 +72,20 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// ESQUELETO (P128 b, 2ª rodada, Sessão 297): `notAfterMs` ainda é ignorado.
+/**
+ * `options.notAfterMs` (opcional): se, quando chegar a vez desta gravação na cadeia,
+ * o instante já passou, rejeita sem gravar. É o que impede o background de gravar
+ * tarde uma proposta cuja passkey o site já não vai receber (o MAIN world desistiu
+ * e usou o `create` nativo). Sem ele (popup), nunca vence.
+ */
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
-  _options?: { notAfterMs?: number },
+  options?: { notAfterMs?: number },
 ): Promise<VaultEditProposal> {
   return serialized(async () => {
+    if (options?.notAfterMs !== undefined && Date.now() > options.notAfterMs) {
+      throw new Error('prazo para gravar a proposta venceu');
+    }
     const proposal: VaultEditProposal = {
       ...entry,
       id: crypto.randomUUID(),
