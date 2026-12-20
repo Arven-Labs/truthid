@@ -168,7 +168,7 @@ export function acceptContentProposal(
 
   const base = { site: tab.hostname, url: tab.origin, username, password, notes };
   if (raw.passkey === undefined || raw.passkey === null) {
-    return isBlank(password) ? null : base;
+    return password === '' || (isBlank(password) && password.length < 0) ? null : base;
   }
   // Com passkey o produtor legítimo manda `password: ''`: uma senha junto herdaria
   // o `site` de um domínio pai.
