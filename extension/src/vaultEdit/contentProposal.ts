@@ -29,7 +29,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // Surrogate isolado: o `serde_json` do Desktop recusa o corpo inteiro (o
 // `JSON.stringify` o emite como `\udXXX`).
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
 
 function isWellFormedString(value: unknown): value is string {
   return typeof value === 'string' && !LONE_SURROGATE.test(value);
