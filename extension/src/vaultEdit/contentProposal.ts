@@ -188,7 +188,7 @@ export function handleEnqueueMessage(
   const accepted = acceptContentProposal(message.proposal, sender?.url);
   if (!accepted) return;
   // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-  add(accepted).catch(() => {
-    console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
+  add(accepted).catch((e) => {
+    console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).', e);
   });
 }
