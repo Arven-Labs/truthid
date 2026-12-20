@@ -1,6 +1,6 @@
 import { decrypt } from '../src/crypto/ecies';
 import { decodeAlarmName, encodeAlarmName } from '../src/session/autofillDeadDropAlarm';
-import { entriesForAutofill } from '../src/autofill/matchingEntries';
+import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
 import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
 import { isExpired } from '../src/session/sessionState';
@@ -138,12 +138,13 @@ export default defineBackground(() => {
   // background lê `chrome.storage.session`; o content script nunca acessa
   // o storage diretamente.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: string; hostname?: string } | undefined, _sender, sendResponse) => {
+    (message: { type?: string } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
         // P130: sem a `passkey` (chave privada) na resposta ao content script.
-        sendResponse({ entries: entriesForAutofill(session?.entries ?? [], message.hostname ?? '') });
+        // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
+        sendResponse({ entries: handleGetMatchingEntries(sender, session?.entries ?? []) });
       })();
       return true; // mantém o canal aberto pro sendResponse assíncrono
     },

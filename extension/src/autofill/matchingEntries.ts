@@ -31,10 +31,36 @@ export interface AutofillSender {
   url?: string;
 }
 
-// P133 (Sessão 302): só o esqueleto, que ainda ignora o `sender` e devolve vazio.
+// P133 (Sessão 302): o host vem do `sender.url`, que o navegador fixa (o content script
+// não o forja), e não do `hostname` do corpo da mensagem, que é da página: um renderer
+// comprometido o troca por `com` ou pelo host de outro site. Ao contrário do `tabContext`
+// do login com passkey (`webauthnRequest.ts`), aceita `http:` e `https:`: o content script
+// do autofill declara `http://*/*` e `https://*/*` (`autofill.content.ts`). Sem `sender.url`
+// válido, devolve vazio.
+//
+// Limites conhecidos: (1) `matchesOrigin` ainda casa por sufixo sem lista de sufixos
+// públicos: uma página em `evil.github.io` recebe a entrada `github.io` (S4 do auditor da
+// Sessão 301, anterior a este PR). (2) Host com ponto final (`bank.com.`) não casa, como o
+// `location.hostname` já não casava. (3) Content script em iframe não existe hoje (sem
+// `allFrames`); se passar a existir, o `sender.url` é o do frame, e a decisão de qual host
+// vale é de quem o habilitar. (4) A fiação do handler só é provada por um teste que lê o
+// texto de `background.ts`, não por execução; nada rodou no navegador.
 export function handleGetMatchingEntries(
-  _sender: AutofillSender | undefined,
+  sender: AutofillSender | undefined,
   entries: VaultEntry[],
 ): AutofillEntry[] {
-  return entriesForAutofill(entries, '');
+  const host = hostOfSender(sender);
+  return host === null ? [] : entriesForAutofill(entries, host);
+}
+
+function hostOfSender(sender: AutofillSender | undefined): string | null {
+  if (sender?.url === undefined) return null;
+  let url: URL;
+  try {
+    url = new URL(sender.url);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return null;
+  return url.hostname;
 }
