@@ -226,7 +226,8 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  *
  * Teto (P128 a), na ordem do mais barato ao mais caro: `gate` (pedidos em voo, em
  * memória, por aba), tamanho CRU dos campos (`exceedsRawSize`, antes de qualquer regex
- * ou cópia), filtro, tamanho em bytes da proposta SANEADA, e por fim a contagem da fila
+ * ou cópia feita pelo handler; a desserialização da mensagem pelo navegador vem antes
+ * e não é limitada), filtro, tamanho em bytes da proposta SANEADA, e por fim a contagem da fila
  * dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
  * A recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
  * O `add` tem de ser CHAMADO antes de qualquer `await` (os testes confiam nisso).
@@ -268,8 +269,8 @@ export async function handleEnqueueMessage(
 // Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) das strings que
 // a regex de surrogate varreria: `username`, `password`, `notes`, as da passkey e também
 // `site` e `url` (o saneamento os troca pelos da aba, mas a regex os varre antes; decisão
-// do dono, 2026-12-20; o produtor legítimo manda hostname e origin, poucas dezenas de
-// bytes). Evita a regex, o `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de
+// do dono, 2026-12-20; o produtor legítimo manda hostname (senha) ou `rpId` (passkey) e
+// origin, poucas dezenas de bytes). Evita a regex, o `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de
 // MB postados em laço (o gate não limita esse custo: tudo é síncrono).
 // Para `username`, `password`, `notes` e a passkey, que entram na proposta salva sem
 // mudança, vale: em string bem formada os bytes UTF-8 nunca são menos que as unidades e o
