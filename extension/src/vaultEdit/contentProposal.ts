@@ -1,6 +1,14 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
 import type { VaultEditProposal } from './pendingEdits';
+import {
+  DEFAULT_QUEUE_LIMITS,
+  MAX_PROPOSAL_BYTES,
+  QueueFullError,
+  utf8Size,
+  type InFlightGate,
+  type QueueLimits,
+} from './queueLimits';
 
 // Proposta de credencial vinda de um content script (página real). O corpo
 // da mensagem é controlado pela página (qualquer script dela pode postar no
@@ -12,7 +20,8 @@ import type { VaultEditProposal } from './pendingEdits';
 // O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
 // módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
 // site: é seguro porque aqui só há `import` de constantes (`autofill/messages`) e
-// `import type`, nada de `chrome.*`. O que NÃO pode ir ao MAIN é `pendingEdits.ts`.
+// `import type`, nada de `chrome.*` (`queueLimits.ts`, que também entra, é puro). O que
+// NÃO pode ir ao MAIN é `pendingEdits.ts`.
 //
 // ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
 // `chrome.storage.session`; ver o aviso em `pendingEdits.ts`).
@@ -187,6 +196,14 @@ export function acceptContentProposal(
 export interface AddOptions {
   /** Instante (ms desde a época) depois do qual a gravação não deve mais começar. */
   notAfterMs?: number;
+  /** Tetos da fila (P128 a): quem passa isto pode ter a proposta recusada com `QueueFullError`. */
+  limits?: QueueLimits;
+}
+
+/** O que o background lê do `sender` do navegador (`tab.id` identifica a aba). */
+export interface EnqueueSender {
+  url?: string;
+  tab?: { id?: number };
 }
 
 // Prazo do background para COMEÇAR a gravar uma proposta de PASSKEY pedida pelo MAIN
@@ -203,28 +220,87 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
  * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
  * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
- * (P128 b: o interceptor só entrega a passkey ao site com `true`). `options` é
- * repassado ao `add` SÓ para proposta com passkey (senha nunca recebe prazo).
+ * (P128 b: o interceptor só entrega a passkey ao site com `true`). O prazo de
+ * `options` vai ao `add` SÓ para proposta com passkey (senha nunca recebe prazo); os
+ * tetos da fila (`limits`, P128 a) vão SEMPRE, para senha também.
+ *
+ * Teto (P128 a), na ordem do mais barato ao mais caro: `gate` (pedidos em voo, em
+ * memória, por aba), tamanho CRU dos campos (`exceedsRawSize`, antes de qualquer regex
+ * ou cópia feita pelo handler; a desserialização da mensagem pelo navegador vem antes
+ * e não é limitada), filtro, tamanho em bytes da proposta SANEADA, e por fim a contagem da fila
+ * dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
+ * A recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
+ * O `add` tem de ser CHAMADO antes de qualquer `await` (os testes confiam nisso).
  */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
-  sender: { url?: string } | undefined,
+  sender: EnqueueSender | undefined,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
   options?: AddOptions,
+  gate?: InFlightGate,
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
-  const accepted = acceptContentProposal(message.proposal, sender?.url);
-  if (!accepted) return false;
+  const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
+  if (release === null) return false;
   try {
+    if (exceedsRawSize(message.proposal)) return false;
+    const accepted = acceptContentProposal(message.proposal, sender?.url);
+    if (!accepted) return false;
+    if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
-    await (options === undefined || accepted.passkey === undefined ? add(accepted) : add(accepted, options));
-    return true;
-  } catch {
-    // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-    console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
-    return false;
+    const addOptions: AddOptions =
+      accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options, limits: DEFAULT_QUEUE_LIMITS };
+    try {
+      await add(accepted, addOptions);
+      return true;
+    } catch (error) {
+      // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
+      if (!(error instanceof QueueFullError)) {
+        console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
+      }
+      return false;
+    }
+  } finally {
+    release();
   }
+}
+
+// Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) das strings que
+// a regex de surrogate varreria: `username`, `password`, `notes`, as da passkey e também
+// `site` e `url` (o saneamento os troca pelos da aba, mas a regex os varre antes; decisão
+// do dono, 2026-12-20; o produtor legítimo manda hostname (senha) ou `rpId` (passkey) e
+// origin, poucas dezenas de bytes). Evita a regex, o `JSON.stringify` e o `TextEncoder` sobre campos de dezenas de
+// MB postados em laço (o gate não limita esse custo: tudo é síncrono).
+// Para `username`, `password`, `notes` e a passkey, que entram na proposta salva sem
+// mudança, vale: em string bem formada os bytes UTF-8 nunca são menos que as unidades e o
+// JSON só acrescenta, então passar do teto aqui garante passar nos bytes do saneado (string
+// mal formada é recusada pelo filtro de qualquer jeito). `site` e `url` são a exceção: uma
+// página que os enche passa a ser recusada mesmo que o saneado coubesse. Campos extras
+// não contam: nada os lê.
+function exceedsRawSize(proposal: unknown): boolean {
+  if (!isRecord(proposal)) return false;
+  let units = 0;
+  for (const key of ['site', 'url', 'username', 'password', 'notes'] as const) {
+    const value = proposal[key];
+    if (typeof value === 'string') units += value.length;
+  }
+  const passkey = proposal.passkey;
+  if (isRecord(passkey)) {
+    for (const key of ['rp_id', 'credential_id_b64', 'user_handle_b64', 'private_key_hex'] as const) {
+      const value = passkey[key];
+      if (typeof value === 'string') units += value.length;
+    }
+  }
+  return units > MAX_PROPOSAL_BYTES;
+}
+
+// Chave do teto de pedidos em voo: a aba que mandou. Há dois produtores legítimos por
+// aba (a captura de senha, pelo content script, e a passkey, pelo bridge): por isso 2.
+// Sem aba (não deveria ocorrer: content script sempre tem) cai num balde só.
+function senderKey(sender: EnqueueSender | undefined): string {
+  const id = sender?.tab?.id;
+  return id === undefined ? 'sem-aba' : `tab:${id}`;
 }
 
 /**
@@ -236,13 +312,14 @@ export async function handleEnqueueMessage(
  */
 export function onEnqueueMessage(
   message: EnqueueMessage | undefined,
-  sender: { url?: string } | undefined,
+  sender: EnqueueSender | undefined,
   sendResponse: (response: { stored: boolean }) => void,
   add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  gate: InFlightGate,
   now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
-  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }).then((stored) =>
+  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }, gate).then((stored) =>
     sendResponse({ stored }),
   );
   return true;

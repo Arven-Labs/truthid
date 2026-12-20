@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addPendingEdit, listPendingEdits, removePendingEdits } from './pendingEdits';
+import { DEFAULT_QUEUE_LIMITS, QueueFullError } from './queueLimits';
 
 // `chrome.storage.session` em memória: o vitest roda em `environment: 'node'`
 // (vitest.config.ts), sem a API da extensão.
@@ -221,5 +222,105 @@ describe('addPendingEdit', () => {
 
     const queue = await listPendingEdits();
     expect(queue.map((p) => p.id)).toEqual([b.id]);
+  });
+});
+
+// P128 a (Sessão 298): teto da fila para o que a PÁGINA posta. Quem passa `limits`
+// (o background, pelo canal) pode ser recusado com `QueueFullError`; a popup chama sem
+// `limits` e nunca é recusada. A fila é preenchida SEM `limits` (como a popup faria)
+// para o teste não depender do teto que está provando.
+describe('addPendingEdit: teto da fila (P128 a)', () => {
+  beforeEach(() => stubSessionStorage());
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function encher(sites: string[]): Promise<void> {
+    for (const site of sites) await addPendingEdit(edit({ site }));
+  }
+  const mesmoSite = (n: number, site = 'a.com') => Array.from({ length: n }, () => site);
+  const sitesDistintos = (n: number) => Array.from({ length: n }, (_, i) => `s${i}.com`);
+
+  it('10 do mesmo site na fila e chega a 11ª: QueueFullError, nada é gravado', async () => {
+    await encher(mesmoSite(10));
+    // Premissa: a fila tem 10 e o caminho grava.
+    const antes = await listPendingEdits();
+    expect(antes).toHaveLength(10);
+
+    await expect(addPendingEdit(edit({ site: 'a.com' }), { limits: DEFAULT_QUEUE_LIMITS })).rejects.toBeInstanceOf(
+      QueueFullError,
+    );
+    expect((await listPendingEdits()).map((p) => p.id)).toEqual(antes.map((p) => p.id));
+  });
+
+  it('9 do site na fila e chega a 10ª: grava (limite exato por site)', async () => {
+    await encher(mesmoSite(9));
+    const nova = await addPendingEdit(edit({ site: 'a.com' }), { limits: DEFAULT_QUEUE_LIMITS });
+    const fila = await listPendingEdits();
+    expect(fila).toHaveLength(10);
+    expect(fila.at(-1)?.id).toBe(nova.id);
+  });
+
+  it('10 do site A na fila e chega 1 do site B: grava; subdomínio também é outro site', async () => {
+    await encher(mesmoSite(10, 'a.com'));
+    await addPendingEdit(edit({ site: 'b.com' }), { limits: DEFAULT_QUEUE_LIMITS });
+    await addPendingEdit(edit({ site: 'x.a.com' }), { limits: DEFAULT_QUEUE_LIMITS });
+    expect((await listPendingEdits()).map((p) => p.site).slice(-2)).toEqual(['b.com', 'x.a.com']);
+  });
+
+  it('o ponto final do host conta como o mesmo site (a.com. e a.com)', async () => {
+    await encher(mesmoSite(10, 'a.com'));
+    await expect(addPendingEdit(edit({ site: 'a.com.' }), { limits: DEFAULT_QUEUE_LIMITS })).rejects.toBeInstanceOf(
+      QueueFullError,
+    );
+    // E no sentido oposto: 10 gravados como `b.com.` bloqueiam `b.com`.
+    await encher(mesmoSite(10, 'b.com.'));
+    await expect(addPendingEdit(edit({ site: 'b.com' }), { limits: DEFAULT_QUEUE_LIMITS })).rejects.toBeInstanceOf(
+      QueueFullError,
+    );
+  });
+
+  it('50 na fila (de sites distintos) e chega a 51ª: QueueFullError', async () => {
+    await encher(sitesDistintos(50));
+    expect(await listPendingEdits()).toHaveLength(50);
+    await expect(addPendingEdit(edit({ site: 'novo.com' }), { limits: DEFAULT_QUEUE_LIMITS })).rejects.toBeInstanceOf(
+      QueueFullError,
+    );
+    expect(await listPendingEdits()).toHaveLength(50);
+  });
+
+  it('49 na fila e chega a 50ª: grava (limite exato do total)', async () => {
+    await encher(sitesDistintos(49));
+    await addPendingEdit(edit({ site: 'novo.com' }), { limits: DEFAULT_QUEUE_LIMITS });
+    expect(await listPendingEdits()).toHaveLength(50);
+  });
+
+  it('a popup (sem limits) grava mesmo com a fila cheia', async () => {
+    await encher(sitesDistintos(50));
+    await addPendingEdit(edit({ site: 'popup.com' }));
+    expect(await listPendingEdits()).toHaveLength(51);
+  });
+
+  // Nenhum código de produção alcança isto hoje (o canal remove o `targetEntryId` e a popup
+  // não passa `limits`); prende a ordem filtro-depois-contagem para quem passar a juntar os dois.
+  it('uma edição que SUBSTITUI uma entrada não cresce a fila: passa mesmo com 50 (contagem depois do filtro)', async () => {
+    await encher(sitesDistintos(49));
+    await addPendingEdit(edit({ site: 'alvo.com', targetEntryId: 'e1' }));
+    expect(await listPendingEdits()).toHaveLength(50);
+    await addPendingEdit(edit({ site: 'alvo.com', targetEntryId: 'e1', password: 'v2' }), {
+      limits: DEFAULT_QUEUE_LIMITS,
+    });
+    const fila = await listPendingEdits();
+    expect(fila).toHaveLength(50);
+    expect(fila.at(-1)?.password).toBe('v2');
+  });
+
+  it('depois de uma recusa por teto a cadeia continua funcionando', async () => {
+    await encher(mesmoSite(10));
+    const [recusada, aceita] = await Promise.allSettled([
+      addPendingEdit(edit({ site: 'a.com' }), { limits: DEFAULT_QUEUE_LIMITS }),
+      addPendingEdit(edit({ site: 'b.com' }), { limits: DEFAULT_QUEUE_LIMITS }),
+    ]);
+    expect(recusada.status).toBe('rejected');
+    expect((recusada as PromiseRejectedResult).reason).toBeInstanceOf(QueueFullError);
+    expect(aceita.status).toBe('fulfilled');
   });
 });

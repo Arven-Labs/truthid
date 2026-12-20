@@ -26,6 +26,7 @@ import {
 } from '../src/webauthnRequest';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { onEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
+import { createInFlightGate, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_TAB } from '../src/vaultEdit/queueLimits';
 import { publishDeadDrop } from '../src/vaultEdit/deadDropPublish';
 import { base64ToBytes } from '../src/util/bytes';
 
@@ -195,9 +196,10 @@ export default defineBackground(() => {
   // `{ stored }` depois de a gravação terminar (o interceptor de passkey só entrega a
   // credencial ao site com `stored: true`); só responde a mensagens deste tipo,
   // para não tomar a vez dos outros handlers (a 1ª resposta ganha).
+  const enqueueGate = createInFlightGate({ max: MAX_IN_FLIGHT, maxPerKey: MAX_IN_FLIGHT_PER_TAB });
   chrome.runtime.onMessage.addListener(
     (message: EnqueueMessage | undefined, sender, sendResponse) =>
-      onEnqueueMessage(message, sender, sendResponse, addPendingEdit),
+      onEnqueueMessage(message, sender, sendResponse, addPendingEdit, enqueueGate),
   );
 
   // Achado do /code-review (Sessão 140): o publish do dead-drop cross-network

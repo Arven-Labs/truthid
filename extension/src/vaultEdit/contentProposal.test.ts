@@ -8,6 +8,16 @@ import {
   onEnqueueMessage,
   type ContentProposal,
 } from './contentProposal';
+import {
+  DEFAULT_QUEUE_LIMITS,
+  MAX_IN_FLIGHT,
+  MAX_IN_FLIGHT_PER_TAB,
+  MAX_PROPOSAL_BYTES,
+  QueueFullError,
+  createInFlightGate,
+  utf8Size,
+  type InFlightGate,
+} from './queueLimits';
 
 // P121 (Sessão 294): o corpo vem da página; origem e forma são conferidas no
 // background com o `sender.url` do navegador. Valores de `Passkey` conforme
@@ -365,13 +375,17 @@ describe('handleEnqueueMessage', () => {
     const add = vi.fn(async () => undefined);
     handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
     expect(add).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith({
-      site: 'example.com',
-      url: 'https://example.com',
-      username: 'u',
-      password: 'p',
-      notes: 'n',
-    });
+    // Os tetos da fila seguem sempre ao `add` (senha também): P128 a.
+    expect(add).toHaveBeenCalledWith(
+      {
+        site: 'example.com',
+        url: 'https://example.com',
+        username: 'u',
+        password: 'p',
+        notes: 'n',
+      },
+      { limits: DEFAULT_QUEUE_LIMITS },
+    );
   });
 
   it('proposta recusada ou sender sem url: add não é chamado', () => {
@@ -459,11 +473,12 @@ describe('handleEnqueueMessage: devolve se a proposta ficou gravada', () => {
 // resposta ganha, então uma resposta a todo tipo os derrubaria.
 describe('onEnqueueMessage: o listener do background', () => {
   const valida = (): ContentProposal => body() as unknown as ContentProposal;
+  const livre = (): InFlightGate => createInFlightGate({ max: MAX_IN_FLIGHT, maxPerKey: MAX_IN_FLIGHT_PER_TAB });
 
   it('mensagem de outro tipo: devolve undefined e não responde nem chama add', async () => {
     const add = vi.fn(async () => undefined);
     const sendResponse = vi.fn();
-    const retorno = onEnqueueMessage({ type: 'outro', proposal: valida() }, { url: TAB }, sendResponse, add);
+    const retorno = onEnqueueMessage({ type: 'outro', proposal: valida() }, { url: TAB }, sendResponse, add, livre());
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(retorno).toBeUndefined();
     expect(sendResponse).not.toHaveBeenCalled();
@@ -478,6 +493,7 @@ describe('onEnqueueMessage: o listener do background', () => {
       { url: TAB },
       sendResponse,
       add,
+      livre(),
     );
     expect(retorno).toBe(true);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
@@ -498,18 +514,22 @@ describe('onEnqueueMessage: o listener do background', () => {
       { url: TAB },
       sendResponse,
       add,
+      livre(),
       () => 1_000_000,
     );
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
     expect(add).toHaveBeenCalledTimes(1);
-    expect(add.mock.calls[0][1]).toStrictEqual({ notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS });
+    expect(add.mock.calls[0][1]).toStrictEqual({
+      notAfterMs: 1_000_000 + ENQUEUE_DEADLINE_MS,
+      limits: DEFAULT_QUEUE_LIMITS,
+    });
     // O background desiste antes de o MAIN world cair no `create` nativo (sem a folga
     // da ida e volta, que não está medida: ver o limite (3) do P128 no PENDING).
     expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
     expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
   });
 
-  it('proposta de senha (sem passkey): o add é chamado SEM prazo', async () => {
+  it('proposta de senha (sem passkey): o add é chamado SEM prazo, mas COM os tetos da fila', async () => {
     const add = vi.fn(async (_proposal: unknown, _options?: unknown) => undefined);
     const sendResponse = vi.fn();
     onEnqueueMessage(
@@ -517,13 +537,15 @@ describe('onEnqueueMessage: o listener do background', () => {
       { url: TAB },
       sendResponse,
       add,
+      livre(),
       () => 1_000_000,
     );
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
     expect(add).toHaveBeenCalledTimes(1);
     // Premissa: a proposta de senha chegou ao `add` e foi aceita.
     expect(sendResponse.mock.calls[0]).toStrictEqual([{ stored: true }]);
-    expect(add.mock.calls[0]).toHaveLength(1);
+    // P128 a: senha postada pela página também é contada (era o vetor da inundação).
+    expect(add.mock.calls[0][1]).toStrictEqual({ limits: DEFAULT_QUEUE_LIMITS });
   });
 
   it('add rejeita ou filtro recusa: responde { stored: false } uma vez', async () => {
@@ -534,19 +556,303 @@ describe('onEnqueueMessage: o listener do background', () => {
       });
       const respostaA = vi.fn();
       expect(
-        onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, respostaA, falha),
+        onEnqueueMessage(
+          { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+          { url: TAB },
+          respostaA,
+          falha,
+          livre(),
+        ),
       ).toBe(true);
       await vi.waitFor(() => expect(respostaA).toHaveBeenCalledTimes(1));
       expect(respostaA.mock.calls[0]).toStrictEqual([{ stored: false }]);
 
       const respostaB = vi.fn();
       const add = vi.fn(async () => undefined);
-      expect(onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, {}, respostaB, add)).toBe(true);
+      expect(
+        onEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, {}, respostaB, add, livre()),
+      ).toBe(true);
       await vi.waitFor(() => expect(respostaB).toHaveBeenCalledTimes(1));
       expect(respostaB.mock.calls[0]).toStrictEqual([{ stored: false }]);
       expect(add).not.toHaveBeenCalled();
     } finally {
       aviso.mockRestore();
     }
+  });
+
+  it('teto por aba: a 3ª do canal na mesma aba responde { stored: false } sem chamar o add; outra aba passa', async () => {
+    const gate = livre();
+    const pendentes: Array<() => void> = [];
+    // `add` que só termina quando o teste manda: os pedidos ficam em voo.
+    const add = vi.fn(
+      (_proposal: unknown, _options?: unknown) => new Promise<void>((resolve) => pendentes.push(resolve)),
+    );
+    const respostas = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const enviar = (i: number, tabId: number) =>
+      onEnqueueMessage(
+        { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+        { url: TAB, tab: { id: tabId } },
+        respostas[i],
+        add,
+        gate,
+      );
+    enviar(0, 7);
+    enviar(1, 7);
+    // Premissa: as duas primeiras da aba 7 chegaram ao `add`, e seguem em voo.
+    expect(add).toHaveBeenCalledTimes(2);
+    enviar(2, 7);
+    // A recusa não chega ao `add` (sem I/O), e isso vale de forma síncrona.
+    expect(add).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(respostas[2]).toHaveBeenCalledTimes(1));
+    expect(respostas[2].mock.calls[0]).toStrictEqual([{ stored: false }]);
+    enviar(3, 8);
+    expect(add).toHaveBeenCalledTimes(3);
+    pendentes.forEach((resolve) => resolve());
+    await vi.waitFor(() => expect(respostas[3]).toHaveBeenCalledTimes(1));
+  });
+});
+
+// P128 a (Sessão 298): `stored: false` sem I/O quando o gate recusa; vaga solta
+// SEMPRE (sucesso, falha, filtro, tamanho), e a recusa por teto da fila é muda.
+describe('handleEnqueueMessage: tetos da fila (P128 a)', () => {
+  const valida = (): ContentProposal => body() as unknown as ContentProposal;
+  const msg = (proposal: ContentProposal) => ({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal });
+
+  function gateEspia(recusa = false) {
+    const soltar = vi.fn();
+    const tryEnter = vi.fn((_key: string) => (recusa ? null : soltar));
+    return { gate: { tryEnter } as InFlightGate, soltar, tryEnter };
+  }
+
+  it('a chave do gate é a aba do sender; sem aba usa um balde próprio', async () => {
+    const { gate, tryEnter } = gateEspia();
+    const add = vi.fn(async () => undefined);
+    await handleEnqueueMessage(msg(valida()), { url: TAB, tab: { id: 7 } }, add, undefined, gate);
+    await handleEnqueueMessage(msg(valida()), { url: TAB }, add, undefined, gate);
+    expect(tryEnter.mock.calls).toEqual([['tab:7'], ['sem-aba']]);
+  });
+
+  it('gate recusa: false, add não é chamado e nada é avisado', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { gate, soltar } = gateEspia(true);
+      const add = vi.fn(async () => undefined);
+      expect(await handleEnqueueMessage(msg(valida()), { url: TAB, tab: { id: 1 } }, add, undefined, gate)).toBe(false);
+      expect(add).not.toHaveBeenCalled();
+      expect(soltar).not.toHaveBeenCalled();
+      expect(aviso).not.toHaveBeenCalled();
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  it('a vaga é solta UMA vez em cada desfecho: sucesso, add que falha, filtro, tamanho', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const desfechos: Array<[string, ContentProposal, () => Promise<unknown>]> = [
+        ['sucesso', valida(), async () => undefined],
+        [
+          'add falha',
+          valida(),
+          async () => {
+            throw new Error('quota');
+          },
+        ],
+        ['filtro recusa', body({ password: '' }) as unknown as ContentProposal, async () => undefined],
+        // Pelo pré-teto do tamanho cru (soma de unidades > teto).
+        ['grande demais (cru)', body({ password: 'x'.repeat(MAX_PROPOSAL_BYTES) }) as unknown as ContentProposal, async () => undefined],
+        // Pelo teto de bytes do saneado: 12000 ideogramas passam no pré-teto (12000 unidades).
+        ['grande demais (bytes)', body({ password: '一'.repeat(12_000) }) as unknown as ContentProposal, async () => undefined],
+      ];
+      const errados: string[] = [];
+      for (const [nome, proposal, comportamento] of desfechos) {
+        const { gate, soltar, tryEnter } = gateEspia();
+        await handleEnqueueMessage(msg(proposal), { url: TAB, tab: { id: 1 } }, vi.fn(comportamento), undefined, gate);
+        if (tryEnter.mock.calls.length !== 1 || soltar.mock.calls.length !== 1) {
+          errados.push(`${nome}: entrou ${tryEnter.mock.calls.length}x, soltou ${soltar.mock.calls.length}x`);
+        }
+      }
+      expect(errados).toEqual([]);
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  it('a vaga só é solta DEPOIS de o add terminar (pedido em voo conta enquanto grava)', async () => {
+    const { gate, soltar } = gateEspia();
+    let terminar: () => void = () => undefined;
+    const add = vi.fn(() => new Promise<void>((resolve) => (terminar = resolve)));
+    const resultado = handleEnqueueMessage(msg(valida()), { url: TAB, tab: { id: 1 } }, add, undefined, gate);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(soltar).not.toHaveBeenCalled();
+    terminar();
+    expect(await resultado).toBe(true);
+    expect(soltar).toHaveBeenCalledTimes(1);
+  });
+
+  it('add recusa por QueueFullError: false, sem console.warn e sem a proposta em log', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const add = vi.fn(async () => {
+        throw new QueueFullError();
+      });
+      expect(await handleEnqueueMessage(msg(valida()), { url: TAB }, add)).toBe(false);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(aviso).not.toHaveBeenCalled();
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  // O tamanho vale em BYTES UTF-8 do JSON da proposta SANEADA (a que vai para a fila).
+  const tamanhoDa = (proposal: Record<string, unknown>): number =>
+    utf8Size(JSON.stringify(acceptContentProposal(proposal, TAB)));
+  const comSenha = (senha: string) => body({ password: senha });
+
+  it('proposta de exatamente 32 KB: grava; 1 byte a mais: false sem chamar o add', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const base = tamanhoDa(comSenha('x'));
+      const noLimite = 'x'.repeat(MAX_PROPOSAL_BYTES - base + 1);
+      // Premissas: a conta fecha no byte, nos dois lados.
+      expect(tamanhoDa(comSenha(noLimite))).toBe(MAX_PROPOSAL_BYTES);
+      expect(tamanhoDa(comSenha(`${noLimite}x`))).toBe(MAX_PROPOSAL_BYTES + 1);
+
+      const add = vi.fn(async () => undefined);
+      expect(await handleEnqueueMessage(msg(comSenha(noLimite) as unknown as ContentProposal), { url: TAB }, add)).toBe(true);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(
+        await handleEnqueueMessage(msg(comSenha(`${noLimite}x`) as unknown as ContentProposal), { url: TAB }, add),
+      ).toBe(false);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(aviso).not.toHaveBeenCalled();
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  it('o tamanho conta BYTES, não unidades UTF-16: 12000 ideogramas (36000 bytes) são recusados', async () => {
+    const ideogramas = '一'.repeat(12_000);
+    // Premissa: menos unidades que o teto, mais bytes que o teto.
+    expect(ideogramas.length).toBeLessThan(MAX_PROPOSAL_BYTES);
+    expect(tamanhoDa(comSenha(ideogramas))).toBeGreaterThan(MAX_PROPOSAL_BYTES);
+    const add = vi.fn(async () => undefined);
+    expect(await handleEnqueueMessage(msg(comSenha(ideogramas) as unknown as ContentProposal), { url: TAB }, add)).toBe(
+      false,
+    );
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  // O teto mede a proposta SANEADA (a que vai para a fila), não o corpo cru da página:
+  // `site` e `url` do corpo são trocados pelos da aba, e campos extras são descartados.
+  it('campo extra grande que o saneamento descarta: a proposta é gravada (o teto mede o saneado, não o cru)', async () => {
+    const add = vi.fn(async () => undefined);
+    const comExtra = body({ extra: 'z'.repeat(40_000) }) as unknown as ContentProposal;
+    // Premissa: o corpo cru passa do teto, o saneado não.
+    expect(utf8Size(JSON.stringify(comExtra))).toBeGreaterThan(MAX_PROPOSAL_BYTES);
+    expect(tamanhoDa(comExtra as unknown as Record<string, unknown>)).toBeLessThan(MAX_PROPOSAL_BYTES);
+    expect(await handleEnqueueMessage(msg(comExtra), { url: TAB }, add)).toBe(true);
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('o saneado passa do teto por causa do site/url da aba (mais longos que os do corpo): recusa, mesmo com o cru abaixo', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const curto = (senha: string) => body({ site: 'a', url: 'b', password: senha });
+      const base = tamanhoDa(curto('x'));
+      // Senha que deixa o saneado em MAX+1 bytes; o cru fica ~28 bytes menor.
+      const senha = 'x'.repeat(MAX_PROPOSAL_BYTES - base + 2);
+      expect(tamanhoDa(curto(senha))).toBe(MAX_PROPOSAL_BYTES + 1);
+      expect(utf8Size(JSON.stringify(curto(senha)))).toBeLessThanOrEqual(MAX_PROPOSAL_BYTES);
+      const add = vi.fn(async () => undefined);
+      expect(await handleEnqueueMessage(msg(curto(senha) as unknown as ContentProposal), { url: TAB }, add)).toBe(false);
+      expect(add).not.toHaveBeenCalled();
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
+  // Pré-teto do `length` cru: recusa ANTES da regex de surrogate, do `JSON.stringify` e do
+  // `TextEncoder`. O resultado (`false`) é o mesmo do teto de bytes; o que muda é o custo, e
+  // é isso que se observa: nenhuma chamada a `RegExp.prototype.test` (a regex e o `isBlank`
+  // do filtro) nem a `JSON.stringify`, contadas logo depois da chamada (a recusa é síncrona).
+  async function medir(proposta: Record<string, unknown>) {
+    const regex = vi.spyOn(RegExp.prototype, 'test');
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const add = vi.fn(async () => undefined);
+    try {
+      const pendente = handleEnqueueMessage(msg(proposta as unknown as ContentProposal), { url: TAB }, add);
+      const custo = { regex: regex.mock.calls.length, stringify: stringify.mock.calls.length };
+      return { stored: await pendente, adds: add.mock.calls.length, ...custo };
+    } finally {
+      regex.mockRestore();
+      stringify.mockRestore();
+    }
+  }
+  const grande = (n = MAX_PROPOSAL_BYTES + 1) => 'x'.repeat(n);
+
+  it('campos crus passando do teto (um só, ou a soma de vários): false sem regex, sem stringify e sem add', async () => {
+    const casos: Array<[string, Record<string, unknown>]> = [
+      ['password sozinha', body({ password: grande() })],
+      ['username sozinho', body({ username: grande() })],
+      ['notes sozinhas', body({ notes: grande() })],
+      ['site sozinho', body({ site: grande() })],
+      ['url sozinha', body({ url: grande() })],
+      [
+        'soma de username e notes',
+        body({ username: grande(MAX_PROPOSAL_BYTES / 2 + 1), notes: grande(MAX_PROPOSAL_BYTES / 2) }),
+      ],
+      ['soma de site e url', body({ site: grande(MAX_PROPOSAL_BYTES / 2 + 1), url: grande(MAX_PROPOSAL_BYTES / 2) })],
+      // Limite +1: a soma é exatamente MAX + 1 (os outros campos vazios).
+      ['soma exatamente MAX + 1', body({ site: '', url: '', username: '', notes: '', password: grande() })],
+      // A soma cruza o topo e a passkey (16384 + 16385 = MAX + 1).
+      [
+        'soma do topo com a passkey',
+        body({
+          site: '',
+          url: '',
+          notes: '',
+          username: grande(16_384),
+          password: '',
+          passkey: passkey({ rp_id: '', credential_id_b64: '', user_handle_b64: '', private_key_hex: 'a'.repeat(16_385) }),
+        }),
+      ],
+      ...(['rp_id', 'credential_id_b64', 'user_handle_b64', 'private_key_hex'] as const).map(
+        (campo): [string, Record<string, unknown>] => [
+          `passkey.${campo}`,
+          body({ password: '', passkey: passkey({ [campo]: 'a'.repeat(MAX_PROPOSAL_BYTES + 1) }) }),
+        ],
+      ),
+    ];
+    const errados: string[] = [];
+    for (const [nome, proposta] of casos) {
+      const r = await medir(proposta);
+      if (r.stored !== false || r.adds !== 0 || r.regex !== 0 || r.stringify !== 0) {
+        errados.push(`${nome}: stored=${r.stored} add=${r.adds} regex=${r.regex} stringify=${r.stringify}`);
+      }
+    }
+    expect(errados).toEqual([]);
+  });
+
+  it('o pré-teto não recusa o que cabe: soma exatamente no teto segue para o filtro e o teto de bytes', async () => {
+    // Premissa: a soma de unidades é exatamente MAX (site, url, username e notes vazios).
+    const proposta = body({ site: '', url: '', username: '', notes: '', password: grande(MAX_PROPOSAL_BYTES) });
+    const soma = ['site', 'url', 'username', 'password', 'notes'].reduce((n, k) => n + String(proposta[k]).length, 0);
+    expect(soma).toBe(MAX_PROPOSAL_BYTES);
+    const r = await medir(proposta);
+    // O pré-teto (`>`) deixou passar: o filtro (regex) e o `stringify` rodaram. Quem recusa
+    // é o teto de bytes, porque o saneado leva `site` e `url` da aba, e o `add` não é chamado.
+    expect(r.regex).toBeGreaterThan(0);
+    expect(r.stringify).toBeGreaterThan(0);
+    expect(r.stored).toBe(false);
+    expect(r.adds).toBe(0);
+  });
+
+  it('imprime o tamanho de uma proposta de FIXTURE de passkey e de senha (medição, não asserção; não é uma captura real)', () => {
+    const passkeyReal = body({ password: '', passkey: passkey() });
+    console.log(
+      `P128a tamanho (bytes): passkey=${tamanhoDa(passkeyReal)} senha=${tamanhoDa(comSenha('senha-de-exemplo'))} teto=${MAX_PROPOSAL_BYTES}`,
+    );
+    expect(tamanhoDa(passkeyReal)).toBeLessThan(MAX_PROPOSAL_BYTES);
   });
 });
