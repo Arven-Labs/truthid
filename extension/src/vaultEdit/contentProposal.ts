@@ -98,7 +98,7 @@ function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
   const host = stripTrailingDot(tabHostname);
   if (rp === host) return true;
   if (isIpHost(host) || isIpHost(rp)) return false;
-  return rp.includes('.') && host.endsWith(`.${rp}`);
+  return host.endsWith(`.${rp}`);
 }
 
 // Passkey só em `https:`, ou em `localhost` (com ou sem ponto final) em dev. É
