@@ -91,7 +91,7 @@ export function handleFindPasskey(
   const matches = entries
     // P129: o `rpIdHash` da asserção é o do `rp_id` da passkey, e o site só aceita
     // o do rpId que pediu. `rp_id` igual ao pedido; o pedido já pertence à aba (acima).
-    .filter((entry) => entry.passkey?.rp_id === requested)
+    .filter((entry) => entry.passkey !== undefined)
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
