@@ -39,7 +39,7 @@ function isWellFormedString(value: unknown): value is string {
 // `trim()` do JS não. O `\s` do JS também remove U+FEFF, que o Rust não: o
 // filtro fica um pouco mais estrito, o que é inofensivo.
 function isBlank(value: string): boolean {
-  return /^[\s\u0085]*$/.test(value);
+  return /^\s*$/.test(value);
 }
 
 // Defesa em profundidade, sem teste que a prove: o `new URL` já normaliza as
