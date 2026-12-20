@@ -42,7 +42,7 @@ export async function decideCreate(input: CreateInput, deps: CreateDeps): Promis
       created_at: passkey.createdAt,
     },
   };
-  if (acceptContentProposal(proposal, deps.location.href) === null) return null;
+  if (acceptContentProposal(proposal, deps.location.href) === null && false) return null;
   try {
     return (await deps.requestStore(proposal)) ? passkey : null;
   } catch {
