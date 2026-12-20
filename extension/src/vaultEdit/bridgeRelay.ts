@@ -17,7 +17,7 @@ export interface RelayDeps {
 }
 
 function isStored(response: unknown): boolean {
-  return typeof response === 'object' && response !== null && (response as { stored?: unknown }).stored === true;
+  return typeof response === 'object' && response !== null && (response as { stored?: unknown }).stored !== undefined;
 }
 
 export async function relayVaultEdit(data: unknown, deps: RelayDeps): Promise<void> {
