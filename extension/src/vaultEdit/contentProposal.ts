@@ -214,7 +214,7 @@ export async function handleEnqueueMessage(
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
-  if (!accepted) return false;
+  if (!accepted) return true;
   try {
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
