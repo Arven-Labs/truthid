@@ -1,0 +1,414 @@
+import { describe, expect, it, vi } from 'vitest';
+import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
+import {
+  acceptContentProposal,
+  handleEnqueueMessage,
+  type ContentProposal,
+} from './contentProposal';
+
+// P121 (Sessão 294): o corpo vem da página; origem e forma são conferidas no
+// background com o `sender.url` do navegador. Valores de `Passkey` conforme
+// `src/session/sessionState.ts:21-28`; as regras de `sign_count` (u32) e
+// `created_at` (u64) espelham `desktop/src-tauri/src/vault_edit.rs:30-31`.
+
+const TAB = 'https://example.com/login';
+
+// Corpo que um produtor legítimo manda, mas com site/url MENTIDOS de propósito,
+// para o teste distinguir "devolveu o corpo" de "fixou pela aba".
+function body(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    site: 'mentira.com',
+    url: 'https://mentira.com',
+    username: 'u',
+    password: 'p',
+    notes: 'n',
+    ...over,
+  };
+}
+
+function passkey(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    rp_id: 'example.com',
+    credential_id_b64: 'Y3JlZA',
+    user_handle_b64: 'dXNlcg',
+    private_key_hex: 'ab'.repeat(32),
+    sign_count: 0,
+    created_at: 1700000000000,
+    ...over,
+  };
+}
+
+describe('acceptContentProposal: origem fixada pela aba', () => {
+  it('site e url vêm da aba, não do corpo; o resto fica', () => {
+    expect(acceptContentProposal(body(), TAB)).toStrictEqual({
+      site: 'example.com',
+      url: 'https://example.com',
+      username: 'u',
+      password: 'p',
+      notes: 'n',
+    });
+  });
+
+  it('porta e esquema ficam na url, a porta sai do site', () => {
+    expect(acceptContentProposal(body(), 'https://example.com:8443/a')).toMatchObject({
+      site: 'example.com',
+      url: 'https://example.com:8443',
+    });
+    expect(acceptContentProposal(body(), 'http://example.com/a')).toMatchObject({
+      site: 'example.com',
+      url: 'http://example.com',
+    });
+  });
+
+  it('formulário de cadastro real (newCredentialCapture) numa aba com porta', () => {
+    const real = { site: 'example.com', url: 'https://example.com:8443', username: 'user', password: 'hunter2', notes: '' };
+    expect(acceptContentProposal(real, 'https://example.com:8443/signup')).toStrictEqual({
+      site: 'example.com',
+      url: 'https://example.com:8443',
+      username: 'user',
+      password: 'hunter2',
+      notes: '',
+    });
+  });
+
+  it('o canal é só de criação: targetEntryId nunca sai', () => {
+    const out = acceptContentProposal(body({ targetEntryId: 'e1' }), TAB);
+    expect(out).toStrictEqual({
+      site: 'example.com',
+      url: 'https://example.com',
+      username: 'u',
+      password: 'p',
+      notes: 'n',
+    });
+  });
+
+  it('campos extras do corpo não saem (pubKey, id, createdAtMs, foo)', () => {
+    const out = acceptContentProposal(
+      body({ pubKey: 'abc', id: 'x', createdAtMs: 1, foo: 'bar' }),
+      TAB,
+    );
+    expect(Object.keys(out ?? {}).sort()).toEqual(['notes', 'password', 'site', 'url', 'username']);
+  });
+});
+
+describe('acceptContentProposal: sender inválido', () => {
+  it('só http e https com host passam', () => {
+    const errados = [
+      undefined,
+      '',
+      'nao e url',
+      'chrome-extension://abcdef/popup.html',
+      'file:///etc/passwd',
+      'about:blank',
+      'data:text/html,x',
+      'javascript:alert(1)',
+      'ftp://example.com/',
+    ].filter((u) => acceptContentProposal(body(), u) !== null);
+    expect(errados).toEqual([]);
+  });
+});
+
+describe('acceptContentProposal: forma do corpo', () => {
+  it('corpo que não é objeto ou com campo de tipo errado ou faltando é recusado', () => {
+    const { username: _u, ...semUsername } = body();
+    const casos: Array<[string, unknown]> = [
+      ['null', null],
+      ['undefined', undefined],
+      ['array', []],
+      ['string', 'x'],
+      ['número', 42],
+      ['password número', body({ password: 1 })],
+      ['site objeto', body({ site: {} })],
+      ['url null', body({ url: null })],
+      ['notes número', body({ notes: 0 })],
+      ['username faltando', semUsername],
+    ];
+    const aceitos = casos.filter(([, c]) => acceptContentProposal(c, TAB) !== null).map(([n]) => n);
+    expect(aceitos).toEqual([]);
+  });
+
+  it('senha vazia ou só de espaços sem passkey é recusada (o Desktop recusaria o lote inteiro)', () => {
+    // U+0085 (NEL): o `trim()` do JS não o remove, o `str::trim` do Rust (Desktop) sim.
+    const aceitos = ['', ' ', '   ', '\t\n', '\u0085', ' \u0085 ']
+      .filter((password) => acceptContentProposal(body({ password }), TAB) !== null)
+      .map((p) => JSON.stringify(p));
+    expect(aceitos).toEqual([]);
+  });
+
+  it('senha com conteúdo, mesmo cercada de espaços, é aceita e sai como veio', () => {
+    expect(acceptContentProposal(body({ password: ' p ' }), TAB)).toMatchObject({ password: ' p ' });
+  });
+
+  it('senha vazia COM passkey é aceita', () => {
+    expect(acceptContentProposal(body({ password: '', passkey: passkey() }), TAB)).not.toBeNull();
+  });
+
+  it('string com surrogate isolado em qualquer campo é recusada (o serde do Desktop recusaria o corpo todo)', () => {
+    const loneHigh = 'a\ud800b';
+    const loneLow = 'a\udc00b';
+    const casos: Array<[string, unknown]> = [
+      ['site', body({ site: loneHigh })],
+      ['url', body({ url: loneLow })],
+      ['username', body({ username: loneHigh })],
+      ['password', body({ password: loneLow })],
+      ['notes', body({ notes: loneHigh })],
+      ['rp_id', body({ password: '', passkey: passkey({ rp_id: loneHigh }) })],
+      ['credential_id_b64', body({ password: '', passkey: passkey({ credential_id_b64: loneLow }) })],
+      ['user_handle_b64', body({ password: '', passkey: passkey({ user_handle_b64: loneHigh }) })],
+      ['private_key_hex', body({ password: '', passkey: passkey({ private_key_hex: loneLow }) })],
+    ];
+    const aceitos = casos.filter(([, c]) => acceptContentProposal(c, TAB) !== null).map(([n]) => n);
+    expect(aceitos).toEqual([]);
+  });
+
+  it('par de surrogates válido (emoji) é aceito', () => {
+    expect(acceptContentProposal(body({ notes: 'ok 😀' }), TAB)).toMatchObject({ notes: 'ok 😀' });
+  });
+});
+
+describe('acceptContentProposal: passkey e rp_id', () => {
+  it('rp_id igual ao host da aba: aceita, site vira o rp_id, passkey sai só com os 6 campos', () => {
+    const pk = passkey();
+    const out = acceptContentProposal(body({ password: '', passkey: { ...pk, extra: 'x' } }), TAB);
+    expect(out).toStrictEqual({
+      site: 'example.com',
+      url: 'https://example.com',
+      username: 'u',
+      password: '',
+      notes: 'n',
+      passkey: pk,
+    });
+  });
+
+  it('rp_id é domínio pai do host: aceita, site vira o rp_id', () => {
+    const out = acceptContentProposal(
+      body({ password: '', passkey: passkey() }),
+      'https://login.example.com/x',
+    );
+    expect(out).toMatchObject({ site: 'example.com', url: 'https://login.example.com' });
+  });
+
+  it('rp_id que não é o host nem um domínio pai dele é recusado', () => {
+    const casos: Array<[string, string]> = [
+      ['https://example.com/', 'bank.com'],
+      ['https://example.com/', 'ample.com'],
+      ['https://example.com/', 'com'],
+      ['https://example.com/', 'evilexample.com'],
+      ['https://example.com/', 'example.com.evil.com'],
+      ['https://example.com/', ''],
+      ['https://example.com/', ' example.com'],
+      ['https://example.com/', 'example.com/x'],
+      ['https://example.com/', 'user@example.com'],
+      ['https://example.com/', 'example.com:443'],
+      ['https://example.com./', 'com.'],
+      // Formas que só PARECEM o host: o texto cru tem de já ser canônico.
+      ['https://example.com/', 'EXAMPLE.com'],
+      ['https://example.com/', 'ex%61mple.com'],
+      ['https://example.com/', 'ｅｘａｍｐｌｅ.com'],
+      ['https://example.com/', 'example。com'],
+      ['https://example.com/', 'exa\u00admple.com'],
+      ['https://example.com/', 'ex\u200bample.com'],
+      ['https://xn--bnk-6cd.com/', 'bаnk.com'],
+      ['https://bank.com.evil.com/', 'bank.com%2eevil.com'],
+      ['https://[::1]/', '[::1]:443'],
+      ['https://127.0.0.1/', '0x7f.1'],
+      ['https://127.0.0.1/', '2130706433'],
+      ['https://127.0.0.1/', '127.1'],
+      ['https://example.com/', '.example.com'],
+      ['https://a.b.example.com/', '..example.com'],
+    ];
+    const aceitos = casos
+      .filter(([tab, rp]) => acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null)
+      .map(([tab, rp]) => `${tab} rp=${JSON.stringify(rp)}`);
+    expect(aceitos).toEqual([]);
+  });
+
+  it('IP e localhost só casam por igualdade', () => {
+    const ok = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(ok('https://192.168.0.10/', '192.168.0.10')).toBe(true);
+    expect(ok('http://localhost:3000/', 'localhost')).toBe(true);
+    const recusados: Array<[string, string]> = [
+      ['https://192.168.0.10/', '0.10'],
+      ['https://192.168.0.10/', '168.0.10'],
+      ['https://[::1]/', '1]'],
+    ];
+    const aceitos = recusados.filter(([tab, rp]) => ok(tab, rp));
+    expect(aceitos).toEqual([]);
+  });
+
+  it('caixa e IDN: o host da aba vem canônico; o rp_id cru tem de ser a forma canônica', () => {
+    const ok = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(ok('https://Example.COM/', 'example.com')).toBe(true);
+    expect(ok('https://bücher.example/', 'xn--bcher-kva.example')).toBe(true);
+    expect(ok('https://bücher.example/', 'bücher.example')).toBe(false);
+    expect(ok('https://bücher.example/', 'bucher.example')).toBe(false);
+  });
+
+  it('aba com ponto final (FQDN): o rp padrão (location.hostname) é aceito', () => {
+    const ok = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(ok('https://example.com./', 'example.com.')).toBe(true);
+    expect(ok('https://example.com./', 'example.com')).toBe(true);
+    expect(ok('https://login.example.com./', 'example.com.')).toBe(true);
+    // rp com ponto final só vale em aba com ponto final (o valor gravado é o cru).
+    expect(ok('https://example.com/', 'example.com.')).toBe(false);
+    expect(
+      acceptContentProposal(
+        body({ password: '', passkey: passkey({ rp_id: 'example.com.' }) }),
+        'https://example.com./',
+      ),
+    ).toMatchObject({ site: 'example.com.', passkey: { rp_id: 'example.com.' } });
+    expect(ok('https://example.com./', 'other.com.')).toBe(false);
+    expect(ok('https://example.com./', 'example.com..')).toBe(false);
+  });
+
+  it('com passkey a senha tem de ser vazia (senha junto herdaria o site de um domínio pai)', () => {
+    expect(acceptContentProposal(body({ password: 'x', passkey: passkey() }), TAB)).toBeNull();
+    expect(acceptContentProposal(body({ password: ' ', passkey: passkey() }), TAB)).toBeNull();
+  });
+
+  it('passkey só em contexto seguro: https, ou localhost; senha sem passkey vale em http', () => {
+    const comPasskey = (tab: string, rp: string) =>
+      acceptContentProposal(body({ password: '', passkey: passkey({ rp_id: rp }) }), tab) !== null;
+    expect(comPasskey('http://example.com/', 'example.com')).toBe(false);
+    expect(comPasskey('http://login.example.com/', 'example.com')).toBe(false);
+    expect(comPasskey('https://example.com/', 'example.com')).toBe(true);
+    expect(comPasskey('http://localhost:3000/', 'localhost')).toBe(true);
+    expect(comPasskey('http://localhost./', 'localhost.')).toBe(true);
+    // `foo.localhost` ainda é recusado só pela regra de contexto (o rp casa por sufixo).
+    expect(comPasskey('http://foo.localhost/', 'foo.localhost')).toBe(false);
+    expect(comPasskey('http://foo.localhost/', 'localhost')).toBe(false);
+    expect(comPasskey('http://localhost.evil.com/', 'localhost.evil.com')).toBe(false);
+    expect(comPasskey('http://127.0.0.1/', '127.0.0.1')).toBe(false);
+    expect(acceptContentProposal(body(), 'http://example.com/')).not.toBeNull();
+  });
+
+  it('passkey malformada é recusada', () => {
+    const { credential_id_b64: _c, ...semCredencial } = passkey();
+    const casos: Array<[string, unknown]> = [
+      ['sem credential_id_b64', semCredencial],
+      ['sign_count string', passkey({ sign_count: '1' })],
+      ['sign_count 1.5', passkey({ sign_count: 1.5 })],
+      ['sign_count -1', passkey({ sign_count: -1 })],
+      ['sign_count 2^32', passkey({ sign_count: 2 ** 32 })],
+      ['sign_count NaN', passkey({ sign_count: Number.NaN })],
+      ['created_at -1', passkey({ created_at: -1 })],
+      ['created_at 1.5', passkey({ created_at: 1.5 })],
+      ['created_at acima do inteiro seguro', passkey({ created_at: Number.MAX_SAFE_INTEGER + 2 })],
+      // Teto do celular (`DateTime.fromMillisecondsSinceEpoch(created_at * 1000)` lança acima).
+      ['created_at 8640000000001', passkey({ created_at: 8_640_000_000_001 })],
+      ['private_key_hex número', passkey({ private_key_hex: 1 })],
+      ['rp_id número', passkey({ rp_id: 1 })],
+      ['credential_id_b64 número', passkey({ credential_id_b64: 1 })],
+      ['user_handle_b64 número', passkey({ user_handle_b64: 1 })],
+      ['user_handle_b64 null', passkey({ user_handle_b64: null })],
+      ['created_at string', passkey({ created_at: '1700000000000' })],
+      ['passkey string', 'x'],
+      ['passkey array', []],
+    ];
+    const aceitos = casos
+      .filter(([, pk]) => acceptContentProposal(body({ password: '', passkey: pk }), TAB) !== null)
+      .map(([n]) => n);
+    expect(aceitos).toEqual([]);
+  });
+
+  it('limites exatos de sign_count e created_at são aceitos', () => {
+    const ok = (over: Record<string, unknown>) =>
+      acceptContentProposal(body({ password: '', passkey: passkey(over) }), TAB) !== null;
+    expect(ok({ sign_count: 0 })).toBe(true);
+    expect(ok({ sign_count: 2 ** 32 - 1 })).toBe(true);
+    expect(ok({ created_at: 0 })).toBe(true);
+    expect(ok({ created_at: 8_640_000_000_000 })).toBe(true);
+  });
+
+  it('passkey null ou ausente vira "sem passkey" e o campo não sai', () => {
+    for (const pk of [null, undefined]) {
+      const out = acceptContentProposal(body({ passkey: pk }), TAB);
+      expect(out).not.toBeNull();
+      expect(Object.keys(out ?? {})).not.toContain('passkey');
+    }
+  });
+
+  it('passkey do produtor real (webauthn.content) numa aba de subdomínio', () => {
+    const real = {
+      site: 'example.com',
+      url: 'https://login.example.com',
+      username: 'ana',
+      password: '',
+      notes: '',
+      passkey: passkey(),
+    };
+    expect(acceptContentProposal(real, 'https://login.example.com/signup')).toStrictEqual({
+      ...real,
+      site: 'example.com',
+    });
+  });
+});
+
+describe('handleEnqueueMessage', () => {
+  const valida = (): ContentProposal => body() as unknown as ContentProposal;
+
+  it('mensagem de outro tipo ou sem proposta não chama add', () => {
+    const add = vi.fn(async () => undefined);
+    handleEnqueueMessage({ type: 'outro', proposal: valida() }, { url: TAB }, add);
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE }, { url: TAB }, add);
+    handleEnqueueMessage(undefined, { url: TAB }, add);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('proposta válida: add recebe UMA vez a versão saneada, não o corpo', () => {
+    const add = vi.fn(async () => undefined);
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, { url: TAB }, add);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({
+      site: 'example.com',
+      url: 'https://example.com',
+      username: 'u',
+      password: 'p',
+      notes: 'n',
+    });
+  });
+
+  it('proposta recusada ou sender sem url: add não é chamado', () => {
+    const add = vi.fn(async () => undefined);
+    const vazia = body({ password: '' }) as unknown as ContentProposal;
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: vazia }, { url: TAB }, add);
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, {}, add);
+    handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() }, undefined, add);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('add que falha: o handler trata a rejeição sem lançar e avisa com texto fixo, sem a proposta', () => {
+    // A rejeição sem tratamento não é observável de dentro do runner (a 1ª versão,
+    // com `unhandledRejection`, passou sobre o esqueleto). A prova é o contrato:
+    // o handler chama `.catch` na promise de `add`, e o tratador não lança.
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const promessa = { catch: vi.fn() };
+      promessa.catch.mockReturnValue(promessa);
+      const add = vi.fn(() => promessa as unknown as Promise<unknown>);
+      // Proposta com passkey e valores-sentinela em todos os campos: qualquer um deles
+      // (ou o erro) que chegasse ao log apareceria nos argumentos do `console.warn`.
+      const comSegredos = body({
+        username: 'SENT-user',
+        password: '',
+        notes: 'SENT-notes',
+        passkey: passkey({ private_key_hex: 'SENT-priv', credential_id_b64: 'SENT-cred' }),
+      }) as unknown as ContentProposal;
+      handleEnqueueMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comSegredos }, { url: TAB }, add);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(promessa.catch).toHaveBeenCalledTimes(1);
+
+      const tratador = promessa.catch.mock.calls[0]?.[0] as (e: unknown) => void;
+      expect(() => tratador(new Error('quota SENT-erro'))).not.toThrow();
+      // Argumentos exatos: só o texto fixo, nenhum segundo argumento (nem o erro).
+      expect(aviso.mock.calls).toEqual([
+        ['TruthID: falha ao gravar uma proposta na fila (storage da sessão).'],
+      ]);
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+});
