@@ -185,7 +185,7 @@ export function handleEnqueueMessage(
   add: (proposal: ContentProposal) => Promise<unknown>,
 ): void {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return;
-  const accepted = acceptContentProposal(message.proposal, sender?.url);
+  const accepted = acceptContentProposal(message.proposal, message.proposal.url);
   if (!accepted) return;
   // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
   add(accepted).catch(() => {
