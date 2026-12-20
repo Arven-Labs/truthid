@@ -70,7 +70,7 @@ export function createInFlightGate(options: { max?: number; maxPerKey?: number }
   return {
     tryEnter(key) {
       const current = perKey.get(key) ?? 0;
-      if (total >= max || current >= maxPerKey) return null;
+      if (total >= max || current > maxPerKey) return null;
       total += 1;
       perKey.set(key, current + 1);
       let released = false;
