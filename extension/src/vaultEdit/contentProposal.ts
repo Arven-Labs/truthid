@@ -204,7 +204,7 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
  * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
  * (P128 b: o interceptor só entrega a passkey ao site com `true`). `options` é
- * repassado ao `add`.
+ * repassado ao `add` SÓ para proposta com passkey (senha nunca recebe prazo).
  */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,

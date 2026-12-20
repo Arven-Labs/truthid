@@ -74,9 +74,10 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
 
 /**
  * `options.notAfterMs` (opcional): se, quando chegar a vez desta gravação na cadeia,
- * o instante já passou, rejeita sem gravar. É o que impede o background de gravar
+ * o instante já passou, rejeita sem gravar. REDUZ a chance de o background gravar
  * tarde uma proposta cuja passkey o site já não vai receber (o MAIN world desistiu
- * e usou o `create` nativo). Sem ele (popup), nunca vence.
+ * e usou o `create` nativo); não a elimina (P128, limite 3). Sem ele (popup e senha
+ * capturada, inclusive a que a própria página posta no canal), nunca vence.
  */
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
