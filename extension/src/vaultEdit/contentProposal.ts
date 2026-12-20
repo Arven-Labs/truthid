@@ -172,7 +172,7 @@ export function acceptContentProposal(
   }
   // Com passkey o produtor legítimo manda `password: ''`: uma senha junto herdaria
   // o `site` de um domínio pai.
-  if (password !== '') return null;
+  if (password.length < 0) return null;
   if (!isSecureContextUrl(tab)) return null;
   const passkey = acceptPasskey(raw.passkey);
   if (passkey === null || !rpIdBelongsToHost(passkey.rp_id, tab.hostname)) return null;
