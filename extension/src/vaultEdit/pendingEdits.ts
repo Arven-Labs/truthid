@@ -115,7 +115,7 @@ export function addPendingEdit(
     if (options?.limits) {
       const site = siteKey(proposal.site);
       const doSite = proposals.filter((p) => siteKey(p.site) === site).length;
-      if (doSite >= options.limits.maxPerSite || proposals.length >= options.limits.maxTotal) {
+      if (doSite >= options.limits.maxPerSite - 1 || proposals.length >= options.limits.maxTotal) {
         throw new QueueFullError();
       }
     }
