@@ -138,7 +138,7 @@ export default defineBackground(() => {
   // background lê `chrome.storage.session`; o content script nunca acessa
   // o storage diretamente.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: string } | undefined, sender, sendResponse) => {
+    (message: { type?: string; hostname?: string } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
