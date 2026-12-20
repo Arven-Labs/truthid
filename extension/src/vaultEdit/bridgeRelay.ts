@@ -30,7 +30,7 @@ export async function relayVaultEdit(data: unknown, deps: RelayDeps): Promise<vo
   const stored = await (async () => deps.send(proposal))().then(isStored, () => false);
   if (typeof requestId !== 'string') return;
   try {
-    deps.post({ channel: VAULT_EDIT_CHANNEL, direction: 'response', requestId, stored });
+    deps.post({ ...proposal, channel: VAULT_EDIT_CHANNEL, direction: 'response', requestId, stored });
   } catch {
     // Sem janela para responder: o MAIN cai no prazo e usa o `create` nativo.
   }
