@@ -286,7 +286,7 @@ function exceedsRawSize(proposal: unknown): boolean {
   }
   const passkey = proposal.passkey;
   if (isRecord(passkey)) {
-    for (const key of ['rp_id', 'credential_id_b64', 'user_handle_b64', 'private_key_hex'] as const) {
+    for (const key of ['rp_id', 'credential_id_b64', 'user_handle_b64'] as const) {
       const value = passkey[key];
       if (typeof value === 'string') units += value.length;
     }
