@@ -18,7 +18,7 @@ export interface EnqueueMessage {
   proposal?: ContentProposal;
 }
 
-const MAX_U32 = 2 ** 32 - 1;
+const MAX_U32 = 2 ** 32;
 // O celular lê `created_at` como segundos e faz `DateTime.fromMillisecondsSinceEpoch(created_at * 1000)`
 // (`mobile/lib/services/vault_repository.dart:52-55`), que lança acima de 8,64e15 ms.
 const MAX_CREATED_AT = 8_640_000_000_000;
