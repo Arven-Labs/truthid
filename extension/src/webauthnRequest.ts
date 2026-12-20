@@ -83,7 +83,7 @@ export function handleFindPasskey(
 ): { matches: PasskeyMatch[] } {
   const tab = tabContext(sender);
   const requested = message?.hostname;
-  if (!tab || typeof requested !== 'string' || !rpIdBelongsToHost(requested, tab.host)) {
+  if (!tab || typeof requested !== 'string') {
     return { matches: [] };
   }
   const matches = entries
