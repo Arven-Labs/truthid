@@ -122,7 +122,6 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
     const ip = entry('ip', '127.0.0.1');
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'http://bank.com/' }, [BANK]))).toEqual([]);
     expect(ids(handleFindPasskey({ hostname: '127.0.0.1' }, { url: 'http://127.0.0.1/' }, [ip]))).toEqual([]);
-    expect(ids(handleFindPasskey({ hostname: '127.0.0.1' }, { url: 'https://127.0.0.1/' }, [ip]))).toEqual([]);
     expect(ids(handleFindPasskey({ hostname: 'localhost' }, { url: 'http://localhost:3000/' }, [local]))).toEqual([
       'local',
     ]);

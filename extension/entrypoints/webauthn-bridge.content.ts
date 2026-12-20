@@ -85,7 +85,9 @@ export default defineContentScript({
       // mesma simplificação aceitável do autofill de senha, que só mostra
       // dropdown quando há mais de uma senha).
       const match = matches[0];
-      const approved = await showWebauthnConfirmPrompt(match.site || match.rpId);
+      // P127: o prompt mostra o host da aba (o navegador o fixa), não `match.site`
+      // (vem do cofre e pode ser outro site).
+      const approved = await showWebauthnConfirmPrompt(location.hostname);
       if (!approved) {
         respond(request.requestId, { result: 'declined' });
         return;
@@ -96,7 +98,6 @@ export default defineContentScript({
           type: WEBAUTHN_SIGN_ASSERTION_MESSAGE,
           entryId: match.entryId,
           challenge: Array.from(request.challenge),
-          origin: request.origin,
         });
         if (!signResponse?.ok) {
           respond(request.requestId, { result: 'error' });

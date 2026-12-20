@@ -1,6 +1,6 @@
 import { decrypt } from '../src/crypto/ecies';
 import { decodeAlarmName, encodeAlarmName } from '../src/session/autofillDeadDropAlarm';
-import { matchesOrigin, matchesRpId } from '../src/session/entryMatching';
+import { matchesOrigin } from '../src/session/entryMatching';
 import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
 import { isExpired } from '../src/session/sessionState';
@@ -18,7 +18,12 @@ import {
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { fetchMobileBlobAt, sweepMobileForBlob } from '../src/autofill/lanPull';
-import { signAssertion } from '../src/webauthn';
+import {
+  handleFindPasskey,
+  handleSignAssertion,
+  type FindPasskeyMessage,
+  type SignAssertionMessage,
+} from '../src/webauthnRequest';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { handleEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { publishDeadDrop } from '../src/vaultEdit/deadDropPublish';
@@ -150,61 +155,34 @@ export default defineBackground(() => {
   // primeiro, deixa o bridge isolated-world decidir se mostra o prompt de
   // confirmação antes de gastar uma assinatura de verdade.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: string; hostname?: string } | undefined, _sender, sendResponse) => {
+    (message: ({ type?: string } & FindPasskeyMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_FIND_PASSKEY_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
-        const matches = (session?.entries ?? [])
-          .filter((entry) => entry.passkey && matchesRpId(entry.passkey.rp_id, message.hostname ?? ''))
-          .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
-        sendResponse({ matches });
+        // P127: o host vem do `sender.url`, nunca do corpo (que é da página).
+        sendResponse(handleFindPasskey(message, sender, session?.entries ?? []));
       })();
       return true;
     },
   );
 
   chrome.runtime.onMessage.addListener(
-    (
-      message:
-        | { type?: string; entryId?: string; challenge?: number[]; origin?: string }
-        | undefined,
-      _sender,
-      sendResponse,
-    ) => {
+    (message: ({ type?: string } & SignAssertionMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
-        const entries = session?.entries ?? [];
-        const index = entries.findIndex((entry) => entry.id === message.entryId);
-        const passkey = index >= 0 ? entries[index].passkey : undefined;
-        if (!session || !passkey || !message.challenge || !message.origin) {
+        if (!session) {
           sendResponse({ ok: false, error: 'not-found' });
           return;
         }
-
-        const assertion = signAssertion({
-          privateKeyHex: passkey.private_key_hex,
-          rpId: passkey.rp_id,
-          signCount: passkey.sign_count,
-          challenge: Uint8Array.from(message.challenge),
-          origin: message.origin,
-        });
-
+        // P127: a origem e o gate de host saem do `sender.url`; `origin` do corpo é ignorado.
+        const { response, updatedEntries } = handleSignAssertion(message, sender, session.entries ?? []);
         // Incrementa só a cópia em memória da sessão (chrome.storage.session)
         // — a extensão nunca escreve de volta no Vault sincronizado (sem
         // autoridade de escrita), mesma limitação que o "Testar assinatura"
         // do Desktop já aceita (também não persiste o signCount novo).
-        entries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
-        await saveSession({ ...session, entries });
-
-        sendResponse({
-          ok: true,
-          credentialIdB64: passkey.credential_id_b64,
-          userHandleB64: passkey.user_handle_b64,
-          authenticatorData: Array.from(assertion.authenticatorData),
-          clientDataJSON: assertion.clientDataJSON,
-          signatureDer: Array.from(assertion.signatureDer),
-        });
+        if (updatedEntries) await saveSession({ ...session, entries: updatedEntries });
+        sendResponse(response);
       })();
       return true;
     },

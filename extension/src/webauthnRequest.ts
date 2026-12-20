@@ -1,10 +1,26 @@
 import { matchesRpId } from './session/entryMatching';
 import type { VaultEntry } from './session/sessionState';
+import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
 import { signAssertion } from './webauthn';
 
-// ESQUELETO (P127, Sessão 296): comportamento ANTIGO do `background.ts`, para a
-// rodada vermelha cair por asserção. A implementação troca o corpo e remove
-// este aviso. Só o `background` importa este módulo (a fiação fica lá).
+// Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
+// página (qualquer script dela posta no canal `__truthid_webauthn__`; o bridge
+// só repassa): o `rpId` e o `origin` que ela manda não valem. O `background` é o
+// único contexto que recebe o `sender` autêntico do navegador, e é daqui que
+// saem o host e a origem. Mesma regra do #1059 (`contentProposal.ts`): a
+// passkey só serve à aba cujo host é o `rp_id` ou um subdomínio dele, em
+// `https:` ou `localhost`.
+//
+// Vale `sender.url` (o URL do frame que enviou), nunca `sender.tab.url`: num
+// iframe, a aba é a do topo.
+//
+// Limites conhecidos: o find ainda usa `matchesRpId` (bidirecional) além da
+// regra de host, então a passkey de `www.bank.com` pode ser achada para o rpId
+// `bank.com` quando a aba é `www.bank.com` (a asserção sai com o `rp_id` da
+// passkey); documento com origem opaca (CSP `sandbox`) servido em
+// `https://bank.com` tem `sender.url` com a origem normal.
+//
+// ⚠️ Só o `background` importa este módulo (a fiação do listener fica lá).
 export interface PasskeySender {
   url?: string;
 }
@@ -35,13 +51,41 @@ export type SignAssertionResult =
       signatureDer: number[];
     };
 
+interface TabContext {
+  host: string;
+  origin: string;
+}
+
+function tabContext(sender: PasskeySender | undefined): TabContext | null {
+  if (sender?.url === undefined) return null;
+  let tab: URL;
+  try {
+    tab = new URL(sender.url);
+  } catch {
+    return null;
+  }
+  if ((tab.protocol !== 'http:' && tab.protocol !== 'https:') || tab.hostname === '') return null;
+  if (!isSecureContextUrl(tab)) return null;
+  return { host: tab.hostname, origin: tab.origin };
+}
+
 export function handleFindPasskey(
   message: FindPasskeyMessage | undefined,
-  _sender: PasskeySender | undefined,
+  sender: PasskeySender | undefined,
   entries: VaultEntry[],
 ): { matches: PasskeyMatch[] } {
+  const tab = tabContext(sender);
+  const requested = message?.hostname;
+  if (!tab || typeof requested !== 'string' || !rpIdBelongsToHost(requested, tab.host)) {
+    return { matches: [] };
+  }
   const matches = entries
-    .filter((entry) => entry.passkey && matchesRpId(entry.passkey.rp_id, message?.hostname ?? ''))
+    .filter(
+      (entry) =>
+        entry.passkey &&
+        matchesRpId(entry.passkey.rp_id, requested) &&
+        rpIdBelongsToHost(entry.passkey.rp_id, tab.host),
+    )
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
@@ -49,21 +93,22 @@ export function handleFindPasskey(
 /** `updatedEntries` só existe quando a assinatura saiu (o chamador grava a sessão). */
 export function handleSignAssertion(
   message: SignAssertionMessage | undefined,
-  _sender: PasskeySender | undefined,
+  sender: PasskeySender | undefined,
   entries: VaultEntry[],
 ): { response: SignAssertionResult; updatedEntries?: VaultEntry[] } {
+  const refused = { response: { ok: false, error: 'not-found' } as const };
+  const tab = tabContext(sender);
+  if (!tab) return refused;
   const index = entries.findIndex((entry) => entry.id === message?.entryId);
   const passkey = index >= 0 ? entries[index].passkey : undefined;
-  const origin = (message as { origin?: string } | undefined)?.origin;
-  if (!passkey || !message?.challenge || !origin) {
-    return { response: { ok: false, error: 'not-found' } };
-  }
+  if (!passkey || !message?.challenge || !rpIdBelongsToHost(passkey.rp_id, tab.host)) return refused;
+
   const assertion = signAssertion({
     privateKeyHex: passkey.private_key_hex,
     rpId: passkey.rp_id,
     signCount: passkey.sign_count,
     challenge: Uint8Array.from(message.challenge),
-    origin,
+    origin: tab.origin,
   });
   const updatedEntries = entries.slice();
   updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };

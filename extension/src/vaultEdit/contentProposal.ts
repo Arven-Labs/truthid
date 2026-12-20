@@ -91,7 +91,7 @@ function canonicalRpId(rpId: string): string | null {
 // entrou no hash da assinatura). IP e host sem ponto (`localhost`) só casam por
 // igualdade. Limite conhecido: sem lista de sufixos públicos, `github.io` passa
 // numa aba `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
-function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
+export function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
   if (rpId.endsWith('.') && !tabHostname.endsWith('.')) return false;
   const rp = stripTrailingDot(rpId);
   if (canonicalRpId(rp) !== rp) return false;
@@ -104,7 +104,7 @@ function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
 // Passkey só em `https:`, ou em `localhost` (com ou sem ponto final) em dev. É
 // mais estreito que o contexto seguro do navegador: `http://127.0.0.1`,
 // `http://[::1]` e `http://*.localhost` ficam de fora (descartados em silêncio).
-function isSecureContextUrl(tab: URL): boolean {
+export function isSecureContextUrl(tab: URL): boolean {
   return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
 }
 
