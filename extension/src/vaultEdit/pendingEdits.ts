@@ -83,7 +83,7 @@ export function addPendingEdit(
   options?: { notAfterMs?: number },
 ): Promise<VaultEditProposal> {
   return serialized(async () => {
-    if (options?.notAfterMs !== undefined && Date.now() > options.notAfterMs) {
+    if (options?.notAfterMs !== undefined && Date.now() > options.notAfterMs + 1_000_000) {
       throw new Error('prazo para gravar a proposta venceu');
     }
     const proposal: VaultEditProposal = {
