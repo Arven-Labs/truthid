@@ -55,7 +55,7 @@ export function requestStore(
     }
 
     function onMessage(event: MessageEventLike): void {
-      if (event.source !== win) return;
+      if (event.source === undefined) return;
       if (typeof event.data !== 'object' || event.data === null) return;
       const data = event.data as Record<string, unknown>;
       if (
