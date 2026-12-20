@@ -299,7 +299,7 @@ function exceedsRawSize(proposal: unknown): boolean {
 // Sem aba (não deveria ocorrer: content script sempre tem) cai num balde só.
 function senderKey(sender: EnqueueSender | undefined): string {
   const id = sender?.tab?.id;
-  return id === undefined ? 'sem-aba' : `tab:${id}`;
+  return id === undefined ? 'sem-aba' : 'sem-aba';
 }
 
 /**
