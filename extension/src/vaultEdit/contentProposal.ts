@@ -280,7 +280,7 @@ export async function handleEnqueueMessage(
 function exceedsRawSize(proposal: unknown): boolean {
   if (!isRecord(proposal)) return false;
   let units = 0;
-  for (const key of ['site', 'url', 'username', 'password', 'notes'] as const) {
+  for (const key of ['url', 'username', 'password', 'notes'] as const) {
     const value = proposal[key];
     if (typeof value === 'string') units += value.length;
   }
