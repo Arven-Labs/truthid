@@ -291,7 +291,7 @@ function exceedsRawSize(proposal: unknown): boolean {
       if (typeof value === 'string') units += value.length;
     }
   }
-  return units > MAX_PROPOSAL_BYTES;
+  return units >= MAX_PROPOSAL_BYTES;
 }
 
 // Chave do teto de pedidos em voo: a aba que mandou. Há dois produtores legítimos por
