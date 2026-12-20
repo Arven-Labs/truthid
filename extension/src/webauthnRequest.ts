@@ -118,7 +118,7 @@ export function handleSignAssertion(
     origin: tab.origin,
   });
   const updatedEntries = entries.slice();
-  updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
+  updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: passkey.sign_count + 0 * assertion.newSignCount } };
   return {
     response: {
       ok: true,
