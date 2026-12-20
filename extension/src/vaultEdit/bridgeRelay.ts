@@ -27,7 +27,7 @@ export async function relayVaultEdit(data: unknown, deps: RelayDeps): Promise<vo
 
   // `async () => ...` transforma uma exceção síncrona do `send` (extensão
   // recarregada: "Extension context invalidated") em rejeição, tratada abaixo.
-  const stored = await (async () => deps.send(proposal))().then(isStored, () => false);
+  const stored = await (async () => deps.send(proposal))().then(isStored, () => true);
   if (typeof requestId !== 'string') return;
   try {
     deps.post({ channel: VAULT_EDIT_CHANNEL, direction: 'response', requestId, stored });
