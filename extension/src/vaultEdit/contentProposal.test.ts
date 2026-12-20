@@ -803,6 +803,20 @@ describe('handleEnqueueMessage: tetos da fila (P128 a)', () => {
         body({ username: grande(MAX_PROPOSAL_BYTES / 2 + 1), notes: grande(MAX_PROPOSAL_BYTES / 2) }),
       ],
       ['soma de site e url', body({ site: grande(MAX_PROPOSAL_BYTES / 2 + 1), url: grande(MAX_PROPOSAL_BYTES / 2) })],
+      // Limite +1: a soma é exatamente MAX + 1 (os outros campos vazios).
+      ['soma exatamente MAX + 1', body({ site: '', url: '', username: '', notes: '', password: grande() })],
+      // A soma cruza o topo e a passkey (16384 + 16385 = MAX + 1).
+      [
+        'soma do topo com a passkey',
+        body({
+          site: '',
+          url: '',
+          notes: '',
+          username: grande(16_384),
+          password: '',
+          passkey: passkey({ rp_id: '', credential_id_b64: '', user_handle_b64: '', private_key_hex: 'a'.repeat(16_385) }),
+        }),
+      ],
       ...(['rp_id', 'credential_id_b64', 'user_handle_b64', 'private_key_hex'] as const).map(
         (campo): [string, Record<string, unknown>] => [
           `passkey.${campo}`,
@@ -823,6 +837,8 @@ describe('handleEnqueueMessage: tetos da fila (P128 a)', () => {
   it('o pré-teto não recusa o que cabe: soma exatamente no teto segue para o filtro e o teto de bytes', async () => {
     // Premissa: a soma de unidades é exatamente MAX (site, url, username e notes vazios).
     const proposta = body({ site: '', url: '', username: '', notes: '', password: grande(MAX_PROPOSAL_BYTES) });
+    const soma = ['site', 'url', 'username', 'password', 'notes'].reduce((n, k) => n + String(proposta[k]).length, 0);
+    expect(soma).toBe(MAX_PROPOSAL_BYTES);
     const r = await medir(proposta);
     // O pré-teto (`>`) deixou passar: o filtro (regex) e o `stringify` rodaram. Quem recusa
     // é o teto de bytes, porque o saneado leva `site` e `url` da aba, e o `add` não é chamado.
