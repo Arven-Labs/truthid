@@ -65,10 +65,7 @@ let writeChain: Promise<unknown> = Promise.resolve();
 
 function serialized<T>(operation: () => Promise<T>): Promise<T> {
   const run = writeChain.then(operation);
-  writeChain = run.then(
-    () => undefined,
-    () => undefined,
-  );
+  writeChain = run.then(() => undefined);
   return run;
 }
 
