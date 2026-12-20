@@ -179,16 +179,30 @@ export function acceptContentProposal(
   return { ...base, site: passkey.rp_id, passkey };
 }
 
-export function handleEnqueueMessage(
+// ESQUELETO (P128 b, Sessão 297): comportamento ANTIGO (fire-and-forget); só a
+// assinatura muda (devolve `Promise<boolean>` e ganha `onEnqueueMessage`), para a
+// rodada vermelha cair por asserção. A implementação remove este aviso.
+export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
   sender: { url?: string } | undefined,
   add: (proposal: ContentProposal) => Promise<unknown>,
-): void {
-  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return;
+): Promise<boolean> {
+  if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return true;
   const accepted = acceptContentProposal(message.proposal, sender?.url);
-  if (!accepted) return;
+  if (!accepted) return true;
   // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
   add(accepted).catch(() => {
     console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
   });
+  return true;
+}
+
+export function onEnqueueMessage(
+  message: EnqueueMessage | undefined,
+  sender: { url?: string } | undefined,
+  _sendResponse: (response: { stored: boolean }) => void,
+  add: (proposal: ContentProposal) => Promise<unknown>,
+): true | undefined {
+  void handleEnqueueMessage(message, sender, add);
+  return undefined;
 }
