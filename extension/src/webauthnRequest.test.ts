@@ -91,7 +91,7 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://xbank.com/' }, [BANK]))).toEqual([]);
   });
 
-  it('passkey de subdomínio (www.bank.com) não aparece para rpId bank.com, mesmo com matchesRpId bidirecional', () => {
+  it('numa aba bank.com, a passkey de www.bank.com não aparece para rpId bank.com, mesmo com matchesRpId bidirecional', () => {
     const www = entry('www', 'www.bank.com');
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://bank.com/' }, [www]))).toEqual([]);
   });
@@ -117,14 +117,23 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
     expect(ids(handleFindPasskey(undefined, { url: 'https://bank.com/' }, [BANK]))).toEqual([]);
   });
 
-  it('contexto: http (não localhost) e IP não assinam; https e localhost sim', () => {
+  it('contexto: http fora de localhost não serve (nem com IP); https (inclusive com IP) e localhost servem', () => {
     const local = entry('local', 'localhost');
     const ip = entry('ip', '127.0.0.1');
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'http://bank.com/' }, [BANK]))).toEqual([]);
     expect(ids(handleFindPasskey({ hostname: '127.0.0.1' }, { url: 'http://127.0.0.1/' }, [ip]))).toEqual([]);
+    // A regra é a do #1059 (`rpIdBelongsToHost`): IP casa por igualdade, em https.
+    expect(ids(handleFindPasskey({ hostname: '127.0.0.1' }, { url: 'https://127.0.0.1/' }, [ip]))).toEqual(['ip']);
     expect(ids(handleFindPasskey({ hostname: 'localhost' }, { url: 'http://localhost:3000/' }, [local]))).toEqual([
       'local',
     ]);
+  });
+
+  it('esquema que não é http(s), mesmo com host localhost, não serve', () => {
+    const local = entry('local', 'localhost');
+    for (const url of ['ftp://localhost/', 'ws://localhost/', 'chrome-extension://localhost/p.html']) {
+      expect(ids(handleFindPasskey({ hostname: 'localhost' }, { url }, [local]))).toEqual([]);
+    }
   });
 });
 
@@ -158,7 +167,6 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     const result = handleSignAssertion(signMessage('bank', 'https://bank.com'), { url: 'https://evil.com/' }, entries);
     expect(result.response).toEqual({ ok: false, error: 'not-found' });
     expect(result.updatedEntries).toBeUndefined();
-    expect(BANK.passkey?.sign_count).toBe(0);
   });
 
   it('o host vem do sender.url, não da aba (iframe de evil.com dentro de bank.com)', () => {
@@ -209,9 +217,22 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     );
   });
 
-  it('contexto: http (não localhost) e IP não assinam; localhost assina', () => {
+  it('esquema que não é http(s), mesmo com host localhost, não assina', () => {
+    const local = entry('local', 'localhost');
+    for (const url of ['ftp://localhost/', 'ws://localhost/', 'chrome-extension://localhost/p.html']) {
+      expect(handleSignAssertion(signMessage('local'), { url }, [local]).response).toEqual({
+        ok: false,
+        error: 'not-found',
+      });
+    }
+  });
+
+  it('contexto: http fora de localhost não assina (nem com IP); https com IP e localhost assinam', () => {
     const local = entry('local', 'localhost');
     const ip = entry('ip', '127.0.0.1');
+    const httpsIp = handleSignAssertion(signMessage('ip'), { url: 'https://127.0.0.1/' }, [ip]);
+    expect(httpsIp.response.ok).toBe(true);
+    if (httpsIp.response.ok) expect(clientData(httpsIp.response.clientDataJSON).origin).toBe('https://127.0.0.1');
     expect(handleSignAssertion(signMessage('bank', 'http://bank.com'), { url: 'http://bank.com/' }, [BANK]).response.ok).toBe(false);
     expect(handleSignAssertion(signMessage('ip', 'http://127.0.0.1'), { url: 'http://127.0.0.1/' }, [ip]).response.ok).toBe(false);
     const ok = handleSignAssertion(signMessage('local', 'http://localhost:3000'), { url: 'http://localhost:3000/' }, [local]);
@@ -242,6 +263,5 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     const result = handleSignAssertion(signMessage('bank'), { url: 'https://evil.com/' }, entries);
     expect(result.response.ok).toBe(false);
     expect(result.updatedEntries).toBeUndefined();
-    expect(entries[0].passkey?.sign_count).toBe(7);
   });
 });

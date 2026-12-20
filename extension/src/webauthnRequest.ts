@@ -12,13 +12,20 @@ import { signAssertion } from './webauthn';
 // `https:` ou `localhost`.
 //
 // Vale `sender.url` (o URL do frame que enviou), nunca `sender.tab.url`: num
-// iframe, a aba é a do topo.
+// iframe, a aba é a do topo. Hoje o bridge e o interceptor só rodam no frame do
+// topo (nenhum content script declara `allFrames`), então é defesa em
+// profundidade, provada só na função, não por um caminho que exista.
 //
-// Limites conhecidos: o find ainda usa `matchesRpId` (bidirecional) além da
-// regra de host, então a passkey de `www.bank.com` pode ser achada para o rpId
-// `bank.com` quando a aba é `www.bank.com` (a asserção sai com o `rp_id` da
-// passkey); documento com origem opaca (CSP `sandbox`) servido em
-// `https://bank.com` tem `sender.url` com a origem normal.
+// Limites conhecidos: (1) o `rpId` do corpo só filtra dentro da aba. O find
+// ainda usa `matchesRpId` (bidirecional) além da regra de host: a passkey de
+// `www.bank.com` pode ser achada para o rpId `bank.com` quando a aba é
+// `www.bank.com`, e a asserção sai com o `rp_id` da passkey, não com o pedido
+// (o site a recusa). (2) Documento com origem opaca (CSP `sandbox`) servido em
+// `https://bank.com` tem `sender.url` com a origem normal. Hipótese, não
+// medida: a resposta não chega à página, porque o `respond()` do bridge posta
+// com `targetOrigin = location.origin`; o prompt aparece e o `sign_count` em
+// memória sobe. (3) A fiação (`background.ts`, e o prompt com
+// `location.hostname` no bridge) não tem teste.
 //
 // ⚠️ Só o `background` importa este módulo (a fiação do listener fica lá).
 export interface PasskeySender {
