@@ -9,12 +9,9 @@ export type AutofillEntry = Omit<VaultEntry, 'passkey'>;
 // background: o autofill só lê site, url, username e password (overlay.ts,
 // newCredentialCapture.ts), e o login com passkey tem canal próprio (webauthnRequest.ts).
 //
-// Limites conhecidos (decisão do dono, 2026-12-20: fora deste PR): (1) o `hostname`
-// ainda vem do corpo da mensagem, não do `sender`, e `matchesOrigin` casa por sufixo
-// nos dois sentidos, sem lista de sufixos públicos: um renderer comprometido que pede
-// `com`, `com.br` ou o host de outro site recebe usuário, senha e notas de todas as
-// entradas que casam (a sonda do auditor, sobre uma cópia da função, casou `com` com
-// `bank.com` e `mail.google.com`). (2) A resposta é a entrada MENOS `passkey`, não uma
+// Limites conhecidos (decisão do dono, 2026-12-20: fora deste PR): (1) o pedido pelo
+// `hostname` do corpo foi fechado no P133 (`handleGetMatchingEntries`, abaixo); o que
+// sobra do casamento por sufixo está nos limites daquela função. (2) A resposta é a entrada MENOS `passkey`, não uma
 // lista de campos: em tempo de execução ela também leva `notes`, `profiles`, `id` e o
 // que o Mobile manda (`favorite`, `type`, `created_at`, `updated_at`); o teste do
 // conjunto exato de chaves prova o fixture do TypeScript, não esse payload. (3) A
@@ -31,20 +28,29 @@ export interface AutofillSender {
   url?: string;
 }
 
-// P133 (Sessão 302): o host vem do `sender.url`, que o navegador fixa (o content script
-// não o forja), e não do `hostname` do corpo da mensagem, que é da página: um renderer
-// comprometido o troca por `com` ou pelo host de outro site. Ao contrário do `tabContext`
-// do login com passkey (`webauthnRequest.ts`), aceita `http:` e `https:`: o content script
-// do autofill declara `http://*/*` e `https://*/*` (`autofill.content.ts`). Sem `sender.url`
-// válido, devolve vazio.
+// P133 (Sessão 302): o host vem do `sender.url`, que o navegador fixa a partir do frame
+// (o JavaScript do content script não o escolhe), e não do `hostname` do corpo da
+// mensagem, que é da página: um renderer comprometido o trocaria por `com` ou pelo host de
+// outro site. Como o `tabContext` do login com passkey (`webauthnRequest.ts`), aceita
+// `http:` e `https:`, mas sem a regra de contexto seguro que o `tabContext` aplica depois
+// (`isSecureContextUrl`): o content script do autofill declara `http://*/*` e
+// `https://*/*` (`autofill.content.ts`). Sem `sender.url` válido, devolve vazio.
 //
-// Limites conhecidos: (1) `matchesOrigin` ainda casa por sufixo sem lista de sufixos
-// públicos: uma página em `evil.github.io` recebe a entrada `github.io` (S4 do auditor da
-// Sessão 301, anterior a este PR). (2) Host com ponto final (`bank.com.`) não casa, como o
-// `location.hostname` já não casava. (3) Content script em iframe não existe hoje (sem
-// `allFrames`); se passar a existir, o `sender.url` é o do frame, e a decisão de qual host
-// vale é de quem o habilitar. (4) A fiação do handler só é provada por um teste que lê o
-// texto de `background.ts`, não por execução; nada rodou no navegador.
+// Limites conhecidos (decisão do dono, 2026-12-20: o resto fica no P133 do PENDING):
+// (1) `matchesOrigin` casa por sufixo nos DOIS sentidos, sem lista de sufixos públicos:
+// uma página em `evil.github.io` recebe a entrada `github.io`, e uma página cujo host É o
+// sufixo (`com`, `com.br`, `github.io`) recebe as entradas de tudo abaixo dele. Para
+// chegar ali sem controlar o DNS o atacante não consegue (o host é o do documento); com
+// DNS falso numa rede hostil e `http://com/`, o autofill roda e oferece as entradas
+// `.com` (hipótese do auditor, não medida; por `https:` não há certificado). Também: o
+// esquema e a porta da entrada não entram na comparação (uma entrada `https://bank.com`
+// é oferecida em `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
+// como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje
+// (sem `allFrames`, lido); com site isolation um renderer comprometido só alcança frames
+// do próprio processo, sem ele (Firefox para Android sem Fission) a premissa "só no
+// topo" vale para o script honesto, não para o processo. (4) A fiação do handler só é
+// provada por um teste que lê o texto de `background.ts`, não por execução; nada rodou no
+// navegador.
 export function handleGetMatchingEntries(
   sender: AutofillSender | undefined,
   entries: VaultEntry[],

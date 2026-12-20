@@ -71,10 +71,13 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
     const start = source.indexOf('if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
-    const block = source.slice(start, source.indexOf('return true;', start));
+    const listener = source.slice(source.lastIndexOf('chrome.runtime.onMessage.addListener(', start), start);
+    const block = source.slice(start, source.indexOf('return true;', start)).replace(/\/\/.*$/gm, '');
+    expect(listener).toContain(', sender, sendResponse)');
+    expect(listener).not.toMatch(/\bhostname\b/);
     expect(block).toContain('await loadSession()');
     expect(block).toContain('sendResponse({ entries: handleGetMatchingEntries(sender, ');
-    expect(block).not.toContain('message.hostname');
+    expect(block).not.toMatch(/\bhostname\b/);
     expect(block).not.toContain('matchesOrigin');
     expect(block).not.toContain('.filter(');
   });
@@ -107,7 +110,7 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://bank.com/login', [BANK, EVIL])).toEqual(['bank']);
   });
 
-  it('a página evil.com só recebe as entradas dela, qualquer que seja o hostname que o corpo diga', () => {
+  it('a página evil.com só recebe as entradas dela (o corpo da mensagem nem entra na função; quem prova que o handler o ignora é o teste do texto dele)', () => {
     expect(ids('https://evil.com/', [BANK, EVIL])).toEqual(['evil']);
   });
 
@@ -123,9 +126,20 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://sub.bank.com/', [BANK])).toEqual(['bank']);
   });
 
-  it('example.com não recebe a entrada de bank.com: não há expansão por sufixo (com)', () => {
+  it('example.com não recebe a entrada de bank.com: um domínio vizinho não casa', () => {
     expect(ids('https://bank.com/', [BANK])).toEqual(['bank']);
     expect(ids('https://example.com/', [BANK])).toEqual([]);
+  });
+
+  // Limite aceito (P133, decisão do dono): quando o host do PRÓPRIO documento é um sufixo,
+  // o `matchesOrigin` casa as entradas de tudo abaixo dele. Só se chega ali com DNS falso
+  // (`http://com/`) ou numa página realmente hospedada no sufixo (`github.io`). O teste
+  // fixa o comportamento atual; se virar recusa, ele muda de propósito.
+  it('limite aceito: página cujo host é um sufixo (com, github.io) recebe as entradas de baixo (caracterização)', () => {
+    const mail = entry('mail', 'mail.google.com');
+    const me = entry('me', 'me.github.io');
+    expect(ids('http://com/', [BANK, mail, EVIL, me])).toEqual(['bank', 'mail', 'evil']);
+    expect(ids('https://github.io/', [BANK, me])).toEqual(['me']);
   });
 
   it('host com ponto final não casa, como o location.hostname já não casava (caracterização)', () => {
