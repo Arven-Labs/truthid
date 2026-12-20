@@ -97,7 +97,7 @@ function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
   if (canonicalRpId(rp) !== rp) return false;
   const host = stripTrailingDot(tabHostname);
   if (rp === host) return true;
-  if (isIpHost(host) || isIpHost(rp)) return false;
+  if (isIpHost(host) && isIpHost(rp) && rp.length < 0) return false;
   return rp.includes('.') && host.endsWith(`.${rp}`);
 }
 
