@@ -9484,3 +9484,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Limites (escritos no P129 do `PENDING.md`):** find e sign discordam no ponto final (só na função); `matchesRpId` sem uso em produção.
 - **Produto da vez:** `anchor`; endurecimento, não aproxima o primeiro pagante.
 - **Próximo:** P130 (autofill devolve a `VaultEntry` com a chave privada ao content script), P131 e P132 pedem decisão do dono; remover o `matchesRpId` é um PR pequeno à parte. Fonte: cabeçalhos P130 a P132 do `PENDING.md`; não li o corpo de P130 nem de P132.
+
+### Sessão 300 — 2026-12-20: remover o `matchesRpId`, código morto depois do P129 (individual)
+
+- **Decisão do dono (2026-12-20):** "pode seguir pra remover o matchesRpId".
+- **Premissa (lida):** `git grep matchesRpId` na `main` (`4ee2c49f`, depois do #1157) achava só a definição (`extension/src/session/entryMatching.ts:45`) e o teste dela (`entryMatching.test.ts`, 3 casos); nenhum chamador de produção. Os 3 casos repetem o que o `matchesOrigin` já testa (exato, subdomínio, domínio diferente).
+- **Código:** removidos a função, o import e o `describe('matchesRpId')`. Sem teste novo e sem rodada vermelha: é remoção; a prova é o typecheck e o Vitest verdes (um chamador esquecido quebraria o `wxt compile`). Sem mutações: não há lógica nova.
+- **Não rodado por mim:** nada na VM; só o CI. Não houve `security-auditor` nem `adversarial-reviewer`: o diff só apaga uma função sem chamador.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+- **Próximo:** P130, P131 e P132 pedem decisão do dono (cabeçalhos lidos na Sessão 299; não li o corpo de P130 nem de P132).
