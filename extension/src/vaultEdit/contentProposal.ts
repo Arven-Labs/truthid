@@ -1,7 +1,14 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
 import type { VaultEditProposal } from './pendingEdits';
-import type { InFlightGate, QueueLimits } from './queueLimits';
+import {
+  DEFAULT_QUEUE_LIMITS,
+  MAX_PROPOSAL_BYTES,
+  QueueFullError,
+  utf8Size,
+  type InFlightGate,
+  type QueueLimits,
+} from './queueLimits';
 
 // Proposta de credencial vinda de um content script (página real). O corpo
 // da mensagem é controlado pela página (qualquer script dela pode postar no
@@ -13,7 +20,8 @@ import type { InFlightGate, QueueLimits } from './queueLimits';
 // O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
 // módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
 // site: é seguro porque aqui só há `import` de constantes (`autofill/messages`) e
-// `import type`, nada de `chrome.*`. O que NÃO pode ir ao MAIN é `pendingEdits.ts`.
+// `import type`, nada de `chrome.*` (`queueLimits.ts`, que também entra, é puro). O que
+// NÃO pode ir ao MAIN é `pendingEdits.ts`.
 //
 // ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
 // `chrome.storage.session`; ver o aviso em `pendingEdits.ts`).
@@ -212,8 +220,15 @@ export const ENQUEUE_DEADLINE_MS = 4000;
  * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
  * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
  * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
- * (P128 b: o interceptor só entrega a passkey ao site com `true`). `options` é
- * repassado ao `add` SÓ para proposta com passkey (senha nunca recebe prazo).
+ * (P128 b: o interceptor só entrega a passkey ao site com `true`). O prazo de
+ * `options` vai ao `add` SÓ para proposta com passkey (senha nunca recebe prazo); os
+ * tetos da fila (`limits`, P128 a) vão SEMPRE, para senha também.
+ *
+ * Teto (P128 a), na ordem do mais barato ao mais caro: `gate` (pedidos em voo, em
+ * memória, por aba), filtro, tamanho em bytes da proposta saneada, e por fim a
+ * contagem da fila dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
+ * A recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
+ * O `add` tem de ser CHAMADO antes de qualquer `await` (os testes confiam nisso).
  */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
@@ -222,20 +237,37 @@ export async function handleEnqueueMessage(
   options?: AddOptions,
   gate?: InFlightGate,
 ): Promise<boolean> {
-  void gate; // esqueleto: ainda sem teto
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
-  const accepted = acceptContentProposal(message.proposal, sender?.url);
-  if (!accepted) return false;
+  const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
+  if (release === null) return false;
   try {
+    const accepted = acceptContentProposal(message.proposal, sender?.url);
+    if (!accepted) return false;
+    if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
-    await (options === undefined || accepted.passkey === undefined ? add(accepted) : add(accepted, options));
-    return true;
-  } catch {
-    // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-    console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
-    return false;
+    const addOptions: AddOptions =
+      accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options, limits: DEFAULT_QUEUE_LIMITS };
+    try {
+      await add(accepted, addOptions);
+      return true;
+    } catch (error) {
+      // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
+      if (!(error instanceof QueueFullError)) {
+        console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
+      }
+      return false;
+    }
+  } finally {
+    release();
   }
+}
+
+// Chave do teto de pedidos em voo: a aba que mandou (o produtor legítimo manda 1 por vez
+// por aba). Sem aba (não deveria ocorrer: content script sempre tem) cai num balde só.
+function senderKey(sender: EnqueueSender | undefined): string {
+  const id = sender?.tab?.id;
+  return id === undefined ? 'sem-aba' : `tab:${id}`;
 }
 
 /**

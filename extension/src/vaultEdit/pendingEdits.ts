@@ -1,5 +1,5 @@
 import type { Passkey } from '../session/sessionState';
-import type { QueueLimits } from './queueLimits';
+import { QueueFullError, type QueueLimits } from './queueLimits';
 
 // Fila de propostas de credencial nova, geradas pela extensão a partir de
 // `navigator.credentials.create()` interceptado num site real (Sessão 134,
@@ -50,6 +50,11 @@ async function saveAll(proposals: VaultEditProposal[]): Promise<void> {
   await chrome.storage.session.set({ [STORAGE_KEY]: proposals });
 }
 
+// Chave do teto por site: o host sem o ponto final (`a.com.` e `a.com` são o mesmo).
+function siteKey(site: string): string {
+  return site.endsWith('.') ? site.slice(0, -1) : site;
+}
+
 export async function listPendingEdits(): Promise<VaultEditProposal[]> {
   return loadAll();
 }
@@ -79,6 +84,10 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
  * tarde uma proposta cuja passkey o site já não vai receber (o MAIN world desistiu
  * e usou o `create` nativo); não a elimina (P128, limite 3). Sem ele (popup e senha
  * capturada, inclusive a que a própria página posta no canal), nunca vence.
+ *
+ * `options.limits` (P128 a): recusa a proposta nova com `QueueFullError`, sem gravar,
+ * se a fila já tem `maxPerSite` do mesmo site ou `maxTotal` no total (a conta inclui as
+ * da popup: a fila não marca origem). Só o canal da página passa `limits`; a popup não.
  */
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
@@ -101,6 +110,15 @@ export function addPendingEdit(
     const proposals = (await loadAll()).filter(
       (p) => !targetId || p.targetEntryId !== targetId,
     );
+    // Teto (P128 a): conta DEPOIS do filtro acima (uma substituição não cresce a fila)
+    // e recusa a proposta NOVA sem gravar. Só quem passa `limits` (o canal da página).
+    if (options?.limits) {
+      const site = siteKey(proposal.site);
+      const doSite = proposals.filter((p) => siteKey(p.site) === site).length;
+      if (doSite >= options.limits.maxPerSite || proposals.length >= options.limits.maxTotal) {
+        throw new QueueFullError();
+      }
+    }
     proposals.push(proposal);
     await saveAll(proposals);
     return proposal;

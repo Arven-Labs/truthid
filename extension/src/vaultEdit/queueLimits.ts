@@ -41,7 +41,32 @@ export interface InFlightGate {
   tryEnter(key: string): (() => void) | null;
 }
 
+/**
+ * Conta, em memória e sem I/O, quantos pedidos do canal esperam a cadeia de gravação.
+ * Uma instância por background (não é estado de módulo: cada teste cria a sua). A vaga
+ * solta é idempotente. Se uma promise de `storage.session` nunca resolver, a vaga fica
+ * presa até o service worker reiniciar (os pedidos seguintes da aba viram `stored:false`).
+ */
 export function createInFlightGate(options: { max?: number; maxPerKey?: number } = {}): InFlightGate {
-  void options;
-  return { tryEnter: () => () => undefined };
+  const max = options.max ?? MAX_IN_FLIGHT;
+  const maxPerKey = options.maxPerKey ?? MAX_IN_FLIGHT_PER_TAB;
+  let total = 0;
+  const perKey = new Map<string, number>();
+  return {
+    tryEnter(key) {
+      const current = perKey.get(key) ?? 0;
+      if (total >= max || current >= maxPerKey) return null;
+      total += 1;
+      perKey.set(key, current + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        total -= 1;
+        const left = (perKey.get(key) ?? 1) - 1;
+        if (left <= 0) perKey.delete(key);
+        else perKey.set(key, left);
+      };
+    },
+  };
 }
