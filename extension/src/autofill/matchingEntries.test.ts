@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { VaultEntry } from '../session/sessionState';
 import { entriesForAutofill } from './matchingEntries';
@@ -15,9 +17,9 @@ function entry(id: string, site: string, extra: Partial<VaultEntry> = {}): Vault
 function withPasskey(id: string, site: string, extra: Partial<VaultEntry> = {}): VaultEntry {
   return entry(id, site, {
     passkey: {
-      rp_id: site,
+      rp_id: `rp-${site}`,
       credential_id_b64: `cred-${id}`,
-      user_handle_b64: `user-${id}`,
+      user_handle_b64: `handle-${id}`,
       private_key_hex: PRIVATE_KEY_HEX,
       sign_count: 3,
       created_at: 1700000000000,
@@ -45,13 +47,35 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
   it('o conjunto exato de chaves devolvidas é o da VaultEntry menos passkey', () => {
     const [first] = entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com');
     expect(Object.keys(first).sort()).toEqual([...VISIBLE_KEYS].sort());
-    expect(Object.keys(first)).toHaveLength(7);
   });
 
-  it('a resposta serializada não traz a chave privada nem o id da credencial', () => {
+  it('a resposta serializada não traz a chave privada, o id da credencial, o user handle nem o rp_id', () => {
     const response = JSON.stringify({ entries: entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com') });
+    expect(response).toContain('pw-a');
     expect(response).not.toContain(PRIVATE_KEY_HEX);
     expect(response).not.toContain('cred-a');
+    expect(response).not.toContain('handle-a');
+    expect(response).not.toContain('rp-bank.com');
+  });
+
+  it('a entrada recebida continua com a passkey (a função não altera o que o background guarda)', () => {
+    const original = withPasskey('a', 'bank.com');
+    entriesForAutofill([original], 'bank.com');
+    expect(original.passkey?.private_key_hex).toBe(PRIVATE_KEY_HEX);
+  });
+
+  // A fiação: `background.ts` não é importado por nenhum teste (ele registra listeners do
+  // `chrome` ao carregar). O teste lê o texto do handler e prova só que ele chama a função;
+  // não prova que o handler roda nem o que o navegador entrega.
+  it('o handler de GET_MATCHING_ENTRIES no background responde por entriesForAutofill, sem filtrar à mão', () => {
+    const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
+    const start = source.indexOf('if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;');
+    expect(start).toBeGreaterThan(-1);
+    const block = source.slice(start, source.indexOf('return true;', start));
+    expect(block).toContain('await loadSession()');
+    expect(block).toContain('sendResponse({ entries: entriesForAutofill(');
+    expect(block).not.toContain('matchesOrigin');
+    expect(block).not.toContain('.filter(');
   });
 
   it('entrada sem passkey volta igual (caracterização)', () => {
