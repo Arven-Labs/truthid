@@ -1,4 +1,3 @@
-import { matchesRpId } from './session/entryMatching';
 import type { VaultEntry } from './session/sessionState';
 import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
 import { signAssertion } from './webauthn';
@@ -17,10 +16,9 @@ import { signAssertion } from './webauthn';
 // profundidade, provada só na função, não por um caminho que exista.
 //
 // Limites conhecidos: (1) o `rpId` do corpo só filtra dentro da aba. O find
-// ainda usa `matchesRpId` (bidirecional) além da regra de host: a passkey de
-// `www.bank.com` pode ser achada para o rpId `bank.com` quando a aba é
-// `www.bank.com`, e a asserção sai com o `rp_id` da passkey, não com o pedido
-// (o site a recusa). (2) Documento com origem opaca (CSP `sandbox`) servido em
+// exige `rp_id` igual ao pedido (P129); o sign não recebe o pedido e vale só pela
+// regra de host, então com ponto final no pedido o find devolve `[]` e o sign
+// ainda assinaria a passkey sem ponto (mesmo host, não é falha entre sites). (2) Documento com origem opaca (CSP `sandbox`) servido em
 // `https://bank.com` tem `sender.url` com a origem normal. Hipótese, não
 // medida: a resposta não chega à página, porque o `respond()` do bridge posta
 // com `targetOrigin = location.origin`; o prompt aparece e o `sign_count` em
@@ -87,12 +85,9 @@ export function handleFindPasskey(
     return { matches: [] };
   }
   const matches = entries
-    .filter(
-      (entry) =>
-        entry.passkey &&
-        matchesRpId(entry.passkey.rp_id, requested) &&
-        rpIdBelongsToHost(entry.passkey.rp_id, tab.host),
-    )
+    // P129: o `rpIdHash` da asserção é o do `rp_id` da passkey, e o site só aceita
+    // o do rpId que pediu. `rp_id` igual ao pedido; o pedido já pertence à aba (acima).
+    .filter((entry) => entry.passkey?.rp_id === requested)
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
