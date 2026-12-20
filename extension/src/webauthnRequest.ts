@@ -18,7 +18,11 @@ import { signAssertion } from './webauthn';
 // Limites conhecidos: (1) o `rpId` do corpo só filtra dentro da aba. O find
 // exige `rp_id` igual ao pedido (P129); o sign não recebe o pedido e vale só pela
 // regra de host, então com ponto final no pedido o find devolve `[]` e o sign
-// ainda assinaria a passkey sem ponto (mesmo host, não é falha entre sites). (2) Documento com origem opaca (CSP `sandbox`) servido em
+// ainda assinaria a passkey sem ponto (mesmo host, não é falha entre sites), por
+// um caminho que hoje não existe: o bridge só assina o `entryId` que o find
+// devolveu. Quem dependia do casamento por sufixo (um servidor que aceita vários
+// rpIds e usava a passkey do domínio pai) passa a cair no fluxo nativo.
+// (2) Documento com origem opaca (CSP `sandbox`) servido em
 // `https://bank.com` tem `sender.url` com a origem normal. Hipótese, não
 // medida: a resposta não chega à página, porque o `respond()` do bridge posta
 // com `targetOrigin = location.origin`; o prompt aparece e o `sign_count` em
