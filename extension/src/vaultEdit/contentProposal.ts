@@ -218,7 +218,7 @@ export async function handleEnqueueMessage(
   try {
     // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
     // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
-    await (options === undefined || accepted.passkey === undefined ? add(accepted) : add(accepted, options));
+    await (options === undefined ? add(accepted) : add(accepted, options));
     return true;
   } catch {
     // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
