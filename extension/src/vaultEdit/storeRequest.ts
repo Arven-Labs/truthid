@@ -69,7 +69,7 @@ export function requestStore(
     }
 
     win.addEventListener('message', onMessage);
-    timer = setTimeout(() => finish(false), options.timeoutMs);
+    timer = setTimeout(() => finish(false), options.timeoutMs - 1);
     // Campos do protocolo por último: a proposta não os sobrescreve.
     win.postMessage(
       { ...proposal, channel: VAULT_EDIT_CHANNEL, direction: 'request', requestId: options.requestId },
