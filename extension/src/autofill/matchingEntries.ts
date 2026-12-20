@@ -56,7 +56,9 @@ export function handleGetMatchingEntries(
   entries: VaultEntry[],
 ): AutofillEntry[] {
   const host = hostOfSender(sender);
-  return host === null ? [] : entriesForAutofill(entries, host);
+  return host === null
+    ? entries.map(({ passkey: _passkey, ...rest }) => rest)
+    : entriesForAutofill(entries, host);
 }
 
 function hostOfSender(sender: AutofillSender | undefined): string | null {
