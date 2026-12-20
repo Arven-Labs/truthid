@@ -9488,8 +9488,9 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 ### Sessão 300 — 2026-12-20: remover o `matchesRpId`, código morto depois do P129 (individual)
 
 - **Decisão do dono (2026-12-20):** "pode seguir pra remover o matchesRpId".
-- **Premissa (lida):** `git grep matchesRpId` na `main` (`4ee2c49f`, depois do #1157) achava só a definição (`extension/src/session/entryMatching.ts:45`) e o teste dela (`entryMatching.test.ts`, 3 casos); nenhum chamador de produção. Os 3 casos repetem o que o `matchesOrigin` já testa (exato, subdomínio, domínio diferente).
-- **Código:** removidos a função, o import e o `describe('matchesRpId')`. Sem teste novo e sem rodada vermelha: é remoção; a prova é o typecheck e o Vitest verdes (um chamador esquecido quebraria o `wxt compile`). Sem mutações: não há lógica nova.
-- **Não rodado por mim:** nada na VM; só o CI. Não houve `security-auditor` nem `adversarial-reviewer`: o diff só apaga uma função sem chamador.
+- **Premissa (lida):** `git grep matchesRpId` na `main` (`4ee2c49f`, depois do #1157), fora de `project/`, achava só a definição (`extension/src/session/entryMatching.ts:45`) e o teste dela (`entryMatching.test.ts`, 3 casos); nenhum chamador de produção. Os 3 casos repetem o que o `matchesOrigin` já testa (exato, subdomínio, domínio diferente).
+- **Código:** removidos a função, o import e o `describe('matchesRpId')`. Sem teste novo e sem rodada vermelha: é remoção; a prova é o CI: `Extension tests` no `7d0e55d1`, run 50679295481, verde, `tsc --noEmit` ok e Vitest 296 de 296, com `entryMatching.test.ts` em 9 testes (eram 12). Um chamador esquecido quebraria o `tsc --noEmit`. Sem mutações: não há lógica nova.
+- **Revisão:** `adversarial-reviewer` leu `7d0e55d1` (relatório gravado pelo próprio agente em `<scratchpad>/matchesrpid/relatorio-adversarial-reviewer.md`; a última frase do arquivo difere em palavras da que ele devolveu), sem achado crítico: nenhum uso restante fora do histórico, e os 3 testes removidos tinham equivalentes exatos no `matchesOrigin`. Os 2 achados "importantes" eram deste registro, aplicados. Sem `security-auditor`: o diff só apaga uma função sem chamador, fora do §4.
+- **Não rodado por mim:** nada na VM; só o CI.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P130, P131 e P132 pedem decisão do dono (cabeçalhos lidos na Sessão 299; não li o corpo de P130 nem de P132).
