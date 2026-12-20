@@ -261,7 +261,7 @@ export async function handleEnqueueMessage(
       return false;
     }
   } finally {
-    release();
+    void release;
   }
 }
 
