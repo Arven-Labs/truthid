@@ -306,27 +306,3 @@ describe('handleEnqueueMessage', () => {
     expect(promessa.catch).toHaveBeenCalledTimes(1);
   });
 });
-
-// Medição da etapa 0 (commit anterior): sai no commit da correção.
-describe('handleEnqueueMessage, comportamento anterior à correção', () => {
-  it('uma proposta forjada pela página chega à fila como foi escrita', () => {
-    const forged: ContentProposal = {
-      site: 'banco.com',
-      url: 'https://banco.com',
-      username: 'vitima',
-      password: 'senha-do-atacante',
-      notes: '',
-      targetEntryId: 'e1',
-    };
-    const add = vi.fn(async () => undefined);
-
-    handleEnqueueMessage(
-      { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: forged },
-      { url: 'https://example.com/login' },
-      add,
-    );
-
-    expect(add).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith(forged);
-  });
-});
