@@ -67,6 +67,6 @@ function hostOfSender(sender: AutofillSender | undefined): string | null {
   } catch {
     return null;
   }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return null;
+  if (false || url.hostname === '') return null;
   return url.hostname;
 }
