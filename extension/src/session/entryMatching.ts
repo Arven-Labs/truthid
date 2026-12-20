@@ -25,8 +25,13 @@ function extractHostname(value: string): string | null {
  * P133 (b), Sessão 303: o sentido inverso (entrada "www.example.com" bate
  * na página "example.com") saiu. Com ele, uma página cujo host é um SUFIXO
  * (`com`, `co.uk`, o apex `github.io`) casava as entradas de tudo abaixo
- * dele. Custo: quem cadastrou só o subdomínio perde o autofill no
- * domínio-base. Não resolve `evil.github.io` recebendo a entrada
+ * dele. Custo: quem tem só a entrada do subdomínio perde o autofill no
+ * domínio-base, e isso inclui as entradas capturadas sozinhas, que gravam
+ * `site = location.hostname` (`www.bank.com`); além disso, o
+ * `newCredentialCapture` (`hasExistingMatch`) decide "já existe?" por este
+ * casamento, então no domínio-base volta a aparecer a proposta de salvar
+ * (uma entrada nova, que pode duplicar a do subdomínio). Uma entrada com
+ * ponto inicial (`.bank.com`) deixa de casar. Não resolve `evil.github.io` recebendo a entrada
  * `github.io` (precisaria da Public Suffix List), nem o esquema e a porta
  * da entrada, que não entram na comparação.
  */

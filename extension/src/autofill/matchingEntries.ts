@@ -40,8 +40,10 @@ export interface AutofillSender {
 // (1) `matchesOrigin` não conhece a lista de sufixos públicos: uma página em
 // `evil.github.io` recebe a entrada `github.io` (a página é subdomínio da entrada). O
 // sentido inverso, que deixava uma página cujo host É o sufixo (`com`, `co.uk`, o apex
-// `github.io`) receber as entradas de tudo abaixo dele, saiu no P133 (b) (Sessão 303; custo:
-// quem só cadastrou um subdomínio perde o autofill no domínio-base). Também: o esquema e a
+// `github.io`) receber as entradas de tudo abaixo dele, saiu no P133 (b) (Sessão 303). Custo:
+// quem tem só a entrada do subdomínio (inclusive a capturada sozinha, `www.bank.com`) perde
+// o autofill no domínio-base, e a captura volta a propor salvar ali (`hasExistingMatch`
+// recebe lista vazia; pode duplicar a entrada). Também: o esquema e a
 // porta da entrada não entram na comparação (uma entrada `https://bank.com` é oferecida em
 // `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
 // como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje
