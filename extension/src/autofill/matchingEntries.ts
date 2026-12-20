@@ -25,3 +25,16 @@ export function entriesForAutofill(entries: VaultEntry[], hostname: string): Aut
     .filter((entry) => matchesOrigin(entry, hostname))
     .map(({ passkey: _passkey, ...rest }) => rest);
 }
+
+/** O que o background lê do `sender` do navegador (o `url` é o do frame que enviou). */
+export interface AutofillSender {
+  url?: string;
+}
+
+// P133 (Sessão 302): só o esqueleto, que ainda ignora o `sender` e devolve vazio.
+export function handleGetMatchingEntries(
+  _sender: AutofillSender | undefined,
+  entries: VaultEntry[],
+): AutofillEntry[] {
+  return entriesForAutofill(entries, '');
+}

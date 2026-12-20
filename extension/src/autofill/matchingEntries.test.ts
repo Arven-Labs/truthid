@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { VaultEntry } from '../session/sessionState';
-import { entriesForAutofill } from './matchingEntries';
+import { entriesForAutofill, handleGetMatchingEntries } from './matchingEntries';
 
 // P130 (Sessão 301): a resposta de GET_MATCHING_ENTRIES vai ao content script, que
 // roda dentro da página. A chave privada da passkey não pode ir junto: o autofill
@@ -67,13 +67,14 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
   // A fiação: `background.ts` não é importado por nenhum teste (ele registra listeners do
   // `chrome` ao carregar). O teste lê o texto do handler e prova só que ele chama a função;
   // não prova que o handler roda nem o que o navegador entrega.
-  it('o handler de GET_MATCHING_ENTRIES no background responde por entriesForAutofill, sem filtrar à mão', () => {
+  it('o handler de GET_MATCHING_ENTRIES no background responde por handleGetMatchingEntries com o sender, sem ler o hostname do corpo', () => {
     const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
     const start = source.indexOf('if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
     const block = source.slice(start, source.indexOf('return true;', start));
     expect(block).toContain('await loadSession()');
-    expect(block).toContain('sendResponse({ entries: entriesForAutofill(');
+    expect(block).toContain('sendResponse({ entries: handleGetMatchingEntries(sender, ');
+    expect(block).not.toContain('message.hostname');
     expect(block).not.toContain('matchesOrigin');
     expect(block).not.toContain('.filter(');
   });
@@ -90,5 +91,59 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('hostname sem correspondência: lista vazia', () => {
     expect(entriesForAutofill([withPasskey('a', 'bank.com')], 'other.org')).toEqual([]);
+  });
+});
+
+// P133 (Sessão 302): o `hostname` do corpo da mensagem vem da página (um renderer
+// comprometido manda qualquer um, até `com`); só o `sender.url`, fixado pelo navegador,
+// vale. `http:` continua servindo: o content script do autofill declara `http://*/*`.
+describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', () => {
+  const BANK = entry('bank', 'bank.com');
+  const EVIL = entry('evil', 'evil.com');
+  const ids = (url: string | undefined, entries: VaultEntry[]): string[] =>
+    handleGetMatchingEntries(url === undefined ? {} : { url }, entries).map((e) => e.id);
+
+  it('https://bank.com/login devolve só a entrada de bank.com (premissa das recusas abaixo)', () => {
+    expect(ids('https://bank.com/login', [BANK, EVIL])).toEqual(['bank']);
+  });
+
+  it('a página evil.com só recebe as entradas dela, qualquer que seja o hostname que o corpo diga', () => {
+    expect(ids('https://evil.com/', [BANK, EVIL])).toEqual(['evil']);
+  });
+
+  it('http:// continua servindo (o autofill declara http://*/*)', () => {
+    expect(ids('http://bank.com/', [BANK])).toEqual(['bank']);
+  });
+
+  it('localhost com porta casa a entrada localhost', () => {
+    expect(ids('http://localhost:3000/', [entry('dev', 'localhost')])).toEqual(['dev']);
+  });
+
+  it('subdomínio da página casa a entrada do domínio pai (por desenho do matchesOrigin)', () => {
+    expect(ids('https://sub.bank.com/', [BANK])).toEqual(['bank']);
+  });
+
+  it('example.com não recebe a entrada de bank.com: não há expansão por sufixo (com)', () => {
+    expect(ids('https://bank.com/', [BANK])).toEqual(['bank']);
+    expect(ids('https://example.com/', [BANK])).toEqual([]);
+  });
+
+  it('host com ponto final não casa, como o location.hostname já não casava (caracterização)', () => {
+    expect(ids('https://bank.com./', [BANK])).toEqual([]);
+  });
+
+  it('a resposta continua sem a passkey', () => {
+    const result = handleGetMatchingEntries({ url: 'https://bank.com/' }, [withPasskey('a', 'bank.com')]);
+    expect(result.map((e) => e.id)).toEqual(['a']);
+    expect('passkey' in result[0]).toBe(false);
+  });
+
+  it('sem sender, sem url, URL inválida ou fora de http(s): lista vazia (a entrada existia e voltaria com https)', () => {
+    expect(ids('https://bank.com/', [BANK])).toEqual(['bank']);
+    expect(handleGetMatchingEntries(undefined, [BANK])).toEqual([]);
+    expect(ids(undefined, [BANK])).toEqual([]);
+    for (const url of ['', 'not a url', 'chrome-extension://abcdef/popup.html', 'ftp://bank.com/', 'about:blank', 'file:///bank.com']) {
+      expect(ids(url, [BANK]), url).toEqual([]);
+    }
   });
 });
