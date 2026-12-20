@@ -110,9 +110,9 @@ export function addPendingEdit(
 // de remover propostas do storage desde o P29, substitui o antigo
 // `removePendingEdit(id)` de item único.
 export function removePendingEdits(ids: string[]): Promise<void> {
-  return serialized(async () => {
+  return (async () => {
     const idSet = new Set(ids);
     const proposals = await loadAll();
     await saveAll(proposals.filter((p) => !idSet.has(p.id)));
-  });
+  })();
 }
