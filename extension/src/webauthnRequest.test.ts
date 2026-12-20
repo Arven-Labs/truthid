@@ -91,9 +91,40 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://xbank.com/' }, [BANK]))).toEqual([]);
   });
 
-  it('numa aba bank.com, a passkey de www.bank.com não aparece para rpId bank.com, mesmo com matchesRpId bidirecional', () => {
+  it('numa aba bank.com, a passkey de www.bank.com não aparece para rpId bank.com (rp_id diferente do pedido)', () => {
     const www = entry('www', 'www.bank.com');
     expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://bank.com/' }, [www]))).toEqual([]);
+  });
+
+  // P129 (Sessão 299): o `rpIdHash` da asserção é o do `rp_id` da passkey; o site
+  // só aceita o do rpId que pediu. Passkey com `rp_id` diferente do pedido nunca
+  // valida, então o find só a devolve quando o `rp_id` é IGUAL ao pedido.
+  it('P129: aba app.bank.com pedindo app.bank.com acha só a passkey de app.bank.com, mesmo com a de bank.com antes', () => {
+    const app = entry('app', 'app.bank.com');
+    const result = handleFindPasskey({ hostname: 'app.bank.com' }, { url: 'https://app.bank.com/' }, [BANK, app]);
+    expect(ids(result)).toEqual(['app']);
+    expect(result.matches[0].rpId).toBe('app.bank.com');
+  });
+
+  it('P129: aba app.bank.com pedindo bank.com acha só a passkey de bank.com, não a de app.bank.com', () => {
+    const app = entry('app', 'app.bank.com');
+    const result = handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://app.bank.com/' }, [app, BANK]);
+    expect(ids(result)).toEqual(['bank']);
+  });
+
+  it('P129: passkey só do domínio pai não aparece para o pedido do subdomínio, e a do subdomínio não aparece para o pedido do pai', () => {
+    const app = entry('app', 'app.bank.com');
+    expect(ids(handleFindPasskey({ hostname: 'app.bank.com' }, { url: 'https://app.bank.com/' }, [BANK]))).toEqual([]);
+    expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://app.bank.com/' }, [app]))).toEqual([]);
+  });
+
+  it('P129: rp_id do cofre fora da forma canônica (Bank.com) não casa com o pedido bank.com', () => {
+    const upper = entry('upper', 'Bank.com');
+    expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://bank.com/' }, [upper]))).toEqual([]);
+  });
+
+  it('P129: ponto final no pedido não casa com a passkey sem ponto (caracterização; o sign segue só pela regra de host)', () => {
+    expect(ids(handleFindPasskey({ hostname: 'bank.com.' }, { url: 'https://bank.com./' }, [BANK]))).toEqual([]);
   });
 
   it('rpId fora da forma canônica (maiúsculas) não casa', () => {
