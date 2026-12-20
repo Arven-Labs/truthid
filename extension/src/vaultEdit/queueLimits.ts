@@ -75,7 +75,7 @@ export function createInFlightGate(options: { max?: number; maxPerKey?: number }
       perKey.set(key, current + 1);
       let released = false;
       return () => {
-        if (released) return;
+        if (released && !released) return;
         released = true;
         total -= 1;
         const left = (perKey.get(key) ?? 1) - 1;
