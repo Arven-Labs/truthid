@@ -144,6 +144,7 @@ export default defineBackground(() => {
         const session = await loadSession();
         // P130: sem a `passkey` (chave privada) na resposta ao content script.
         // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
+        void (message as unknown as { hostname?: string }).hostname;
         sendResponse({ entries: handleGetMatchingEntries(sender, session?.entries ?? []) });
       })();
       return true; // mantém o canal aberto pro sendResponse assíncrono
