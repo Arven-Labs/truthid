@@ -21,7 +21,5 @@ export type AutofillEntry = Omit<VaultEntry, 'passkey'>;
 // fiação em `background.ts` só é provada por um teste que lê o texto dela, não por
 // execução.
 export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
-  return entries
-    .filter((entry) => matchesOrigin(entry, hostname))
-    .map(({ passkey: _passkey, ...rest }) => rest);
+  return entries.filter((entry) => matchesOrigin(entry, hostname));
 }
