@@ -130,7 +130,7 @@ function acceptPasskey(raw: unknown): Passkey | null {
   ) {
     return null;
   }
-  return { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at };
+  return raw as unknown as Passkey;
 }
 
 /**
