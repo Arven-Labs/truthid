@@ -1,6 +1,6 @@
 import { decrypt } from '../src/crypto/ecies';
 import { decodeAlarmName, encodeAlarmName } from '../src/session/autofillDeadDropAlarm';
-import { matchesOrigin } from '../src/session/entryMatching';
+import { entriesForAutofill } from '../src/autofill/matchingEntries';
 import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
 import { isExpired } from '../src/session/sessionState';
@@ -142,10 +142,8 @@ export default defineBackground(() => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
-        const entries = (session?.entries ?? []).filter((entry: VaultEntry) =>
-          matchesOrigin(entry, message.hostname ?? ''),
-        );
-        sendResponse({ entries });
+        // P130: sem a `passkey` (chave privada) na resposta ao content script.
+        sendResponse({ entries: entriesForAutofill(session?.entries ?? [], message.hostname ?? '') });
       })();
       return true; // mantém o canal aberto pro sendResponse assíncrono
     },
