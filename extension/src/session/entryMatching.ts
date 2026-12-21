@@ -133,7 +133,7 @@ export function matchesPageOrigin(
   if (!matchesOrigin(entry, page.hostname)) return false;
   return [entry.url, entry.site]
     .map(declaredOrigin)
-    .every((origin) => origin === null || originAllows(origin, page));
+    .some((origin) => origin === null || originAllows(origin, page));
 }
 
 /** Dois rótulos não vazios ou mais: `bank.com` e `bank.com.` sim; `com`, `com.` e `.com` não. */
