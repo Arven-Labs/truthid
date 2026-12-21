@@ -159,7 +159,8 @@ export async function publishDeadDrop(
 
   try {
     const key = deriveDeadDropKey(sessionIdHex);
-    const keyName = `truthid-vault-edit-dead-drop-${sessionIdHex}`;
+    // P141: nunca o `sessionId`. A chave do conteúdo sai dele, e o nó já recebe o conteúdo cifrado.
+    const keyName = `truthid-vault-edit-dead-drop-${key.ipnsName}`;
 
     const cid = await kuboAdd(config.kuboEndpointUrl, content);
     await kuboImportKey(config.kuboEndpointUrl, keyName, key.privateKeyProtobuf);
