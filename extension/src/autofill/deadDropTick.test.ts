@@ -153,6 +153,11 @@ describe('pollAutofillDeadDropOnce (P138)', () => {
     expect(acima.clearAlarm).toHaveBeenCalledTimes(1);
   });
 
+  it('a tolerância a relógio recuado é 10 min (valor decidido pelo dono, 2026-12-21)', () => {
+    // Literal de propósito: os outros testes leem a constante, e com ela em 0 todos passariam.
+    expect(CLOCK_BACK_TOLERANCE_MS).toBe(600_000);
+  });
+
   it('relógio que recuou com o QR aberto: alarme legítimo criado no teto ainda busca até a tolerância; além dela, limpa', async () => {
     const noTeto = NOW + MAX_QR_TTL_MS + FOLGA_MS; // o maior expiresAt que a criação aceitou em NOW
     const nome = encodeAlarmName(SESSION_ID, noTeto, TAB_ID);

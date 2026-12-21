@@ -4,7 +4,10 @@ import { exceedsExpiryCeiling } from './deadDropStart';
 import { isSessionId } from './lanPull';
 import { AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE } from './messages';
 
-/** Quanto o relógio do sistema pode ter recuado desde a criação do alarme sem o tick o limpar. */
+/**
+ * Recuo mínimo do relógio do sistema, desde a criação do alarme, que o tick tolera sem limpar um
+ * alarme legítimo (valor decidido pelo dono em 2026-12-21; além disso o autofill falha calado).
+ */
 export const CLOCK_BACK_TOLERANCE_MS = 10 * 60_000;
 
 export interface DeadDropTickDeps {

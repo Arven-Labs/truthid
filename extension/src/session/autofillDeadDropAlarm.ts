@@ -33,10 +33,12 @@ export interface DecodedAutofillDeadDropAlarm {
 }
 
 /**
- * `null` pra qualquer nome que não seja um alarme de dead-drop do autofill
- * (`background.ts` usa isso pra decidir se o alarme é seu antes de agir) ou
- * que esteja malformado (formato antigo, sem `tabId`, ou nome montado por uma versão
- * anterior ao #1264, que não validava o corpo; o tick limpa esses alarmes).
+ * `null` pra qualquer nome que não seja um alarme de dead-drop do autofill ou que esteja
+ * malformado (formato antigo, sem `tabId`). Quem decide se o alarme é do autofill é
+ * `isAutofillDeadDropAlarmName` (`background.ts`); o tick (`deadDropTick.ts`) limpa o que tem o
+ * prefixo e dá `null` aqui. Nomes montados por uma versão anterior ao #1264 (que não validava o
+ * corpo) e que ainda decodificam não são recusados aqui: o tick os recusa (`sessionId` não hex,
+ * `expiresAt` além do teto).
  */
 export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | null {
   if (!name.startsWith(ALARM_PREFIX)) return null;
