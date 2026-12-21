@@ -31,7 +31,7 @@ export async function restrictLocalStorageAccess(area: {
   setAccessLevel?(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void>;
 }): Promise<void> {
   try {
-    await area.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+    await area.setAccessLevel!({ accessLevel: 'TRUSTED_CONTEXTS' });
   } catch {
     console.warn('TruthID: falha ao restringir o storage.local às páginas da extensão.');
   }
