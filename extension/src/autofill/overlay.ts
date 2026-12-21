@@ -1,4 +1,4 @@
-import type { VaultEntry } from '../session/sessionState';
+import type { AutofillEntry } from './matchingEntries';
 import { setNativeValue } from './fillField';
 import { GET_MATCHING_ENTRIES_MESSAGE } from './messages';
 
@@ -74,13 +74,11 @@ export async function attachAutofillIconIfMatches(
   passwordField: HTMLInputElement,
   usernameField: HTMLInputElement | null,
 ): Promise<void> {
-  let entries: VaultEntry[];
+  let entries: AutofillEntry[];
   try {
-    const response = await chrome.runtime.sendMessage({
-      type: GET_MATCHING_ENTRIES_MESSAGE,
-      hostname: location.hostname,
-    });
-    entries = (response?.entries as VaultEntry[] | undefined) ?? [];
+    // Sem `hostname` no corpo: o background usa o `sender.url` (P133).
+    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE });
+    entries = (response?.entries as AutofillEntry[] | undefined) ?? [];
   } catch {
     // Sem service worker vivo pra responder, ou nenhuma sessão — não mostra nada.
     return;
@@ -93,7 +91,7 @@ export async function attachAutofillIconIfMatches(
 function attachAutofillIcon(
   passwordField: HTMLInputElement,
   usernameField: HTMLInputElement | null,
-  entries: VaultEntry[],
+  entries: AutofillEntry[],
 ): void {
   const host = document.createElement('div');
   document.documentElement.appendChild(host);

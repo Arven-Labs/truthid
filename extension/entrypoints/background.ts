@@ -142,7 +142,8 @@ export default defineBackground(() => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
         const session = await loadSession();
-        // P130: sem a `passkey` (chave privada) na resposta ao content script.
+        // P130 e P133 (b): a resposta ao content script traz só id, site, url, username e
+        // password (`AutofillEntry`); passkey, notas e perfis ficam aqui.
         // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
         sendResponse({ entries: handleGetMatchingEntries(sender, session?.entries ?? []) });
       })();

@@ -28,7 +28,27 @@ function withPasskey(id: string, site: string, extra: Partial<VaultEntry> = {}):
   });
 }
 
-const VISIBLE_KEYS = ['id', 'site', 'url', 'username', 'password', 'notes', 'profiles'];
+// P133 (b)(3) (Sessão 304): lista de inclusão. O autofill lê só `site`, `url`, `username` e
+// `password` (overlay.ts) e `username` (newCredentialCapture.ts); o `id` fica porque o item do
+// PENDING o lista (nenhum consumidor o lê hoje).
+const VISIBLE_KEYS = ['id', 'site', 'url', 'username', 'password'];
+
+const NOTE_SECRET = 'nota-secreta-do-cofre';
+const PROFILE_SECRET = 'perfil-secreto-do-cofre';
+
+// Em tempo de execução a entrada que chega do Mobile traz mais campos do que a `VaultEntry`
+// do TypeScript (`vault_repository.dart:362-399`): `favorite`, `type`, `created_at`,
+// `updated_at`. O fixture os monta (os valores de data são só marcadores: o Mobile manda
+// segundos, `vault_repository.dart:375-376`) para o teste ver as chaves e não só o tipo.
+function mobileEntry(id: string, site: string): VaultEntry {
+  return {
+    ...withPasskey(id, site, { notes: NOTE_SECRET, profiles: [PROFILE_SECRET] }),
+    favorite: true,
+    type: 'login',
+    created_at: 1700000000000,
+    updated_at: 1700000001000,
+  } as unknown as VaultEntry;
+}
 
 describe('entriesForAutofill: o content script não recebe a passkey', () => {
   it('entrada de senha com passkey para o hostname volta sem a chave passkey (premissa: a entrada volta)', () => {
@@ -44,9 +64,40 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect('passkey' in result[0]).toBe(false);
   });
 
-  it('o conjunto exato de chaves devolvidas é o da VaultEntry menos passkey', () => {
+  it('o conjunto exato de chaves devolvidas é só id, site, url, username e password', () => {
+    const result = entriesForAutofill([mobileEntry('a', 'bank.com')], 'bank.com');
+    expect(result.map((e) => e.id)).toEqual(['a']);
+    expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
+  });
+
+  it('a resposta serializada não traz notes, profiles nem os campos que só o Mobile manda', () => {
+    const response = JSON.stringify({ entries: entriesForAutofill([mobileEntry('a', 'bank.com')], 'bank.com') });
+    expect(response).toContain('pw-a');
+    expect(response).not.toContain(NOTE_SECRET);
+    expect(response).not.toContain(PROFILE_SECRET);
+    for (const field of ['notes', 'profiles', 'favorite', 'type', 'created_at', 'updated_at']) {
+      expect(response).not.toContain(`"${field}"`);
+    }
+  });
+
+  // P133 (b)(5): quem prova este teste é o `tsc` (passo Types do CI), não o Vitest: o
+  // `@ts-expect-error` sobra como erro se `AutofillEntry` voltar a ter esses campos.
+  it('o tipo AutofillEntry não tem notes, profiles nem passkey (provado pelo tsc)', () => {
     const [first] = entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com');
-    expect(Object.keys(first).sort()).toEqual([...VISIBLE_KEYS].sort());
+    // @ts-expect-error -- `notes` não faz parte de AutofillEntry
+    void first.notes;
+    // @ts-expect-error -- `profiles` não faz parte de AutofillEntry
+    void first.profiles;
+    // @ts-expect-error -- `passkey` não faz parte de AutofillEntry
+    void first.passkey;
+    expect(first.id).toBe('a');
+  });
+
+  it('uma chave desconhecida que o Mobile passe a mandar também fica de fora', () => {
+    const novo = { ...mobileEntry('a', 'bank.com'), campo_futuro: 'valor-futuro' } as unknown as VaultEntry;
+    const result = entriesForAutofill([novo], 'bank.com');
+    expect(result.map((e) => e.id)).toEqual(['a']);
+    expect(JSON.stringify(result)).not.toContain('valor-futuro');
   });
 
   it('a resposta serializada não traz a chave privada, o id da credencial, o user handle nem o rp_id', () => {
@@ -82,9 +133,11 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect(block).not.toContain('.filter(');
   });
 
-  it('entrada sem passkey volta igual (caracterização)', () => {
-    const plain = entry('s', 'bank.com', { url: 'https://bank.com/login' });
-    expect(entriesForAutofill([plain], 'bank.com')).toEqual([plain]);
+  it('entrada sem passkey volta só com os cinco campos do autofill', () => {
+    const plain = entry('s', 'bank.com', { url: 'https://bank.com/login', notes: NOTE_SECRET, profiles: [PROFILE_SECRET] });
+    expect(entriesForAutofill([plain], 'bank.com')).toEqual([
+      { id: 's', site: 'bank.com', url: 'https://bank.com/login', username: 'user-s', password: 'pw-s' },
+    ]);
   });
 
   it('entrada de outro site não volta, mesmo com passkey (continua filtrando por hostname)', () => {
@@ -150,6 +203,12 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     const result = handleGetMatchingEntries({ url: 'https://bank.com/' }, [withPasskey('a', 'bank.com')]);
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect('passkey' in result[0]).toBe(false);
+  });
+
+  it('a resposta do handler também traz só os cinco campos (a lista de inclusão vale pelo caminho do sender)', () => {
+    const result = handleGetMatchingEntries({ url: 'https://bank.com/' }, [mobileEntry('a', 'bank.com')]);
+    expect(result.map((e) => e.id)).toEqual(['a']);
+    expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
   });
 
   it('sem sender, sem url, URL inválida ou fora de http(s): lista vazia (a entrada existia e voltaria com https)', () => {

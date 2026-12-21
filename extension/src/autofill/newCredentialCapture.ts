@@ -1,5 +1,5 @@
-import type { VaultEntry } from '../session/sessionState';
 import { findScope } from './formDetection';
+import type { AutofillEntry } from './matchingEntries';
 import { GET_MATCHING_ENTRIES_MESSAGE, VAULT_EDIT_ENQUEUE_MESSAGE } from './messages';
 
 // Formulários já com um listener de submit anexado — evita escutar duas
@@ -14,13 +14,11 @@ const capturedScopes = new WeakSet<ParentNode>();
 // `processedPasswordFields` de formDetection.ts).
 const proposedThisPageLoad = new Set<string>();
 
-async function hasExistingMatch(hostname: string, username: string): Promise<boolean> {
+async function hasExistingMatch(username: string): Promise<boolean> {
   try {
-    const response = await chrome.runtime.sendMessage({
-      type: GET_MATCHING_ENTRIES_MESSAGE,
-      hostname,
-    });
-    const entries = (response?.entries as VaultEntry[] | undefined) ?? [];
+    // Sem `hostname` no corpo: o background usa o `sender.url` (P133).
+    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE });
+    const entries = (response?.entries as AutofillEntry[] | undefined) ?? [];
     return entries.some((entry) => entry.username === username);
   } catch {
     // Sem service worker vivo pra responder, ou nenhuma sessão — não propõe
@@ -36,7 +34,7 @@ async function proposeIfNew(username: string, password: string): Promise<void> {
   const dedupeKey = `${hostname}:${username}`;
   if (proposedThisPageLoad.has(dedupeKey)) return;
 
-  if (await hasExistingMatch(hostname, username)) return;
+  if (await hasExistingMatch(username)) return;
   proposedThisPageLoad.add(dedupeKey);
 
   void chrome.runtime.sendMessage({

@@ -1,26 +1,28 @@
 import { matchesOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
 
-/** Entrada como o content script a recebe: sem `passkey` (P130). */
-export type AutofillEntry = Omit<VaultEntry, 'passkey'>;
+/**
+ * Entrada como o content script a recebe: só os campos que o autofill lê (P130, P133 b).
+ * `id` fica porque o item do PENDING o lista; nenhum consumidor o lê hoje.
+ */
+export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' | 'password'>;
 
-// P130 (Sessão 301): a resposta de GET_MATCHING_ENTRIES vai ao content script, que
-// roda dentro da página. A chave privada da passkey (e o id da credencial) ficam no
-// background: o autofill só lê site, url, username e password (overlay.ts,
+// P130 (Sessão 301) e P133 (b)(3) (Sessão 304): a resposta de GET_MATCHING_ENTRIES vai ao
+// content script, que roda dentro da página. A chave privada da passkey, as notas e os
+// perfis ficam no background: o autofill só lê site, url, username e password (overlay.ts,
 // newCredentialCapture.ts), e o login com passkey tem canal próprio (webauthnRequest.ts).
+// A resposta é uma LISTA DE INCLUSÃO (cinco campos copiados um a um), não "a entrada menos
+// `passkey`": um campo que o Mobile passe a mandar (hoje `favorite`, `type`, `created_at`,
+// `updated_at`, `vault_repository.dart:362-399`) não chega à página sem alguém o incluir.
 //
-// Limites conhecidos (decisão do dono, 2026-12-20: fora deste PR): (1) o pedido pelo
-// `hostname` do corpo foi fechado no P133 (`handleGetMatchingEntries`, abaixo); o que
-// sobra do casamento por sufixo está nos limites daquela função. (2) A resposta é a entrada MENOS `passkey`, não uma
-// lista de campos: em tempo de execução ela também leva `notes`, `profiles`, `id` e o
-// que o Mobile manda (`favorite`, `type`, `created_at`, `updated_at`); o teste do
-// conjunto exato de chaves prova o fixture do TypeScript, não esse payload. (3) A
-// fiação em `background.ts` só é provada por um teste que lê o texto dela, não por
-// execução.
+// Limites conhecidos: (1) o pedido pelo `hostname` do corpo foi fechado no P133
+// (`handleGetMatchingEntries`, abaixo); o que sobra do casamento por sufixo está nos
+// limites daquela função. (2) A fiação em `background.ts` só é provada por um teste que lê
+// o texto dela, não por execução.
 export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
   return entries
     .filter((entry) => matchesOrigin(entry, hostname))
-    .map(({ passkey: _passkey, ...rest }) => rest);
+    .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
 }
 
 /** O que o background lê do `sender` do navegador (o `url` é o do frame que enviou). */
