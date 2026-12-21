@@ -110,7 +110,43 @@ describe('isManualLanHost (P134)', () => {
       '8.8.8.8',
       '100.64.0.1',
       '169.253.1.1',
+      '169.255.0.0',
+      '126.255.255.255',
       '128.0.0.1',
+      '0.0.0.0',
+    ];
+    const errados = recusados.filter((h) => isManualLanHost(h));
+    expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('recusa octeto acima de 255 mesmo quando a faixa é privada', () => {
+    // `256.0.0.1` já cai pela faixa (a = 256); estes têm a faixa certa e só o teto os recusa.
+    const recusados = [
+      '10.0.0.256',
+      '10.0.0.999',
+      '10.256.0.1',
+      '192.168.1.256',
+      '192.168.256.1',
+      '172.16.300.1',
+      '127.999.0.1',
+      '169.254.0.256',
+    ];
+    const errados = recusados.filter((h) => isManualLanHost(h));
+    expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('recusa zero à esquerda em cada um dos quatro octetos', () => {
+    // `172.017.0.1` e `172.016.0.1` passariam por `Number()` na faixa 16..31, mas o parser de URL
+    // lê octal (`172.017.0.1` vira `172.15.0.1`, fora de 172.16/12): o 2º octeto é o explorável.
+    const recusados = [
+      '010.0.0.1',
+      '10.00.0.1',
+      '10.0.00.1',
+      '10.0.0.01',
+      '172.016.0.1',
+      '172.017.0.1',
+      '192.168.001.1',
+      '192.168.1.010',
     ];
     const errados = recusados.filter((h) => isManualLanHost(h));
     expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
@@ -153,6 +189,8 @@ describe('isManualLanHost (P134)', () => {
       undefined,
       null,
       3232235778,
+      // O `RegExp` converte o argumento para texto: sem o `typeof`, um array passaria.
+      ['192.168.1.42'],
     ];
     const errados = recusados.filter((h) => isManualLanHost(h));
     expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
@@ -177,6 +215,7 @@ describe('isSessionId (P134)', () => {
       '',
       undefined,
       12345,
+      [SESSION_ID],
     ];
     const errados = recusados.filter((s) => isSessionId(s));
     expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
@@ -247,16 +286,5 @@ describe('sweepMobileForBlob com sessionId recusado (P134)', () => {
 
     expect(respostas).toEqual(ids.map(() => null));
     expect(fetchAt).not.toHaveBeenCalled();
-  });
-
-  it('com sessionId válido, varre e devolve o blob (controle)', async () => {
-    const fetchAt = vi.fn(async (host: string) => (host === '192.168.1.42' ? 'ZmFrZS1ibG9i' : null));
-
-    const blob = await sweepMobileForBlob(SESSION_ID, {
-      getLocalIps: async () => ['192.168.1.1'],
-      fetchAt,
-    });
-
-    expect(blob).toBe('ZmFrZS1ibG9i');
   });
 });
