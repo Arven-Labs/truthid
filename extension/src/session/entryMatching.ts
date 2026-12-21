@@ -133,6 +133,8 @@ export function matchesPageOrigin(
   if (!matchesOrigin(entry, page.hostname)) return false;
   return [entry.url, entry.site]
     .map(declaredOrigin)
+    .filter((origin) => origin !== null)
+    .slice(0, 1)
     .every((origin) => origin === null || originAllows(origin, page));
 }
 
