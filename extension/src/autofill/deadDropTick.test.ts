@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pollAutofillDeadDropOnce } from './deadDropTick';
+import { CLOCK_BACK_TOLERANCE_MS, pollAutofillDeadDropOnce } from './deadDropTick';
 import { AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE } from './messages';
 import { encodeAlarmName } from '../session/autofillDeadDropAlarm';
+import { AUTOFILL_ADDRESS_QR_TTL_MS, AUTOFILL_CREDITCARD_QR_TTL_MS } from '../session/qrPayload';
 import { bytesToBase64 } from '../util/bytes';
+
+// Teto de criação do alarme (`deadDropStart.ts`: o maior TTL de QR de autofill + 1 min de folga).
+const MAX_QR_TTL_MS = Math.max(AUTOFILL_ADDRESS_QR_TTL_MS, AUTOFILL_CREDITCARD_QR_TTL_MS);
+const FOLGA_MS = 60_000;
 
 // P138: o tick do alarme entrega o blob só à aba que pediu (`tabs.sendMessage`), não por broadcast.
 const SESSION_ID = '0123456789abcdef0123456789abcdef';
@@ -109,7 +114,7 @@ describe('pollAutofillDeadDropOnce (P138)', () => {
 
   it('nome antigo montado à mão que ainda decodifica (sessionId não hex, expiresAt além do teto): limpa e não busca', async () => {
     const prefixo = 'truthid-autofill-dead-drop-poll:';
-    const alem = NOW + 10 * 60_000;
+    const alem = NOW + 60 * 60_000;
     const antigosQueDecodificam = [
       `${prefixo}${SESSION_ID}:9007199254740991:7`,
       `${prefixo}zz:${EXPIRES_AT}:7`,
@@ -135,8 +140,8 @@ describe('pollAutofillDeadDropOnce (P138)', () => {
     expect(errados).toEqual([]);
   });
 
-  it('o teto vale no limite: now + maior TTL + 1 min ainda busca, 1 ms acima limpa', async () => {
-    const limite = NOW + 3 * 60_000 + 60_000;
+  it('o teto vale no limite: now + maior TTL + 1 min + tolerância de relógio ainda busca, 1 ms acima limpa', async () => {
+    const limite = NOW + MAX_QR_TTL_MS + FOLGA_MS + CLOCK_BACK_TOLERANCE_MS;
     const noLimite = deps();
     const acima = deps();
 
@@ -146,6 +151,27 @@ describe('pollAutofillDeadDropOnce (P138)', () => {
     expect(noLimite.fetchDeadDrop).toHaveBeenCalledTimes(1);
     expect(acima.fetchDeadDrop).not.toHaveBeenCalled();
     expect(acima.clearAlarm).toHaveBeenCalledTimes(1);
+  });
+
+  it('relógio que recuou com o QR aberto: alarme legítimo criado no teto ainda busca até a tolerância; além dela, limpa', async () => {
+    const noTeto = NOW + MAX_QR_TTL_MS + FOLGA_MS; // o maior expiresAt que a criação aceitou em NOW
+    const nome = encodeAlarmName(SESSION_ID, noTeto, TAB_ID);
+    const recuos = [0, CLOCK_BACK_TOLERANCE_MS - 1, CLOCK_BACK_TOLERANCE_MS];
+
+    const errados: string[] = [];
+    for (const recuo of recuos) {
+      const d = deps(BLOB, NOW - recuo);
+      await pollAutofillDeadDropOnce(nome, d);
+      if (d.fetchDeadDrop.mock.calls.length !== 1) errados.push(`recuo ${recuo}: não buscou`);
+      if (d.sendToTab.mock.calls.length !== 1) errados.push(`recuo ${recuo}: não entregou`);
+    }
+
+    const alemDaTolerancia = deps(BLOB, NOW - CLOCK_BACK_TOLERANCE_MS - 1);
+    await pollAutofillDeadDropOnce(nome, alemDaTolerancia);
+    if (alemDaTolerancia.fetchDeadDrop.mock.calls.length !== 0) errados.push('recuo + 1 ms: buscou');
+    if (alemDaTolerancia.clearAlarm.mock.calls.length !== 1) errados.push('recuo + 1 ms: não limpou');
+
+    expect(errados).toEqual([]);
   });
 
   it('nome que não é de autofill não é tocado (o alarme é de outro tratador)', async () => {

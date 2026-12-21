@@ -17,8 +17,9 @@ const EXPIRY_SLACK_MS = 60_000;
 
 /**
  * P138: `true` se `expiresAt` passa do teto de um alarme legítimo (`now` + o maior TTL de QR de
- * autofill + 1 min). Vale na criação (aqui) e no tick (`deadDropTick.ts`): um alarme legítimo
- * nasce abaixo do teto e o tempo só o afasta dele, então acima do teto é nome montado à mão.
+ * autofill + 1 min). Vale na criação (aqui) e, com uma tolerância maior a relógio recuado, no
+ * tick (`deadDropTick.ts`): um alarme legítimo nasce abaixo do teto e, com o relógio andando para
+ * a frente, o tempo só o afasta dele; se o relógio recuar, o tick tolera até a margem dele.
  */
 export function exceedsExpiryCeiling(expiresAt: number, now: number): boolean {
   return expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS;

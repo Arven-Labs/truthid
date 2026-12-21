@@ -4,6 +4,9 @@ import { exceedsExpiryCeiling } from './deadDropStart';
 import { isSessionId } from './lanPull';
 import { AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE } from './messages';
 
+/** Quanto o relógio do sistema pode ter recuado desde a criação do alarme sem o tick o limpar. */
+export const CLOCK_BACK_TOLERANCE_MS = 10 * 60_000;
+
 export interface DeadDropTickDeps {
   fetchDeadDrop: (sessionId: string) => Promise<Uint8Array | null>;
   clearAlarm: (name: string) => void;
@@ -34,8 +37,13 @@ export async function pollAutofillDeadDropOnce(
 
   const now = deps.now();
   // Nome montado à mão por uma versão anterior ao #1264 (que não validava nada) e que ainda
-  // decodifica no formato novo: `sessionId` que não é hex ou `expiresAt` além do teto.
-  if (!isSessionId(sessionId) || exceedsExpiryCeiling(expiresAtMs, now)) {
+  // decodifica no formato novo: `sessionId` que não é hex ou `expiresAt` além do teto. O teto
+  // aqui ganha `CLOCK_BACK_TOLERANCE_MS`, para um relógio que recuou com o QR aberto (NTP) não
+  // limpar um alarme legítimo.
+  if (
+    !isSessionId(sessionId) ||
+    exceedsExpiryCeiling(expiresAtMs, now + CLOCK_BACK_TOLERANCE_MS)
+  ) {
     deps.clearAlarm(alarmName);
     return;
   }
