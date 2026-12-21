@@ -32,7 +32,7 @@ export function handleStartDeadDropPoll(
   if (message?.type !== AUTOFILL_START_DEAD_DROP_POLL_MESSAGE) return false;
   const { sessionId, expiresAt } = message;
   if (!isSessionId(sessionId)) return false;
-  if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return false;
   if (expiresAt <= now || expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS) return false;
 
   createAlarm(encodeAlarmName(sessionId, expiresAt));
