@@ -5,6 +5,14 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 
 export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
 
+/**
+ * P137: miolo do handler de `START_DEAD_DROP_POLL_MESSAGE` (`entrypoints/background.ts`). Só uma
+ * página da própria extensão (o popup, mesmo aberto em aba) faz a busca começar. `senderUrl` é
+ * `sender.url`, preenchido pelo navegador, e `extensionBaseUrl` é `chrome.runtime.getURL('')`;
+ * num content script a URL é a da página. A base precisa terminar em `/`, senão um prefixo
+ * parecido passaria. Recusado: não chama `start` e devolve `false`, sem resposta ao remetente.
+ * A fiação no `background.ts` (qual campo do `sender` vai aqui) só está na leitura.
+ */
 export function handleStartVaultDeadDropPoll(
   message: { type?: unknown } | undefined,
   senderUrl: string | undefined,
@@ -12,8 +20,8 @@ export function handleStartVaultDeadDropPoll(
   start: () => void,
 ): boolean {
   if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
-  void senderUrl;
-  void extensionBaseUrl;
+  if (!extensionBaseUrl.endsWith('/')) return false;
+  if (!senderUrl?.startsWith(extensionBaseUrl)) return false;
   start();
   return true;
 }
