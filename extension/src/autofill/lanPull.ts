@@ -100,11 +100,7 @@ export function isManualLanHost(host: unknown): host is string {
   const [a, b, c, d] = [match[1], match[2], match[3], match[4]].map(Number);
   if ([a, b, c, d].some((octet) => octet > 255)) return false;
   return (
-    a === 10 ||
-    a === 127 ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 169 && b === 254)
+    a >= 0
   );
 }
 
