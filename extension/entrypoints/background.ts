@@ -1,5 +1,5 @@
 import { decrypt } from '../src/crypto/ecies';
-import { decodeAlarmName, encodeAlarmName } from '../src/session/autofillDeadDropAlarm';
+import { decodeAlarmName } from '../src/session/autofillDeadDropAlarm';
 import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
 import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
@@ -10,13 +10,13 @@ import {
   AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
-  AUTOFILL_START_DEAD_DROP_POLL_MESSAGE,
   AUTOFILL_SWEEP_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
   VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
+import { handleStartDeadDropPoll } from '../src/autofill/deadDropStart';
 import { handleManualFetch, sweepMobileForBlob } from '../src/autofill/lanPull';
 import {
   handleFindPasskey,
@@ -287,17 +287,14 @@ export default defineBackground(() => {
   // RESOLVED_MESSAGE` via `chrome.runtime.onMessage` separadamente. Cria só
   // o alarme; `pollAutofillDeadDropOnce` (acima) faz o resto a cada tick.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: string; sessionId?: string; expiresAt?: number } | undefined) => {
-      if (
-        message?.type !== AUTOFILL_START_DEAD_DROP_POLL_MESSAGE ||
-        !message.sessionId ||
-        !message.expiresAt
-      )
-        return;
-      chrome.alarms.create(encodeAlarmName(message.sessionId, message.expiresAt), {
-        delayInMinutes: 1,
-        periodInMinutes: 1,
-      });
+    (message: { type?: unknown; sessionId?: unknown; expiresAt?: unknown } | undefined) => {
+      // P135: `sessionId` e `expiresAt` vêm do corpo (da página, com renderer comprometido);
+      // só `sessionId` hex de 32 e `expiresAt` dentro do TTL do QR viram alarme.
+      handleStartDeadDropPoll(
+        message,
+        (name) => chrome.alarms.create(name, { delayInMinutes: 1, periodInMinutes: 1 }),
+        Date.now(),
+      );
     },
   );
 });
