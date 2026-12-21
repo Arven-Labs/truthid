@@ -50,7 +50,7 @@ export async function pollAutofillDeadDropOnce(
     deps.clearAlarm(alarmName);
     return;
   }
-  if (now > expiresAtMs) {
+  if (now >= expiresAtMs) {
     deps.clearAlarm(alarmName);
     return;
   }
