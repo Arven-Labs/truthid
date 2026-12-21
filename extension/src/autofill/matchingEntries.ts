@@ -78,7 +78,7 @@ function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {
   if (url.hostname === '') return null;
   return {
     hostname: url.hostname,
-    protocol: url.protocol === 'https:' ? 'https:' : 'http:',
+    protocol: 'https:',
     port: effectivePort(url),
   };
 }
