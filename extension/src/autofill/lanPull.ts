@@ -109,7 +109,7 @@ export function isManualLanHost(host: unknown): host is string {
 }
 
 // `randomSessionId()` (`session/qrPayload.ts`): 16 bytes em 32 caracteres hex minúsculos.
-const SESSION_ID = /^[0-9a-f]{32}$/;
+const SESSION_ID = /[0-9a-f]{32}$/;
 
 /** P134: o `sessionId` também vem do corpo e entra cru no caminho do GET (`../x`, `?a=b`). */
 export function isSessionId(id: unknown): id is string {
