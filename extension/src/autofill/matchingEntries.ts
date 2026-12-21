@@ -43,9 +43,11 @@ export interface AutofillSender {
 // `evil.github.io` recebe a entrada `github.io` (a página é subdomínio da entrada). O
 // sentido inverso, que deixava uma página cujo host É o sufixo (`com`, `co.uk`, o apex
 // `github.io`) receber as entradas de tudo abaixo dele, saiu no P133 (b) (Sessão 303). Custo:
-// quem tem só a entrada do subdomínio (inclusive a capturada sozinha, `www.bank.com`) perde
+// quem tem só a entrada de um subdomínio (`login.bank.com`) perde
 // o autofill no domínio-base, e a captura volta a propor salvar ali (`hasExistingMatch`
-// recebe lista vazia; pode duplicar a entrada). Também: o esquema e a
+// recebe lista vazia; pode duplicar a entrada). A entrada `www.bank.com` voltou a casar
+// `bank.com` no P133 (b)(1) (Sessão 305), e uma entrada de um rótulo só (`com`) só casa por
+// igualdade; `github.io` × `evil.github.io` segue aberto (sem a Public Suffix List). Também: o esquema e a
 // porta da entrada não entram na comparação (uma entrada `https://bank.com` é oferecida em
 // `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
 // como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje

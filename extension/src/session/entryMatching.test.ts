@@ -17,9 +17,12 @@ describe('matchesOrigin', () => {
   // P133 (b), Sessão 303: o sentido inverso (a entrada é subdomínio da página) saiu. Ele
   // deixava uma página cujo host é um SUFIXO (`com`, `co.uk`, o apex `github.io`) casar as
   // entradas de tudo abaixo dele. O sentido "a página é subdomínio da entrada" continua.
-  it('NÃO bate quando a entrada é um subdomínio da página atual (premissa: o sentido oposto bate)', () => {
+  // P133 (b)(1), Sessão 305: `www.` é a exceção (regra 2); qualquer outro subdomínio da entrada
+  // continua sem casar o domínio-base.
+  it('NÃO bate quando a entrada é um subdomínio da página atual, exceto www. (premissa: o sentido oposto bate)', () => {
     expect(matchesOrigin({ site: 'github.com', url: '' }, 'www.github.com')).toBe(true);
-    expect(matchesOrigin({ site: 'www.github.com', url: '' }, 'github.com')).toBe(false);
+    expect(matchesOrigin({ site: 'login.github.com', url: '' }, 'github.com')).toBe(false);
+    expect(matchesOrigin({ site: 'www.github.com', url: '' }, 'github.com')).toBe(true);
   });
 
   it('uma página cujo host é um sufixo (com, co.uk, github.io, localhost) não casa as entradas de baixo', () => {
@@ -70,5 +73,73 @@ describe('matchesOrigin', () => {
 
   it('comparação não diferencia maiúsculas/minúsculas', () => {
     expect(matchesOrigin({ site: 'GitHub.com', url: '' }, 'github.com')).toBe(true);
+  });
+
+  // P133 (b)(1), Sessão 305, regra 1: uma entrada de um rótulo só (`com`, `br`) é um sufixo, não
+  // um domínio de alguém: só a igualdade vale, nunca "a página é subdomínio dela".
+  it('entrada de um rótulo só (com, br, localhost) não casa as páginas abaixo dela; a igualdade e a entrada a.b continuam', () => {
+    expect(matchesOrigin({ site: 'com', url: '' }, 'com')).toBe(true);
+    expect(matchesOrigin({ site: 'localhost', url: '' }, 'localhost')).toBe(true);
+    expect(matchesOrigin({ site: 'a.b', url: '' }, 'x.a.b')).toBe(true);
+    expect(matchesOrigin({ site: 'bank.com.', url: '' }, 'x.bank.com.')).toBe(true);
+    expect(matchesOrigin({ site: 'com.', url: '' }, 'com.')).toBe(true);
+    const errados = [
+      ['com', 'bank.com'],
+      ['br', 'banco.com.br'],
+      ['localhost', 'app.localhost'],
+      // O ponto final (FQDN) não faz de um rótulo só dois: `com.` continua sendo sufixo.
+      ['com.', 'bank.com.'],
+      ['com.', 'evil.com.'],
+      ['localhost.', 'app.localhost.'],
+      // Rótulo vazio (host que o DNS não resolve): `.com` e `com..` não viram dois rótulos.
+      ['.com', 'x..com'],
+      ['com..', 'x.com..'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
+  });
+
+  it('entrada de um rótulo só em entry.url também não casa as páginas abaixo dela', () => {
+    expect(matchesOrigin({ site: '', url: 'http://com/' }, 'com')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'http://com/' }, 'bank.com')).toBe(false);
+  });
+
+  // Limite aberto (decisão do dono, 2026-12-20: sem a Public Suffix List): `github.io` tem
+  // ponto, então a regra 1 não o pega. Este teste FIXA o limite; não o aprova.
+  it('limite aberto (caracterização): a entrada github.io ainda casa evil.github.io', () => {
+    expect(matchesOrigin({ site: 'github.io', url: '' }, 'evil.github.io')).toBe(true);
+  });
+
+  // Regra 2: a captura grava `site = location.hostname` (`www.bank.com`); a mesma entrada
+  // passa a valer na página `bank.com`, e só nela.
+  it('a entrada www.bank.com também casa a página bank.com, em entry.site e em entry.url', () => {
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'www.bank.com')).toBe(true);
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://www.bank.com/login' }, 'bank.com')).toBe(true);
+    // A regra 1 continua valendo para a entrada `www.bank.com` (a ordem das regras não a esconde).
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'login.www.bank.com')).toBe(true);
+  });
+
+  it('www.X não vale além de X: outro subdomínio, outro domínio, www.com e www no meio do host não casam', () => {
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
+    const errados = [
+      ['www.bank.com', 'm.bank.com'],
+      ['www.bank.com', 'login.bank.com'],
+      ['www.bank.com', 'evil.com'],
+      ['www.com', 'com'],
+      ['www.com.', 'com.'],
+      ['www.bank.com.evil.com', 'bank.com'],
+      ['sub.www.bank.com', 'bank.com'],
+      // Só o PREFIXO `www.` vale: nem `www` sem ponto, nem `www.` no meio do host.
+      ['sub.www.bank.com', 'sub.bank.com'],
+      ['abcdwww.bank.com', 'www.bank.com'],
+      ['www-bank.com', 'bank.com'],
+      ['wwwxbank.com', 'bank.com'],
+      ['www..com', '.com'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
   });
 });
