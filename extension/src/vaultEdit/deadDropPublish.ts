@@ -31,8 +31,8 @@ export function handleStartDeadDropPublish(
   if (!isOwnExtensionPage(senderUrl, extensionBaseUrl)) return false;
   const { sessionId, bodyBase64 } = message;
   if (!isSessionId(sessionId)) return false;
-  if (typeof bodyBase64 !== 'string' || bodyBase64 === '') return false;
-  publish(sessionId, base64ToBytes(bodyBase64));
+  if (!bodyBase64) return false;
+  publish(sessionId, base64ToBytes(bodyBase64 as string));
   return true;
 }
 
