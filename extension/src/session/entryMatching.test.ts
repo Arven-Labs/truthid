@@ -17,9 +17,12 @@ describe('matchesOrigin', () => {
   // P133 (b), Sessão 303: o sentido inverso (a entrada é subdomínio da página) saiu. Ele
   // deixava uma página cujo host é um SUFIXO (`com`, `co.uk`, o apex `github.io`) casar as
   // entradas de tudo abaixo dele. O sentido "a página é subdomínio da entrada" continua.
-  it('NÃO bate quando a entrada é um subdomínio da página atual (premissa: o sentido oposto bate)', () => {
+  // P133 (b)(1), Sessão 305: `www.` é a exceção (regra 2); qualquer outro subdomínio da entrada
+  // continua sem casar o domínio-base.
+  it('NÃO bate quando a entrada é um subdomínio da página atual, exceto www. (premissa: o sentido oposto bate)', () => {
     expect(matchesOrigin({ site: 'github.com', url: '' }, 'www.github.com')).toBe(true);
-    expect(matchesOrigin({ site: 'www.github.com', url: '' }, 'github.com')).toBe(false);
+    expect(matchesOrigin({ site: 'login.github.com', url: '' }, 'github.com')).toBe(false);
+    expect(matchesOrigin({ site: 'www.github.com', url: '' }, 'github.com')).toBe(true);
   });
 
   it('uma página cujo host é um sufixo (com, co.uk, github.io, localhost) não casa as entradas de baixo', () => {
