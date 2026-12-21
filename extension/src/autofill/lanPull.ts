@@ -25,7 +25,6 @@ export async function sweepMobileForBlob(
   options: LanPullOptions = {},
 ): Promise<string | null> {
   // P134: o `sessionId` vem do corpo da mensagem (`background.ts`, handler de SWEEP).
-  if (!isSessionId(sessionId)) return null;
 
   const getLocalIps = options.getLocalIps ?? getLocalIpsViaChromeApi;
   const fetchAt = options.fetchAt ?? fetchSessionBlob;
