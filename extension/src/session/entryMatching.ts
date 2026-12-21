@@ -101,7 +101,6 @@ function originAllows(origin: DeclaredOrigin, page: PageOrigin): boolean {
   if (origin.protocol === page.protocol && origin.port === page.port) return true;
   return (
     origin.protocol === 'http:' &&
-    page.protocol === 'https:' &&
     origin.port === '80' &&
     page.port === '443'
   );
