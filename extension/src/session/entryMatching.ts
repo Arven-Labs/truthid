@@ -42,8 +42,8 @@ function extractHostname(value: string): string | null {
  *    um rótulo só.
  * 2. A entrada `www.X` também casa a página `X`, e só ela (não `m.X` nem `login.X`):
  *    desfaz o custo acima para a captura em `www.bank.com`. `X` precisa ter dois
- *    rótulos, senão a entrada `www.com` (ou `www.com.`) casaria a página `com`, o caso
- *    que a regra 1 fecha.
+ *    rótulos, senão a entrada `www.com` casaria a página `com` (e `www.com.`, a página
+ *    `com.`), o caso que a regra 1 fecha.
  *
  * Limite que continua aberto (sem a Public Suffix List, decisão do dono): a regra 1 só
  * olha se a entrada tem dois rótulos, então `evil.github.io` ainda recebe a entrada

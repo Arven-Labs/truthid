@@ -91,6 +91,9 @@ describe('matchesOrigin', () => {
       ['com.', 'bank.com.'],
       ['com.', 'evil.com.'],
       ['localhost.', 'app.localhost.'],
+      // Rótulo vazio (host que o DNS não resolve): `.com` e `com..` não viram dois rótulos.
+      ['.com', 'x..com'],
+      ['com..', 'x.com..'],
     ]
       .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
       .map(([site, host]) => `${site} x ${host}`);
@@ -133,7 +136,7 @@ describe('matchesOrigin', () => {
       ['abcdwww.bank.com', 'www.bank.com'],
       ['www-bank.com', 'bank.com'],
       ['wwwxbank.com', 'bank.com'],
-      ['app.bank.com', 'bank.com'],
+      ['www..com', '.com'],
     ]
       .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
       .map(([site, host]) => `${site} x ${host}`);
