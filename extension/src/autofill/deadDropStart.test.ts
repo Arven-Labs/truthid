@@ -96,14 +96,3 @@ describe('handleStartDeadDropPoll (P135)', () => {
     expect(errados).toEqual([]);
   });
 });
-
-// Etapa 0 do P135 (medição, removida no commit da correção): o que o handler de hoje faz
-// com o que o corpo manda. Passa sobre o esqueleto, que repete o comportamento atual.
-describe('P135 medição: o comportamento de hoje', () => {
-  it('cria alarme para sessionId com caracteres de caminho e expiresAt de milhões de anos', () => {
-    const { created, createAlarm } = start(valid({ sessionId: 'x:y/../z', expiresAt: 1e15 }));
-
-    expect(created).toBe(true);
-    expect(createAlarm.mock.calls).toEqual([[encodeAlarmName('x:y/../z', 1e15)]]);
-  });
-});
