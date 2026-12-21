@@ -164,7 +164,7 @@ export async function publishDeadDrop(
     // arquivos com limite bem abaixo de 255.
     const keyName = `truthid-vault-edit-${key.ipnsName}`;
 
-    const cid = await kuboAdd(config.kuboEndpointUrl, content);
+    const cid = await kuboAdd(config.kuboEndpointUrl, new TextEncoder().encode(sessionIdHex));
     await kuboImportKey(config.kuboEndpointUrl, keyName, key.privateKeyProtobuf);
     try {
       await kuboPublishName(config.kuboEndpointUrl, keyName, cid);
