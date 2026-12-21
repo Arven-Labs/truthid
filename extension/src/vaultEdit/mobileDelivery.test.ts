@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { handleStartDeadDropPublish } from './deadDropPublish';
 import { startMobileDelivery } from './mobileDelivery';
 
 const proposals = [
@@ -86,6 +87,12 @@ describe('startMobileDelivery', () => {
     expect(message).toMatchObject({ type: 'truthid-vault-edit-start-dead-drop-publish' });
     expect(typeof message.sessionId).toBe('string');
     expect(typeof message.bodyBase64).toBe('string');
+
+    // P139: o que o popup manda passa na validação do background (que recusa calada).
+    const publish = vi.fn();
+    const base = 'chrome-extension://abcdef/';
+    expect(handleStartDeadDropPublish(message, `${base}popup.html`, base, publish)).toBe(true);
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 
   it('sem deps.sendMessage nem chrome global, não lança (ambiente de teste sem extensão)', async () => {

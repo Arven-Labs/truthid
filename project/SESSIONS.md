@@ -9622,3 +9622,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Mutações (base `e028202`, #1294 a #1302, fechadas):** 9 de 9 caíram no Vitest nos testes previstos (sem checagem do remetente, 4; `includes`, 1; sem guarda da base, 1; aceita sem URL, 1; sem checar tipo, 1; não chama `start`, 3; fiação com `sender.origin`, 1; com `sender.tab?.url`, 1; recusa por aba, 1).
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P139 (lido hoje em `background.ts` e `deadDropPublish.ts`), P140 (idem, não reproduzido), P32 (não li o estado dele).
+
+### Sessão 311 — 2026-12-21: P139, o dead-drop do vault-edit só é publicado a pedido de página da própria extensão — PR #1303 (individual)
+
+- **Decisões do dono:** "segue a recomendação" (P139); sem teto de tamanho (`AskUserQuestion`); plano aprovado pelo `ExitPlanMode`.
+- **Código:** `deadDropPublish.ts` (`handleStartDeadDropPublish`), `deadDropPolling.ts` (extrai `isOwnExtensionPage`), `background.ts` (fiação).
+- **Rodada vermelha (`009959d`, run 50914981333, handler que repetia o listener antigo):** 4 caíram por asserção (remetente, `sessionId`, corpo, fiação); "o popup publica" e "ignora outro tipo" passaram de primeira. O reforço da fiação e o envio do popup validado no receptor entraram depois e não têm rodada vermelha.
+- **CI verde:** `f6c819f` e `80479a6` (base das mutações, run 50916073279).
+- **Revisões (relatórios literais em `p139/` do scratchpad, sobre `f6c819f`):** nenhum defeito introduzido pelo PR. O `adversarial-reviewer` marcou 2 "Importante": o teste da fiação passava com uma publicação fora da checagem (reforçado) e o registro e o corpo desatualizados (atualizados). O `security-auditor` achou 1 médio anterior ao PR (virou o P141). Aplicado também: envio do popup validado no receptor e docstrings. O delta `f6c819f..80479a6` (testes e docstrings) **não foi relido**.
+- **Mutações (base `80479a6`, #1304 a #1313, fechadas):** 10 de 10 caíram no Vitest nos testes previstos (guarda da base, remetente, `isSessionId`, tipo do corpo, tipo da mensagem, argumentos trocados, não publica (2 testes), `sender.origin`, publicação fora do callback, callback que altera os bytes).
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+- **Próximo:** P141 (lido hoje em `pinningProviderConfig.ts`, `deadDropPublish.ts` e `cipher.ts`), P140 (não reproduzido), P32 (não li o estado dele).

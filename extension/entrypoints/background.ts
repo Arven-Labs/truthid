@@ -15,7 +15,6 @@ import {
   AUTOFILL_MANUAL_FETCH_MESSAGE,
   AUTOFILL_SWEEP_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
-  VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
@@ -31,8 +30,11 @@ import {
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { onEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { createInFlightGate, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_TAB } from '../src/vaultEdit/queueLimits';
-import { publishDeadDrop } from '../src/vaultEdit/deadDropPublish';
-import { base64ToBytes } from '../src/util/bytes';
+import {
+  handleStartDeadDropPublish,
+  publishDeadDrop,
+  type StartDeadDropPublishMessage,
+} from '../src/vaultEdit/deadDropPublish';
 
 // Único job do service worker: garantir que a sessão some do
 // `chrome.storage.session` quando o TTL expira, mesmo que a popup nunca
@@ -206,17 +208,12 @@ export default defineBackground(() => {
   // estão em voo, mesma garantia que já vale pro resto dos canais fire-and-
   // forget deste arquivo. Fire-and-forget de propósito — `publishDeadDrop`
   // já é best-effort internamente (falha vira `null`, nunca lança).
-  chrome.runtime.onMessage.addListener(
-    (message: { type?: string; sessionId?: string; bodyBase64?: string } | undefined) => {
-      if (
-        message?.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE ||
-        !message.sessionId ||
-        !message.bodyBase64
-      )
-        return;
-      void publishDeadDrop(message.sessionId, base64ToBytes(message.bodyBase64));
-    },
-  );
+  chrome.runtime.onMessage.addListener((message: StartDeadDropPublishMessage | undefined, sender) => {
+    // P139: só uma página da própria extensão (o popup) manda publicar no Kubo do usuário.
+    handleStartDeadDropPublish(message, sender.url, chrome.runtime.getURL(''), (sessionId, content) => {
+      void publishDeadDrop(sessionId, content);
+    });
+  });
 
   // Fase 15.4 (autofill de endereço/cartão — canal genérico, reusado por
   // ambos desde a fatia 2) — `chrome.permissions`/`chrome.system.*` não são

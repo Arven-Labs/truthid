@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE } from '../autofill/messages';
 import { deriveDeadDropKey } from './deadDropIpnsKey';
-import { publishDeadDrop } from './deadDropPublish';
+import { handleStartDeadDropPublish, publishDeadDrop } from './deadDropPublish';
 
 const sessionIdHex = '000102030405060708090a0b0c0d0e0f';
 const content = new Uint8Array([1, 2, 3, 4]);
@@ -18,6 +21,101 @@ function stubChromeStorage(kuboEndpointUrl: string | undefined): void {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+// P139: só uma página da própria extensão (o popup) pode mandar publicar no Kubo do usuário.
+describe('handleStartDeadDropPublish (P139)', () => {
+  const BASE = 'chrome-extension://abcdef/';
+  const POPUP = `${BASE}popup.html`;
+  const BODY = btoa(String.fromCharCode(...content));
+  const VALID = {
+    type: VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE,
+    sessionId: sessionIdHex,
+    bodyBase64: BODY,
+  };
+
+  function run(message: Record<string, unknown> | undefined, senderUrl: string | undefined) {
+    const publish = vi.fn<(sessionId: string, body: Uint8Array) => void>();
+    const started = handleStartDeadDropPublish(message, senderUrl, BASE, publish);
+    return { started, calls: publish.mock.calls };
+  }
+
+  // Acumula os casos que passaram quando deviam ser recusados.
+  function accepted(cases: Array<[string, Record<string, unknown> | undefined, string | undefined]>) {
+    return cases
+      .map(([name, message, senderUrl]) => ({ name, ...run(message, senderUrl) }))
+      .filter((r) => r.started || r.calls.length !== 0)
+      .map((r) => r.name);
+  }
+
+  it('o popup publica 1 vez, com o sessionId e os bytes decodificados', () => {
+    expect(run(VALID, POPUP)).toEqual({ started: true, calls: [[sessionIdHex, content]] });
+  });
+
+  it('recusa remetente que não é página da extensão', () => {
+    expect(
+      accepted([
+        ['content script', VALID, 'https://bank.com/'],
+        ['sem URL', VALID, undefined],
+        ['prefixo parecido', VALID, 'chrome-extension://abcdef.evil/popup.html'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('recusa sessionId que não é 32 hex', () => {
+    const casos: Array<[string, unknown]> = [
+      ['31 caracteres', sessionIdHex.slice(1)],
+      ['33 caracteres', `${sessionIdHex}0`],
+      ['fora de hex', `${sessionIdHex.slice(1)}g`],
+      ['número', 12345],
+      ['vazio', ''],
+      ['ausente', undefined],
+    ];
+
+    expect(accepted(casos.map(([name, sessionId]) => [name, { ...VALID, sessionId }, POPUP]))).toEqual([]);
+  });
+
+  it('recusa corpo ausente, vazio ou que não é texto', () => {
+    const casos: Array<[string, unknown]> = [
+      ['ausente', undefined],
+      ['vazio', ''],
+      ['número', 1234],
+    ];
+
+    expect(accepted(casos.map(([name, bodyBase64]) => [name, { ...VALID, bodyBase64 }, POPUP]))).toEqual([]);
+  });
+
+  it('ignora outro tipo de mensagem e mensagem vazia', () => {
+    expect(
+      accepted([
+        ['outro tipo', { ...VALID, type: 'outro' }, POPUP],
+        ['sem tipo', {}, POPUP],
+        ['undefined', undefined, POPUP],
+      ]),
+    ).toEqual([]);
+  });
+
+  // A fiação: `background.ts` não é importado por nenhum teste; o teste lê o texto do listener.
+  // Não prova o que o navegador põe em `sender.url`.
+  it('o listener do background passa sender.url e a base da extensão, sem olhar a aba', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
+      'utf8',
+    ).replace(/\/\/.*$/gm, '');
+    const call = source.indexOf(
+      "handleStartDeadDropPublish(message, sender.url, chrome.runtime.getURL(''), ",
+    );
+    expect(call).toBeGreaterThan(-1);
+    const listener = source.slice(
+      source.lastIndexOf('chrome.runtime.onMessage.addListener(', call),
+      source.indexOf('chrome.runtime.onMessage.addListener(', call),
+    );
+
+    expect(listener).toMatch(/\(sessionId, content\) => \{\s*void publishDeadDrop\(sessionId, content\);\s*\}\);/);
+    // Uma única chamada no arquivo: nenhuma publicação fora do callback checado.
+    expect(source.match(/publishDeadDrop\(/g)).toHaveLength(1);
+    expect(listener).not.toContain('sender.tab');
+  });
 });
 
 describe('publishDeadDrop', () => {

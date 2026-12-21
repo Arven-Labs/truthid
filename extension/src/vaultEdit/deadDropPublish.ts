@@ -1,7 +1,40 @@
+import { isSessionId } from '../autofill/lanPull';
+import { VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE } from '../autofill/messages';
+import { isOwnExtensionPage } from '../session/deadDropPolling';
+import { base64ToBytes } from '../util/bytes';
 import { deriveDeadDropKey } from './deadDropIpnsKey';
 import { loadPinningProviderConfig } from './pinningProviderConfig';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+export interface StartDeadDropPublishMessage {
+  type?: unknown;
+  sessionId?: unknown;
+  bodyBase64?: unknown;
+}
+
+/**
+ * P139: miolo do handler de `VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE`
+ * (`entrypoints/background.ts`). Publicar grava no nó Kubo do usuário, então só uma página da
+ * própria extensão (o popup) pode pedir, e o `sessionId`, que vira nome de chave no Kubo, tem de
+ * ser os 32 hex de `randomSessionId()`. Recusado: não chama `publish` e devolve `false`; um
+ * base64 inválido lança, também sem publicar. Sem teto de tamanho de propósito (decisão do dono):
+ * o popup não limita a própria fila de propostas.
+ */
+export function handleStartDeadDropPublish(
+  message: StartDeadDropPublishMessage | undefined,
+  senderUrl: string | undefined,
+  extensionBaseUrl: string,
+  publish: (sessionIdHex: string, content: Uint8Array) => void,
+): boolean {
+  if (message?.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE) return false;
+  if (!isOwnExtensionPage(senderUrl, extensionBaseUrl)) return false;
+  const { sessionId, bodyBase64 } = message;
+  if (!isSessionId(sessionId)) return false;
+  if (typeof bodyBase64 !== 'string' || bodyBase64 === '') return false;
+  publish(sessionId, base64ToBytes(bodyBase64));
+  return true;
+}
 
 function trimSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url;
