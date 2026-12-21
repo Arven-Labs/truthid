@@ -83,7 +83,7 @@ export async function fetchMobileBlobAt(
 // octal (medido no Node 26: `010.0.0.1` vira `8.0.0.1` e `172.017.0.1` vira `172.15.0.1`, fora de
 // 172.16/12); Chrome e Firefox reais não foram medidos. `$` sem a flag `m` só casa no fim do
 // texto, então `\n` final recusa.
-const IPV4_CANONICO = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+const IPV4_CANONICO = /(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
 
 /**
  * P134: o `host` do IP manual vem do corpo da mensagem (do content script, e com renderer
