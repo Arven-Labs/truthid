@@ -9610,3 +9610,15 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Limites:** ver o P138 e o P136 no `PENDING.md`. Resumo: **nada rodou no navegador com este build**; a fiação do `background.ts` só na leitura; entrega à aba, não ao documento; recuo de relógio acima de ~10 min limpa calado; Firefox não medido; P32 (E2E real com gateway e celular) não lido.
 - **Produto da vez:** `anchor`; manutenção do cofre, não aproxima o primeiro pagante.
 - **Próximo:** P32 (E2E real do dead-drop do autofill, que agora pode funcionar: precisa de celular e gateway IPFS, não li o estado dele), P137 (handler do Vault sem trava), P131 e P132 (decisão do dono). Fonte: P137 escrito na Sessão 308 e lido hoje só pela citação do auditor; P131 e P132, só os cabeçalhos.
+
+### Sessão 310 — 2026-12-21: P137, o dead-drop do Vault só começa a pedido de página da própria extensão — PR #1293 (individual)
+
+- **Decisões do dono:** "segue a recomendação" (P137); checagem por `sender.url` em vez de `sender.tab` (`AskUserQuestion`); plano aprovado pelo `ExitPlanMode`.
+- **Etapa 0 (medição, fora do repo):** mini-extensão MV3 no Chrome for Testing 161.0.8219.4, headless, na VM: popup da action sem aba e popup em aba com `sender.url` sob a base da extensão; content script com a URL da página. Não medi o Firefox nem este build.
+- **Código:** `deadDropPolling.ts` (`handleStartVaultDeadDropPoll` e a constante), `background.ts` (fiação), testes em `deadDropPolling.test.ts`.
+- **Rodada vermelha (`b190226`, run 50906509295):** 5 caíram por asserção, os previstos (content script, sem URL, prefixo parecido, base no meio, base vazia ou sem barra); 3 passaram de primeira. O caso "query e hash" e o da fiação entraram depois e não têm rodada vermelha.
+- **CI verde:** `efad5ad` e `e028202` (base das mutações, run 50907655922).
+- **Revisões (relatórios literais em `p137/` do scratchpad, sobre `efad5ad`):** sem crítico nem importante no código. Aplicado: teste da fiação (o texto do listener; fora do plano), caso com query e hash, docstring. O delta `efad5ad..e028202` (teste e docstring) **não foi relido**. Fora do PR: P139 e P140.
+- **Mutações (base `e028202`, #1294 a #1302, fechadas):** 9 de 9 caíram no Vitest nos testes previstos (sem checagem do remetente, 4; `includes`, 1; sem guarda da base, 1; aceita sem URL, 1; sem checar tipo, 1; não chama `start`, 3; fiação com `sender.origin`, 1; com `sender.tab?.url`, 1; recusa por aba, 1).
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+- **Próximo:** P139 (lido hoje em `background.ts` e `deadDropPublish.ts`), P140 (idem, não reproduzido), P32 (não li o estado dele).
