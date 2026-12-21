@@ -104,7 +104,8 @@ function canonicalRpId(rpId: string): string | null {
 // numa aba que também tem ponto final; o valor gravado fica como veio (é o que
 // entrou no hash da assinatura). IP e host sem ponto (`localhost`) só casam por
 // igualdade. Limite conhecido: sem lista de sufixos públicos, `github.io` passa
-// numa aba `x.github.io`, e o autofill casa por sufixo nos dois sentidos.
+// numa aba `x.github.io`, e o autofill casa a página com as entradas dos domínios pai
+// dela (só nesse sentido desde o P133 (b); antes casava também o inverso).
 export function rpIdBelongsToHost(rpId: string, tabHostname: string): boolean {
   if (rpId.endsWith('.') && !tabHostname.endsWith('.')) return false;
   const rp = stripTrailingDot(rpId);
