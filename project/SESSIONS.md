@@ -9654,7 +9654,8 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Antes da correção:** 2 testes caíram por asserção (URL e nome da chave), 72 passaram, inclusive o do corpo, que é caracterização. Os reforços da revisão (maiúsculas e base64, chave importada, formato, CID) não têm rodada vermelha.
 - **Depois:** `dart analyze` sem avisos; 75 testes passaram em `046bfaf`.
 - **Mutações (locais, sobre `046bfaf`):** 7 de 7 caíram nos testes esperados (nome com `sessionId`; `rm` com outro nome; `sessionId` no corpo; em cabeçalho; chave zerada; CID errado; sem formato).
-- **Revisões (relatórios literais em `p142/` do scratchpad, lidos em `aafbad33`):** sem crítico nem defeito no código. O `adversarial-reviewer` marcou 1 "Importante" (a correção não chega ao pacote publicado e o texto não avisava sobre envios antigos): aviso no `CHANGELOG` e P144. O `security-auditor` marcou 2 médios sobre entrega e texto do registro, pelo mesmo motivo. Não cobertos por teste, anteriores ao PR: "already exists" e o nunca lançar.
-- **Abertos:** P143 (rede local), P144 (publicar).
+- **Revisões (relatórios literais em `p142/` do scratchpad, lidos em `aafbad33`):** sem crítico nem defeito no código. O `adversarial-reviewer` marcou 1 "Importante" (a correção não chega ao pacote publicado e o texto não avisava sobre envios antigos): aviso no `CHANGELOG` e P144. O `security-auditor` marcou 2 médios sobre entrega e texto do registro, pelo mesmo motivo. Não cobertos por teste, anteriores ao PR: "already exists" e o nunca lançar. O `adversarial-reviewer` também rodou o cliente contra um Kubo 0.43.2 isolado: as quatro chamadas deram 200.
+- **Releitura do delta até `3cbc3f31`** (testes, nota final do `CHANGELOG`, registro): os dois sem crítico, alto, médio nem importante. Sugestão não aplicada: o teste do corpo não procura as formas em maiúsculas e base64.
+- **Abertos:** P143 (rede local), P144 (publicar), P145 (nome da chave no mobile).
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P143 (lido hoje em `lanDelivery.ts`; pede decisão de desenho), P144 (do dono), P140 (não reproduzido).
