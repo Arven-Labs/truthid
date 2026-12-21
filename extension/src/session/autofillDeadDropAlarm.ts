@@ -35,8 +35,8 @@ export interface DecodedAutofillDeadDropAlarm {
 /**
  * `null` pra qualquer nome que não seja um alarme de dead-drop do autofill
  * (`background.ts` usa isso pra decidir se o alarme é seu antes de agir) ou
- * que esteja malformado (defensivo — nunca deveria acontecer, já que só
- * `encodeAlarmName` gera esses nomes).
+ * que esteja malformado (formato antigo, sem `tabId`, ou nome montado por uma versão
+ * anterior ao #1264, que não validava o corpo; o tick limpa esses alarmes).
  */
 export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | null {
   if (!name.startsWith(ALARM_PREFIX)) return null;

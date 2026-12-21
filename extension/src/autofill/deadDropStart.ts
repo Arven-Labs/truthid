@@ -16,13 +16,24 @@ const MAX_QR_TTL_MS = Math.max(AUTOFILL_ADDRESS_QR_TTL_MS, AUTOFILL_CREDITCARD_Q
 const EXPIRY_SLACK_MS = 60_000;
 
 /**
+ * P138: `true` se `expiresAt` passa do teto de um alarme legítimo (`now` + o maior TTL de QR de
+ * autofill + 1 min). Vale na criação (aqui) e no tick (`deadDropTick.ts`): um alarme legítimo
+ * nasce abaixo do teto e o tempo só o afasta dele, então acima do teto é nome montado à mão.
+ */
+export function exceedsExpiryCeiling(expiresAt: number, now: number): boolean {
+  return expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS;
+}
+
+/**
  * P135: miolo do handler de `AUTOFILL_START_DEAD_DROP_POLL` (`entrypoints/background.ts`), fora
  * do `chrome` para ser testável. `sessionId` e `expiresAt` vêm do corpo (da página, com
  * renderer comprometido) e o nome do alarme carrega os dois: só `sessionId` de 32 hex e um
  * `expiresAt` inteiro, ainda no futuro e até o maior TTL de QR de autofill + 1 min viram alarme
  * (1 GET por minuto no gateway). Recusado: não cria nada e devolve `false`, sem resposta ao
  * remetente. O que continua só na leitura: a linha do `background.ts` que passa
- * `chrome.alarms.create` e `Date.now()` (um `now` errado, no futuro ou atrasado além da folga, recusaria todo pedido legítimo).
+ * `sender.tab?.id` (trocá-la por outro campo, como `sender.frameId`, dá 0 no frame principal,
+ * passa na validação e o blob se perde), `chrome.alarms.create` e `Date.now()` (um `now` errado,
+ * no futuro ou atrasado além da folga, recusaria todo pedido legítimo).
  */
 export function handleStartDeadDropPoll(
   message: StartDeadDropPollMessage | undefined,
@@ -36,7 +47,7 @@ export function handleStartDeadDropPoll(
   const { sessionId, expiresAt } = message;
   if (!isSessionId(sessionId)) return false;
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
-  if (expiresAt <= now || expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS) return false;
+  if (expiresAt <= now || exceedsExpiryCeiling(expiresAt, now)) return false;
 
   createAlarm(encodeAlarmName(sessionId, expiresAt, tabId));
   return true;

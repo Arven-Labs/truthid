@@ -1,5 +1,7 @@
 import { decodeAlarmName, isAutofillDeadDropAlarmName } from '../session/autofillDeadDropAlarm';
 import { bytesToBase64 } from '../util/bytes';
+import { exceedsExpiryCeiling } from './deadDropStart';
+import { isSessionId } from './lanPull';
 import { AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE } from './messages';
 
 export interface DeadDropTickDeps {
@@ -13,8 +15,9 @@ export interface DeadDropTickDeps {
  * P138: miolo de `pollAutofillDeadDropOnce` (`entrypoints/background.ts`), fora do `chrome` para
  * ser testável. O resultado vai só à aba que pediu (`tabs.sendMessage`): o `runtime.sendMessage`
  * que havia aqui não alcança content scripts (medido, P138). Alarme com o prefixo que não
- * decodifica (formato antigo, sem `tabId`, ou criado antes da validação do P135) é limpo e não
- * busca nada. O que continua só na leitura: a linha do `background.ts` que passa
+ * decodifica (formato antigo, sem `tabId`), ou que decodifica mas tem `sessionId` que não é hex
+ * ou `expiresAt` além do teto (nome montado antes das validações do #1264), é limpo e não busca
+ * nada. O que continua só na leitura: a linha do `background.ts` que passa
  * `chrome.alarms.clear`, `chrome.tabs.sendMessage` e `Date.now`.
  */
 export async function pollAutofillDeadDropOnce(
@@ -29,7 +32,14 @@ export async function pollAutofillDeadDropOnce(
   }
   const { sessionId, expiresAtMs, tabId } = decoded;
 
-  if (deps.now() > expiresAtMs) {
+  const now = deps.now();
+  // Nome montado à mão por uma versão anterior ao #1264 (que não validava nada) e que ainda
+  // decodifica no formato novo: `sessionId` que não é hex ou `expiresAt` além do teto.
+  if (!isSessionId(sessionId) || exceedsExpiryCeiling(expiresAtMs, now)) {
+    deps.clearAlarm(alarmName);
+    return;
+  }
+  if (now > expiresAtMs) {
     deps.clearAlarm(alarmName);
     return;
   }

@@ -107,6 +107,47 @@ describe('pollAutofillDeadDropOnce (P138)', () => {
     expect(errados).toEqual([]);
   });
 
+  it('nome antigo montado à mão que ainda decodifica (sessionId não hex, expiresAt além do teto): limpa e não busca', async () => {
+    const prefixo = 'truthid-autofill-dead-drop-poll:';
+    const alem = NOW + 10 * 60_000;
+    const antigosQueDecodificam = [
+      `${prefixo}${SESSION_ID}:9007199254740991:7`,
+      `${prefixo}zz:${EXPIRES_AT}:7`,
+      `${prefixo}${SESSION_ID}:${alem}:7`,
+    ];
+
+    // controle: o mesmo formato, com sessionId hex e expiresAt dentro do teto, busca e entrega.
+    const controle = deps();
+    await pollAutofillDeadDropOnce(`${prefixo}${SESSION_ID}:${EXPIRES_AT}:7`, controle);
+    expect(controle.sendToTab).toHaveBeenCalledTimes(1);
+
+    const errados: string[] = [];
+    for (const nome of antigosQueDecodificam) {
+      const d = deps();
+      await pollAutofillDeadDropOnce(nome, d);
+      if (JSON.stringify(d.clearAlarm.mock.calls) !== JSON.stringify([[nome]])) {
+        errados.push(`${nome}: não limpou`);
+      }
+      if (d.fetchDeadDrop.mock.calls.length > 0) errados.push(`${nome}: buscou`);
+      if (d.sendToTab.mock.calls.length > 0) errados.push(`${nome}: entregou`);
+    }
+
+    expect(errados).toEqual([]);
+  });
+
+  it('o teto vale no limite: now + maior TTL + 1 min ainda busca, 1 ms acima limpa', async () => {
+    const limite = NOW + 3 * 60_000 + 60_000;
+    const noLimite = deps();
+    const acima = deps();
+
+    await pollAutofillDeadDropOnce(encodeAlarmName(SESSION_ID, limite, TAB_ID), noLimite);
+    await pollAutofillDeadDropOnce(encodeAlarmName(SESSION_ID, limite + 1, TAB_ID), acima);
+
+    expect(noLimite.fetchDeadDrop).toHaveBeenCalledTimes(1);
+    expect(acima.fetchDeadDrop).not.toHaveBeenCalled();
+    expect(acima.clearAlarm).toHaveBeenCalledTimes(1);
+  });
+
   it('nome que não é de autofill não é tocado (o alarme é de outro tratador)', async () => {
     const d = deps();
 

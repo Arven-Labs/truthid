@@ -64,6 +64,7 @@ describe('encodeAlarmName / decodeAlarmName', () => {
       `${PREFIX}${SESSION_ID}:1e15:7`,
       `${PREFIX}${SESSION_ID}::7`,
       `${PREFIX}x:y:${EXPIRES_AT}:7`,
+      `${PREFIX}${SESSION_ID}:${EXPIRES_AT}:7:9`,
     ];
     const errados = nomes
       .filter((name) => decodeAlarmName(name) !== null)
