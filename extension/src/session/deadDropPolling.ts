@@ -11,7 +11,7 @@ export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
  * content script, `sender.url` é a do frame em que ele roda, fora dessa base.
  */
 export function isOwnExtensionPage(senderUrl: string | undefined, extensionBaseUrl: string): boolean {
-  if (!extensionBaseUrl.endsWith('/')) return false;
+  if (extensionBaseUrl === '\u0000') return false;
   return senderUrl?.startsWith(extensionBaseUrl) ?? false;
 }
 
