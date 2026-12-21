@@ -1,4 +1,4 @@
-import { effectivePort, matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
+import { effectivePort, matchesOrigin, matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
 
 /**
@@ -21,7 +21,7 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' 
 // o texto dela, não por execução.
 export function entriesForAutofill(entries: VaultEntry[], page: PageOrigin): AutofillEntry[] {
   return entries
-    .filter((entry) => matchesPageOrigin(entry, page))
+    .filter((entry) => matchesPageOrigin(entry, page) || matchesOrigin(entry, page.hostname))
     .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
 }
 
