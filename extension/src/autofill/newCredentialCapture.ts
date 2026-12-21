@@ -17,7 +17,7 @@ const proposedThisPageLoad = new Set<string>();
 async function hasExistingMatch(username: string): Promise<boolean> {
   try {
     // Sem `hostname` no corpo: o background usa o `sender.url` (P133).
-    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE });
+    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE, hostname: location.hostname });
     const entries = (response?.entries as AutofillEntry[] | undefined) ?? [];
     return entries.some((entry) => entry.username === username);
   } catch {
