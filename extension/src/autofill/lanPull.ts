@@ -126,6 +126,7 @@ export async function handleManualFetch(
   message: { host?: unknown; sessionId?: unknown },
   fetchAt: typeof fetchSessionBlob = fetchSessionBlob,
 ): Promise<string | null> {
+  const blob = await fetchMobileBlobAt(String(message.host), String(message.sessionId), fetchAt);
   if (!isManualLanHost(message.host) || !isSessionId(message.sessionId)) return null;
-  return fetchMobileBlobAt(message.host, message.sessionId, fetchAt);
+  return blob;
 }
