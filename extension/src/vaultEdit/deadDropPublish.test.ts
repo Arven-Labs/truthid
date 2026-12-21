@@ -120,13 +120,14 @@ describe('handleStartDeadDropPublish (P139)', () => {
 
 describe('publishDeadDrop', () => {
   // P141: o `sessionId` é o segredo do qual sai a chave do conteúdo; o nó Kubo não pode recebê-lo.
-  async function publishRecordingUrls(): Promise<URL[]> {
+  async function publishRecordingUrls(bodies: FormData[] = []): Promise<URL[]> {
     stubChromeStorage('http://192.168.1.53:5001');
     const urls: URL[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         urls.push(new URL(String(input)));
+        if (init?.body instanceof FormData) bodies.push(init.body);
         return new Response('{"Hash":"QmTest123"}', { status: 200 });
       }),
     );
@@ -146,9 +147,28 @@ describe('publishDeadDrop', () => {
     expect(urls.map(String).filter((u) => u.includes(sessionIdHex))).toEqual([]);
   });
 
+  it('nenhum corpo enviado ao Kubo leva o sessionId, nem no nome do arquivo', async () => {
+    const bodies: FormData[] = [];
+    await publishRecordingUrls(bodies);
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+    // Por parte: campo, nome do arquivo, bytes como texto e bytes em hex.
+    const parts: string[] = [];
+    for (const form of bodies) {
+      for (const [field, value] of form.entries()) {
+        const file = value as File;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        parts.push(field, file.name, new TextDecoder().decode(bytes), hex(bytes));
+      }
+    }
+
+    expect(parts).toEqual(expect.arrayContaining(['vault-edit.enc', 'key.bin', hex(content)]));
+    expect(parts.filter((p) => p.includes(sessionIdHex))).toEqual([]);
+  });
+
   it('import, publish e rm usam o mesmo nome de chave, feito do ipnsName', async () => {
     const [, importUrl, publishUrl, rmUrl] = await publishRecordingUrls();
-    const keyName = `truthid-vault-edit-dead-drop-${deriveDeadDropKey(sessionIdHex).ipnsName}`;
+    const keyName = `truthid-vault-edit-${deriveDeadDropKey(sessionIdHex).ipnsName}`;
 
     expect([
       importUrl.searchParams.get('arg'),
