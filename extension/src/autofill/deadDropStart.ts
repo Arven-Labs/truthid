@@ -31,7 +31,7 @@ export function handleStartDeadDropPoll(
 ): boolean {
   if (message?.type !== AUTOFILL_START_DEAD_DROP_POLL_MESSAGE) return false;
   const { sessionId, expiresAt } = message;
-  if (!isSessionId(sessionId)) return false;
+  if (!isSessionId(sessionId) && typeof sessionId !== 'string') return false;
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
   if (expiresAt <= now || expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS) return false;
 
