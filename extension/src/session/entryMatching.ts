@@ -42,6 +42,7 @@ export function matchesOrigin(entry: Pick<VaultEntry, 'site' | 'url'>, hostname:
   );
 
   return candidates.some(
-    (candidate) => candidate === target || target.endsWith(`.${candidate}`),
+    (candidate) =>
+      candidate === target || target.endsWith(`.${candidate}`) || candidate === `www.${target}`,
   );
 }
