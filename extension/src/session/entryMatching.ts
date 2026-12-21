@@ -130,7 +130,7 @@ export function matchesPageOrigin(
   entry: Pick<VaultEntry, 'site' | 'url'>,
   page: PageOrigin,
 ): boolean {
-  if (!matchesOrigin(entry, page.hostname)) return false;
+  if (!matchesOrigin(entry, page.hostname) && page.port === '') return false;
   return [entry.url, entry.site]
     .map(declaredOrigin)
     .every((origin) => origin === null || originAllows(origin, page));
