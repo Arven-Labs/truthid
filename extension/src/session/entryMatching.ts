@@ -61,7 +61,7 @@ export function matchesOrigin(entry: Pick<VaultEntry, 'site' | 'url'>, hostname:
 
 /** Dois rótulos não vazios ou mais: `bank.com` e `bank.com.` sim; `com`, `com.` e `.com` não. */
 function hasTwoLabels(host: string): boolean {
-  return host.split('.').filter((label) => label !== '').length >= 2;
+  return host.split('.').length >= 2;
 }
 
 function candidateMatches(candidate: string, target: string): boolean {
