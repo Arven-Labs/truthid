@@ -146,7 +146,9 @@ Future<void> publishVaultEditDeadDrop(
   final client = HttpClient()..connectionTimeout = timeout;
   try {
     final key = await deriveVaultEditDeadDropKey(sessionIdHex);
-    final keyName = 'truthid-vault-edit-dead-drop-$sessionIdHex';
+    // Never the sessionId: the content key is derived from it, and the node already
+    // receives the encrypted content.
+    final keyName = 'truthid-vault-edit-${key.ipnsName}';
 
     final cid = await _kuboAdd(client, endpointUrl, content, timeout);
     await _kuboImportKey(client, endpointUrl, keyName, key.privateKeyProtobuf, timeout);
