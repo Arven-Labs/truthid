@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -11,14 +13,10 @@ import { computeIpnsName } from './ipnsKey';
 const BASE = 'chrome-extension://abcdef/';
 const MESSAGE = { type: START_DEAD_DROP_POLL_MESSAGE };
 
-function startFrom(
-  senderUrl: string | undefined,
-  base = BASE,
-  message: { type?: unknown } | undefined = MESSAGE,
-) {
+function startFrom(senderUrl: string | undefined, base = BASE) {
   const start = vi.fn<() => void>();
   // Sem valor padrão para `senderUrl`: o `undefined` ("sem URL") tem de chegar cru.
-  const started = handleStartVaultDeadDropPoll(message, senderUrl, base, start);
+  const started = handleStartVaultDeadDropPoll(MESSAGE, senderUrl, base, start);
   return { started, calls: start.mock.calls.length };
 }
 
@@ -28,6 +26,30 @@ const REFUSED = { started: false, calls: 0 };
 describe('handleStartVaultDeadDropPoll (P137)', () => {
   it('o popup inicia a busca 1 vez', () => {
     expect(startFrom(`${BASE}popup.html`)).toEqual(ACCEPTED);
+  });
+
+  it('outra URL da própria extensão (popup em aba, com query e hash) inicia a busca', () => {
+    expect(startFrom(`${BASE}popup.html?x=1#pending`)).toEqual(ACCEPTED);
+  });
+
+  // A fiação: `background.ts` não é importado por nenhum teste. Como em `matchingEntries.test.ts`,
+  // o teste lê o texto do listener; não prova o que o navegador põe em `sender.url`.
+  it('o listener do background passa sender.url e a base da extensão, sem olhar a aba', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
+      'utf8',
+    ).replace(/\/\/.*$/gm, '');
+    const call = source.indexOf(
+      "handleStartVaultDeadDropPoll(message, sender.url, chrome.runtime.getURL(''), () => {",
+    );
+    expect(call).toBeGreaterThan(-1);
+    const listener = source.slice(
+      source.lastIndexOf('chrome.runtime.onMessage.addListener(', call),
+      source.indexOf('chrome.runtime.onMessage.addListener(', call),
+    );
+
+    expect(listener).toContain('pollDeadDropOnce()');
+    expect(listener).not.toContain('sender.tab');
   });
 
   it('o popup no Firefox (moz-extension) inicia a busca', () => {
