@@ -10,7 +10,8 @@ export interface StartDeadDropPollMessage {
 }
 
 // Os emissores desta mensagem são os overlays de endereço e de cartão: o QR de cada um vive o
-// seu TTL (`qrPayload.ts`). A folga cobre o atraso da mensagem entre o content script e o background.
+// seu TTL (`qrPayload.ts`). A folga só é usada se o relógio do sistema recuar entre montar o QR e
+// o background receber a mensagem (o atraso da mensagem só diminui `expiresAt - now`).
 const MAX_QR_TTL_MS = Math.max(AUTOFILL_ADDRESS_QR_TTL_MS, AUTOFILL_CREDITCARD_QR_TTL_MS);
 const EXPIRY_SLACK_MS = 60_000;
 
@@ -21,7 +22,7 @@ const EXPIRY_SLACK_MS = 60_000;
  * `expiresAt` inteiro, ainda no futuro e até o maior TTL de QR de autofill + 1 min viram alarme
  * (1 GET por minuto no gateway). Recusado: não cria nada e devolve `false`, sem resposta ao
  * remetente. O que continua só na leitura: a linha do `background.ts` que passa
- * `chrome.alarms.create` e `Date.now()` (um `now` velho recusaria todo pedido legítimo).
+ * `chrome.alarms.create` e `Date.now()` (um `now` errado, no futuro ou atrasado além da folga, recusaria todo pedido legítimo).
  */
 export function handleStartDeadDropPoll(
   message: StartDeadDropPollMessage | undefined,

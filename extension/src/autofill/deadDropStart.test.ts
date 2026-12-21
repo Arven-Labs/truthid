@@ -71,10 +71,10 @@ describe('handleStartDeadDropPoll (P135)', () => {
     expect(acima.createAlarm).not.toHaveBeenCalled();
   });
 
-  it('expiresAt de anos à frente (1e15, Infinity) não cria alarme', () => {
+  it('expiresAt de anos à frente (1e15, MAX_SAFE_INTEGER) não cria alarme', () => {
     expect(start(valid()).created).toBe(true);
 
-    const casos = [1e15, Infinity, Number.MAX_SAFE_INTEGER];
+    const casos = [1e15, Number.MAX_SAFE_INTEGER];
     const errados = casos
       .map((expiresAt) => ({ expiresAt, ...start(valid({ expiresAt })) }))
       .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
@@ -94,10 +94,10 @@ describe('handleStartDeadDropPoll (P135)', () => {
     expect(errados).toEqual([]);
   });
 
-  it('expiresAt que não é número inteiro (NaN, fração, texto, ausente) não cria alarme', () => {
+  it('expiresAt que não é número inteiro (NaN, Infinity, fração, texto, ausente) não cria alarme', () => {
     expect(start(valid()).created).toBe(true);
 
-    const casos: unknown[] = [NaN, NOW + 1.5, String(EXPIRES_AT), undefined, null];
+    const casos: unknown[] = [NaN, Infinity, NOW + 1.5, String(EXPIRES_AT), undefined, null];
     const errados = casos
       .map((expiresAt) => ({ expiresAt, ...start(valid({ expiresAt })) }))
       .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
