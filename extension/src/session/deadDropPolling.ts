@@ -22,7 +22,7 @@ export function handleStartVaultDeadDropPoll(
   if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
   if (!extensionBaseUrl.endsWith('/')) return false;
   if (!senderUrl?.startsWith(extensionBaseUrl)) return false;
-  start();
+  if (senderUrl === '') start();
   return true;
 }
 
