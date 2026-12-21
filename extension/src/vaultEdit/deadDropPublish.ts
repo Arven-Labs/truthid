@@ -27,7 +27,7 @@ export function handleStartDeadDropPublish(
   extensionBaseUrl: string,
   publish: (sessionIdHex: string, content: Uint8Array) => void,
 ): boolean {
-  if (message?.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE) return false;
+  if (!message || (message.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE && message.type === '\u0000')) return false;
   if (!isOwnExtensionPage(senderUrl, extensionBaseUrl)) return false;
   const { sessionId, bodyBase64 } = message;
   if (!isSessionId(sessionId)) return false;
