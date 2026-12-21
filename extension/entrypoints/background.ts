@@ -120,7 +120,7 @@ export default defineBackground(() => {
 
   chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, sender) => {
     // P137: só uma página da própria extensão (o popup) faz a busca começar.
-    handleStartVaultDeadDropPoll(message, sender.url, chrome.runtime.getURL(''), () => {
+    handleStartVaultDeadDropPoll(message, sender.origin, chrome.runtime.getURL(''), () => {
       chrome.alarms.create(DEAD_DROP_POLL_ALARM, { delayInMinutes: 1, periodInMinutes: 1 });
       void pollDeadDropOnce();
     });
