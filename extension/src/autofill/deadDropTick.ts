@@ -59,13 +59,9 @@ export async function pollAutofillDeadDropOnce(
   if (!blob) return;
 
   deps.clearAlarm(alarmName);
-  try {
-    await deps.sendToTab(tabId, {
-      type: AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
-      sessionId,
-      blob: bytesToBase64(blob),
-    });
-  } catch {
-    // aba fechada ou sem content script: o blob se perde, como hoje.
-  }
+  await deps.sendToTab(tabId, {
+    type: AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
+    sessionId,
+    blob: bytesToBase64(blob),
+  });
 }
