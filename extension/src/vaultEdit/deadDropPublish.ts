@@ -162,7 +162,7 @@ export async function publishDeadDrop(
     // P141: nunca o `sessionId`. A chave do conteúdo sai dele, e o nó já recebe o conteúdo cifrado.
     // Curto de propósito: o Kubo grava a chave num arquivo com o nome em base32, e há sistemas de
     // arquivos com limite bem abaixo de 255.
-    const keyName = `truthid-vault-edit-${key.ipnsName}`;
+    const keyName = `truthid-vault-edit-${sessionIdHex}`;
 
     const cid = await kuboAdd(config.kuboEndpointUrl, content);
     await kuboImportKey(config.kuboEndpointUrl, keyName, key.privateKeyProtobuf);
