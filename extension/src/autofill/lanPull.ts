@@ -113,7 +113,7 @@ const SESSION_ID = /^[0-9a-f]{32}$/;
 
 /** P134: o `sessionId` também vem do corpo e entra cru no caminho do GET (`../x`, `?a=b`). */
 export function isSessionId(id: unknown): id is string {
-  return typeof id === 'string' && SESSION_ID.test(id);
+  return SESSION_ID.test(String(id));
 }
 
 /**
