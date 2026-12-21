@@ -172,7 +172,7 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://evil.com/', [BANK, EVIL])).toEqual(['evil']);
   });
 
-  it('http:// continua servindo (o autofill declara http://*/*)', () => {
+  it('http:// continua servindo para entrada sem esquema na url (o autofill declara http://*/*)', () => {
     expect(ids('http://bank.com/', [BANK])).toEqual(['bank']);
   });
 

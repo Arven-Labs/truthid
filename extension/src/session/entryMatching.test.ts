@@ -158,7 +158,7 @@ describe('matchesPageOrigin (P133 (b)(2))', () => {
       port: u.port === '' ? (u.protocol === 'https:' ? '443' : '80') : u.port,
     };
   };
-  // [url da entrada, página] ou [site, url, página]
+  // Pares [url da entrada, URL da página] (o `site` da entrada vai vazio).
   const casam = (pares: Array<[string, string]>): string[] =>
     pares
       .filter(([entryUrl, page]) => !matchesPageOrigin({ site: '', url: entryUrl }, at(page)))
@@ -203,11 +203,17 @@ describe('matchesPageOrigin (P133 (b)(2))', () => {
       ['http://bank.com', 'https://bank.com:8443'],
       ['http://bank.com:8080', 'https://bank.com:8080'],
       ['http://localhost:3000', 'https://localhost:3000'],
+      ['http://localhost:3000', 'https://localhost'],
+      // O upgrade é só de http para https: nem `https` com porta 80, nem página http em 443.
+      ['https://bank.com:80', 'https://bank.com'],
+      ['http://bank.com', 'http://bank.com:443'],
     ]);
     expect(faltam, `deviam casar: ${JSON.stringify(faltam)}`).toEqual([]);
     expect(sobram, `deviam ser recusados: ${JSON.stringify(sobram)}`).toEqual([]);
   });
 
+  // `:80` e `:443` escritos já saem do `new URL` como porta vazia: estes pares provam o contrato
+  // (a porta padrão escrita ou não é a mesma), não uma normalização do código do PR.
   it('a porta efetiva tem de ser igual (80 e 443 são as padrão e não precisam ser escritas)', () => {
     const faltam = casam([
       ['https://bank.com:443', 'https://bank.com'],
@@ -263,12 +269,36 @@ describe('matchesPageOrigin (P133 (b)(2))', () => {
     expect(matchesPageOrigin(entrada, at('https://bank.com:8443'))).toBe(false);
   });
 
-  it('TODAS as origens http(s) da entrada têm de passar (a mais restrita decide, nas duas ordens)', () => {
+  it('TODAS as origens http(s) da entrada têm de passar (a interseção decide, nas duas ordens)', () => {
     const urlHttpsSiteHttp = { site: 'http://bank.com', url: 'https://bank.com' };
     const urlHttpSiteHttps = { site: 'https://bank.com', url: 'http://bank.com' };
+    const urlHttpSiteOutraPorta = { site: 'https://bank.com:8443', url: 'http://bank.com' };
     expect(matchesPageOrigin(urlHttpsSiteHttp, at('https://bank.com'))).toBe(true);
     expect(matchesPageOrigin(urlHttpSiteHttps, at('https://bank.com'))).toBe(true);
     expect(matchesPageOrigin(urlHttpsSiteHttp, at('http://bank.com'))).toBe(false);
     expect(matchesPageOrigin(urlHttpSiteHttps, at('http://bank.com'))).toBe(false);
+    expect(matchesPageOrigin(urlHttpSiteOutraPorta, at('http://bank.com'))).toBe(false);
+  });
+
+  // Caracterização (limites declarados, não aprovação): a decisão é a INTERSEÇÃO das origens,
+  // e ela pode ficar vazia; a origem também não fica ligada ao host que casou; esquema fora de
+  // http(s) e texto `host:porta` sem esquema não restringem nem casam.
+  it('limites: interseção vazia, origem de outro host, esquema não http(s) e `host:porta` sem esquema', () => {
+    // `url` e `site` com portas diferentes: nenhuma página casa, a entrada nunca aparece.
+    const vazia = { site: 'https://bank.com', url: 'https://bank.com:8443' };
+    expect(matchesPageOrigin(vazia, at('https://bank.com'))).toBe(false);
+    expect(matchesPageOrigin(vazia, at('https://bank.com:8443'))).toBe(false);
+    // A `url` aponta para OUTRO host (um SSO): a origem dela ainda restringe a página do `site`.
+    const sso = { site: 'bank.com', url: 'https://sso.idp.com:8443' };
+    expect(matchesPageOrigin(sso, at('https://bank.com'))).toBe(false);
+    // `wss:` não é http(s): não restringe.
+    const wss = { site: 'bank.com', url: 'wss://bank.com' };
+    expect(matchesPageOrigin(wss, at('http://bank.com:8443'))).toBe(true);
+    // `bank.com:8443` sem esquema vira o esquema `bank.com:` no `new URL`: não restringe.
+    const semEsquema = { site: 'bank.com', url: 'bank.com:8443' };
+    expect(matchesPageOrigin(semEsquema, at('http://bank.com:9999'))).toBe(true);
+    // `site: localhost:3000` sem esquema: o host sai vazio e a entrada não casa em lugar nenhum
+    // (já era assim antes do PR).
+    expect(matchesPageOrigin({ site: 'localhost:3000', url: '' }, at('http://localhost:3000'))).toBe(false);
   });
 });

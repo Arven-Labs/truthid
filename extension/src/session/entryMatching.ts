@@ -94,8 +94,8 @@ function declaredOrigin(value: string): DeclaredOrigin | null {
 }
 
 /**
- * Mesma origem (esquema e porta efetiva), ou o upgrade `http://X` (porta 80) para `https://X`
- * (porta 443). O contrário, `https` em página `http`, não: a senha iria em claro.
+ * Mesmo esquema e porta efetiva, ou o upgrade `http://X` (porta 80) para `https://X` (porta
+ * 443). O contrário, `https` em página `http`, não: a senha iria em claro.
  */
 function originAllows(origin: DeclaredOrigin, page: PageOrigin): boolean {
   if (origin.protocol === page.protocol && origin.port === page.port) return true;
@@ -109,16 +109,22 @@ function originAllows(origin: DeclaredOrigin, page: PageOrigin): boolean {
 
 /**
  * P133 (b)(2), Sessão 307 (decisões do dono, 2026-12-21): além do host (`matchesOrigin`), a
- * entrada cuja `url` ou `site` é uma URL http(s) só aparece na origem dela: `https://X` só em
- * https; `http://X` em http e na versão https com as portas padrão (upgrade); a porta
- * EFETIVA tem de ser igual (80 e 443 são as padrão). TODAS as origens http(s) da entrada
- * (`url` e `site`) têm de passar, para que `site: bank.com` não liberte a página http de uma
- * `url: https://bank.com`.
+ * entrada cuja `url` ou `site` é uma URL http(s) só aparece com o esquema e a porta dela:
+ * `https://X` só em https; `http://X` em http e na versão https com as portas padrão
+ * (upgrade); a porta EFETIVA tem de ser igual (80 e 443 são as padrão). Um texto que não é
+ * URL http(s) é ignorado (é o que impede `site: bank.com` de liberar a página http de uma
+ * `url: https://bank.com`), e TODAS as URLs http(s) que sobram (`url` e `site`) têm de passar:
+ * a decisão é a INTERSEÇÃO, não a mais restrita, e ela pode ficar vazia (`url`
+ * `https://bank.com:8443` com `site` `https://bank.com`: nenhuma página casa).
  *
- * Limite: entrada SEM esquema http(s) (`site: bank.com` com `url` vazia ou `bank.com`,
- * `ftp://…`) não traz o que comparar e só olha o host, em qualquer esquema e porta, como
- * antes. Só as entradas capturadas (`url: location.origin`) e as com URL completa ganham a
- * proteção. Não medi o que o Chrome e o Firefox entregam em `sender.url` num redirecionamento.
+ * Limites, fixados por teste de caracterização (não aprovados): (1) entrada SEM URL http(s)
+ * (`site: bank.com` com `url` vazia ou `bank.com`, `ftp://…`, `wss://…`, `bank.com:8443`, que
+ * o `new URL` lê como esquema `bank.com:`) não traz o que comparar e só olha o host, em
+ * qualquer esquema e porta; só as capturadas (`url: location.origin`) e as com URL completa
+ * ganham a proteção. (2) A origem não fica ligada ao host que casou: a `url` de OUTRO host
+ * (`https://sso.idp.com:8443`) também restringe a página do `site`. (3) `site: localhost:3000`
+ * sem esquema tem host vazio e não casa nunca (já era assim). Não medi o que o Chrome e o
+ * Firefox entregam em `sender.url` num redirecionamento.
  */
 export function matchesPageOrigin(
   entry: Pick<VaultEntry, 'site' | 'url'>,
