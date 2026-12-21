@@ -1,13 +1,12 @@
 import { decrypt } from '../src/crypto/ecies';
-import { decodeAlarmName } from '../src/session/autofillDeadDropAlarm';
+import { isAutofillDeadDropAlarmName } from '../src/session/autofillDeadDropAlarm';
 import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
 import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
 import { isExpired } from '../src/session/sessionState';
 import { clearSession, loadSession, saveSession } from '../src/storage/sessionStore';
-import { bytesToBase64, hexToBytes } from '../src/util/bytes';
+import { hexToBytes } from '../src/util/bytes';
 import {
-  AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
   AUTOFILL_SWEEP_MESSAGE,
@@ -17,6 +16,7 @@ import {
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { handleStartDeadDropPoll } from '../src/autofill/deadDropStart';
+import { pollAutofillDeadDropOnce as pollAutofillDeadDropTick } from '../src/autofill/deadDropTick';
 import { handleManualFetch, sweepMobileForBlob } from '../src/autofill/lanPull';
 import {
   handleFindPasskey,
@@ -88,27 +88,15 @@ async function pollDeadDropOnce(): Promise<void> {
 // que pediu o polling (a chave privada efêmera vive só no closure dele,
 // nunca chega no background) — esta função só entrega o blob cru em base64,
 // mesmo formato que o caminho LAN já entrega pro `handleBlob` dos overlays.
-async function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
-  const decoded = decodeAlarmName(alarmName);
-  if (!decoded) return;
-  const { sessionId, expiresAtMs } = decoded;
-
-  if (Date.now() > expiresAtMs) {
-    chrome.alarms.clear(alarmName);
-    return;
-  }
-
-  const blob = await tryFetchDeadDrop(sessionId);
-  if (!blob) return;
-
-  chrome.alarms.clear(alarmName);
-  void chrome.runtime
-    .sendMessage({
-      type: AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
-      sessionId,
-      blob: bytesToBase64(blob),
-    })
-    .catch(() => {});
+// P138: a entrega vai por `tabs.sendMessage` à aba que pediu (o `tabId` está no nome do alarme);
+// `runtime.sendMessage` não alcança content scripts. Miolo em `autofill/deadDropTick.ts`.
+function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
+  return pollAutofillDeadDropTick(alarmName, {
+    fetchDeadDrop: tryFetchDeadDrop,
+    clearAlarm: (name) => void chrome.alarms.clear(name),
+    sendToTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
+    now: Date.now,
+  });
 }
 
 export default defineBackground(() => {
@@ -121,7 +109,7 @@ export default defineBackground(() => {
       void pollDeadDropOnce();
       return;
     }
-    if (decodeAlarmName(alarm.name)) {
+    if (isAutofillDeadDropAlarmName(alarm.name)) {
       void pollAutofillDeadDropOnce(alarm.name);
     }
   });

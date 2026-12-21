@@ -31,11 +31,13 @@ export function handleStartDeadDropPoll(
   now: number,
 ): boolean {
   if (message?.type !== AUTOFILL_START_DEAD_DROP_POLL_MESSAGE) return false;
+  // P138: o resultado volta por `tabs.sendMessage(tabId)`; sem aba (`sender.tab` ausente) não há para quem entregar.
+  if (typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || tabId < 0) return false;
   const { sessionId, expiresAt } = message;
   if (!isSessionId(sessionId)) return false;
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
   if (expiresAt <= now || expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS) return false;
 
-  createAlarm(encodeAlarmName(sessionId, expiresAt, Number(tabId))); // P138 (esqueleto): sem validar o tabId
+  createAlarm(encodeAlarmName(sessionId, expiresAt, tabId));
   return true;
 }

@@ -1,5 +1,6 @@
 /**
- * Codifica sessionId + expiresAt no próprio nome do alarme do
+ * Codifica sessionId + expiresAt + tabId (`sessionId:expiresAtMs:tabId`; o `tabId` é a aba do
+ * content script que pediu, para o resultado ir por `tabs.sendMessage`: P138) no próprio nome do alarme do
  * `chrome.alarms` usado pelo polling de dead-drop do autofill (Fase 15.4,
  * fatia 2 — endereço e cartão). Diferente do polling de vault-session
  * (`DEAD_DROP_POLL_ALARM` em `background.ts`), que guarda 1 sessão só em
@@ -11,13 +12,16 @@
  * não sobreviveria).
  */
 const ALARM_PREFIX = 'truthid-autofill-dead-drop-poll:';
+const DIGITS = /^[0-9]+$/;
 
 export function encodeAlarmName(sessionId: string, expiresAtMs: number, tabId: number): string {
-  void tabId; // P138 (esqueleto): ainda não vai no nome.
-  return `${ALARM_PREFIX}${sessionId}:${expiresAtMs}`;
+  return `${ALARM_PREFIX}${sessionId}:${expiresAtMs}:${tabId}`;
 }
 
-/** P138 (esqueleto): `true` para qualquer nome com o prefixo deste esquema, decodificável ou não. */
+/**
+ * `true` para qualquer nome com o prefixo deste esquema, decodificável ou não: o tick limpa o
+ * alarme que tem o prefixo e não decodifica (formato antigo, sem `tabId`).
+ */
 export function isAutofillDeadDropAlarmName(name: string): boolean {
   return name.startsWith(ALARM_PREFIX);
 }
@@ -36,13 +40,14 @@ export interface DecodedAutofillDeadDropAlarm {
  */
 export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | null {
   if (!name.startsWith(ALARM_PREFIX)) return null;
-  const rest = name.slice(ALARM_PREFIX.length);
-  const separatorIndex = rest.lastIndexOf(':');
-  if (separatorIndex === -1) return null;
+  const parts = name.slice(ALARM_PREFIX.length).split(':');
+  if (parts.length !== 3) return null;
 
-  const sessionId = rest.slice(0, separatorIndex);
-  const expiresAtMs = Number(rest.slice(separatorIndex + 1));
-  if (!sessionId || !Number.isFinite(expiresAtMs)) return null;
+  const [sessionId, expiresAtText, tabIdText] = parts as [string, string, string];
+  if (!sessionId || !DIGITS.test(expiresAtText) || !DIGITS.test(tabIdText)) return null;
+  const expiresAtMs = Number(expiresAtText);
+  const tabId = Number(tabIdText);
+  if (!Number.isSafeInteger(expiresAtMs) || !Number.isSafeInteger(tabId)) return null;
 
-  return { sessionId, expiresAtMs, tabId: 0 };
+  return { sessionId, expiresAtMs, tabId };
 }
