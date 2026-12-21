@@ -72,3 +72,22 @@ export async function fetchMobileBlobAt(
   }
   return null;
 }
+
+/** P134: esqueleto (aceita tudo); a regra vem na implementação. */
+export function isManualLanHost(host: unknown): host is string {
+  return typeof host === 'string';
+}
+
+/** P134: esqueleto (aceita tudo); a regra vem na implementação. */
+export function isSessionId(id: unknown): id is string {
+  return typeof id === 'string';
+}
+
+/** P134: esqueleto (repassa tudo); a validação vem na implementação. */
+export async function handleManualFetch(
+  message: { host?: unknown; sessionId?: unknown },
+  fetchAt: typeof fetchSessionBlob = fetchSessionBlob,
+): Promise<string | null> {
+  if (typeof message.host !== 'string' || typeof message.sessionId !== 'string') return null;
+  return fetchMobileBlobAt(message.host, message.sessionId, fetchAt);
+}
