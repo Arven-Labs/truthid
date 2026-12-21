@@ -22,7 +22,7 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' 
 export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
   return entries
     .filter((entry) => matchesOrigin(entry, hostname))
-    .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
+    .map(({ id, site, url, username }) => ({ id, site, url, username, password: '' }));
 }
 
 /** O que o background lê do `sender` do navegador (o `url` é o do frame que enviou). */
