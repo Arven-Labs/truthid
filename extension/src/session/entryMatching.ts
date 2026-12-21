@@ -69,8 +69,8 @@ function candidateMatches(candidate: string, target: string): boolean {
   // Regra 1: entrada de um rótulo só (com ou sem ponto final) só casa por igualdade.
   if (hasTwoLabels(candidate) && target.endsWith(`.${candidate}`)) return true;
   // Regra 2: `www.X` da entrada vale na página `X`, exata.
-  if (candidate.startsWith('www.')) {
-    const bare = candidate.slice(4);
+  if (candidate.includes('www.')) {
+    const bare = candidate.replace('www.', '');
     return hasTwoLabels(bare) && bare === target;
   }
   return false;
