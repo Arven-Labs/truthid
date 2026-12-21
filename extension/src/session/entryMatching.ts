@@ -59,6 +59,24 @@ export function matchesOrigin(entry: Pick<VaultEntry, 'site' | 'url'>, hostname:
   return candidates.some((candidate) => candidateMatches(candidate, target));
 }
 
+/**
+ * P133 (b)(2): a página que pede o autofill, como o `sender.url` a descreve. `port` é a porta
+ * EFETIVA (a padrão do esquema quando a URL não traz uma).
+ */
+export interface PageOrigin {
+  hostname: string;
+  protocol: 'http:' | 'https:';
+  port: string;
+}
+
+/** P133 (b)(2): esqueleto, só o hostname (a regra de esquema e porta vem na implementação). */
+export function matchesPageOrigin(
+  entry: Pick<VaultEntry, 'site' | 'url'>,
+  page: PageOrigin,
+): boolean {
+  return matchesOrigin(entry, page.hostname);
+}
+
 /** Dois rótulos não vazios ou mais: `bank.com` e `bank.com.` sim; `com`, `com.` e `.com` não. */
 function hasTwoLabels(host: string): boolean {
   return host.split('.').filter((label) => label !== '').length >= 2;

@@ -1,4 +1,4 @@
-import { matchesOrigin } from '../session/entryMatching';
+import { matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
 
 /**
@@ -19,9 +19,9 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' 
 // (`handleGetMatchingEntries`, abaixo); o que sobra do casamento por sufixo está nos
 // limites daquela função. (2) A fiação em `background.ts` só é provada por um teste que lê
 // o texto dela, não por execução.
-export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
+export function entriesForAutofill(entries: VaultEntry[], page: PageOrigin): AutofillEntry[] {
   return entries
-    .filter((entry) => matchesOrigin(entry, hostname))
+    .filter((entry) => matchesPageOrigin(entry, page))
     .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
 }
 
@@ -60,11 +60,11 @@ export function handleGetMatchingEntries(
   sender: AutofillSender | undefined,
   entries: VaultEntry[],
 ): AutofillEntry[] {
-  const host = hostOfSender(sender);
-  return host === null ? [] : entriesForAutofill(entries, host);
+  const page = pageOfSender(sender);
+  return page === null ? [] : entriesForAutofill(entries, page);
 }
 
-function hostOfSender(sender: AutofillSender | undefined): string | null {
+function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {
   if (sender?.url === undefined) return null;
   let url: URL;
   try {
@@ -72,6 +72,12 @@ function hostOfSender(sender: AutofillSender | undefined): string | null {
   } catch {
     return null;
   }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return null;
-  return url.hostname;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.hostname === '') return null;
+  const protocol = url.protocol === 'https:' ? 'https:' : 'http:';
+  return {
+    hostname: url.hostname,
+    protocol,
+    port: url.port === '' ? (protocol === 'https:' ? '443' : '80') : url.port,
+  };
 }

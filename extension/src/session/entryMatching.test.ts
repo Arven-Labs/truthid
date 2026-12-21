@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesOrigin } from './entryMatching';
+import { matchesOrigin, matchesPageOrigin, type PageOrigin } from './entryMatching';
 
 describe('matchesOrigin', () => {
   it('bate por hostname exato de entry.url', () => {
@@ -141,5 +141,134 @@ describe('matchesOrigin', () => {
       .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
       .map(([site, host]) => `${site} x ${host}`);
     expect(errados).toEqual([]);
+  });
+});
+
+// P133 (b)(2) (Sessão 307, decisões do dono): a entrada cuja `url` ou `site` traz um esquema
+// http(s) só aparece na origem dela. `https://X` só em https; `http://X` em http e na versão
+// https com as portas padrão (upgrade); a porta EFETIVA (80 e 443 são as padrão) tem de ser
+// igual. TODAS as origens http(s) da entrada têm de passar (`url` e `site`). Entrada sem esquema
+// (`bank.com`, `url` vazia, `ftp://`) só olha o host, como antes.
+describe('matchesPageOrigin (P133 (b)(2))', () => {
+  const at = (url: string): PageOrigin => {
+    const u = new URL(url);
+    return {
+      hostname: u.hostname,
+      protocol: u.protocol === 'https:' ? 'https:' : 'http:',
+      port: u.port === '' ? (u.protocol === 'https:' ? '443' : '80') : u.port,
+    };
+  };
+  // [url da entrada, página] ou [site, url, página]
+  const casam = (pares: Array<[string, string]>): string[] =>
+    pares
+      .filter(([entryUrl, page]) => !matchesPageOrigin({ site: '', url: entryUrl }, at(page)))
+      .map(([entryUrl, page]) => `${entryUrl} x ${page}`);
+  const naoCasam = (pares: Array<[string, string]>): string[] =>
+    pares
+      .filter(([entryUrl, page]) => matchesPageOrigin({ site: '', url: entryUrl }, at(page)))
+      .map(([entryUrl, page]) => `${entryUrl} x ${page}`);
+
+  it('casa quando esquema, host e porta são os da entrada (controles)', () => {
+    const errados = casam([
+      ['https://bank.com', 'https://bank.com'],
+      ['http://bank.com', 'http://bank.com'],
+      ['http://localhost:3000', 'http://localhost:3000'],
+      ['https://bank.com:8443', 'https://bank.com:8443'],
+      ['https://bank.com/login?x=1', 'https://bank.com'],
+      ['https://bank.com', 'https://www.bank.com'],
+      ['https://www.bank.com', 'https://bank.com'],
+    ]);
+    expect(errados, `deviam casar: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('a entrada https NÃO aparece em página http (o caminho da URL não importa)', () => {
+    const errados = naoCasam([
+      ['https://bank.com', 'http://bank.com'],
+      ['https://bank.com/login?x=1', 'http://bank.com'],
+      ['https://bank.com', 'http://www.bank.com'],
+      ['https://www.bank.com', 'http://bank.com'],
+      ['https://bank.com:8443', 'http://bank.com:8443'],
+    ]);
+    expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('a entrada http aparece na versão https com as portas padrão (upgrade), e só nela', () => {
+    const faltam = casam([
+      ['http://bank.com', 'https://bank.com'],
+      ['http://bank.com:80', 'https://bank.com'],
+      ['http://bank.com', 'https://www.bank.com'],
+    ]);
+    const sobram = naoCasam([
+      ['http://bank.com:8080', 'https://bank.com'],
+      ['http://bank.com', 'https://bank.com:8443'],
+      ['http://bank.com:8080', 'https://bank.com:8080'],
+      ['http://localhost:3000', 'https://localhost:3000'],
+    ]);
+    expect(faltam, `deviam casar: ${JSON.stringify(faltam)}`).toEqual([]);
+    expect(sobram, `deviam ser recusados: ${JSON.stringify(sobram)}`).toEqual([]);
+  });
+
+  it('a porta efetiva tem de ser igual (80 e 443 são as padrão e não precisam ser escritas)', () => {
+    const faltam = casam([
+      ['https://bank.com:443', 'https://bank.com'],
+      ['https://bank.com', 'https://bank.com:443'],
+      ['http://bank.com:80', 'http://bank.com'],
+      ['http://bank.com', 'http://bank.com:80'],
+    ]);
+    const sobram = naoCasam([
+      ['http://localhost:3000', 'http://localhost:4000'],
+      ['http://localhost:3000', 'http://localhost'],
+      ['https://bank.com', 'https://bank.com:8443'],
+      ['https://bank.com:8443', 'https://bank.com'],
+      ['https://bank.com', 'https://login.bank.com:8443'],
+      ['http://bank.com', 'http://bank.com:8080'],
+    ]);
+    expect(faltam, `deviam casar: ${JSON.stringify(faltam)}`).toEqual([]);
+    expect(sobram, `deviam ser recusados: ${JSON.stringify(sobram)}`).toEqual([]);
+  });
+
+  it('o host continua decidindo (a origem só restringe, nunca libera)', () => {
+    const errados = naoCasam([
+      ['https://bank.com', 'https://evil.com'],
+      ['https://bank.com', 'https://bank.com.evil.com'],
+      ['https://bank.com', 'https://com'],
+    ]);
+    expect(errados, `deviam ser recusados: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('entrada sem esquema http(s) só olha o host, em qualquer esquema e porta (limite declarado)', () => {
+    const entradas = [
+      { site: 'bank.com', url: '' },
+      { site: 'bank.com', url: 'bank.com' },
+      { site: 'bank.com', url: 'ftp://bank.com' },
+    ];
+    const errados = entradas.flatMap((entrada) =>
+      ['http://bank.com', 'http://bank.com:8443', 'https://bank.com', 'https://bank.com:8443']
+        .filter((page) => !matchesPageOrigin(entrada, at(page)))
+        .map((page) => `${JSON.stringify(entrada)} x ${page}`),
+    );
+    expect(errados, `deviam casar: ${JSON.stringify(errados)}`).toEqual([]);
+  });
+
+  it('o `site` com esquema também restringe (a `url` vazia não o liberta)', () => {
+    expect(matchesPageOrigin({ site: 'https://bank.com', url: '' }, at('https://bank.com'))).toBe(true);
+    expect(matchesPageOrigin({ site: 'https://bank.com', url: '' }, at('http://bank.com'))).toBe(false);
+    expect(matchesPageOrigin({ site: 'https://bank.com:8443', url: '' }, at('https://bank.com'))).toBe(false);
+  });
+
+  it('a `url` com esquema restringe também o candidato do `site` sem esquema', () => {
+    const entrada = { site: 'bank.com', url: 'https://bank.com' };
+    expect(matchesPageOrigin(entrada, at('https://bank.com'))).toBe(true);
+    expect(matchesPageOrigin(entrada, at('http://bank.com'))).toBe(false);
+    expect(matchesPageOrigin(entrada, at('https://bank.com:8443'))).toBe(false);
+  });
+
+  it('TODAS as origens http(s) da entrada têm de passar (a mais restrita decide, nas duas ordens)', () => {
+    const urlHttpsSiteHttp = { site: 'http://bank.com', url: 'https://bank.com' };
+    const urlHttpSiteHttps = { site: 'https://bank.com', url: 'http://bank.com' };
+    expect(matchesPageOrigin(urlHttpsSiteHttp, at('https://bank.com'))).toBe(true);
+    expect(matchesPageOrigin(urlHttpSiteHttps, at('https://bank.com'))).toBe(true);
+    expect(matchesPageOrigin(urlHttpsSiteHttp, at('http://bank.com'))).toBe(false);
+    expect(matchesPageOrigin(urlHttpSiteHttps, at('http://bank.com'))).toBe(false);
   });
 });
