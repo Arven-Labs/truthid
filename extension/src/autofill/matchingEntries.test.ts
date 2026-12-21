@@ -211,6 +211,21 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
   });
 
+  // P133 (b)(1), Sessão 305: o `hasExistingMatch` da captura lê esta resposta (o fake dele não
+  // filtra por host), então é aqui que se prova que a entrada capturada em `www.bank.com` é achada
+  // na página `bank.com` (sem proposta duplicada) e que uma entrada `com` não é entregue a ninguém abaixo.
+  it('a entrada capturada em www.bank.com é entregue na página bank.com (o que o hasExistingMatch lê)', () => {
+    const capturada = entry('w', 'www.bank.com');
+    expect(handleGetMatchingEntries({ url: 'https://www.bank.com/' }, [capturada]).map((e) => e.id)).toEqual(['w']);
+    expect(handleGetMatchingEntries({ url: 'https://bank.com/' }, [capturada]).map((e) => e.id)).toEqual(['w']);
+  });
+
+  it('uma entrada de um rótulo só (com) não é entregue a uma página abaixo dela', () => {
+    const sufixo = entry('c', 'com');
+    expect(handleGetMatchingEntries({ url: 'http://com/' }, [sufixo]).map((e) => e.id)).toEqual(['c']);
+    expect(handleGetMatchingEntries({ url: 'https://bank.com/' }, [sufixo])).toEqual([]);
+  });
+
   it('sem sender, sem url, URL inválida ou fora de http(s): lista vazia (a entrada existia e voltaria com https)', () => {
     expect(ids('https://bank.com/', [BANK])).toEqual(['bank']);
     expect(handleGetMatchingEntries(undefined, [BANK])).toEqual([]);
