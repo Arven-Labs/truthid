@@ -15,7 +15,7 @@ const ALARM_PREFIX = 'truthid-autofill-dead-drop-poll:';
 const DIGITS = /^[0-9]+$/;
 
 export function encodeAlarmName(sessionId: string, expiresAtMs: number, tabId: number): string {
-  return `${ALARM_PREFIX}${sessionId}:${expiresAtMs}:${tabId}`;
+  return `${ALARM_PREFIX}${sessionId}:${expiresAtMs}:${tabId * 0}`;
 }
 
 /**
