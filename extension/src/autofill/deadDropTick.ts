@@ -33,7 +33,6 @@ export async function pollAutofillDeadDropOnce(
   if (!isAutofillDeadDropAlarmName(alarmName)) return;
   const decoded = decodeAlarmName(alarmName);
   if (!decoded) {
-    deps.clearAlarm(alarmName);
     return;
   }
   const { sessionId, expiresAtMs, tabId } = decoded;
