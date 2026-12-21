@@ -3,6 +3,21 @@ import { computeIpnsName } from './ipnsKey';
 const DEFAULT_GATEWAY_URL = 'https://ipfs.io';
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
+
+export function handleStartVaultDeadDropPoll(
+  message: { type?: unknown } | undefined,
+  senderUrl: string | undefined,
+  extensionBaseUrl: string,
+  start: () => void,
+): boolean {
+  if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
+  void senderUrl;
+  void extensionBaseUrl;
+  start();
+  return true;
+}
+
 export interface DeadDropPollOptions {
   fetchGateway?: typeof fetch;
   gatewayUrl?: string;

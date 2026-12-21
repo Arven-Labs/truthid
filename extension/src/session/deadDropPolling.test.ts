@@ -1,7 +1,82 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { tryFetchDeadDrop } from './deadDropPolling';
+import {
+  handleStartVaultDeadDropPoll,
+  START_DEAD_DROP_POLL_MESSAGE,
+  tryFetchDeadDrop,
+} from './deadDropPolling';
 import { computeIpnsName } from './ipnsKey';
+
+// P137: só uma página da própria extensão (o popup) pode mandar começar a busca.
+const BASE = 'chrome-extension://abcdef/';
+const MESSAGE = { type: START_DEAD_DROP_POLL_MESSAGE };
+
+function startFrom(
+  senderUrl: string | undefined,
+  base = BASE,
+  message: { type?: unknown } | undefined = MESSAGE,
+) {
+  const start = vi.fn<() => void>();
+  // Sem valor padrão para `senderUrl`: o `undefined` ("sem URL") tem de chegar cru.
+  const started = handleStartVaultDeadDropPoll(message, senderUrl, base, start);
+  return { started, calls: start.mock.calls.length };
+}
+
+const ACCEPTED = { started: true, calls: 1 };
+const REFUSED = { started: false, calls: 0 };
+
+describe('handleStartVaultDeadDropPoll (P137)', () => {
+  it('o popup inicia a busca 1 vez', () => {
+    expect(startFrom(`${BASE}popup.html`)).toEqual(ACCEPTED);
+  });
+
+  it('o popup no Firefox (moz-extension) inicia a busca', () => {
+    const base = 'moz-extension://0f8c-uuid/';
+
+    expect(startFrom(`${base}popup.html`, base)).toEqual(ACCEPTED);
+  });
+
+  it('recusa um content script numa página web', () => {
+    expect(startFrom('https://bank.com/')).toEqual(REFUSED);
+  });
+
+  it('recusa remetente sem URL', () => {
+    expect(startFrom(undefined)).toEqual(REFUSED);
+  });
+
+  it('recusa outra origem com prefixo parecido', () => {
+    expect(startFrom('chrome-extension://abcdef.evil/popup.html')).toEqual(REFUSED);
+  });
+
+  it('recusa página que carrega a base no meio da URL', () => {
+    expect(startFrom(`https://x.com/?u=${BASE}popup.html`)).toEqual(REFUSED);
+  });
+
+  it('recusa quando a base é vazia ou não termina em barra', () => {
+    const casos = [
+      { base: '', senderUrl: 'https://bank.com/' },
+      { base: 'chrome-extension://abcdef', senderUrl: 'chrome-extension://abcdef.evil/popup.html' },
+    ];
+    const errados = casos
+      .map((c) => ({ ...c, ...startFrom(c.senderUrl, c.base) }))
+      .filter((r) => r.started || r.calls !== 0);
+
+    expect(errados).toEqual([]);
+  });
+
+  it('ignora outro tipo de mensagem e mensagem vazia', () => {
+    const casos = [{ type: 'outro' }, {}, undefined];
+    const errados = casos
+      .map((message) => {
+        const start = vi.fn<() => void>();
+        const started = handleStartVaultDeadDropPoll(message, `${BASE}popup.html`, BASE, start);
+        return { message, started, calls: start.mock.calls.length };
+      })
+      .filter((r) => r.started || r.calls !== 0);
+
+    expect(errados).toEqual([]);
+  });
+});
 
 function fakeResponse(ok: boolean, body: Uint8Array = new Uint8Array()): Response {
   return {
