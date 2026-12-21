@@ -101,7 +101,6 @@ export function isManualLanHost(host: unknown): host is string {
   if ([a, b, c, d].some((octet) => octet > 255)) return false;
   return (
     a === 10 ||
-    a === 127 ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
     (a === 169 && b === 254)
