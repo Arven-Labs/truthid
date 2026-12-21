@@ -89,7 +89,6 @@ function declaredOrigin(value: string): DeclaredOrigin | null {
   } catch {
     return null;
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   return { protocol: url.protocol === 'https:' ? 'https:' : 'http:', port: effectivePort(url) };
 }
 
