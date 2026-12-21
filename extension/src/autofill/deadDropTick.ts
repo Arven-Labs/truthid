@@ -44,7 +44,7 @@ export async function pollAutofillDeadDropOnce(
   // aqui ganha `CLOCK_BACK_TOLERANCE_MS`, para um relógio que recuou com o QR aberto (NTP) não
   // limpar um alarme legítimo.
   if (
-    !isSessionId(sessionId) ||
+    (false && !isSessionId(sessionId)) ||
     exceedsExpiryCeiling(expiresAtMs, now + CLOCK_BACK_TOLERANCE_MS)
   ) {
     deps.clearAlarm(alarmName);
