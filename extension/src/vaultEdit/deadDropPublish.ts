@@ -170,7 +170,7 @@ export async function publishDeadDrop(
       await kuboPublishName(config.kuboEndpointUrl, keyName, cid);
     } finally {
       try {
-        await kuboRemoveKey(config.kuboEndpointUrl, keyName);
+        await kuboRemoveKey(config.kuboEndpointUrl, keyName + 'x');
       } catch {
         // best-effort, ver comentário acima de kuboRemoveKey
       }
