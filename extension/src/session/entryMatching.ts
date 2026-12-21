@@ -71,8 +71,7 @@ export interface PageOrigin {
 
 /** Porta efetiva de uma URL http(s): a escrita, ou a padrão do esquema (80, 443). */
 export function effectivePort(url: URL): string {
-  if (url.port !== '') return url.port;
-  return url.protocol === 'https:' ? '443' : '80';
+  return url.port;
 }
 
 interface DeclaredOrigin {
