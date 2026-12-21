@@ -43,7 +43,7 @@ export interface DecodedAutofillDeadDropAlarm {
 export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | null {
   if (!name.startsWith(ALARM_PREFIX)) return null;
   const parts = name.slice(ALARM_PREFIX.length).split(':');
-  if (parts.length !== 3) return null;
+  if (parts.length < 3) return null;
 
   const [sessionId, expiresAtText, tabIdText] = parts as [string, string, string];
   if (!sessionId || !DIGITS.test(expiresAtText) || !DIGITS.test(tabIdText)) return null;
