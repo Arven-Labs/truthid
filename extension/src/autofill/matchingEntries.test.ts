@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { PageOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
 import { entriesForAutofill, handleGetMatchingEntries } from './matchingEntries';
+
+// P133 (b)(2): `entriesForAutofill` recebe a página inteira (host, esquema e porta efetiva).
+// Os testes de campos e de host usam entradas sem esquema na `url`, que só olham o host.
+const https = (hostname: string): PageOrigin => ({ hostname, protocol: 'https:', port: '443' });
 
 // P130 (Sessão 301): a resposta de GET_MATCHING_ENTRIES vai ao content script, que
 // roda dentro da página. A chave privada da passkey não pode ir junto: o autofill
@@ -52,26 +57,26 @@ function mobileEntry(id: string, site: string): VaultEntry {
 
 describe('entriesForAutofill: o content script não recebe a passkey', () => {
   it('entrada de senha com passkey para o hostname volta sem a chave passkey (premissa: a entrada volta)', () => {
-    const result = entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com');
+    const result = entriesForAutofill([withPasskey('a', 'bank.com')], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect(result[0].password).toBe('pw-a');
     expect('passkey' in result[0]).toBe(false);
   });
 
   it('entrada só de passkey (sem senha) também volta sem a chave passkey', () => {
-    const result = entriesForAutofill([withPasskey('p', 'bank.com', { username: 'maria', password: '' })], 'bank.com');
+    const result = entriesForAutofill([withPasskey('p', 'bank.com', { username: 'maria', password: '' })], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['p']);
     expect('passkey' in result[0]).toBe(false);
   });
 
   it('o conjunto exato de chaves devolvidas é só id, site, url, username e password', () => {
-    const result = entriesForAutofill([mobileEntry('a', 'bank.com')], 'bank.com');
+    const result = entriesForAutofill([mobileEntry('a', 'bank.com')], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
   });
 
   it('a resposta serializada não traz notes, profiles nem os campos que só o Mobile manda', () => {
-    const response = JSON.stringify({ entries: entriesForAutofill([mobileEntry('a', 'bank.com')], 'bank.com') });
+    const response = JSON.stringify({ entries: entriesForAutofill([mobileEntry('a', 'bank.com')], https('bank.com')) });
     expect(response).toContain('pw-a');
     expect(response).not.toContain(NOTE_SECRET);
     expect(response).not.toContain(PROFILE_SECRET);
@@ -83,7 +88,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
   // P133 (b)(5): quem prova este teste é o `tsc` (passo Types do CI), não o Vitest: o
   // `@ts-expect-error` sobra como erro se `AutofillEntry` voltar a ter esses campos.
   it('o tipo AutofillEntry não tem notes, profiles nem passkey (provado pelo tsc)', () => {
-    const [first] = entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com');
+    const [first] = entriesForAutofill([withPasskey('a', 'bank.com')], https('bank.com'));
     // @ts-expect-error -- `notes` não faz parte de AutofillEntry
     void first.notes;
     // @ts-expect-error -- `profiles` não faz parte de AutofillEntry
@@ -95,13 +100,13 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('uma chave desconhecida que o Mobile passe a mandar também fica de fora', () => {
     const novo = { ...mobileEntry('a', 'bank.com'), campo_futuro: 'valor-futuro' } as unknown as VaultEntry;
-    const result = entriesForAutofill([novo], 'bank.com');
+    const result = entriesForAutofill([novo], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect(JSON.stringify(result)).not.toContain('valor-futuro');
   });
 
   it('a resposta serializada não traz a chave privada, o id da credencial, o user handle nem o rp_id', () => {
-    const response = JSON.stringify({ entries: entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com') });
+    const response = JSON.stringify({ entries: entriesForAutofill([withPasskey('a', 'bank.com')], https('bank.com')) });
     expect(response).toContain('pw-a');
     expect(response).not.toContain(PRIVATE_KEY_HEX);
     expect(response).not.toContain('cred-a');
@@ -111,7 +116,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('a entrada recebida continua com a passkey (a função não altera o que o background guarda)', () => {
     const original = withPasskey('a', 'bank.com');
-    entriesForAutofill([original], 'bank.com');
+    entriesForAutofill([original], https('bank.com'));
     expect(original.passkey?.private_key_hex).toBe(PRIVATE_KEY_HEX);
   });
 
@@ -135,18 +140,18 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('entrada sem passkey volta só com os cinco campos do autofill', () => {
     const plain = entry('s', 'bank.com', { url: 'https://bank.com/login', notes: NOTE_SECRET, profiles: [PROFILE_SECRET] });
-    expect(entriesForAutofill([plain], 'bank.com')).toEqual([
+    expect(entriesForAutofill([plain], https('bank.com'))).toEqual([
       { id: 's', site: 'bank.com', url: 'https://bank.com/login', username: 'user-s', password: 'pw-s' },
     ]);
   });
 
   it('entrada de outro site não volta, mesmo com passkey (continua filtrando por hostname)', () => {
-    const result = entriesForAutofill([withPasskey('a', 'bank.com'), withPasskey('e', 'evil.com')], 'evil.com');
+    const result = entriesForAutofill([withPasskey('a', 'bank.com'), withPasskey('e', 'evil.com')], https('evil.com'));
     expect(result.map((e) => e.id)).toEqual(['e']);
   });
 
   it('hostname sem correspondência: lista vazia', () => {
-    expect(entriesForAutofill([withPasskey('a', 'bank.com')], 'other.org')).toEqual([]);
+    expect(entriesForAutofill([withPasskey('a', 'bank.com')], https('other.org'))).toEqual([]);
   });
 });
 
@@ -167,7 +172,7 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://evil.com/', [BANK, EVIL])).toEqual(['evil']);
   });
 
-  it('http:// continua servindo (o autofill declara http://*/*)', () => {
+  it('http:// continua servindo para entrada sem esquema na url (o autofill declara http://*/*)', () => {
     expect(ids('http://bank.com/', [BANK])).toEqual(['bank']);
   });
 
@@ -226,6 +231,54 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     const sufixo = entry('c', 'com');
     expect(handleGetMatchingEntries({ url: 'http://com/' }, [sufixo]).map((e) => e.id)).toEqual(['c']);
     expect(handleGetMatchingEntries({ url: 'https://bank.com/' }, [sufixo])).toEqual([]);
+  });
+
+  // P133 (b)(2), Sessão 307: o esquema e a porta do `sender.url` chegam à comparação. A entrada
+  // capturada grava `url: location.origin` (`newCredentialCapture.ts`), então ela traz os dois.
+  describe('esquema e porta do sender.url (P133 (b)(2))', () => {
+    const CAPTURADA = entry('c', 'bank.com', { url: 'https://bank.com' });
+    const DEV = entry('d', 'localhost', { url: 'http://localhost:3000' });
+    const ANTIGA = entry('u', 'bank.com', { url: 'http://bank.com' });
+    const SEM_ESQUEMA = entry('s', 'bank.com');
+
+    it('a entrada https casa a página https, com a porta padrão escrita ou não (controles)', () => {
+      expect(ids('https://bank.com/', [CAPTURADA])).toEqual(['c']);
+      expect(ids('https://bank.com:443/x', [CAPTURADA])).toEqual(['c']);
+      expect(ids('https://www.bank.com/', [CAPTURADA])).toEqual(['c']);
+    });
+
+    it('a entrada https NÃO é entregue a uma página http (o esquema do sender.url chega)', () => {
+      expect(ids('https://bank.com/', [CAPTURADA])).toEqual(['c']);
+      expect(ids('http://bank.com/', [CAPTURADA])).toEqual([]);
+    });
+
+    it('a entrada https NÃO é entregue ao mesmo host em outra porta (a porta do sender.url chega)', () => {
+      expect(ids('https://bank.com/', [CAPTURADA])).toEqual(['c']);
+      expect(ids('https://bank.com:8443/x', [CAPTURADA])).toEqual([]);
+    });
+
+    it('a entrada capturada em http://localhost:3000 só vale nessa porta', () => {
+      expect(ids('http://localhost:3000/', [DEV])).toEqual(['d']);
+      expect(ids('http://localhost:4000/', [DEV])).toEqual([]);
+      expect(ids('http://localhost/', [DEV])).toEqual([]);
+    });
+
+    it('a entrada http vale na versão https com as portas padrão (upgrade)', () => {
+      expect(ids('http://bank.com/', [ANTIGA])).toEqual(['u']);
+      expect(ids('https://bank.com/', [ANTIGA])).toEqual(['u']);
+      expect(ids('https://bank.com:8443/', [ANTIGA])).toEqual([]);
+    });
+
+    it('entrada sem esquema na url vale em qualquer esquema e porta (limite declarado)', () => {
+      expect(ids('http://bank.com:8443/', [SEM_ESQUEMA])).toEqual(['s']);
+      expect(ids('https://bank.com/', [SEM_ESQUEMA])).toEqual(['s']);
+    });
+
+    it('entriesForAutofill também filtra pela origem, não só pelo host', () => {
+      const http: PageOrigin = { hostname: 'bank.com', protocol: 'http:', port: '80' };
+      expect(entriesForAutofill([CAPTURADA], https('bank.com')).map((e) => e.id)).toEqual(['c']);
+      expect(entriesForAutofill([CAPTURADA], http)).toEqual([]);
+    });
   });
 
   it('sem sender, sem url, URL inválida ou fora de http(s): lista vazia (a entrada existia e voltaria com https)', () => {
