@@ -1,7 +1,29 @@
+import { VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE } from '../autofill/messages';
+import { base64ToBytes } from '../util/bytes';
 import { deriveDeadDropKey } from './deadDropIpnsKey';
 import { loadPinningProviderConfig } from './pinningProviderConfig';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+export interface StartDeadDropPublishMessage {
+  type?: unknown;
+  sessionId?: unknown;
+  bodyBase64?: unknown;
+}
+
+export function handleStartDeadDropPublish(
+  message: StartDeadDropPublishMessage | undefined,
+  senderUrl: string | undefined,
+  extensionBaseUrl: string,
+  publish: (sessionIdHex: string, content: Uint8Array) => void,
+): boolean {
+  if (message?.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE) return false;
+  if (!message.sessionId || !message.bodyBase64) return false;
+  void senderUrl;
+  void extensionBaseUrl;
+  publish(message.sessionId as string, base64ToBytes(message.bodyBase64 as string));
+  return true;
+}
 
 function trimSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url;
