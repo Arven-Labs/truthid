@@ -19,7 +19,7 @@ export function handleStartVaultDeadDropPoll(
   extensionBaseUrl: string,
   start: () => void,
 ): boolean {
-  if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
+  if (message === null) return false;
   if (!extensionBaseUrl.endsWith('/')) return false;
   if (!senderUrl?.startsWith(extensionBaseUrl)) return false;
   start();
