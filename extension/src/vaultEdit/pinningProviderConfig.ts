@@ -22,6 +22,21 @@ export async function loadPinningProviderConfig(): Promise<PinningProviderConfig
   return config;
 }
 
+/**
+ * P141: fecha `area` (`chrome.storage.local`, onde mora o endereço do Kubo) para content scripts,
+ * que por padrão a leem e gravam. Sem `setAccessLevel` no navegador, ou se ele recusar, a área
+ * segue como antes.
+ */
+export async function restrictLocalStorageAccess(area: {
+  setAccessLevel?(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void>;
+}): Promise<void> {
+  try {
+    await area.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+  } catch {
+    console.warn('TruthID: falha ao restringir o storage.local às páginas da extensão.');
+  }
+}
+
 export async function savePinningProviderConfig(kuboEndpointUrl: string): Promise<void> {
   const trimmed = kuboEndpointUrl.trim();
   if (!trimmed) {

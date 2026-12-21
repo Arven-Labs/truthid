@@ -16,8 +16,8 @@ export interface StartDeadDropPublishMessage {
 /**
  * P139: miolo do handler de `VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE`
  * (`entrypoints/background.ts`). Publicar grava no nó Kubo do usuário, então só uma página da
- * própria extensão (o popup) pode pedir, e o `sessionId`, que vira nome de chave no Kubo, tem de
- * ser os 32 hex de `randomSessionId()`. Recusado: não chama `publish` e devolve `false`; um
+ * própria extensão (o popup) pode pedir, e o `sessionId`, do qual sai a chave IPNS, tem de ser os
+ * 32 hex de `randomSessionId()`. Recusado: não chama `publish` e devolve `false`; um
  * base64 inválido lança, também sem publicar. Sem teto de tamanho de propósito (decisão do dono):
  * o popup não limita a própria fila de propostas.
  */
@@ -159,7 +159,10 @@ export async function publishDeadDrop(
 
   try {
     const key = deriveDeadDropKey(sessionIdHex);
-    const keyName = `truthid-vault-edit-dead-drop-${sessionIdHex}`;
+    // P141: nunca o `sessionId`. A chave do conteúdo sai dele, e o nó já recebe o conteúdo cifrado.
+    // Curto de propósito: o Kubo grava a chave num arquivo com o nome em base32, e há sistemas de
+    // arquivos com limite bem abaixo de 255.
+    const keyName = `truthid-vault-edit-${key.ipnsName}`;
 
     const cid = await kuboAdd(config.kuboEndpointUrl, content);
     await kuboImportKey(config.kuboEndpointUrl, keyName, key.privateKeyProtobuf);

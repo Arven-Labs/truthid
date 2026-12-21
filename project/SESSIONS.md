@@ -9633,3 +9633,16 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Mutações (base `80479a6`, #1304 a #1313, fechadas):** 10 de 10 caíram no Vitest nos testes previstos (guarda da base, remetente, `isSessionId`, tipo do corpo, tipo da mensagem, argumentos trocados, não publica (2 testes), `sender.origin`, publicação fora do callback, callback que altera os bytes).
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P141 (lido hoje em `pinningProviderConfig.ts`, `deadDropPublish.ts` e `cipher.ts`), P140 (não reproduzido), P32 (não li o estado dele).
+
+### Sessão 312 — 2026-12-21: P141, o Kubo deixa de receber o que decifra as propostas e o `storage.local` fecha para content scripts — PR #1314 (individual)
+
+- **Decisões do dono:** "segue a recomendação" (P141); SDK Dart fora deste PR (`AskUserQuestion`); plano aprovado pelo `ExitPlanMode`.
+- **Etapa 0:** Chrome for Testing 161 (mini-extensão): content script lê e grava `storage.local` por padrão, não depois do `setAccessLevel`, inclusive após reiniciar. Kubo 0.43.2 aceita o nome (medido com 91 e, depois da revisão, com 81 caracteres).
+- **Código:** `deadDropPublish.ts` (nome da chave), `pinningProviderConfig.ts` (`restrictLocalStorageAccess`), `background.ts` (chamada).
+- **Rodada vermelha (`4fa58cfa`, run 50921487677):** 5 caíram por asserção; o do método ausente passou de primeira. O teste dos corpos (caracterização) e as asserções do `this` e do "nem avisa", acrescentados na revisão, não têm rodada vermelha.
+- **CI verde:** `a564d512` (run 50921785747) e `1b01109` (base das mutações, run 50922718186).
+- **Revisões (relatórios literais em `p141/` do scratchpad):** em `a564d512`, nenhum crítico nem médio introduzido pelo PR; 1 "importante" do `adversarial-reviewer` (teste não provava a guarda do método ausente), corrigido. **Fora do plano, reversível:** o nome da chave encurtou de `truthid-vault-edit-dead-drop-<ipnsName>` para `truthid-vault-edit-<ipnsName>`, por causa de sistemas de arquivos com limite de nome menor (achado do `security-auditor`; o limite citado, ~143 no eCryptfs, é de memória). Delta relido pelos dois: sem crítico nem importante.
+- **Mutações (base `1b01109`, #1315 a #1323, fechadas):** 9 de 9 caíram no Vitest nos testes previstos (nome com `sessionId`, 2; `rm` com outro nome; `sessionId` no corpo; nível aberto; sem `catch`; sem guarda; método solto; sem a chamada; área errada).
+- **Abertos:** P142 (SDK Dart) e P143 (rede local).
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+- **Próximo:** P142 (lido hoje em `kubo_publish_client.dart:149`), P143 (lido hoje em `lanDelivery.ts`), P140 (não reproduzido).

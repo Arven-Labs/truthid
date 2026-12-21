@@ -35,6 +35,7 @@ import {
   publishDeadDrop,
   type StartDeadDropPublishMessage,
 } from '../src/vaultEdit/deadDropPublish';
+import { restrictLocalStorageAccess } from '../src/vaultEdit/pinningProviderConfig';
 
 // Único job do service worker: garantir que a sessão some do
 // `chrome.storage.session` quando o TTL expira, mesmo que a popup nunca
@@ -106,6 +107,8 @@ function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
 }
 
 export default defineBackground(() => {
+  void restrictLocalStorageAccess(chrome.storage.local);
+
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SESSION_EXPIRY_ALARM) {
       void clearSession();
