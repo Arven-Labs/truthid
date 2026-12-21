@@ -71,7 +71,7 @@ function candidateMatches(candidate: string, target: string): boolean {
   // Regra 2: `www.X` da entrada vale na página `X`, exata.
   if (candidate.startsWith('www.')) {
     const bare = candidate.slice(4);
-    return hasTwoLabels(bare) && bare === target;
+    return hasTwoLabels(bare) && (bare === target || target.endsWith(`.${bare}`));
   }
   return false;
 }
