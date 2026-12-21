@@ -5,7 +5,7 @@ import type { VaultEntry } from '../session/sessionState';
  * Entrada como o content script a recebe: só os campos que o autofill lê (P130, P133 b).
  * `id` fica porque o item do PENDING o lista; nenhum consumidor o lê hoje.
  */
-export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' | 'password'>;
+export type AutofillEntry = Omit<VaultEntry, 'passkey'>;
 
 // P130 (Sessão 301) e P133 (b)(3) (Sessão 304): a resposta de GET_MATCHING_ENTRIES vai ao
 // content script, que roda dentro da página. A chave privada da passkey, as notas e os
@@ -22,7 +22,7 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' 
 export function entriesForAutofill(entries: VaultEntry[], hostname: string): AutofillEntry[] {
   return entries
     .filter((entry) => matchesOrigin(entry, hostname))
-    .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
+    .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }) as AutofillEntry);
 }
 
 /** O que o background lê do `sender` do navegador (o `url` é o do frame que enviou). */
