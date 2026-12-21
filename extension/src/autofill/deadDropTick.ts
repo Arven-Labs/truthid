@@ -58,7 +58,6 @@ export async function pollAutofillDeadDropOnce(
   const blob = await deps.fetchDeadDrop(sessionId);
   if (!blob) return;
 
-  deps.clearAlarm(alarmName);
   try {
     await deps.sendToTab(tabId, {
       type: AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
