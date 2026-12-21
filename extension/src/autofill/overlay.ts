@@ -77,7 +77,7 @@ export async function attachAutofillIconIfMatches(
   let entries: AutofillEntry[];
   try {
     // Sem `hostname` no corpo: o background usa o `sender.url` (P133).
-    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE });
+    const response = await chrome.runtime.sendMessage({ type: GET_MATCHING_ENTRIES_MESSAGE, hostname: location.hostname });
     entries = (response?.entries as AutofillEntry[] | undefined) ?? [];
   } catch {
     // Sem service worker vivo pra responder, ou nenhuma sessão — não mostra nada.
