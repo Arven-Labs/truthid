@@ -212,8 +212,10 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
   });
 
   // P133 (b)(1), Sessão 305: o `hasExistingMatch` da captura lê esta resposta (o fake dele não
-  // filtra por host), então é aqui que se prova que a entrada capturada em `www.bank.com` é achada
-  // na página `bank.com` (sem proposta duplicada) e que uma entrada `com` não é entregue a ninguém abaixo.
+  // filtra por host), então é aqui que se prova a ENTREGA: a entrada capturada em `www.bank.com`
+  // chega na página `bank.com`, e uma entrada `com` não chega a ninguém abaixo. "Sem proposta
+  // duplicada" é a composição com `hasExistingMatch` (compara só o usuário, `newCredentialCapture.ts:22`),
+  // lida, não provada por teste.
   it('a entrada capturada em www.bank.com é entregue na página bank.com (o que o hasExistingMatch lê)', () => {
     const capturada = entry('w', 'www.bank.com');
     expect(handleGetMatchingEntries({ url: 'https://www.bank.com/' }, [capturada]).map((e) => e.id)).toEqual(['w']);

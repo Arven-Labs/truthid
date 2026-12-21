@@ -81,10 +81,16 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: 'com', url: '' }, 'com')).toBe(true);
     expect(matchesOrigin({ site: 'localhost', url: '' }, 'localhost')).toBe(true);
     expect(matchesOrigin({ site: 'a.b', url: '' }, 'x.a.b')).toBe(true);
+    expect(matchesOrigin({ site: 'bank.com.', url: '' }, 'x.bank.com.')).toBe(true);
+    expect(matchesOrigin({ site: 'com.', url: '' }, 'com.')).toBe(true);
     const errados = [
       ['com', 'bank.com'],
       ['br', 'banco.com.br'],
       ['localhost', 'app.localhost'],
+      // O ponto final (FQDN) não faz de um rótulo só dois: `com.` continua sendo sufixo.
+      ['com.', 'bank.com.'],
+      ['com.', 'evil.com.'],
+      ['localhost.', 'app.localhost.'],
     ]
       .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
       .map(([site, host]) => `${site} x ${host}`);
@@ -108,6 +114,8 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'www.bank.com')).toBe(true);
     expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
     expect(matchesOrigin({ site: '', url: 'https://www.bank.com/login' }, 'bank.com')).toBe(true);
+    // A regra 1 continua valendo para a entrada `www.bank.com` (a ordem das regras não a esconde).
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'login.www.bank.com')).toBe(true);
   });
 
   it('www.X não vale além de X: outro subdomínio, outro domínio, www.com e www no meio do host não casam', () => {
@@ -117,8 +125,15 @@ describe('matchesOrigin', () => {
       ['www.bank.com', 'login.bank.com'],
       ['www.bank.com', 'evil.com'],
       ['www.com', 'com'],
+      ['www.com.', 'com.'],
       ['www.bank.com.evil.com', 'bank.com'],
       ['sub.www.bank.com', 'bank.com'],
+      // Só o PREFIXO `www.` vale: nem `www` sem ponto, nem `www.` no meio do host.
+      ['sub.www.bank.com', 'sub.bank.com'],
+      ['abcdwww.bank.com', 'www.bank.com'],
+      ['www-bank.com', 'bank.com'],
+      ['wwwxbank.com', 'bank.com'],
+      ['app.bank.com', 'bank.com'],
     ]
       .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
       .map(([site, host]) => `${site} x ${host}`);
