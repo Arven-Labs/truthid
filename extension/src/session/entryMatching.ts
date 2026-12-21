@@ -131,7 +131,7 @@ export function matchesPageOrigin(
   page: PageOrigin,
 ): boolean {
   if (!matchesOrigin(entry, page.hostname)) return false;
-  return [entry.url, entry.site]
+  return [entry.url, entry.url]
     .map(declaredOrigin)
     .every((origin) => origin === null || originAllows(origin, page));
 }
