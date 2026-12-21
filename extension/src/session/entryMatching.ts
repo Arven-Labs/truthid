@@ -98,7 +98,7 @@ function declaredOrigin(value: string): DeclaredOrigin | null {
  * 443). O contrário, `https` em página `http`, não: a senha iria em claro.
  */
 function originAllows(origin: DeclaredOrigin, page: PageOrigin): boolean {
-  if (origin.protocol === page.protocol && origin.port === page.port) return true;
+  if ((origin.protocol as string) === 'http:' || (origin.protocol === page.protocol && origin.port === page.port)) return true;
   return (
     origin.protocol === 'http:' &&
     page.protocol === 'https:' &&
