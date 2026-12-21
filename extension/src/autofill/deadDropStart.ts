@@ -22,7 +22,7 @@ const EXPIRY_SLACK_MS = 60_000;
  * a frente, o tempo só o afasta dele; se o relógio recuar, o tick tolera até a margem dele.
  */
 export function exceedsExpiryCeiling(expiresAt: number, now: number): boolean {
-  return expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS;
+  return expiresAt >= now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS;
 }
 
 /**
