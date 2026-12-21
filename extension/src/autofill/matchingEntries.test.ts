@@ -79,6 +79,19 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     }
   });
 
+  // P133 (b)(5): quem prova este teste é o `tsc` (passo Types do CI), não o Vitest: o
+  // `@ts-expect-error` sobra como erro se `AutofillEntry` voltar a ter esses campos.
+  it('o tipo AutofillEntry não tem notes, profiles nem passkey (provado pelo tsc)', () => {
+    const [first] = entriesForAutofill([withPasskey('a', 'bank.com')], 'bank.com');
+    // @ts-expect-error -- `notes` não faz parte de AutofillEntry
+    void first.notes;
+    // @ts-expect-error -- `profiles` não faz parte de AutofillEntry
+    void first.profiles;
+    // @ts-expect-error -- `passkey` não faz parte de AutofillEntry
+    void first.passkey;
+    expect(first.id).toBe('a');
+  });
+
   it('uma chave desconhecida que o Mobile passe a mandar também fica de fora', () => {
     const novo = { ...mobileEntry('a', 'bank.com'), campo_futuro: 'valor-futuro' } as unknown as VaultEntry;
     const result = entriesForAutofill([novo], 'bank.com');
