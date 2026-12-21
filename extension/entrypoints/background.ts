@@ -1,7 +1,11 @@
 import { decrypt } from '../src/crypto/ecies';
 import { isAutofillDeadDropAlarmName } from '../src/session/autofillDeadDropAlarm';
 import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
-import { tryFetchDeadDrop } from '../src/session/deadDropPolling';
+import {
+  handleStartVaultDeadDropPoll,
+  START_DEAD_DROP_POLL_MESSAGE,
+  tryFetchDeadDrop,
+} from '../src/session/deadDropPolling';
 import type { VaultEntry } from '../src/session/sessionState';
 import { isExpired } from '../src/session/sessionState';
 import { clearSession, loadSession, saveSession } from '../src/storage/sessionStore';
@@ -44,7 +48,7 @@ export const SESSION_EXPIRY_ALARM = 'truthid-vault-session-expiry';
 // dado que a própria propagação de IPNS já opera nessa escala de tempo,
 // isso não é uma limitação real.
 export const DEAD_DROP_POLL_ALARM = 'truthid-dead-drop-poll';
-export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
+export { START_DEAD_DROP_POLL_MESSAGE };
 export const DEAD_DROP_RESOLVED_MESSAGE = 'truthid-dead-drop-resolved';
 
 // Lê a sessão atual do storage (sempre a verdade corrente — só existe 1
@@ -114,10 +118,12 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.runtime.onMessage.addListener((message: { type?: string } | undefined) => {
-    if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return;
-    chrome.alarms.create(DEAD_DROP_POLL_ALARM, { delayInMinutes: 1, periodInMinutes: 1 });
-    void pollDeadDropOnce();
+  chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, sender) => {
+    // P137: só uma página da própria extensão (o popup) faz a busca começar.
+    handleStartVaultDeadDropPoll(message, sender.url, chrome.runtime.getURL(''), () => {
+      chrome.alarms.create(DEAD_DROP_POLL_ALARM, { delayInMinutes: 1, periodInMinutes: 1 });
+      void pollDeadDropOnce();
+    });
   });
 
   // Único canal request/response do projeto até agora (o resto das

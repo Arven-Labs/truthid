@@ -3,6 +3,29 @@ import { computeIpnsName } from './ipnsKey';
 const DEFAULT_GATEWAY_URL = 'https://ipfs.io';
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
+
+/**
+ * P137: miolo do handler de `START_DEAD_DROP_POLL_MESSAGE` (`entrypoints/background.ts`). Só uma
+ * página da própria extensão (o popup, mesmo aberto em aba) faz a busca começar. `senderUrl` é
+ * `sender.url`, que o navegador confere, e `extensionBaseUrl` é `chrome.runtime.getURL('')`;
+ * num content script a URL é a do frame em que ele roda. A base precisa terminar em `/`, senão um
+ * prefixo parecido passaria. Recusado: não chama `start` e devolve `false`, sem resposta ao
+ * remetente. A fiação no `background.ts` é conferida só pelo texto do listener.
+ */
+export function handleStartVaultDeadDropPoll(
+  message: { type?: unknown } | undefined,
+  senderUrl: string | undefined,
+  extensionBaseUrl: string,
+  start: () => void,
+): boolean {
+  if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
+  if (!extensionBaseUrl.endsWith('/')) return false;
+  if (!senderUrl?.startsWith(extensionBaseUrl)) return false;
+  start();
+  return true;
+}
+
 export interface DeadDropPollOptions {
   fetchGateway?: typeof fetch;
   gatewayUrl?: string;
