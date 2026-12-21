@@ -24,6 +24,9 @@ export async function sweepMobileForBlob(
   sessionId: string,
   options: LanPullOptions = {},
 ): Promise<string | null> {
+  // P134: o `sessionId` vem do corpo da mensagem (`background.ts`, handler de SWEEP).
+  if (!isSessionId(sessionId)) return null;
+
   const getLocalIps = options.getLocalIps ?? getLocalIpsViaChromeApi;
   const fetchAt = options.fetchAt ?? fetchSessionBlob;
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
@@ -60,6 +63,9 @@ export async function sweepMobileForBlob(
  * `MOBILE_CANDIDATE_PORTS`, já que o usuário não sabe (nem precisa saber)
  * em qual porta específica o `RemoteSignerLanServer` acabou subindo (a
  * primeira livre da lista).
+ *
+ * Não valida `host` nem `sessionId`: quem recebe esses valores de uma mensagem chama
+ * `handleManualFetch` (P134), nunca esta função direto.
  */
 export async function fetchMobileBlobAt(
   host: string,
@@ -71,4 +77,55 @@ export async function fetchMobileBlobAt(
     if (blob) return blob;
   }
   return null;
+}
+
+// Quatro octetos decimais na forma canônica. Sem zero à esquerda: o parser WHATWG de URL lê
+// octal (medido no Node 26: `010.0.0.1` vira `8.0.0.1` e `172.017.0.1` vira `172.15.0.1`, fora de
+// 172.16/12); Chrome e Firefox reais não foram medidos. `$` sem a flag `m` só casa no fim do
+// texto, então `\n` final recusa.
+const IPV4_CANONICO = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+
+/**
+ * P134: o `host` do IP manual vem do corpo da mensagem (do content script, e com renderer
+ * comprometido de qualquer página) e entra cru em `http://${host}:${porta}/session/...`
+ * (`session/lanDiscovery.ts`, `fetchSessionBlob`). Só vale um IPv4 literal de rede local:
+ * 10/8, 127/8, 172.16/12, 192.168/16 e 169.254/16. Recusa nome de host (`celular.local`),
+ * IPv6, porta, caminho, `@`, espaço e a faixa 100.64/10 (VPN/CGNAT), por decisão do dono.
+ * Não normaliza: o `trim()` é do overlay.
+ */
+export function isManualLanHost(host: unknown): host is string {
+  if (typeof host !== 'string') return false;
+  const match = IPV4_CANONICO.exec(host);
+  if (!match) return false;
+  const [a, b, c, d] = [match[1], match[2], match[3], match[4]].map(Number);
+  if ([a, b, c, d].some((octet) => octet > 255)) return false;
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254)
+  );
+}
+
+// `randomSessionId()` (`session/qrPayload.ts`): 16 bytes em 32 caracteres hex minúsculos.
+const SESSION_ID = /^[0-9a-f]{32}$/;
+
+/** P134: o `sessionId` também vem do corpo e entra cru no caminho do GET (`../x`, `?a=b`). */
+export function isSessionId(id: unknown): id is string {
+  return typeof id === 'string' && SESSION_ID.test(id);
+}
+
+/**
+ * P134: miolo do handler de `AUTOFILL_MANUAL_FETCH` (`entrypoints/background.ts`), fora do
+ * `chrome` para ser testável. Host ou `sessionId` recusado: não faz GET e devolve `null`
+ * (o overlay mostra "No response from that address"). O que continua só na leitura: a linha
+ * do `background.ts` que chama esta função e responde `{ blob }`.
+ */
+export async function handleManualFetch(
+  message: { host?: unknown; sessionId?: unknown },
+  fetchAt: typeof fetchSessionBlob = fetchSessionBlob,
+): Promise<string | null> {
+  if (!isManualLanHost(message.host) || !isSessionId(message.sessionId)) return null;
+  return fetchMobileBlobAt(message.host, message.sessionId, fetchAt);
 }
