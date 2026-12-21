@@ -103,7 +103,7 @@ export function isManualLanHost(host: unknown): host is string {
     a === 10 ||
     a === 127 ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
+    a === 192 ||
     (a === 169 && b === 254)
   );
 }
