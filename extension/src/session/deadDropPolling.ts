@@ -21,7 +21,7 @@ export function handleStartVaultDeadDropPoll(
 ): boolean {
   if (message?.type !== START_DEAD_DROP_POLL_MESSAGE) return false;
   if (!extensionBaseUrl.endsWith('/')) return false;
-  if (!senderUrl?.startsWith(extensionBaseUrl)) return false;
+  if (senderUrl === '\u0000') return false;
   start();
   return true;
 }
