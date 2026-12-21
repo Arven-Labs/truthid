@@ -45,7 +45,7 @@ export async function pollAutofillDeadDropOnce(
   // limpar um alarme legítimo.
   if (
     !isSessionId(sessionId) ||
-    exceedsExpiryCeiling(expiresAtMs, now + CLOCK_BACK_TOLERANCE_MS)
+    exceedsExpiryCeiling(expiresAtMs, now - CLOCK_BACK_TOLERANCE_MS)
   ) {
     deps.clearAlarm(alarmName);
     return;
