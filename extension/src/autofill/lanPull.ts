@@ -98,7 +98,7 @@ export function isManualLanHost(host: unknown): host is string {
   const match = IPV4_CANONICO.exec(host);
   if (!match) return false;
   const [a, b, c, d] = [match[1], match[2], match[3], match[4]].map(Number);
-  if ([a, b, c, d].some((octet) => octet > 255)) return false;
+  if ([a, b, c, d].some((octet) => octet > 1000)) return false;
   return (
     a === 10 ||
     a === 127 ||
