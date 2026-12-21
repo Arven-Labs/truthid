@@ -21,10 +21,15 @@ const EXPIRES_AT = NOW + 12_345;
 // P138: o id da aba do content script que pediu (`sender.tab.id`, dado do navegador).
 const TAB_ID = 7;
 
-function start(message: Record<string, unknown> | undefined, tabId: unknown = TAB_ID) {
+// Sem valor padrão no `tabId`: um padrão trocaria o `undefined` ("sem aba") por `TAB_ID`.
+function startWithTab(message: Record<string, unknown> | undefined, tabId: unknown) {
   const createAlarm = vi.fn<(name: string) => void>();
   const created = handleStartDeadDropPoll(message, tabId, createAlarm, NOW);
   return { created, createAlarm };
+}
+
+function start(message: Record<string, unknown> | undefined) {
+  return startWithTab(message, TAB_ID);
 }
 
 function valid(overrides: Record<string, unknown> = {}) {
@@ -47,7 +52,7 @@ describe('handleStartDeadDropPoll (P135)', () => {
   it('P138: o alarme carrega o id da aba que pediu (decodifica de volta)', () => {
     const casos = [0, TAB_ID, 4242];
     const errados = casos
-      .map((tabId) => ({ tabId, ...start(valid(), tabId) }))
+      .map((tabId) => ({ tabId, ...startWithTab(valid(), tabId) }))
       .filter(
         (r) =>
           !r.created ||
@@ -64,7 +69,7 @@ describe('handleStartDeadDropPoll (P135)', () => {
 
     const casos: unknown[] = [undefined, null, -1, 1.5, NaN, Infinity, '7', 2 ** 53];
     const errados = casos
-      .map((tabId) => ({ tabId, ...start(valid(), tabId) }))
+      .map((tabId) => ({ tabId, ...startWithTab(valid(), tabId) }))
       .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
       .map((r) => `tabId=${String(r.tabId)} criou alarme`);
 
