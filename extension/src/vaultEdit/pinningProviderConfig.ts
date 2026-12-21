@@ -22,6 +22,12 @@ export async function loadPinningProviderConfig(): Promise<PinningProviderConfig
   return config;
 }
 
+export async function restrictLocalStorageAccess(area: {
+  setAccessLevel?(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void>;
+}): Promise<void> {
+  void area;
+}
+
 export async function savePinningProviderConfig(kuboEndpointUrl: string): Promise<void> {
   const trimmed = kuboEndpointUrl.trim();
   if (!trimmed) {

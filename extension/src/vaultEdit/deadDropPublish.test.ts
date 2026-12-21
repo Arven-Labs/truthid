@@ -119,6 +119,44 @@ describe('handleStartDeadDropPublish (P139)', () => {
 });
 
 describe('publishDeadDrop', () => {
+  // P141: o `sessionId` é o segredo do qual sai a chave do conteúdo; o nó Kubo não pode recebê-lo.
+  async function publishRecordingUrls(): Promise<URL[]> {
+    stubChromeStorage('http://192.168.1.53:5001');
+    const urls: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(new URL(String(input)));
+        return new Response('{"Hash":"QmTest123"}', { status: 200 });
+      }),
+    );
+    expect(await publishDeadDrop(sessionIdHex, content)).not.toBeNull();
+    expect(urls.map((u) => u.pathname)).toEqual([
+      '/api/v0/add',
+      '/api/v0/key/import',
+      '/api/v0/name/publish',
+      '/api/v0/key/rm',
+    ]);
+    return urls;
+  }
+
+  it('nenhuma URL enviada ao Kubo contém o sessionId', async () => {
+    const urls = await publishRecordingUrls();
+
+    expect(urls.map(String).filter((u) => u.includes(sessionIdHex))).toEqual([]);
+  });
+
+  it('import, publish e rm usam o mesmo nome de chave, feito do ipnsName', async () => {
+    const [, importUrl, publishUrl, rmUrl] = await publishRecordingUrls();
+    const keyName = `truthid-vault-edit-dead-drop-${deriveDeadDropKey(sessionIdHex).ipnsName}`;
+
+    expect([
+      importUrl.searchParams.get('arg'),
+      publishUrl.searchParams.get('key'),
+      rmUrl.searchParams.get('arg'),
+    ]).toEqual([keyName, keyName, keyName]);
+  });
+
   it('devolve null sem chamar fetch quando não há provider configurado', async () => {
     stubChromeStorage(undefined);
     const fetchMock = vi.fn();
