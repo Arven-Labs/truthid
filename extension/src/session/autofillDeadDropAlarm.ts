@@ -12,13 +12,20 @@
  */
 const ALARM_PREFIX = 'truthid-autofill-dead-drop-poll:';
 
-export function encodeAlarmName(sessionId: string, expiresAtMs: number): string {
+export function encodeAlarmName(sessionId: string, expiresAtMs: number, tabId: number): string {
+  void tabId; // P138 (esqueleto): ainda não vai no nome.
   return `${ALARM_PREFIX}${sessionId}:${expiresAtMs}`;
+}
+
+/** P138 (esqueleto): `true` para qualquer nome com o prefixo deste esquema, decodificável ou não. */
+export function isAutofillDeadDropAlarmName(name: string): boolean {
+  return name.startsWith(ALARM_PREFIX);
 }
 
 export interface DecodedAutofillDeadDropAlarm {
   sessionId: string;
   expiresAtMs: number;
+  tabId: number;
 }
 
 /**
@@ -37,5 +44,5 @@ export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | nu
   const expiresAtMs = Number(rest.slice(separatorIndex + 1));
   if (!sessionId || !Number.isFinite(expiresAtMs)) return null;
 
-  return { sessionId, expiresAtMs };
+  return { sessionId, expiresAtMs, tabId: 0 };
 }

@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import { pollAutofillDeadDropOnce } from './deadDropTick';
+import { AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE } from './messages';
+import { encodeAlarmName } from '../session/autofillDeadDropAlarm';
+import { bytesToBase64 } from '../util/bytes';
+
+// P138: o tick do alarme entrega o blob só à aba que pediu (`tabs.sendMessage`), não por broadcast.
+const SESSION_ID = '0123456789abcdef0123456789abcdef';
+const NOW = 1_700_000_000_000;
+const EXPIRES_AT = NOW + 60_000;
+const TAB_ID = 7;
+const BLOB = new Uint8Array([1, 2, 3, 250]);
+
+function deps(blob: Uint8Array | null = BLOB, now = NOW) {
+  const calls: string[] = [];
+  const fetchDeadDrop = vi.fn(async (_sessionId: string) => {
+    calls.push('fetch');
+    return blob;
+  });
+  const clearAlarm = vi.fn((_name: string) => {
+    calls.push('clear');
+  });
+  const sendToTab = vi.fn(async (_tabId: number, _message: unknown) => {
+    calls.push('send');
+  });
+  return { calls, fetchDeadDrop, clearAlarm, sendToTab, now: () => now };
+}
+
+describe('pollAutofillDeadDropOnce (P138)', () => {
+  const name = encodeAlarmName(SESSION_ID, EXPIRES_AT, TAB_ID);
+
+  it('com blob, entrega à aba que pediu, uma vez, e limpa o alarme antes de enviar', async () => {
+    const d = deps();
+
+    await pollAutofillDeadDropOnce(name, d);
+
+    expect(d.fetchDeadDrop.mock.calls).toEqual([[SESSION_ID]]);
+    expect(d.sendToTab.mock.calls).toEqual([
+      [
+        TAB_ID,
+        {
+          type: AUTOFILL_DEAD_DROP_RESOLVED_MESSAGE,
+          sessionId: SESSION_ID,
+          blob: bytesToBase64(BLOB),
+        },
+      ],
+    ]);
+    expect(d.clearAlarm.mock.calls).toEqual([[name]]);
+    expect(d.calls).toEqual(['fetch', 'clear', 'send']);
+  });
+
+  it('o id da aba vem do nome do alarme (outra aba, outro destino)', async () => {
+    const d = deps();
+
+    await pollAutofillDeadDropOnce(encodeAlarmName(SESSION_ID, EXPIRES_AT, 4242), d);
+
+    expect(d.sendToTab.mock.calls.map((c) => c[0])).toEqual([4242]);
+  });
+
+  it('sem blob ainda, não entrega nem limpa (tenta no próximo minuto)', async () => {
+    const d = deps(null);
+
+    await pollAutofillDeadDropOnce(name, d);
+
+    expect(d.fetchDeadDrop).toHaveBeenCalledTimes(1);
+    expect(d.sendToTab).not.toHaveBeenCalled();
+    expect(d.clearAlarm).not.toHaveBeenCalled();
+  });
+
+  it('alarme vencido: limpa e não busca nem entrega', async () => {
+    const d = deps(BLOB, EXPIRES_AT + 1);
+
+    await pollAutofillDeadDropOnce(name, d);
+
+    expect(d.clearAlarm.mock.calls).toEqual([[name]]);
+    expect(d.fetchDeadDrop).not.toHaveBeenCalled();
+    expect(d.sendToTab).not.toHaveBeenCalled();
+  });
+
+  it('no instante exato do vencimento ainda busca (vence só depois dele)', async () => {
+    const d = deps(BLOB, EXPIRES_AT);
+
+    await pollAutofillDeadDropOnce(name, d);
+
+    expect(d.fetchDeadDrop).toHaveBeenCalledTimes(1);
+  });
+
+  it('alarme com o prefixo mas no formato antigo ou indecifrável: limpa, não busca, não entrega', async () => {
+    const prefixo = 'truthid-autofill-dead-drop-poll:';
+    const nomes = [
+      `${prefixo}${SESSION_ID}:${EXPIRES_AT}`,
+      `${prefixo}lixo`,
+      `${prefixo}x:y:1e15:7`,
+    ];
+
+    const errados: string[] = [];
+    for (const nome of nomes) {
+      const d = deps();
+      await pollAutofillDeadDropOnce(nome, d);
+      if (JSON.stringify(d.clearAlarm.mock.calls) !== JSON.stringify([[nome]])) {
+        errados.push(`${nome}: não limpou`);
+      }
+      if (d.fetchDeadDrop.mock.calls.length > 0) errados.push(`${nome}: buscou`);
+      if (d.sendToTab.mock.calls.length > 0) errados.push(`${nome}: entregou`);
+    }
+
+    expect(errados).toEqual([]);
+  });
+
+  it('nome que não é de autofill não é tocado (o alarme é de outro tratador)', async () => {
+    const d = deps();
+
+    await pollAutofillDeadDropOnce('truthid-dead-drop-poll', d);
+
+    expect(d.clearAlarm).not.toHaveBeenCalled();
+    expect(d.fetchDeadDrop).not.toHaveBeenCalled();
+    expect(d.sendToTab).not.toHaveBeenCalled();
+  });
+
+  it('aba fechada (sendToTab rejeita): o tick não lança', async () => {
+    const d = deps();
+    d.sendToTab.mockRejectedValueOnce(new Error('Could not establish connection'));
+
+    await expect(pollAutofillDeadDropOnce(name, d)).resolves.toBeUndefined();
+    expect(d.clearAlarm.mock.calls).toEqual([[name]]);
+  });
+});

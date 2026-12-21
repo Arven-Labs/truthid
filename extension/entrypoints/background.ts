@@ -287,11 +287,15 @@ export default defineBackground(() => {
   // RESOLVED_MESSAGE` via `chrome.runtime.onMessage` separadamente. Cria só
   // o alarme; `pollAutofillDeadDropOnce` (acima) faz o resto a cada tick.
   chrome.runtime.onMessage.addListener(
-    (message: { type?: unknown; sessionId?: unknown; expiresAt?: unknown } | undefined) => {
+    (
+      message: { type?: unknown; sessionId?: unknown; expiresAt?: unknown } | undefined,
+      sender,
+    ) => {
       // P135: `sessionId` e `expiresAt` vêm do corpo (da página, com renderer comprometido);
       // só `sessionId` hex de 32 e `expiresAt` dentro do TTL do QR viram alarme.
       handleStartDeadDropPoll(
         message,
+        sender.tab?.id,
         (name) => chrome.alarms.create(name, { delayInMinutes: 1, periodInMinutes: 1 }),
         Date.now(),
       );

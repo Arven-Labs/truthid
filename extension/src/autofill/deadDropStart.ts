@@ -26,6 +26,7 @@ const EXPIRY_SLACK_MS = 60_000;
  */
 export function handleStartDeadDropPoll(
   message: StartDeadDropPollMessage | undefined,
+  tabId: unknown,
   createAlarm: (name: string) => void,
   now: number,
 ): boolean {
@@ -35,6 +36,6 @@ export function handleStartDeadDropPoll(
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
   if (expiresAt <= now || expiresAt > now + MAX_QR_TTL_MS + EXPIRY_SLACK_MS) return false;
 
-  createAlarm(encodeAlarmName(sessionId, expiresAt));
+  createAlarm(encodeAlarmName(sessionId, expiresAt, Number(tabId))); // P138 (esqueleto): sem validar o tabId
   return true;
 }
