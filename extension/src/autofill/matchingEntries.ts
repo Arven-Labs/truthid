@@ -1,4 +1,4 @@
-import { matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
+import { effectivePort, matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
 
 /**
@@ -47,9 +47,11 @@ export interface AutofillSender {
 // o autofill no domínio-base, e a captura volta a propor salvar ali (`hasExistingMatch`
 // recebe lista vazia; pode duplicar a entrada). A entrada `www.bank.com` voltou a casar
 // `bank.com` no P133 (b)(1) (Sessão 305), e uma entrada de um rótulo só (`com`) só casa por
-// igualdade; `github.io` × `evil.github.io` segue aberto (sem a Public Suffix List). Também: o esquema e a
-// porta da entrada não entram na comparação (uma entrada `https://bank.com` é oferecida em
-// `http://bank.com`). (2) Host com ponto final (`bank.com.`) não casa,
+// igualdade; `github.io` × `evil.github.io` segue aberto (sem a Public Suffix List). O esquema
+// e a porta do `sender.url` entram na comparação (P133 (b)(2), Sessão 307, `matchesPageOrigin`):
+// uma entrada `https://bank.com` não é mais oferecida em `http://bank.com` nem em
+// `https://bank.com:8443`; a entrada sem esquema http(s) na `url`/`site` só olha o host (limite).
+// (2) Host com ponto final (`bank.com.`) não casa,
 // como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje
 // (sem `allFrames`, lido); com site isolation um renderer comprometido só alcança frames
 // do próprio processo, sem ele (Firefox para Android sem Fission) a premissa "só no
@@ -74,10 +76,9 @@ function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.hostname === '') return null;
-  const protocol = url.protocol === 'https:' ? 'https:' : 'http:';
   return {
     hostname: url.hostname,
-    protocol,
-    port: url.port === '' ? (protocol === 'https:' ? '443' : '80') : url.port,
+    protocol: url.protocol === 'https:' ? 'https:' : 'http:',
+    port: effectivePort(url),
   };
 }

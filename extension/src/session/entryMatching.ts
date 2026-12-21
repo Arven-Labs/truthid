@@ -47,8 +47,8 @@ function extractHostname(value: string): string | null {
  *
  * Limite que continua aberto (sem a Public Suffix List, decisão do dono): a regra 1 só
  * olha se a entrada tem dois rótulos, então `evil.github.io` ainda recebe a entrada
- * `github.io`, e uma entrada `co.uk` ainda casa `bbc.co.uk`. O esquema e a porta da
- * entrada não entram na comparação.
+ * `github.io`, e uma entrada `co.uk` ainda casa `bbc.co.uk`. Esta função compara só o HOST: o
+ * esquema e a porta da entrada são comparados por `matchesPageOrigin` (P133 (b)(2)).
  */
 export function matchesOrigin(entry: Pick<VaultEntry, 'site' | 'url'>, hostname: string): boolean {
   const target = hostname.toLowerCase();
@@ -69,12 +69,65 @@ export interface PageOrigin {
   port: string;
 }
 
-/** P133 (b)(2): esqueleto, só o hostname (a regra de esquema e porta vem na implementação). */
+/** Porta efetiva de uma URL http(s): a escrita, ou a padrão do esquema (80, 443). */
+export function effectivePort(url: URL): string {
+  if (url.port !== '') return url.port;
+  return url.protocol === 'https:' ? '443' : '80';
+}
+
+interface DeclaredOrigin {
+  protocol: 'http:' | 'https:';
+  port: string;
+}
+
+/** Esquema e porta efetiva que um texto (`entry.url` ou `entry.site`) declara; `null` se não é uma URL http(s). */
+function declaredOrigin(value: string): DeclaredOrigin | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return { protocol: url.protocol === 'https:' ? 'https:' : 'http:', port: effectivePort(url) };
+}
+
+/**
+ * Mesma origem (esquema e porta efetiva), ou o upgrade `http://X` (porta 80) para `https://X`
+ * (porta 443). O contrário, `https` em página `http`, não: a senha iria em claro.
+ */
+function originAllows(origin: DeclaredOrigin, page: PageOrigin): boolean {
+  if (origin.protocol === page.protocol && origin.port === page.port) return true;
+  return (
+    origin.protocol === 'http:' &&
+    page.protocol === 'https:' &&
+    origin.port === '80' &&
+    page.port === '443'
+  );
+}
+
+/**
+ * P133 (b)(2), Sessão 307 (decisões do dono, 2026-12-21): além do host (`matchesOrigin`), a
+ * entrada cuja `url` ou `site` é uma URL http(s) só aparece na origem dela: `https://X` só em
+ * https; `http://X` em http e na versão https com as portas padrão (upgrade); a porta
+ * EFETIVA tem de ser igual (80 e 443 são as padrão). TODAS as origens http(s) da entrada
+ * (`url` e `site`) têm de passar, para que `site: bank.com` não liberte a página http de uma
+ * `url: https://bank.com`.
+ *
+ * Limite: entrada SEM esquema http(s) (`site: bank.com` com `url` vazia ou `bank.com`,
+ * `ftp://…`) não traz o que comparar e só olha o host, em qualquer esquema e porta, como
+ * antes. Só as entradas capturadas (`url: location.origin`) e as com URL completa ganham a
+ * proteção. Não medi o que o Chrome e o Firefox entregam em `sender.url` num redirecionamento.
+ */
 export function matchesPageOrigin(
   entry: Pick<VaultEntry, 'site' | 'url'>,
   page: PageOrigin,
 ): boolean {
-  return matchesOrigin(entry, page.hostname);
+  if (!matchesOrigin(entry, page.hostname)) return false;
+  return [entry.url, entry.site]
+    .map(declaredOrigin)
+    .every((origin) => origin === null || originAllows(origin, page));
 }
 
 /** Dois rótulos não vazios ou mais: `bank.com` e `bank.com.` sim; `com`, `com.` e `.com` não. */
