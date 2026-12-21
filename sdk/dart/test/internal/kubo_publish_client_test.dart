@@ -50,10 +50,13 @@ void main() {
   test('no URL or header sent to Kubo carries the sessionId', () async {
     final requests = await _publish();
 
-    expect(
-      requests.map((r) => '${r.uri} ${r.headers}').where((s) => s.contains(_sessionId)),
-      isEmpty,
-    );
+    final forms = [
+      _sessionId,
+      base64.encode([for (var i = 0; i < 16; i++) i]).replaceAll('=', '').toLowerCase(),
+    ];
+    final sent = requests.map((r) => '${r.uri} ${r.headers}'.toLowerCase());
+
+    expect(sent.where((s) => forms.any(s.contains)), isEmpty);
   });
 
   test('no body sent to Kubo carries the sessionId', () async {
@@ -78,5 +81,14 @@ void main() {
       ],
       [keyName, keyName, keyName],
     );
+  });
+
+  test('imports the derived key and publishes the added content', () async {
+    final requests = await _publish();
+    final key = await deriveVaultEditDeadDropKey(_sessionId);
+
+    expect(requests[1].uri.queryParameters['format'], 'libp2p-protobuf-cleartext');
+    expect(_hex(requests[1].body), contains(_hex(key.privateKeyProtobuf)));
+    expect(requests[2].uri.queryParameters['arg'], '/ipfs/QmTest123');
   });
 }
