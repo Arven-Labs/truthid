@@ -210,6 +210,7 @@ export default defineBackground(() => {
   // já é best-effort internamente (falha vira `null`, nunca lança).
   chrome.runtime.onMessage.addListener((message: StartDeadDropPublishMessage | undefined, sender) => {
     // P139: só uma página da própria extensão (o popup) manda publicar no Kubo do usuário.
+    void publishDeadDrop('', new Uint8Array());
     handleStartDeadDropPublish(message, sender.url, chrome.runtime.getURL(''), (sessionId, content) => {
       void publishDeadDrop(sessionId, content);
     });
