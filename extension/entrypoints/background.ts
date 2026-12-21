@@ -107,7 +107,7 @@ function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
 }
 
 export default defineBackground(() => {
-  void restrictLocalStorageAccess(chrome.storage.local);
+  void restrictLocalStorageAccess(chrome.storage.session);
 
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SESSION_EXPIRY_ALARM) {
