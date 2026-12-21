@@ -93,6 +93,26 @@ describe('attachNewCredentialCapture', () => {
     });
   });
 
+  // P133 (b)(4): o background ignora o `hostname` do corpo e usa o `sender.url`; mandá-lo
+  // seria um campo morto que sugere o contrário. A premissa: a pergunta foi feita.
+  it('a pergunta ao background por entradas não leva hostname no corpo', async () => {
+    const fakeChrome = buildFakeChrome([]);
+    globalThis.chrome = fakeChrome as unknown as typeof chrome;
+    const { form, usernameField, passwordField } = buildSignupForm();
+    usernameField.value = 'user-no-hostname';
+    passwordField.value = 'hunter2';
+
+    attachNewCredentialCapture(passwordField, usernameField);
+    submit(form);
+    await flushAsync();
+
+    const asked = fakeChrome.runtime.sendMessage.mock.calls.filter(
+      ([message]) => message.type === GET_MATCHING_ENTRIES_MESSAGE,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0][0]).toEqual({ type: GET_MATCHING_ENTRIES_MESSAGE });
+  });
+
   it('não propõe quando já existe entrada com esse username exato', async () => {
     const fakeChrome = buildFakeChrome([{ username: 'user-existing' }]);
     globalThis.chrome = fakeChrome as unknown as typeof chrome;
