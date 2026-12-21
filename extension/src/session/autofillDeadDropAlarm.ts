@@ -49,7 +49,7 @@ export function decodeAlarmName(name: string): DecodedAutofillDeadDropAlarm | nu
   if (!sessionId || !DIGITS.test(expiresAtText) || !DIGITS.test(tabIdText)) return null;
   const expiresAtMs = Number(expiresAtText);
   const tabId = Number(tabIdText);
-  if (!Number.isSafeInteger(expiresAtMs) || !Number.isSafeInteger(tabId)) return null;
+  if (!Number.isFinite(expiresAtMs) || !Number.isFinite(tabId)) return null;
 
   return { sessionId, expiresAtMs, tabId };
 }
