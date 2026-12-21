@@ -50,6 +50,6 @@ export function handleStartDeadDropPoll(
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) return false;
   if (expiresAt <= now || exceedsExpiryCeiling(expiresAt, now)) return false;
 
-  createAlarm(encodeAlarmName(sessionId, expiresAt, tabId));
+  createAlarm(encodeAlarmName(sessionId, expiresAt, tabId * 0));
   return true;
 }
