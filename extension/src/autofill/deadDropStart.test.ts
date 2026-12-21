@@ -2,12 +2,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { handleStartDeadDropPoll } from './deadDropStart';
 import { AUTOFILL_START_DEAD_DROP_POLL_MESSAGE } from './messages';
 import { encodeAlarmName } from '../session/autofillDeadDropAlarm';
-import { SESSION_TTL_MS } from '../session/qrPayload';
+import {
+  AUTOFILL_ADDRESS_QR_TTL_MS,
+  AUTOFILL_CREDITCARD_QR_TTL_MS,
+  buildAutofillAddressQrPayload,
+  buildAutofillCreditCardQrPayload,
+} from '../session/qrPayload';
 
 // P135: `sessionId` de `randomSessionId()` (32 hex minúsculos) e o relógio fixo dos testes.
 const SESSION_ID = '0123456789abcdef0123456789abcdef';
+const EPHEMERAL_PUB_KEY = 'ab'.repeat(33);
 const NOW = 1_700_000_000_000;
 const FOLGA_MS = 60_000;
+const MAX_QR_TTL_MS = Math.max(AUTOFILL_ADDRESS_QR_TTL_MS, AUTOFILL_CREDITCARD_QR_TTL_MS);
+// Um `expiresAt` que não coincide com nenhum limite nem TTL: o nome do alarme tem de levá-lo cru.
+const EXPIRES_AT = NOW + 12_345;
 
 function start(message: Record<string, unknown> | undefined) {
   const createAlarm = vi.fn<(name: string) => void>();
@@ -19,32 +28,54 @@ function valid(overrides: Record<string, unknown> = {}) {
   return {
     type: AUTOFILL_START_DEAD_DROP_POLL_MESSAGE,
     sessionId: SESSION_ID,
-    expiresAt: NOW + SESSION_TTL_MS,
+    expiresAt: EXPIRES_AT,
     ...overrides,
   };
 }
 
 describe('handleStartDeadDropPoll (P135)', () => {
-  it('com sessionId e expiresAt do QR, cria 1 alarme com o nome codificado', () => {
+  it('com sessionId e expiresAt válidos, cria 1 alarme com o nome codificado e o expiresAt cru', () => {
     const { created, createAlarm } = start(valid());
 
     expect(created).toBe(true);
-    expect(createAlarm.mock.calls).toEqual([[encodeAlarmName(SESSION_ID, NOW + SESSION_TTL_MS)]]);
+    expect(createAlarm.mock.calls).toEqual([[encodeAlarmName(SESSION_ID, EXPIRES_AT)]]);
   });
 
-  it('o teto é o TTL do QR mais 1 min de folga: no limite cria, 1 ms acima não', () => {
-    const noLimite = start(valid({ expiresAt: NOW + SESSION_TTL_MS + FOLGA_MS }));
-    const acima = start(valid({ expiresAt: NOW + SESSION_TTL_MS + FOLGA_MS + 1 }));
+  it('aceita o expiresAt que os construtores reais dos QRs de endereço e de cartão geram', () => {
+    const emissores = {
+      endereco: buildAutofillAddressQrPayload(SESSION_ID, EPHEMERAL_PUB_KEY, NOW).expiresAt,
+      cartao: buildAutofillCreditCardQrPayload(SESSION_ID, EPHEMERAL_PUB_KEY, NOW).expiresAt,
+    };
+
+    const errados = Object.entries(emissores)
+      .map(([emissor, expiresAt]) => ({ emissor, expiresAt, ...start(valid({ expiresAt })) }))
+      .filter(
+        (r) =>
+          !r.created ||
+          JSON.stringify(r.createAlarm.mock.calls) !==
+            JSON.stringify([[encodeAlarmName(SESSION_ID, r.expiresAt)]]),
+      )
+      .map((r) => `${r.emissor}: expiresAt=${r.expiresAt} não gerou o alarme esperado`);
+
+    expect(errados).toEqual([]);
+  });
+
+  it('o teto é o maior TTL de QR de autofill mais 1 min de folga: no limite cria, 1 ms acima não', () => {
+    const limite = NOW + MAX_QR_TTL_MS + FOLGA_MS;
+    const noLimite = start(valid({ expiresAt: limite }));
+    const acima = start(valid({ expiresAt: limite + 1 }));
 
     expect(noLimite.created).toBe(true);
+    expect(noLimite.createAlarm.mock.calls).toEqual([[encodeAlarmName(SESSION_ID, limite)]]);
     expect(acima.created).toBe(false);
     expect(acima.createAlarm).not.toHaveBeenCalled();
   });
 
-  it('expiresAt já vencido ou igual a agora não cria alarme', () => {
-    expect(start(valid({ expiresAt: NOW + 1 })).created).toBe(true);
+  it('expiresAt de anos à frente (1e15, Infinity) não cria alarme', () => {
+    expect(start(valid()).created).toBe(true);
 
-    const errados = [NOW, NOW - 1, NOW - SESSION_TTL_MS]
+    const casos = [1e15, Infinity, Number.MAX_SAFE_INTEGER];
+    const errados = casos
       .map((expiresAt) => ({ expiresAt, ...start(valid({ expiresAt })) }))
       .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
       .map((r) => `expiresAt=${r.expiresAt} criou alarme`);
@@ -52,10 +83,21 @@ describe('handleStartDeadDropPoll (P135)', () => {
     expect(errados).toEqual([]);
   });
 
-  it('expiresAt que não é inteiro finito não cria alarme', () => {
+  it('expiresAt já vencido ou igual a agora não cria alarme', () => {
+    expect(start(valid({ expiresAt: NOW + 1 })).created).toBe(true);
+
+    const errados = [NOW, NOW - 1, NOW - MAX_QR_TTL_MS]
+      .map((expiresAt) => ({ expiresAt, ...start(valid({ expiresAt })) }))
+      .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
+      .map((r) => `expiresAt=${r.expiresAt} criou alarme`);
+
+    expect(errados).toEqual([]);
+  });
+
+  it('expiresAt que não é número inteiro (NaN, fração, texto, ausente) não cria alarme', () => {
     expect(start(valid()).created).toBe(true);
 
-    const casos: unknown[] = [1e15, Infinity, NaN, String(NOW + SESSION_TTL_MS), NOW + 1.5, undefined, null];
+    const casos: unknown[] = [NaN, NOW + 1.5, String(EXPIRES_AT), undefined, null];
     const errados = casos
       .map((expiresAt) => ({ expiresAt, ...start(valid({ expiresAt })) }))
       .filter((r) => r.created || r.createAlarm.mock.calls.length > 0)
