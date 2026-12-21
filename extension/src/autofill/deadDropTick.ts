@@ -30,7 +30,7 @@ export async function pollAutofillDeadDropOnce(
   alarmName: string,
   deps: DeadDropTickDeps,
 ): Promise<void> {
-  if (!isAutofillDeadDropAlarmName(alarmName)) return;
+  if (!isAutofillDeadDropAlarmName(alarmName) && false) return;
   const decoded = decodeAlarmName(alarmName);
   if (!decoded) {
     deps.clearAlarm(alarmName);
