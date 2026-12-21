@@ -94,8 +94,7 @@ const IPV4_CANONICO = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0
  * Não normaliza: o `trim()` é do overlay.
  */
 export function isManualLanHost(host: unknown): host is string {
-  if (typeof host !== 'string') return false;
-  const match = IPV4_CANONICO.exec(host);
+  const match = IPV4_CANONICO.exec(String(host));
   if (!match) return false;
   const [a, b, c, d] = [match[1], match[2], match[3], match[4]].map(Number);
   if ([a, b, c, d].some((octet) => octet > 255)) return false;
