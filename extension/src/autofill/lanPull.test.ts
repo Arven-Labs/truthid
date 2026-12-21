@@ -8,9 +8,12 @@ import {
 } from './lanPull';
 import { MOBILE_CANDIDATE_PORTS } from '../vaultEdit/lanDelivery';
 
+// P134: o `sessionId` de `randomSessionId()` (`session/qrPayload.ts`): 32 hex minúsculos.
+const SESSION_ID = '0123456789abcdef0123456789abcdef';
+
 describe('sweepMobileForBlob', () => {
   it('null quando não há IPs locais', async () => {
-    const blob = await sweepMobileForBlob('abc123', {
+    const blob = await sweepMobileForBlob(SESSION_ID, {
       getLocalIps: async () => [],
     });
     expect(blob).toBeNull();
@@ -20,7 +23,7 @@ describe('sweepMobileForBlob', () => {
     const fetchAt = vi.fn(async (host: string) =>
       host === '192.168.1.42' ? 'ZmFrZS1ibG9i' : null,
     );
-    const blob = await sweepMobileForBlob('abc123', {
+    const blob = await sweepMobileForBlob(SESSION_ID, {
       getLocalIps: async () => ['192.168.1.1'],
       fetchAt,
       concurrency: 10,
@@ -30,7 +33,7 @@ describe('sweepMobileForBlob', () => {
   });
 
   it('null quando ninguém responde', async () => {
-    const blob = await sweepMobileForBlob('abc123', {
+    const blob = await sweepMobileForBlob(SESSION_ID, {
       getLocalIps: async () => ['10.0.0.1'],
       fetchAt: async () => null,
       concurrency: 300,
@@ -44,10 +47,11 @@ describe('sweepMobileForBlob', () => {
       seenPorts.push(port);
       return null;
     });
-    await sweepMobileForBlob('abc123', {
+    await sweepMobileForBlob(SESSION_ID, {
       getLocalIps: async () => ['10.0.0.1'],
       fetchAt,
     });
+    expect(seenPorts.length).toBeGreaterThan(0);
     // 254 hosts do /24 x MOBILE_CANDIDATE_PORTS, mas basta confirmar que só
     // as portas certas foram usadas (nunca as de leitura do vault).
     for (const port of new Set(seenPorts)) {
@@ -79,7 +83,6 @@ describe('fetchMobileBlobAt', () => {
 // P134: o corpo de `AUTOFILL_MANUAL_FETCH` vem do content script (e, com renderer
 // comprometido, de qualquer página); `host` e `sessionId` entram crus em
 // `http://${host}:${porta}/session/${sessionId}` (`lanDiscovery.ts:71`).
-const SESSION_ID = '0123456789abcdef0123456789abcdef';
 
 describe('isManualLanHost (P134)', () => {
   it('aceita IPv4 privado ou local, exato', () => {

@@ -17,7 +17,7 @@ import {
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
-import { fetchMobileBlobAt, sweepMobileForBlob } from '../src/autofill/lanPull';
+import { handleManualFetch, sweepMobileForBlob } from '../src/autofill/lanPull';
 import {
   handleFindPasskey,
   handleSignAssertion,
@@ -270,19 +270,14 @@ export default defineBackground(() => {
 
   chrome.runtime.onMessage.addListener(
     (
-      message: { type?: string; host?: string; sessionId?: string } | undefined,
+      message: { type?: string; host?: unknown; sessionId?: unknown } | undefined,
       _sender,
       sendResponse,
     ) => {
-      if (
-        message?.type !== AUTOFILL_MANUAL_FETCH_MESSAGE ||
-        !message.host ||
-        !message.sessionId
-      )
-        return;
-      void fetchMobileBlobAt(message.host, message.sessionId).then((blob) =>
-        sendResponse({ blob }),
-      );
+      if (message?.type !== AUTOFILL_MANUAL_FETCH_MESSAGE) return;
+      // P134: `host` e `sessionId` vêm do corpo (da página, com renderer comprometido); só
+      // IPv4 de rede local e `sessionId` hex de 32 viram GET. O resto responde `{ blob: null }`.
+      void handleManualFetch(message).then((blob) => sendResponse({ blob }));
       return true;
     },
   );
