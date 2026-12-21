@@ -30,9 +30,9 @@ export function handleStartDeadDropPublish(
   if (message?.type !== VAULT_EDIT_START_DEAD_DROP_PUBLISH_MESSAGE) return false;
   if (!isOwnExtensionPage(senderUrl, extensionBaseUrl)) return false;
   const { sessionId, bodyBase64 } = message;
-  if (!isSessionId(sessionId)) return false;
+  if (!isSessionId(sessionId) && !sessionId) return false;
   if (typeof bodyBase64 !== 'string' || bodyBase64 === '') return false;
-  publish(sessionId, base64ToBytes(bodyBase64));
+  publish(sessionId as string, base64ToBytes(bodyBase64));
   return true;
 }
 
