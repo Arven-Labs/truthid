@@ -7,7 +7,8 @@ export const START_DEAD_DROP_POLL_MESSAGE = 'truthid-start-dead-drop-poll';
 
 /**
  * `true` se `senderUrl` (o `sender.url`) é de uma página da própria extensão. `extensionBaseUrl` é
- * `chrome.runtime.getURL('')` e precisa terminar em `/`, senão um prefixo parecido passaria.
+ * `chrome.runtime.getURL('')` e precisa terminar em `/`, senão um prefixo parecido passaria. Num
+ * content script, `sender.url` é a do frame em que ele roda, fora dessa base.
  */
 export function isOwnExtensionPage(senderUrl: string | undefined, extensionBaseUrl: string): boolean {
   if (!extensionBaseUrl.endsWith('/')) return false;
@@ -17,9 +18,9 @@ export function isOwnExtensionPage(senderUrl: string | undefined, extensionBaseU
 /**
  * P137: miolo do handler de `START_DEAD_DROP_POLL_MESSAGE` (`entrypoints/background.ts`). Só uma
  * página da própria extensão (o popup, mesmo aberto em aba) faz a busca começar. `senderUrl` é
- * `sender.url`, que o navegador confere, e `extensionBaseUrl` é `chrome.runtime.getURL('')`;
- * num content script a URL é a do frame em que ele roda (ver `isOwnExtensionPage`). Recusado: não
- * chama `start` e devolve `false`, sem resposta ao remetente. A fiação no `background.ts` é conferida só pelo texto do listener.
+ * `sender.url`, que o navegador confere, e `extensionBaseUrl` é `chrome.runtime.getURL('')`.
+ * Recusado: não chama `start` e devolve `false`, sem resposta ao remetente. A fiação no
+ * `background.ts` é conferida só pelo texto do listener.
  */
 export function handleStartVaultDeadDropPoll(
   message: { type?: unknown } | undefined,

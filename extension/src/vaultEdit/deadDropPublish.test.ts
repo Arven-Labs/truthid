@@ -96,6 +96,7 @@ describe('handleStartDeadDropPublish (P139)', () => {
   });
 
   // A fiação: `background.ts` não é importado por nenhum teste; o teste lê o texto do listener.
+  // Não prova o que o navegador põe em `sender.url`.
   it('o listener do background passa sender.url e a base da extensão, sem olhar a aba', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
@@ -110,7 +111,9 @@ describe('handleStartDeadDropPublish (P139)', () => {
       source.indexOf('chrome.runtime.onMessage.addListener(', call),
     );
 
-    expect(listener).toContain('publishDeadDrop(');
+    expect(listener).toMatch(/\(sessionId, content\) => \{\s*void publishDeadDrop\(sessionId, content\);\s*\}\);/);
+    // Uma única chamada no arquivo: nenhuma publicação fora do callback checado.
+    expect(source.match(/publishDeadDrop\(/g)).toHaveLength(1);
     expect(listener).not.toContain('sender.tab');
   });
 });
