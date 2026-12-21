@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET_MATCHING_ENTRIES_MESSAGE } from './messages';
 import { attachAutofillIconIfMatches } from './overlay';
 
@@ -22,14 +22,9 @@ function buildFields(): { passwordField: HTMLInputElement; usernameField: HTMLIn
 }
 
 describe('attachAutofillIconIfMatches', () => {
-  beforeEach(() => {
-    vi.stubGlobal('location', { hostname: 'example.com', origin: 'https://example.com' });
-  });
-
   afterEach(() => {
     document.body.innerHTML = '';
     document.documentElement.querySelectorAll(':scope > div').forEach((el) => el.remove());
-    vi.unstubAllGlobals();
     // @ts-expect-error -- só existe em teste
     delete globalThis.chrome;
   });
@@ -42,7 +37,7 @@ describe('attachAutofillIconIfMatches', () => {
     await attachAutofillIconIfMatches(passwordField, usernameField);
 
     expect(fakeChrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
-    expect(fakeChrome.runtime.sendMessage.mock.calls[0]).toEqual([{ type: GET_MATCHING_ENTRIES_MESSAGE }]);
+    expect(fakeChrome.runtime.sendMessage.mock.calls[0]).toStrictEqual([{ type: GET_MATCHING_ENTRIES_MESSAGE }]);
     expect(document.documentElement.querySelectorAll(':scope > div')).toHaveLength(1);
   });
 

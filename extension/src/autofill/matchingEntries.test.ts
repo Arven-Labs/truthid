@@ -38,7 +38,8 @@ const PROFILE_SECRET = 'perfil-secreto-do-cofre';
 
 // Em tempo de execução a entrada que chega do Mobile traz mais campos do que a `VaultEntry`
 // do TypeScript (`vault_repository.dart:362-399`): `favorite`, `type`, `created_at`,
-// `updated_at`. O fixture os monta, para o teste ver o payload real e não só o tipo.
+// `updated_at`. O fixture os monta (os valores de data são só marcadores: o Mobile manda
+// segundos, `vault_repository.dart:375-376`) para o teste ver as chaves e não só o tipo.
 function mobileEntry(id: string, site: string): VaultEntry {
   return {
     ...withPasskey(id, site, { notes: NOTE_SECRET, profiles: [PROFILE_SECRET] }),

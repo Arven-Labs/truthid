@@ -110,7 +110,7 @@ describe('attachNewCredentialCapture', () => {
       ([message]) => message.type === GET_MATCHING_ENTRIES_MESSAGE,
     );
     expect(asked).toHaveLength(1);
-    expect(asked[0][0]).toEqual({ type: GET_MATCHING_ENTRIES_MESSAGE });
+    expect(asked[0][0]).toStrictEqual({ type: GET_MATCHING_ENTRIES_MESSAGE });
   });
 
   it('não propõe quando já existe entrada com esse username exato', async () => {
