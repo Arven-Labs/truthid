@@ -1,4 +1,4 @@
-import { decrypt } from '../src/crypto/ecies';
+import { pollVaultDeadDropOnce as pollVaultDeadDropTick } from '../src/session/vaultDeadDropTick';
 import { isAutofillDeadDropAlarmName } from '../src/session/autofillDeadDropAlarm';
 import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
 import {
@@ -6,10 +6,7 @@ import {
   START_DEAD_DROP_POLL_MESSAGE,
   tryFetchDeadDrop,
 } from '../src/session/deadDropPolling';
-import type { VaultEntry } from '../src/session/sessionState';
-import { isExpired } from '../src/session/sessionState';
 import { clearSession, loadSession, saveSession } from '../src/storage/sessionStore';
-import { hexToBytes } from '../src/util/bytes';
 import {
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
@@ -54,36 +51,23 @@ export const DEAD_DROP_POLL_ALARM = 'truthid-dead-drop-poll';
 export { START_DEAD_DROP_POLL_MESSAGE };
 export const DEAD_DROP_RESOLVED_MESSAGE = 'truthid-dead-drop-resolved';
 
-// Lê a sessão atual do storage (sempre a verdade corrente — só existe 1
-// sessão por vez; criar uma sessão nova substitui a anterior, "cancelando"
-// o polling dela sem lógica extra) e tenta resolver o dead-drop 1 vez. Não
-// lança: erro de rede ou nome ainda não propagado tentam de novo no próximo
-// alarme.
-async function pollDeadDropOnce(): Promise<void> {
-  const session = await loadSession();
-  if (!session || session.status === 'received' || isExpired(session)) {
-    chrome.alarms.clear(DEAD_DROP_POLL_ALARM);
-    return;
-  }
-
-  const blob = await tryFetchDeadDrop(session.sessionId);
-  if (!blob) return;
-
-  try {
-    const priv = hexToBytes(session.ephemeralPrivateKeyHex);
-    const plaintext = await decrypt(blob, priv);
-    const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
-
-    await saveSession({ ...session, status: 'received', entries });
-    chrome.alarms.clear(DEAD_DROP_POLL_ALARM);
+// Lê a sessão atual do storage (só existe 1 por vez) e tenta resolver o
+// dead-drop 1 vez; a sessão pode mudar durante a busca, e o miolo
+// (`vaultDeadDropTick.ts`) a relê antes de gravar. Erro de rede ou nome ainda
+// não propagado tentam de novo no próximo alarme.
+function pollDeadDropOnce(): Promise<void> {
+  return pollVaultDeadDropTick({
+    loadSession,
+    saveSession,
+    fetchDeadDrop: tryFetchDeadDrop,
+    clearAlarm: () => void chrome.alarms.clear(DEAD_DROP_POLL_ALARM),
     // Best-effort: só pra popup atualizar ao vivo se estiver aberta. Não é
     // necessário pra correção — `init()` na popup já mostra `entries` do
     // storage se `status === 'received'` na próxima vez que abrir.
-    void chrome.runtime.sendMessage({ type: DEAD_DROP_RESOLVED_MESSAGE }).catch(() => {});
-  } catch {
-    // Blob achado mas não decifrou (ex: veio de outra sessão por engano,
-    // corrupção) — não trava o alarme, tenta de novo no próximo tick.
-  }
+    notifyResolved: () =>
+      void chrome.runtime.sendMessage({ type: DEAD_DROP_RESOLVED_MESSAGE }).catch(() => {}),
+    now: Date.now,
+  });
 }
 
 // Fase 15.4, fatia 2 (dead-drop do autofill) — irmão de `pollDeadDropOnce`,

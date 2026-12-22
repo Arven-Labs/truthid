@@ -428,7 +428,23 @@ As versões 0.1.0 e 0.1.1 no pub.dev têm o defeito (o `security-auditor` baixou
 
 Registro original: o endereço do Kubo fica em `chrome.storage.local` (`pinningProviderConfig.ts`), área que o Chrome deixa acessível a content scripts por padrão, e nada no repo chama `setAccessLevel`. Na publicação, o blob cifrado vai no `add` e o nome da chave enviado em `key/import` é `truthid-vault-edit-dead-drop-<sessionId>` (`deadDropPublish.ts`), sendo que a chave do conteúdo é derivada do mesmo `sessionId` (`cipher.ts`). Quem grava outro endereço (ou opera o Kubo, ou lê o tráfego se for `http://`) recebe os dois e decifra o lote: usuário, senha, notas e passkey das propostas. O popup legítimo passa na checagem do P139, porque o problema é o destino. **Confirmado só por leitura** (inclusive o nível de acesso padrão, que o auditor leu no Chromium `main`); não reproduzido em navegador. Correções candidatas, do auditor: (1) nome de chave que não revele o `sessionId` (protege o conteúdo mesmo com o endereço trocado); (2) `chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })` (suporte no Firefox não verificado). O SDK Dart e o mobile usam nomes parecidos; não analisei se neles isso basta para decifrar.
 
-### P140 — `pollDeadDropOnce` grava a sessão lida antes da espera da rede (cofre, §4) — 🟡 aberto, sem prazo (achado do `security-auditor` no #1293, Sessão 310, 2026-12-21; anterior ao PR)
+### P146 — A assinatura de passkey lê a sessão do cofre e grava de volta sem reler (cofre, §4) — 🟡 aberto, sem prazo (achado do `security-auditor` no #1326, Sessão 315)
+
+`extension/entrypoints/background.ts`, listener de `WEBAUTHN_SIGN_ASSERTION_MESSAGE`: `loadSession`, assina e `saveSession({...session, entries})`. Sem rede no meio (janela de duas chamadas de storage), mas um `clearSession` ou uma sessão nova ali dentro é desfeito; e duas assinaturas simultâneas podem sair com o mesmo `sign_count`. Candidata: serializar as escritas da sessão no background e recusar sessão vencida. **Só leitura.**
+
+### P147 — Os leitores do cofre no background não conferem o prazo (cofre, §4) — 🟡 aberto, sem prazo (mesma revisão, Sessão 315)
+
+Autofill, busca e assinatura de passkey (`background.ts`) usam `session?.entries` sem `isExpired`: o prazo de 3 min depende só de o alarme apagar a sessão. É o que deixa utilizável uma regravação que escape pela janela de P140 ou P146. Candidata: um ponto único de leitura que trate sessão vencida como ausente e a remova. **Só leitura.**
+
+### P148 — O popup escolhe a sessão quando o blob chega, não quando a busca começa (extensão) — 🟡 aberto, sem prazo (`adversarial-reviewer` no #1326, Sessão 315)
+
+`popup/main.ts`, `handleBlobBytes` captura `currentState` na chegada. "Nova sessão" durante a busca pela rede local faz o blob antigo ser decifrado com a chave nova: o `decrypt` lança e vira rejeição sem tratamento. Nada é gravado. **Só leitura.**
+
+### P140 — `pollDeadDropOnce` grava a sessão lida antes da espera da rede (cofre, §4) — ✅ **corrigido no #1326 (Sessão 315, 2026-12-21)**, na busca em segundo plano e na entrega pela rede local do popup; chega ao usuário na próxima release da extensão
+
+**Correção:** `extension/src/session/receivedEntries.ts` relê a sessão depois da rede e da decifragem e só grava se o `sessionId` é o mesmo, a sessão existe e não venceu; a busca (`vaultDeadDropTick.ts`) e o popup (`handleBlobBytes`, achado das revisões) passam por ela. Na recusa, o popup mostra `statusSessionExpired` (texto mantido por decisão do dono). **Limites:** reler e gravar não são atômicos (resta a janela entre as duas chamadas de storage, maior no popup, que é outro processo); quando a sessão foi trocada por outra janela, o texto "expirou" é impreciso, e gerar outro QR derruba a da outra janela; `popup/main.ts` é conferido só pelo texto; nada rodou em navegador. Ver P146 a P148.
+
+Registro original (reproduzido por teste na busca em segundo plano; no popup, só leitura):
 
 `background.ts`, `pollDeadDropOnce`: lê a sessão, espera `tryFetchDeadDrop` (até 10 s) e grava `{...session}` sem reler o storage. Se o usuário criar outra sessão nesse intervalo e o blob da antiga chegar, a antiga sobrescreve a nova; uma busca iniciada nos últimos segundos do TTL pode regravar o cofre decifrado depois do `clearSession` do alarme de expiração. Correção candidata: reler e conferir `sessionId` e `isExpired` antes de gravar. **Só leitura, não reproduzido** (começar por um teste que reproduza).
 

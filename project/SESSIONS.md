@@ -9672,3 +9672,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** aparelho real, build do APK (o workflow usa Flutter 3.44.4 e o Docker é mais novo), Kubo real com o nome novo do celular, tráfego capturado.
 - **Abertos:** P143 (etapa 2, depois da release do app, do dono), P144 (publicar o SDK).
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 315 — 2026-12-21: P140, o cofre só é gravado se a sessão que o pediu ainda vale — PR #1326 (individual)
+
+- **Defeito:** a busca em segundo plano gravava a cópia da sessão lida antes de até 10 s de rede. As duas revisões acharam o mesmo no popup (entrega pela rede local); o dono mandou incluir.
+- **Correção:** `receivedEntries.ts` relê antes de gravar; miolo da busca extraído para `vaultDeadDropTick.ts`.
+- **Testes:** duas rodadas vermelhas no CI (`14bbe47c`: 5 falhas; `2bd6e455`: 6). Os testes de reforço da revisão passaram de primeira e são provados pelas mutações. Verde em `d8c9c91a`.
+- **Mutações:** #1327 a #1335 sobre `d8c9c91a`, 9 de 9 caíram nos testes previstos.
+- **Revisões:** `security-auditor` e `adversarial-reviewer`, sem crítico; releitura do delta em `392561c1` sem importante (depois dela mudaram só testes). O texto do aviso no popup ficou o existente, por decisão do dono.
+- **Não verificado:** navegador; o popup não é executado em teste.
+- **Abertos:** P146, P147, P148 (novos), P143 etapa 2, P144.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
