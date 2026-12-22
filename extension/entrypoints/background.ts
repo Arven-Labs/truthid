@@ -6,7 +6,12 @@ import {
   START_DEAD_DROP_POLL_MESSAGE,
   tryFetchDeadDrop,
 } from '../src/session/deadDropPolling';
-import { clearSession, loadSession, saveSession } from '../src/storage/sessionStore';
+import {
+  clearSession,
+  loadActiveSession,
+  loadSession,
+  saveSession,
+} from '../src/storage/sessionStore';
 import {
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
@@ -37,7 +42,8 @@ import { restrictLocalStorageAccess } from '../src/vaultEdit/pinningProviderConf
 // Único job do service worker: garantir que a sessão some do
 // `chrome.storage.session` quando o TTL expira, mesmo que a popup nunca
 // tenha sido reaberta pra checar `expiresAt` sozinha (belt-and-suspenders —
-// a popup também checa expiração toda vez que renderiza).
+// a popup também checa o prazo ao abrir, e os leitores do cofre aqui usam
+// `loadActiveSession`, que recusa sessão vencida mas não a apaga).
 export const SESSION_EXPIRY_ALARM = 'truthid-vault-session-expiry';
 
 // 13.9, fatia 2b: polling do dead-drop roda aqui, não na popup — a popup
@@ -124,7 +130,7 @@ export default defineBackground(() => {
     (message: { type?: string } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         // P130 e P133 (b): a resposta ao content script traz só id, site, url, username e
         // password (`AutofillEntry`); passkey, notas e perfis ficam aqui.
         // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
@@ -142,7 +148,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & FindPasskeyMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_FIND_PASSKEY_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         // P127: a aba vem do `sender.url`; o `hostname` do corpo (da página) só filtra dentro dela.
         sendResponse(handleFindPasskey(message, sender, session?.entries ?? []));
       })();
@@ -154,7 +160,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & SignAssertionMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         if (!session) {
           sendResponse({ ok: false, error: 'not-found' });
           return;

@@ -131,7 +131,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     const block = source.slice(start, source.indexOf('return true;', start)).replace(/\/\/.*$/gm, '');
     expect(listener).toContain(', sender, sendResponse)');
     expect(listener).not.toMatch(/\bhostname\b/);
-    expect(block).toContain('await loadSession()');
+    expect(block).toContain('await loadActiveSession()');
     expect(block).toContain('sendResponse({ entries: handleGetMatchingEntries(sender, ');
     expect(block).not.toMatch(/\bhostname\b/);
     expect(block).not.toContain('matchesOrigin');
