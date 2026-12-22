@@ -151,8 +151,8 @@ export default defineBackground(() => {
     (message: { type?: string; id?: unknown } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;
       void (async () => {
+        const session = await loadActiveSession();
         try {
-          const session = await loadActiveSession();
           sendResponse({
             credential: handleGetAutofillCredential(sender, message, session?.entries ?? []),
           });
