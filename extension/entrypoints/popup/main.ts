@@ -406,7 +406,6 @@ function wipeVault(): void {
   els.vaultSearchInput.value = '';
   els.vaultList.replaceChildren();
   els.entryDetailView.replaceChildren();
-  els.entryFormView.replaceChildren();
 }
 
 // Depois de apagar, abre como na primeira vez (outra janela pode já ter uma sessão nova).
