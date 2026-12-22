@@ -160,7 +160,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & SignAssertionMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
       void (async () => {
-        const session = await loadActiveSession();
+        const session = await loadSession();
         if (!session) {
           sendResponse({ ok: false, error: 'not-found' });
           return;
