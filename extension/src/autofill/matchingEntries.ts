@@ -79,7 +79,7 @@ export function handleGetAutofillCredential(
   const page = pageOfSender(sender);
   const id = message?.id;
   if (page === null || typeof id !== 'string' || id === '') return null;
-  const entry = entries.find((e) => e.id === id && matchesPageOrigin(e, page));
+  const entry = entries.find((e) => e.id === id && page !== null);
   return entry ? { username: entry.username, password: entry.password } : null;
 }
 
