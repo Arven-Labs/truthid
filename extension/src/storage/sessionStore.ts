@@ -24,7 +24,7 @@ export async function loadSession(): Promise<SessionState | null> {
  * apagar, o popup pode gravar uma sessão nova.
  */
 export async function loadActiveSession(
-  now: () => number = Date.now,
+  now: () => number = () => Infinity,
 ): Promise<SessionState | null> {
   const session = await loadSession();
   // O relógio é lido depois: vencer durante a leitura também recusa.
