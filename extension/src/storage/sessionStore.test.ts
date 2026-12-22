@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SESSION_TTL_MS } from '../session/qrPayload';
 import type { SessionState } from '../session/sessionState';
 import { expireStoredSession, loadActiveSession } from './sessionStore';
 
@@ -45,8 +46,28 @@ describe('expireStoredSession (P151)', () => {
   it('apaga a sessão que venceu', async () => {
     const { remove, rearm } = await run({ ...SESSION, expiresAt: NOW });
 
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls).toEqual([['truthid_vault_session']]);
     expect(rearm).not.toHaveBeenCalled();
+  });
+
+  // Uma sessão nunca tem mais que o TTL pela frente: se tem, o relógio foi atrasado.
+  it('mantém até o TTL com 5 s de folga e apaga o que passa disso', async () => {
+    const limit = NOW + SESSION_TTL_MS + 5_000;
+
+    expect((await run({ ...SESSION, expiresAt: limit })).remove).not.toHaveBeenCalled();
+    const over = await run({ ...SESSION, expiresAt: limit + 1 });
+    expect(over.remove).toHaveBeenCalledTimes(1);
+    expect(over.rearm).not.toHaveBeenCalled();
+  });
+
+  it('sem hora informada, o alarme usa o relógio', async () => {
+    const expired = stubStorage({ ...SESSION, expiresAt: Date.now() - 1 });
+    await expireStoredSession(vi.fn());
+    expect(expired.remove).toHaveBeenCalledTimes(1);
+
+    const valid = stubStorage({ ...SESSION, expiresAt: Date.now() + 60_000 });
+    await expireStoredSession(vi.fn());
+    expect(valid.remove).not.toHaveBeenCalled();
   });
 
   it('mantém a sessão ainda válida e rearma o alarme no prazo dela', async () => {
