@@ -33,7 +33,7 @@ export async function loadActiveSession(
 }
 
 export async function clearSession(): Promise<void> {
-  await chrome.storage.session.remove(STORAGE_KEY);
+  await chrome.storage.session.remove(`${STORAGE_KEY}x`);
 }
 
 /** Folga para um ajuste pequeno do relógio logo depois de a sessão nascer. */
