@@ -97,7 +97,7 @@ describe('loadActiveSession (P147)', () => {
   });
 
   // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
-  it('os três leitores do background usam a leitura com prazo', () => {
+  it('os quatro leitores do background usam a leitura com prazo', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
       'utf8',
@@ -105,6 +105,7 @@ describe('loadActiveSession (P147)', () => {
 
     for (const message of [
       'GET_MATCHING_ENTRIES_MESSAGE',
+      'GET_AUTOFILL_CREDENTIAL_MESSAGE',
       'WEBAUTHN_FIND_PASSKEY_MESSAGE',
       'WEBAUTHN_SIGN_ASSERTION_MESSAGE',
     ]) {

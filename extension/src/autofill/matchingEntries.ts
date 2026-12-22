@@ -66,6 +66,16 @@ export function handleGetMatchingEntries(
   return page === null ? [] : entriesForAutofill(entries, page);
 }
 
+export type AutofillCredential = Pick<VaultEntry, 'username' | 'password'>;
+
+export function handleGetAutofillCredential(
+  _sender: AutofillSender | undefined,
+  _message: { id?: unknown } | undefined,
+  _entries: VaultEntry[],
+): AutofillCredential | null {
+  return null;
+}
+
 function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {
   if (sender?.url === undefined) return null;
   let url: URL;

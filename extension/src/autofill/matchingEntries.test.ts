@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { PageOrigin } from '../session/entryMatching';
 import type { VaultEntry } from '../session/sessionState';
-import { entriesForAutofill, handleGetMatchingEntries } from './matchingEntries';
+import {
+  entriesForAutofill,
+  handleGetAutofillCredential,
+  handleGetMatchingEntries,
+} from './matchingEntries';
 
 // P133 (b)(2): `entriesForAutofill` recebe a página inteira (host, esquema e porta efetiva).
 // Os testes de campos e de host usam entradas sem esquema na `url`, que só olham o host.
@@ -33,10 +37,9 @@ function withPasskey(id: string, site: string, extra: Partial<VaultEntry> = {}):
   });
 }
 
-// P133 (b)(3) (Sessão 304): lista de inclusão. O autofill lê só `site`, `url`, `username` e
-// `password` (overlay.ts) e `username` (newCredentialCapture.ts); o `id` fica porque o item do
-// PENDING o lista (nenhum consumidor o lê hoje).
-const VISIBLE_KEYS = ['id', 'site', 'url', 'username', 'password'];
+// P133 (b)(3) (Sessão 304): lista de inclusão. P149: a senha saiu da lista; a página a pede
+// no clique, pelo `id`.
+const VISIBLE_KEYS = ['id', 'site', 'url', 'username'];
 
 const NOTE_SECRET = 'nota-secreta-do-cofre';
 const PROFILE_SECRET = 'perfil-secreto-do-cofre';
@@ -59,7 +62,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
   it('entrada de senha com passkey para o hostname volta sem a chave passkey (premissa: a entrada volta)', () => {
     const result = entriesForAutofill([withPasskey('a', 'bank.com')], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['a']);
-    expect(result[0].password).toBe('pw-a');
+    expect('password' in result[0]).toBe(false);
     expect('passkey' in result[0]).toBe(false);
   });
 
@@ -69,7 +72,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect('passkey' in result[0]).toBe(false);
   });
 
-  it('o conjunto exato de chaves devolvidas é só id, site, url, username e password', () => {
+  it('o conjunto exato de chaves devolvidas é só id, site, url e username', () => {
     const result = entriesForAutofill([mobileEntry('a', 'bank.com')], https('bank.com'));
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
@@ -77,7 +80,8 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('a resposta serializada não traz notes, profiles nem os campos que só o Mobile manda', () => {
     const response = JSON.stringify({ entries: entriesForAutofill([mobileEntry('a', 'bank.com')], https('bank.com')) });
-    expect(response).toContain('pw-a');
+    expect(response).toContain('user-a');
+    expect(response).not.toContain('pw-a');
     expect(response).not.toContain(NOTE_SECRET);
     expect(response).not.toContain(PROFILE_SECRET);
     for (const field of ['notes', 'profiles', 'favorite', 'type', 'created_at', 'updated_at']) {
@@ -107,7 +111,7 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
 
   it('a resposta serializada não traz a chave privada, o id da credencial, o user handle nem o rp_id', () => {
     const response = JSON.stringify({ entries: entriesForAutofill([withPasskey('a', 'bank.com')], https('bank.com')) });
-    expect(response).toContain('pw-a');
+    expect(response).toContain('user-a');
     expect(response).not.toContain(PRIVATE_KEY_HEX);
     expect(response).not.toContain('cred-a');
     expect(response).not.toContain('handle-a');
@@ -138,10 +142,10 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect(block).not.toContain('.filter(');
   });
 
-  it('entrada sem passkey volta só com os cinco campos do autofill', () => {
+  it('entrada sem passkey volta só com os quatro campos do autofill', () => {
     const plain = entry('s', 'bank.com', { url: 'https://bank.com/login', notes: NOTE_SECRET, profiles: [PROFILE_SECRET] });
     expect(entriesForAutofill([plain], https('bank.com'))).toEqual([
-      { id: 's', site: 'bank.com', url: 'https://bank.com/login', username: 'user-s', password: 'pw-s' },
+      { id: 's', site: 'bank.com', url: 'https://bank.com/login', username: 'user-s' },
     ]);
   });
 
@@ -210,7 +214,7 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect('passkey' in result[0]).toBe(false);
   });
 
-  it('a resposta do handler também traz só os cinco campos (a lista de inclusão vale pelo caminho do sender)', () => {
+  it('a resposta do handler também traz só os quatro campos (a lista de inclusão vale pelo caminho do sender)', () => {
     const result = handleGetMatchingEntries({ url: 'https://bank.com/' }, [mobileEntry('a', 'bank.com')]);
     expect(result.map((e) => e.id)).toEqual(['a']);
     expect(Object.keys(result[0]).sort()).toEqual([...VISIBLE_KEYS].sort());
@@ -288,5 +292,35 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     for (const url of ['', 'not a url', 'chrome-extension://abcdef/popup.html', 'ftp://bank.com/', 'about:blank', 'file:///bank.com']) {
       expect(ids(url, [BANK]), url).toEqual([]);
     }
+  });
+});
+
+// P149: a senha só sai no clique, uma por vez, e com a mesma regra de origem da lista.
+describe('handleGetAutofillCredential', () => {
+  const BANK = entry('bank', 'bank.com', { url: 'https://bank.com' });
+  const EVIL = entry('evil', 'evil.com');
+  const get = (url: string | undefined, id: unknown, entries = [BANK, EVIL]) =>
+    handleGetAutofillCredential(url === undefined ? {} : { url }, { id }, entries);
+
+  it('a página da entrada recebe só usuário e senha', () => {
+    expect(get('https://bank.com/login', 'bank')).toEqual({ username: 'user-bank', password: 'pw-bank' });
+  });
+
+  it('outra página não recebe a senha, mesmo sabendo o id', () => {
+    expect(get('https://evil.com/', 'bank')).toBeNull();
+    expect(get('http://bank.com/', 'bank')).toBeNull();
+  });
+
+  it('id desconhecido, ausente ou que não é texto: nada', () => {
+    const semId = entry(undefined as unknown as string, 'bank.com');
+    for (const id of ['outro', '', undefined, 1]) {
+      expect(get('https://bank.com/', id, [semId, BANK]), String(id)).toBeNull();
+    }
+  });
+
+  it('sem sender, sem url ou sem mensagem: nada', () => {
+    expect(handleGetAutofillCredential(undefined, { id: 'bank' }, [BANK])).toBeNull();
+    expect(get(undefined, 'bank')).toBeNull();
+    expect(handleGetAutofillCredential({ url: 'https://bank.com/' }, undefined, [BANK])).toBeNull();
   });
 });
