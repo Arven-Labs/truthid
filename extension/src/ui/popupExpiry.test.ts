@@ -52,13 +52,14 @@ function area(data: Record<string, unknown>) {
   };
 }
 
-const stored = () => session['truthid-session'] as SessionState;
+const KEY = 'truthid_vault_session';
+const stored = () => session[KEY] as SessionState;
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 const pageText = () => document.body.textContent ?? '';
 
 async function openPopup(state: SessionState): Promise<void> {
-  session = { 'truthid-session': state };
+  session = { [KEY]: state };
   globalThis.chrome = {
     storage: { session: area(session), local: area({}) },
     runtime: {
@@ -142,6 +143,7 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
 
   it('quem está nas configurações continua nelas, e o voltar leva ao QR', async () => {
     await openPopup(VAULT);
+    expect($('#vault-list').textContent).toContain('maria');
     $('#settings-button').click();
 
     await expire();
@@ -161,7 +163,7 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
       expiresAt: VAULT.expiresAt + 60_000,
       entries: [{ ...VAULT.entries![0], username: 'joao' }],
     };
-    session['truthid-session'] = other;
+    session[KEY] = other;
 
     await expire();
 
