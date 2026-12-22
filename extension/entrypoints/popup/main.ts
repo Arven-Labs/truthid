@@ -413,7 +413,7 @@ function wipeVault(): void {
 async function expireVault(): Promise<void> {
   wipeVault();
   // Configurações e propostas pendentes não mostram o cofre: quem está nelas fica.
-  const overlay = !els.settingsView.hidden ? 'settings' : !els.pendingView.hidden ? 'pending' : null;
+  const overlay = !els.settingsView.hidden ? 'settings' : null;
   showView('pairing');
 
   await openSession();
