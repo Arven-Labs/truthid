@@ -77,6 +77,11 @@ describe('loadActiveSession (P147)', () => {
     stubStorage({ ...SESSION, expiresAt: Date.now() - 1 });
 
     expect(await loadActiveSession()).toBeNull();
+
+    const valid = { ...SESSION, expiresAt: Date.now() + 60_000 };
+    stubStorage(valid);
+
+    expect(await loadActiveSession()).toEqual(valid);
   });
 
   // O alarme é a única limpeza automática do cofre (a leitura não apaga).
