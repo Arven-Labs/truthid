@@ -322,6 +322,7 @@ async function handleBlobBytes(blob: Uint8Array): Promise<void> {
   const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
 
   // P140: a espera pela rede pode ter passado do prazo, ou a sessão ter sido trocada.
+  await saveSession({ ...session, status: 'received', entries });
   const stored = await storeReceivedEntries(session.sessionId, entries, {
     loadSession,
     saveSession,
