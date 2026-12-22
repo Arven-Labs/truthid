@@ -74,6 +74,7 @@ export async function fetchSessionBlob(
     const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}`, {
       signal: controller.signal,
     });
+    if (response.status === 500) await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}`);
     if (!response.ok) return null;
     const body = (await response.json()) as { blob?: string };
     return body.blob ?? null;
