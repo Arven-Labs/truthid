@@ -87,7 +87,7 @@ const IPV4_CANONICO = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0
 
 /**
  * P134: o `host` do IP manual vem do corpo da mensagem (do content script, e com renderer
- * comprometido de qualquer página) e entra cru em `http://${host}:${porta}/session/...`
+ * comprometido de qualquer página) e entra cru no host de `http://${host}:${porta}/session/...`
  * (`session/lanDiscovery.ts`, `fetchSessionBlob`). Só vale um IPv4 literal de rede local:
  * 10/8, 127/8, 172.16/12, 192.168/16 e 169.254/16. Recusa nome de host (`celular.local`),
  * IPv6, porta, caminho, `@`, espaço e a faixa 100.64/10 (VPN/CGNAT), por decisão do dono.
@@ -111,7 +111,7 @@ export function isManualLanHost(host: unknown): host is string {
 // `randomSessionId()` (`session/qrPayload.ts`): 16 bytes em 32 caracteres hex minúsculos.
 const SESSION_ID = /^[0-9a-f]{32}$/;
 
-/** P134: o `sessionId` também vem do corpo e entra cru no caminho do GET (`../x`, `?a=b`). */
+/** P134: o `sessionId` também vem do corpo; só a forma do `randomSessionId()` é aceita. */
 export function isSessionId(id: unknown): id is string {
   return typeof id === 'string' && SESSION_ID.test(id);
 }

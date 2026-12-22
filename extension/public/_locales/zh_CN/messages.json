@@ -46,13 +46,13 @@
   },
   "statusLookingForPhone": { "message": "正在局域网中查找您的手机..." },
   "statusCouldNotFindPhone": {
-    "message": "未能自动找到您的手机。请在下方手动输入其 IP，或等待 — 备用发送仍在后台尝试（可能需要几分钟）。"
+    "message": "未能自动找到您的手机。请在下方手动输入其 IP，或等待 — 备用发送仍在后台尝试（可能需要几分钟）。请确认手机上的 TruthID 应用已是最新版本。"
   },
   "statusTryingIp": {
     "message": "正在尝试 $IP$...",
     "placeholders": { "ip": { "content": "$1" } }
   },
-  "statusCouldNotReachPhone": { "message": "无法连接到该地址的手机。" },
+  "statusCouldNotReachPhone": { "message": "无法连接到该地址的手机。请确认手机上的 TruthID 应用已是最新版本。" },
   "pendingCountBadge": {
     "message": "$COUNT$ 项待处理",
     "placeholders": { "count": { "content": "$1" } }
@@ -80,7 +80,7 @@
   },
   "pendingStatusSentToPhone": { "message": "已发送到您的手机 — 请在手机上查看并批准。" },
   "pendingStatusCouldNotReachPhoneRetry": {
-    "message": "无法在局域网中连接到您的手机 — 请扫描二维码后重试。"
+    "message": "无法在局域网中连接到您的手机 — 请扫描二维码后重试。请确认手机上的 TruthID 应用已是最新版本。"
   },
   "permissionDenied": { "message": "权限被拒绝。" },
   "failedToGenerateQr": {

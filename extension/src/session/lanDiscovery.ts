@@ -21,6 +21,8 @@
  * `mobile/lib/services/vault_lan_server_service.dart` — as duas precisam
  * ficar em sincronia manual.
  */
+import { lanSessionToken } from './lanSessionToken';
+
 export const CANDIDATE_PORTS = [47850, 47851, 47852, 47853, 47854];
 
 const DEFAULT_CONCURRENCY = 50;
@@ -68,7 +70,8 @@ export async function fetchSessionBlob(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`http://${host}:${port}/session/${sessionId}`, {
+    // Nunca o `sessionId`, nem como segunda tentativa: a rede é HTTP claro (P143).
+    const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}`, {
       signal: controller.signal,
     });
     if (!response.ok) return null;

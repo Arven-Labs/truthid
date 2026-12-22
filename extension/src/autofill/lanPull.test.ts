@@ -81,8 +81,8 @@ describe('fetchMobileBlobAt', () => {
 });
 
 // P134: o corpo de `AUTOFILL_MANUAL_FETCH` vem do content script (e, com renderer
-// comprometido, de qualquer página); `host` e `sessionId` entram crus em
-// `http://${host}:${porta}/session/${sessionId}` (`lanDiscovery.ts:71`).
+// comprometido, de qualquer página); `host` entra cru na URL de `fetchSessionBlob`
+// (`lanDiscovery.ts`) e o `sessionId` vira o código do caminho (P143).
 
 describe('isManualLanHost (P134)', () => {
   it('aceita IPv4 privado ou local, exato', () => {
