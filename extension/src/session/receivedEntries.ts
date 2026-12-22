@@ -28,6 +28,6 @@ export async function storeReceivedEntries(
   if (current.status === 'received') return { state: current, written: false };
 
   const state: SessionState = { ...current, status: 'received', entries };
-  await deps.saveSession(state);
+  void deps.saveSession(state);
   return { state, written: true };
 }
