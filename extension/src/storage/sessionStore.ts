@@ -35,10 +35,19 @@ export async function clearSession(): Promise<void> {
   await chrome.storage.session.remove(STORAGE_KEY);
 }
 
-// Esqueleto do P151: ainda o comportamento antigo.
+/**
+ * P151: o que o alarme de vencimento faz. Só apaga sessão vencida, porque o popup pode já ter
+ * gravado a nova; a que ainda vale tem o alarme rearmado (disparo adiantado não a deixa sem
+ * limpeza). Sem sessão não remove nada. Leitura que falha apaga. Entre ler e apagar ainda há
+ * uma janela, muito menor que a de antes.
+ */
 export async function expireStoredSession(
-  _rearm: (when: number) => void,
-  _now: () => number = Date.now,
+  rearm: (when: number) => void,
+  now: () => number = Date.now,
 ): Promise<void> {
+  const session = await loadSession().catch(() => undefined);
+  if (session === null) return;
+  // `>` e não `!isExpired`: sem prazo legível, apaga.
+  if (session && session.expiresAt > now()) return rearm(session.expiresAt);
   await clearSession();
 }
