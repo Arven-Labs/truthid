@@ -9704,3 +9704,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** a extensão real em navegador e Firefox.
 - **Abertos:** P146, P148, P150, P143 etapa 2, P144.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 318 — 2026-12-22: P150, o popup aberto apaga o cofre no vencimento — PR #1355 (individual)
+
+- **Correção:** relógio de 1 s no popup; cofre fora da memória e do DOM no vencimento e ao gerar outra sessão; QR novo com aviso e, quando ele vence, o texto que já existia (os dois textos escolhidos pelo dono).
+- **Testes:** o popup real em jsdom (`popupExpiry.test.ts`). Vermelho em `ae4a91fb` (6 por asserção) e em `087b4fb3` (2 por asserção; o 3º caiu por seletor errado do próprio teste e não conta). Os de idioma, propostas pendentes e armazenamento lento passaram de primeira; o último era falso verde e foi reescrito em `89f1cd04`, sem rodada vermelha (prova: a mutação m2).
+- **Mutações:** #1356 a #1368 sobre `61160fa3`, 13 de 13 nos testes previstos. Não rodaram (equivalentes por leitura, não provado): `selectedEntry = null`, `showView('pairing')` e a guarda antes do aviso.
+- **Revisões:** `security-auditor` (3 baixos; a limpeza ao gerar outra sessão e o `currentState` corrigidos) e `adversarial-reviewer` (texto falso com o QR novo vencido e testes que faltavam); delta relido em `b6222258`, depois mudaram teste, um comentário e o registro.
+- **Não verificado:** a extensão real em Firefox e Brave, suspensão, o delta final em navegador.
+- **Abertos:** P146, P148, P151, P143 etapa 2, P144.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
