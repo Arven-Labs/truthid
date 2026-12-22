@@ -10,7 +10,7 @@ import {
   tryFetchDeadDrop,
 } from '../src/session/deadDropPolling';
 import {
-  clearSession,
+  expireStoredSession,
   loadActiveSession,
   loadSession,
   saveSession,
@@ -105,7 +105,7 @@ export default defineBackground(() => {
 
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SESSION_EXPIRY_ALARM) {
-      void clearSession();
+      void expireStoredSession((when) => chrome.alarms.create(SESSION_EXPIRY_ALARM, { when }));
       return;
     }
     if (alarm.name === DEAD_DROP_POLL_ALARM) {

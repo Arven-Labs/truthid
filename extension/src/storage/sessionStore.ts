@@ -1,3 +1,4 @@
+import { SESSION_TTL_MS } from '../session/qrPayload';
 import { isExpired, type SessionState } from '../session/sessionState';
 
 /**
@@ -33,4 +34,29 @@ export async function loadActiveSession(
 
 export async function clearSession(): Promise<void> {
   await chrome.storage.session.remove(STORAGE_KEY);
+}
+
+/** Folga para um ajuste pequeno do relógio logo depois de a sessão nascer. */
+const CLOCK_SLACK_MS = 5_000;
+
+/**
+ * P151: o que o alarme de vencimento faz. Só apaga sessão vencida, porque o popup pode já ter
+ * gravado a nova; a que ainda vale tem o alarme rearmado (disparo adiantado não a deixa sem
+ * limpeza). Sem sessão não remove nada. Leitura que falha apaga, e prazo restante maior que o
+ * TTL também (o relógio foi atrasado). Entre a leitura e a remoção resta uma janela.
+ */
+export async function expireStoredSession(
+  rearm: (when: number) => void,
+  now: () => number = Date.now,
+): Promise<void> {
+  const session = await loadSession().catch(() => undefined);
+  if (session === null) return;
+  if (session) {
+    // Comparações afirmativas: sem prazo legível as duas são falsas e apaga.
+    const remaining = session.expiresAt - now();
+    if (remaining > 0 && remaining <= SESSION_TTL_MS + CLOCK_SLACK_MS) {
+      return rearm(session.expiresAt);
+    }
+  }
+  await clearSession();
 }
