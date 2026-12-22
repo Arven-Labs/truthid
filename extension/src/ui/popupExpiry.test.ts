@@ -216,8 +216,10 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
     const area = chrome.storage.session;
     const set = vi.mocked(area.set);
     vi.mocked(area.get).mockImplementation((async (key: string) => {
+      // Lê antes de esperar: senão a segunda chamada acharia a sessão que a primeira criou.
+      const found = key in session ? { [key]: session[key] } : {};
       await new Promise((done) => setTimeout(done, 5_000));
-      return key in session ? { [key]: session[key] } : {};
+      return found;
     }) as never);
     set.mockClear();
 
@@ -233,7 +235,9 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
     expect($('#status-text').textContent).toBe(EXPIRED_TEXT);
     const renewed = stored().sessionId;
 
-    await vi.advanceTimersByTimeAsync(181_000);
+    await vi.advanceTimersByTimeAsync(170_000);
+    expect($('#status-text').textContent).toBe(EXPIRED_TEXT);
+    await vi.advanceTimersByTimeAsync(11_000);
 
     expect($('#status-text').textContent).toBe(
       'This session expired — generate a new QR code.',
