@@ -503,7 +503,6 @@ els.manualConnectButton.addEventListener('click', async () => {
 });
 
 async function startNewSession(): Promise<void> {
-  wipeVault();
   await clearSession();
   currentState = await createNewSession();
   await showQr(currentState);
