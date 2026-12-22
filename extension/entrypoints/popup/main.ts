@@ -416,7 +416,8 @@ async function expireVault(): Promise<void> {
   const overlay = !els.settingsView.hidden ? 'settings' : !els.pendingView.hidden ? 'pending' : null;
   showView('pairing');
 
-  await openSession();
+  currentState = await createNewSession();
+  await showQr(currentState);
   if (currentState && currentState.status !== 'received') {
     els.statusText.textContent = t('statusSessionExpiredNewQr');
     renewedSessionId = currentState.sessionId;
