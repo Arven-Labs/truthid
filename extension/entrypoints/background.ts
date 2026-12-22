@@ -42,7 +42,8 @@ import { restrictLocalStorageAccess } from '../src/vaultEdit/pinningProviderConf
 // Único job do service worker: garantir que a sessão some do
 // `chrome.storage.session` quando o TTL expira, mesmo que a popup nunca
 // tenha sido reaberta pra checar `expiresAt` sozinha (belt-and-suspenders —
-// a popup também checa expiração toda vez que renderiza).
+// a popup também checa o prazo ao abrir, e os leitores do cofre aqui usam
+// `loadActiveSession`, que recusa sessão vencida mas não a apaga).
 export const SESSION_EXPIRY_ALARM = 'truthid-vault-session-expiry';
 
 // 13.9, fatia 2b: polling do dead-drop roda aqui, não na popup — a popup
