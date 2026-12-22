@@ -23,6 +23,9 @@ typedef LanSweepForResult = Future<Uint8List?> Function(String sessionId);
 
 /// Sweeps the LAN pushing [body] via `PUT` to a phone — see
 /// [sweepLanToPush] for the real implementation.
+///
+/// Same rule as [LanSweepForResult], and more so: the `PUT` carries content
+/// encrypted with a key derived from the `sessionId`.
 typedef LanSweepToPush = Future<bool> Function(String sessionId, Uint8List body);
 
 /// Publishes a `vault-edit` proposal's encrypted content to a Kubo pinning

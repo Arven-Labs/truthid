@@ -3,7 +3,8 @@
  *
  * Do `sessionId` sai o código do path na rede local (`lanSessionToken.ts`,
  * P143): ele próprio não vai na URL. Não há campo separado de
- * "discoveryToken", já é imprevisível o bastante (16 bytes aleatórios). `expiresAt` é timestamp absoluto (unix ms), não relativo —
+ * "discoveryToken", o `sessionId` já é imprevisível o bastante (16 bytes
+ * aleatórios). `expiresAt` é timestamp absoluto (unix ms), não relativo —
  * evita ambiguidade de clock-skew entre celular e computador.
  *
  * Espelha a validação em `mobile/lib/screens/vault_session_screen.dart`

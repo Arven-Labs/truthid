@@ -32,7 +32,9 @@ void main() {
       client = HttpClient();
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
-        requests.add('${request.method} ${request.uri.path}');
+        // The whole URI and the headers: a sessionId in a query or a header leaks too.
+        requests.add('${request.method} ${request.uri}');
+        if ('${request.headers}'.contains(sessionId)) requests.add('sessionId in a header');
         await request.drain<void>();
         request.response.statusCode = 404;
         await request.response.close();
@@ -62,6 +64,23 @@ void main() {
 
       expect(ok, isFalse);
       expect(requests, ['PUT /session/$token/content']);
+    });
+
+    test('a 500 does not make either request try again', () async {
+      await server.close(force: true);
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        requests.add('${request.method} ${request.uri}');
+        await request.drain<void>();
+        request.response.statusCode = 500;
+        await request.response.close();
+      });
+      final host = server.address.address;
+
+      await fetchSessionBlob(client, host, server.port, sessionId);
+      await putSessionContent(client, host, server.port, sessionId, Uint8List.fromList([1]));
+
+      expect(requests, ['GET /session/$token', 'PUT /session/$token/content']);
     });
   });
 }

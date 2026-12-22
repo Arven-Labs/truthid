@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { handleManualFetch } from '../autofill/lanPull';
-import { putSessionContent } from '../vaultEdit/lanDelivery';
+import { handleManualFetch, sweepMobileForBlob } from '../autofill/lanPull';
+import { pushToMobile, putSessionContent } from '../vaultEdit/lanDelivery';
 import { startMobileDelivery } from '../vaultEdit/mobileDelivery';
-import { fetchSessionBlob } from './lanDiscovery';
+import { fetchSessionBlob, sweepLan } from './lanDiscovery';
 
 // P143: na rede local a URL leva o código derivado, nunca o `sessionId` (dele sai a chave
 // do conteúdo). O código vai aqui como literal (`project/vetores/lan_session_token.py`):
@@ -22,6 +22,8 @@ function stubFetch(answer: () => Promise<Response>) {
 }
 
 const notFound = async () => new Response(null, { status: 404 });
+const serverError = async () => new Response(null, { status: 500 });
+const emptyOk = async () => new Response('{}', { status: 200 });
 const networkError = async (): Promise<Response> => {
   throw new TypeError('network error');
 };
@@ -43,6 +45,15 @@ describe('GET na rede local', () => {
     const blob = await fetchSessionBlob(HOST, 47850, SESSION_ID);
     expect(blob).toBeNull();
     expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:47850/session/${TOKEN}`]);
+  });
+
+  it('500, ou 200 sem blob: um pedido só, ao código', async () => {
+    for (const answer of [serverError, emptyOk]) {
+      const calls = stubFetch(answer);
+      const blob = await fetchSessionBlob(HOST, 47850, SESSION_ID);
+      expect(blob).toBeNull();
+      expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:47850/session/${TOKEN}`]);
+    }
   });
 
   it('200: devolve o blob pedido pelo código', async () => {
@@ -79,6 +90,13 @@ describe('PUT na rede local', () => {
     expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:48050/session/${TOKEN}/content`]);
   });
 
+  it('500: um PUT só, ao código, e devolve false', async () => {
+    const calls = stubFetch(serverError);
+    const ok = await putSessionContent(HOST, 48050, SESSION_ID, body);
+    expect(ok).toBe(false);
+    expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:48050/session/${TOKEN}/content`]);
+  });
+
   it('200: manda o corpo por PUT e devolve true', async () => {
     const calls = stubFetch(async () => new Response(null, { status: 200 }));
     const ok = await putSessionContent(HOST, 48050, SESSION_ID, body);
@@ -101,4 +119,27 @@ describe('PUT na rede local', () => {
     const shape = /^http:\/\/192\.168\.1\.42:4805[0-4]\/session\/[0-9a-f]{32}\/content$/;
     expect(calls.filter((c) => !shape.test(c.url))).toEqual([]);
   });
+});
+
+// As varreduras vão a 254 máquinas: com o cliente real (sem `fetchAt`/`putAt` injetado), são
+// 254 x 5 pedidos, todos ao código.
+describe('varreduras da rede local', () => {
+  const getLocalIps = async () => ['192.168.1.42'];
+  const TOTAL = 254 * 5;
+  const toToken = new RegExp(`^http://192\\.168\\.1\\.\\d+:\\d+/session/${TOKEN}(/content)?$`);
+
+  const sweeps: Array<[string, () => Promise<unknown>]> = [
+    ['leitura do cofre', () => sweepLan(SESSION_ID, { getLocalIps })],
+    ['autofill', () => sweepMobileForBlob(SESSION_ID, { getLocalIps })],
+    ['envio ao celular', () => pushToMobile(SESSION_ID, new Uint8Array([1]), { getLocalIps })],
+  ];
+
+  for (const [name, sweep] of sweeps) {
+    it(`${name}: nenhum pedido sai fora do caminho do código`, async () => {
+      const calls = stubFetch(notFound);
+      await sweep();
+      expect(calls).toHaveLength(TOTAL);
+      expect(calls.filter((c) => !toToken.test(c.url))).toEqual([]);
+    });
+  }
 });

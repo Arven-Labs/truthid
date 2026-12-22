@@ -6,8 +6,8 @@ import es from '../../public/_locales/es/messages.json';
 import pt from '../../public/_locales/pt/messages.json';
 import zhCN from '../../public/_locales/zh_CN/messages.json';
 
-// P143: um celular sem a v2.2.11 responde 404 ao código, então todo aviso de falha da
-// entrega pela rede local lembra de atualizar o app.
+// P143: um celular sem a v2.2.11 responde 404 ao código, então os quatro avisos de falha da
+// entrega pela rede local escolhidos pelo dono lembram de atualizar o app.
 const EXPECTED = {
   en: {
     statusCouldNotFindPhone:
