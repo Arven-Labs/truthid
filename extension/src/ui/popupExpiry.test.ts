@@ -2,7 +2,7 @@
 // P150: com o popup aberto, o cofre não pode continuar na tela depois do prazo. O teste monta o
 // `index.html` real e importa `popup/main.ts` com um `chrome` falso e relógio falso.
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionState } from '../session/sessionState';
 import en from '../../public/_locales/en/messages.json';
@@ -82,10 +82,8 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
     vi.resetModules();
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const html = readFileSync(
-      fileURLToPath(new URL('../../entrypoints/popup/index.html', import.meta.url)),
-      'utf8',
-    );
+    // No jsdom o `import.meta.url` não é `file:`; o caminho sai do `__dirname`.
+    const html = readFileSync(resolve(__dirname, '../../entrypoints/popup/index.html'), 'utf8');
     document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
   });
 
