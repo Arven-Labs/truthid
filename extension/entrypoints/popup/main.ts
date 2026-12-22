@@ -333,7 +333,6 @@ async function handleBlobBytes(blob: Uint8Array): Promise<void> {
     els.statusText.textContent = t('statusSessionExpired');
     return;
   }
-  currentState = stored.state;
   showEntries(stored.state.entries ?? []);
 }
 
