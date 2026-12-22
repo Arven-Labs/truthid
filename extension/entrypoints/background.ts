@@ -160,7 +160,7 @@ export default defineBackground(() => {
           sendResponse({ credential: null }); // sem isto a página fica sem resposta e sem aviso
         }
       })();
-      return true;
+      return false;
     },
   );
 
