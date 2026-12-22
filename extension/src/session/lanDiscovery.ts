@@ -78,6 +78,7 @@ export async function fetchSessionBlob(
     const body = (await response.json()) as { blob?: string };
     return body.blob ?? null;
   } catch {
+    await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}`).catch(() => {});
     return null;
   } finally {
     clearTimeout(timer);
