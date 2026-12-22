@@ -130,7 +130,7 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
   it('o formulário com senha digitada é apagado', async () => {
     await openPopup(VAULT);
     $('#new-entry-button').click();
-    const input = $<HTMLInputElement>('#entry-form-view input');
+    const input = $<HTMLInputElement>('#entry-form-view input[type="password"]');
     input.value = 'digitado';
     expect($('#entry-form-view').hidden).toBe(false);
 
@@ -169,8 +169,77 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
 
     expect(stored()).toEqual(other);
     expect($('#vault-list').textContent).toContain('joao');
-    expect(pageText()).not.toContain('segredo-da-maria');
+    expect(pageText()).not.toContain('maria');
     expect($('#vault-view').hidden).toBe(false);
+  });
+
+  it('gerar outra sessão antes do prazo também apaga o cofre da página', async () => {
+    await openPopup(VAULT);
+    $('.vault-row').click();
+    expect($('#entry-detail-view').textContent).toContain('maria');
+
+    $('#new-session-2').click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect($('#pairing-view').hidden).toBe(false);
+    expect($('#vault-list').children).toHaveLength(0);
+    expect($('#entry-detail-view').children).toHaveLength(0);
+  });
+
+  it('trocar o idioma depois do vencimento não redesenha o cofre', async () => {
+    await openPopup(VAULT);
+    expect($('#vault-list').textContent).toContain('maria');
+    $('#settings-button').click();
+    await expire();
+
+    const select = $<HTMLSelectElement>('#language-select');
+    select.value = 'es';
+    select.dispatchEvent(new Event('change'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect($('#vault-list').textContent).not.toContain('maria');
+  });
+
+  it('quem está nas propostas pendentes continua nelas', async () => {
+    await openPopup(VAULT);
+    expect($('#vault-list').textContent).toContain('maria');
+    $('#pending-banner').click();
+
+    await expire();
+
+    expect($('#pending-view').hidden).toBe(false);
+    expect($('#vault-list').children).toHaveLength(0);
+  });
+
+  it('com o armazenamento lento no vencimento, cria uma sessão só', async () => {
+    await openPopup(VAULT);
+    const area = chrome.storage.session;
+    const set = vi.mocked(area.set);
+    const original = vi.mocked(area.get).getMockImplementation()!;
+    vi.mocked(area.get).mockImplementation((async (key: string) => {
+      await new Promise((done) => setTimeout(done, 5_000));
+      return original(key as never);
+    }) as never);
+    set.mockClear();
+
+    await expire();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it('quando o QR novo também vence, o texto deixa de mandar escaneá-lo', async () => {
+    await openPopup(VAULT);
+    await expire();
+    expect($('#status-text').textContent).toBe(EXPIRED_TEXT);
+    const renewed = stored().sessionId;
+
+    await vi.advanceTimersByTimeAsync(181_000);
+
+    expect($('#status-text').textContent).toBe(
+      'This session expired — generate a new QR code.',
+    );
+    expect(stored().sessionId).toBe(renewed);
   });
 
   it('o QR ainda sem cofre não é trocado (fora do escopo)', async () => {
