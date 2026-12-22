@@ -374,7 +374,11 @@ async function checkAndShowUpdateBanner(): Promise<void> {
 
 async function init(): Promise<void> {
   void checkAndShowUpdateBanner();
+  await openSession();
+}
 
+/** Mostra a sessão guardada, se ainda vale; senão cria uma nova e mostra o QR. */
+async function openSession(): Promise<void> {
   const stored = await loadSession();
 
   if (stored && !isExpired(stored) && stored.status === 'received' && stored.entries) {
@@ -392,6 +396,47 @@ async function init(): Promise<void> {
   currentState = await createNewSession();
   await showQr(currentState);
 }
+
+// P150: tira o cofre da memória e do DOM, sem `await`. Sem `currentState`, o relógio e um clique
+// novo em procurar ou conectar não fazem nada até a sessão seguinte existir.
+function wipeVault(): void {
+  currentState = null;
+  currentEntries = [];
+  selectedEntry = null;
+  els.vaultSearchInput.value = '';
+  els.vaultList.replaceChildren();
+  els.entryDetailView.replaceChildren();
+  els.entryFormView.replaceChildren();
+}
+
+// Depois de apagar, abre como na primeira vez (outra janela pode já ter uma sessão nova).
+async function expireVault(): Promise<void> {
+  wipeVault();
+  // Configurações e propostas pendentes não mostram o cofre: quem está nelas fica.
+  const overlay = !els.settingsView.hidden ? 'settings' : !els.pendingView.hidden ? 'pending' : null;
+  showView('pairing');
+
+  await openSession();
+  if (currentState && currentState.status !== 'received') {
+    els.statusText.textContent = t('statusSessionExpiredNewQr');
+    renewedSessionId = currentState.sessionId;
+  }
+  if (overlay) showView(overlay);
+}
+
+// Relógio a cada segundo, não um `setTimeout` do prazo: o temporizador longo atrasa com o
+// computador suspenso. O QR aberto por um vencimento, ao vencer, só troca o texto: renovar
+// sozinho religaria a busca do dead-drop em laço.
+let renewedSessionId: string | null = null;
+setInterval(() => {
+  if (!currentState || !isExpired(currentState)) return;
+  if (currentState.status === 'received') {
+    void expireVault();
+  } else if (currentState.sessionId === renewedSessionId) {
+    renewedSessionId = null;
+    els.statusText.textContent = t('statusSessionExpired');
+  }
+}, 1_000);
 
 els.findButton.addEventListener('click', async () => {
   if (!currentState) return;
@@ -458,6 +503,7 @@ els.manualConnectButton.addEventListener('click', async () => {
 });
 
 async function startNewSession(): Promise<void> {
+  wipeVault();
   await clearSession();
   currentState = await createNewSession();
   await showQr(currentState);

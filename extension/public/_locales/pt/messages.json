@@ -37,6 +37,7 @@
     "message": "Seu navegador não tem suporte à descoberta automática de rede local (esperado no Brave — ele desativa essa API por privacidade). Uma entrega de backup está sendo tentada em segundo plano, ou informe o IP do celular manualmente abaixo depois de escanear o código."
   },
   "statusSessionExpired": { "message": "Esta sessão expirou — gere um novo QR code." },
+  "statusSessionExpiredNewQr": { "message": "Sua sessão expirou. Escaneie este novo QR code." },
   "statusPermissionDeniedManualIp": {
     "message": "Permissão negada — informe o IP do celular manualmente abaixo."
   },

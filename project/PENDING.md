@@ -438,9 +438,15 @@ Registro original: o endereço do Kubo fica em `chrome.storage.local` (`pinningP
 
 Registro original: `extension/src/autofill/overlay.ts`: a página recebe as entradas do site, com senha, quando acha o formulário, e o clique usa essa cópia. Candidata: receber só site e usuário, e pedir a senha ao background no clique (ele confere prazo e origem). O que a pessoa vê com a sessão vencida é texto novo, decisão do dono. **Só leitura.**
 
-### P150 — O popup aberto continua mostrando o cofre depois do prazo (cofre, §4) — 🟡 aberto, sem prazo (`security-auditor` no #1336, Sessão 316)
+### P151 — O alarme de vencimento pode apagar a sessão NOVA (extensão) — 🟡 aberto, sem prazo (`security-auditor` e `adversarial-reviewer` no #1355, Sessão 318)
 
-`popup/main.ts`: a lista fica em memória, sem temporizador, e o aviso do background relê com `loadSession`. Pesa com o popup aberto em aba. Candidata: `loadActiveSession` no aviso e um temporizador no `expiresAt` (muda o visível). **Só leitura.**
+`background.ts:107-108` chama `clearSession()` sem olhar qual sessão está guardada, e desde o #1355 o popup grava a nova logo depois do mesmo prazo. Se a gravação cair antes da remoção, o QR na tela fica sem sessão e a entrega é recusada; a saída é gerar outro. **Medido pelos revisores no Chromium:** nenhuma perda em 37 e em 68 vencimentos, com a remoção poucos ms depois do prazo; sob carga ou ao voltar da suspensão, não medido. Candidata: o alarme só apaga se a sessão guardada estiver vencida.
+
+### P150 — O popup aberto continua mostrando o cofre depois do prazo (cofre, §4) — ✅ **corrigido no #1355 (Sessão 318, 2026-12-22)**; chega ao usuário na próxima release da extensão
+
+**Correção:** um relógio de 1 s no popup tira o cofre da memória e do DOM no vencimento (também ao gerar outra sessão) e mostra um QR novo com "Your session expired. Scan this new QR code."; quando esse QR vence, o texto vira "This session expired — generate a new QR code.". **Limites:** até ~1 s depois do prazo, ou até o próximo tique ao voltar da suspensão; se o armazenamento falhar nessa hora, fica a tela de pareamento sem QR nem aviso (o botão de gerar QR resolve); uma busca em voo pode rejeitar no console; o aviso do dead-drop ainda lê com `loadSession`; senha já copiada fica na área de transferência; JavaScript não zera strings; o QR comum (não aberto por vencimento) e o popup reaberto não trocam o texto; Firefox, Brave e suspensão não medidos.
+
+Registro original: `popup/main.ts`: a lista fica em memória, sem temporizador, e o aviso do background relê com `loadSession`. Pesa com o popup aberto em aba. Candidata: `loadActiveSession` no aviso e um temporizador no `expiresAt` (muda o visível). **Só leitura.**
 
 ### P147 — Os leitores do cofre no background não conferem o prazo (cofre, §4) — ✅ **corrigido no #1336 (Sessão 316, 2026-12-21)**; chega ao usuário na próxima release da extensão
 

@@ -37,6 +37,7 @@
     "message": "Tu navegador no admite el descubrimiento automático de red local (esto es esperado en Brave — desactiva esa API por privacidad). Se está intentando una entrega de respaldo en segundo plano, o ingresa la IP de tu teléfono manualmente abajo una vez que hayas escaneado el código."
   },
   "statusSessionExpired": { "message": "Esta sesión expiró — genera un nuevo código QR." },
+  "statusSessionExpiredNewQr": { "message": "Tu sesión expiró. Escanea este nuevo código QR." },
   "statusPermissionDeniedManualIp": {
     "message": "Permiso denegado — ingresa la IP de tu teléfono manualmente abajo."
   },

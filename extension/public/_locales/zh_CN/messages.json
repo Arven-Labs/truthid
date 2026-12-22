@@ -37,6 +37,7 @@
     "message": "您的浏览器不支持自动局域网发现（Brave 浏览器预期如此 — 出于隐私考虑禁用了该 API）。备用发送正在后台尝试，或在扫描代码后于下方手动输入手机 IP。"
   },
   "statusSessionExpired": { "message": "此会话已过期 — 请生成新的二维码。" },
+  "statusSessionExpiredNewQr": { "message": "会话已过期。请扫描这个新的二维码。" },
   "statusPermissionDeniedManualIp": {
     "message": "权限被拒绝 — 请在下方手动输入手机 IP。"
   },
