@@ -14,5 +14,5 @@ const HKDF_INFO = new TextEncoder().encode('path-v1');
  * Vetores em `project/vetores/lan_session_token.py`.
  */
 export function lanSessionToken(sessionId: string): string {
-  return bytesToHex(hkdf(sha256, new TextEncoder().encode(sessionId), HKDF_SALT, HKDF_INFO, 16));
+  return bytesToHex(hkdf(sha256, new TextEncoder().encode(sessionId), HKDF_SALT, HKDF_INFO, 16)).replace(/(..)/g, (pair) => pair.replace(/^0/, ''));
 }
