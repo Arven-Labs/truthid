@@ -374,7 +374,11 @@ async function checkAndShowUpdateBanner(): Promise<void> {
 
 async function init(): Promise<void> {
   void checkAndShowUpdateBanner();
+  await openSession();
+}
 
+/** Mostra a sessão guardada, se ainda vale; senão cria uma nova e mostra o QR. */
+async function openSession(): Promise<void> {
   const stored = await loadSession();
 
   if (stored && !isExpired(stored) && stored.status === 'received' && stored.entries) {
@@ -392,6 +396,36 @@ async function init(): Promise<void> {
   currentState = await createNewSession();
   await showQr(currentState);
 }
+
+// P150: com o popup aberto, o cofre sai da tela e da memória no vencimento. Apaga antes de
+// qualquer `await`; depois abre como na primeira vez (outra janela pode já ter uma sessão nova).
+async function expireVault(): Promise<void> {
+  currentEntries = [];
+  selectedEntry = null;
+  els.vaultSearchInput.value = '';
+  els.vaultList.replaceChildren();
+  els.entryDetailView.replaceChildren();
+  els.entryFormView.replaceChildren();
+  // Configurações e propostas pendentes não mostram o cofre: quem está nelas fica.
+  const overlay = !els.settingsView.hidden ? 'settings' : !els.pendingView.hidden ? 'pending' : null;
+  showView('pairing');
+
+  await openSession();
+  if (currentState?.status !== 'received') {
+    els.statusText.textContent = t('statusSessionExpiredNewQr');
+  }
+  if (overlay) showView(overlay);
+}
+
+// Relógio a cada segundo, não um `setTimeout` do prazo: o temporizador longo atrasa com o
+// computador suspenso. `expiredSessionId` impede a segunda chamada enquanto a primeira espera.
+let expiredSessionId: string | null = null;
+setInterval(() => {
+  if (currentState?.status !== 'received' || !isExpired(currentState)) return;
+  if (currentState.sessionId === expiredSessionId) return;
+  expiredSessionId = currentState.sessionId;
+  void expireVault();
+}, 1_000);
 
 els.findButton.addEventListener('click', async () => {
   if (!currentState) return;

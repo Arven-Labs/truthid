@@ -37,6 +37,7 @@
     "message": "Your browser doesn't support automatic local-network discovery (this is expected on Brave — it disables that API for privacy). A backup delivery is trying in the background, or enter your phone's IP manually below once you've scanned the code."
   },
   "statusSessionExpired": { "message": "This session expired — generate a new QR code." },
+  "statusSessionExpiredNewQr": { "message": "Your session expired. Scan this new QR code." },
   "statusPermissionDeniedManualIp": {
     "message": "Permission denied — enter your phone's IP manually below."
   },
