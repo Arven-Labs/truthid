@@ -46,13 +46,13 @@
   },
   "statusLookingForPhone": { "message": "Looking for your phone on the local network..." },
   "statusCouldNotFindPhone": {
-    "message": "Couldn't find your phone automatically. Enter its IP manually below, or wait — a backup delivery is still trying in the background (can take a couple of minutes)."
+    "message": "Couldn't find your phone automatically. Enter its IP manually below, or wait — a backup delivery is still trying in the background (can take a couple of minutes). Make sure the TruthID app on your phone is up to date."
   },
   "statusTryingIp": {
     "message": "Trying $IP$...",
     "placeholders": { "ip": { "content": "$1" } }
   },
-  "statusCouldNotReachPhone": { "message": "Couldn't reach your phone at that address." },
+  "statusCouldNotReachPhone": { "message": "Couldn't reach your phone at that address. Make sure the TruthID app on your phone is up to date." },
   "pendingCountBadge": {
     "message": "$COUNT$ pending",
     "placeholders": { "count": { "content": "$1" } }
@@ -80,7 +80,7 @@
   },
   "pendingStatusSentToPhone": { "message": "Sent to your phone — check it to approve." },
   "pendingStatusCouldNotReachPhoneRetry": {
-    "message": "Couldn't reach your phone on the local network — scan the QR, then try again."
+    "message": "Couldn't reach your phone on the local network — scan the QR, then try again. Make sure the TruthID app on your phone is up to date."
   },
   "permissionDenied": { "message": "Permission denied." },
   "failedToGenerateQr": {

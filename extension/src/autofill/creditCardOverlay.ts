@@ -269,12 +269,12 @@ export function attachCreditCardAutofillIcon(group: CreditCardFieldGroup): void 
           if (blob) {
             void handleBlob(blob);
           } else if (!resolved) {
-            status.textContent = 'No response from that address — check the IP and try again.';
+            status.textContent = 'No response from that address — check the IP and try again. Make sure the TruthID app on your phone is up to date.';
           }
         })
         .catch(() => {
           if (!resolved) {
-            status.textContent = 'No response from that address — check the IP and try again.';
+            status.textContent = 'No response from that address — check the IP and try again. Make sure the TruthID app on your phone is up to date.';
           }
         });
     });

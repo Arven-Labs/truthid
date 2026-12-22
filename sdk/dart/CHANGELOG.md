@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Security: LAN requests no longer put the `sessionId` in the URL. For `pin` and `vaultEdit` the content key is derived from it, so anyone listening on the local network, or answering on a scanned port, could decrypt the content. Affects 0.1.0 and 0.1.1. Updating does not protect content already sent: if you did not trust that network, rotate the passwords and passkeys it carried. LAN delivery now requires TruthID app 2.2.11 or later. With an older app, `pin` fails after the timeout, `signMessage` and `signRequest` only get an answer if the phone has a Kubo provider configured, and `vaultEdit` reports `delivered: false` even if the proposal arrives through `pinningEndpointUrl`.
 - Security: `vaultEdit` no longer puts the `sessionId` in the name of the Kubo key used by the dead-drop. The content key is derived from that `sessionId`, so the Kubo node (or anyone reading plain `http://` traffic to it) could decrypt the proposals. Affects 0.1.0 and 0.1.1 when `pinningEndpointUrl` is set. Updating does not protect proposals already sent: if you did not trust that node or network, rotate the passwords and passkeys they carried.
 
 ## 0.1.1

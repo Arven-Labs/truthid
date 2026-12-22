@@ -1,4 +1,5 @@
 import { getLocalIpsViaChromeApi, subnetHosts } from '../session/lanDiscovery';
+import { lanSessionToken } from '../session/lanSessionToken';
 
 // Portas do `RemoteSignerLanServer` do Mobile — bloco próprio, distinto de
 // 47850..47854 (LAN de leitura do vault, `lanDiscovery.ts` acima) e
@@ -11,7 +12,7 @@ const DEFAULT_CONCURRENCY = 50;
 const DEFAULT_TIMEOUT_MS = 800;
 
 /**
- * PUT `/session/<sessionId>/content` num host:porta — espelha
+ * PUT `/session/<lanSessionToken>/content` num host:porta — espelha
  * `RemoteSignerLanServer.receiveOnce()` (Dart), que espera exatamente essa
  * rota/verbo e responde 200 assim que recebe o corpo inteiro (não espera a
  * aprovação humana — essa só acontece depois, na tela do celular). Retorna
@@ -27,7 +28,7 @@ export async function putSessionContent(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`http://${host}:${port}/session/${sessionId}/content`, {
+    const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}/content`, {
       method: 'PUT',
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,

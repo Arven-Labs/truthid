@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'lan_session_token.dart';
+
 /// Port block of the mobile app's `RemoteSignerLanServer` — distinct from
 /// the vault-pairing read block (`47850-47854`) and the Desktop loopback
 /// block (`47950-47954`). Cross-reference:
@@ -54,7 +56,7 @@ List<String> subnetHosts(String localIp) {
   return List.generate(254, (i) => '$prefix.${i + 1}');
 }
 
-/// `GET /session/<sessionId>` on a host:port — mirrors
+/// `GET /session/<lanSessionToken>` on a host:port — mirrors
 /// `RemoteSignerLanServer.serveOnce()` (Dart, mobile side), which replies
 /// `{"blob": "<base64>"}` on success. Returns `null` on any failure or
 /// non-200 status; never throws.
@@ -67,7 +69,7 @@ Future<Uint8List?> fetchSessionBlob(
 }) async {
   try {
     final request = await client
-        .getUrl(Uri.parse('http://$host:$port/session/$sessionId'))
+        .getUrl(Uri.parse('http://$host:$port/session/${lanSessionToken(sessionId)}'))
         .timeout(timeout);
     final response = await request.close().timeout(timeout);
     if (response.statusCode != 200) {
@@ -83,7 +85,7 @@ Future<Uint8List?> fetchSessionBlob(
   }
 }
 
-/// `PUT /session/<sessionId>/content` on a host:port with [body] as the raw
+/// `PUT /session/<lanSessionToken>/content` on a host:port with [body] as the raw
 /// payload — mirrors `RemoteSignerLanServer.receiveOnce()`, which replies
 /// `200` (no body) as soon as it has read the whole request. Returns `true`
 /// only on `200`; never throws.
@@ -97,7 +99,7 @@ Future<bool> putSessionContent(
 }) async {
   try {
     final request = await client
-        .putUrl(Uri.parse('http://$host:$port/session/$sessionId/content'))
+        .putUrl(Uri.parse('http://$host:$port/session/${lanSessionToken(sessionId)}/content'))
         .timeout(timeout);
     request.add(body);
     final response = await request.close().timeout(timeout);
@@ -123,7 +125,7 @@ List<(String, int)> _buildTargets(List<String> localIps) {
 }
 
 /// Sweeps the local /24(s) × [requesterCandidatePorts], in parallel batches,
-/// for the first phone that answers `GET /session/<sessionId>` with a blob.
+/// for the first phone that answers `GET /session/<lanSessionToken>` with a blob.
 /// Exits as soon as one is found — does not wait for the whole sweep.
 Future<Uint8List?> sweepLanForResult(
   String sessionId, {

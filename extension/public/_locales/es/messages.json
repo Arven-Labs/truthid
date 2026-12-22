@@ -46,13 +46,13 @@
   },
   "statusLookingForPhone": { "message": "Buscando tu teléfono en la red local..." },
   "statusCouldNotFindPhone": {
-    "message": "No se pudo encontrar tu teléfono automáticamente. Ingresa su IP manualmente abajo, o espera — una entrega de respaldo todavía se está intentando en segundo plano (puede tardar un par de minutos)."
+    "message": "No se pudo encontrar tu teléfono automáticamente. Ingresa su IP manualmente abajo, o espera — una entrega de respaldo todavía se está intentando en segundo plano (puede tardar un par de minutos). Asegúrate de que la app TruthID de tu teléfono esté actualizada."
   },
   "statusTryingIp": {
     "message": "Probando $IP$...",
     "placeholders": { "ip": { "content": "$1" } }
   },
-  "statusCouldNotReachPhone": { "message": "No se pudo contactar tu teléfono en esa dirección." },
+  "statusCouldNotReachPhone": { "message": "No se pudo contactar tu teléfono en esa dirección. Asegúrate de que la app TruthID de tu teléfono esté actualizada." },
   "pendingCountBadge": {
     "message": "$COUNT$ pendiente(s)",
     "placeholders": { "count": { "content": "$1" } }
@@ -80,7 +80,7 @@
   },
   "pendingStatusSentToPhone": { "message": "Enviado a tu teléfono — revísalo para aprobar." },
   "pendingStatusCouldNotReachPhoneRetry": {
-    "message": "No se pudo contactar tu teléfono en la red local — escanea el QR y vuelve a intentarlo."
+    "message": "No se pudo contactar tu teléfono en la red local — escanea el QR y vuelve a intentarlo. Asegúrate de que la app TruthID de tu teléfono esté actualizada."
   },
   "permissionDenied": { "message": "Permiso denegado." },
   "failedToGenerateQr": {

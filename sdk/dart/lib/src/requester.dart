@@ -13,14 +13,19 @@ import 'internal/vault_edit_content_cipher.dart';
 const _defaultTimeout = Duration(minutes: 3);
 const _lanRetryInterval = Duration(seconds: 2);
 
-/// Sweeps the LAN for a phone answering `GET /session/<sessionId>` with a
-/// result blob — see [sweepLanForResult] for the real implementation.
-/// Injectable so callers (and this package's own tests) can substitute a
-/// different strategy without touching real sockets.
+/// Sweeps the LAN for a phone holding a result blob — see [sweepLanForResult]
+/// for the real implementation. Injectable so callers (and this package's own
+/// tests) can substitute a different strategy without touching real sockets.
+///
+/// A custom strategy must never put the `sessionId` on the network: the URL
+/// carries the code derived from it (`internal/lan_session_token.dart`).
 typedef LanSweepForResult = Future<Uint8List?> Function(String sessionId);
 
 /// Sweeps the LAN pushing [body] via `PUT` to a phone — see
 /// [sweepLanToPush] for the real implementation.
+///
+/// Same rule as [LanSweepForResult], and more so: the `PUT` carries content
+/// encrypted with a key derived from the `sessionId`.
 typedef LanSweepToPush = Future<bool> Function(String sessionId, Uint8List body);
 
 /// Publishes a `vault-edit` proposal's encrypted content to a Kubo pinning
