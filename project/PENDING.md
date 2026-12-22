@@ -432,9 +432,11 @@ Registro original: o endereço do Kubo fica em `chrome.storage.local` (`pinningP
 
 `extension/entrypoints/background.ts`, listener de `WEBAUTHN_SIGN_ASSERTION_MESSAGE`: `loadSession`, assina e `saveSession({...session, entries})`. Sem rede no meio (janela de duas chamadas de storage), mas um `clearSession` ou uma sessão nova ali dentro é desfeito; e duas assinaturas simultâneas podem sair com o mesmo `sign_count`. Candidata: serializar as escritas da sessão no background e recusar sessão vencida. **Só leitura.**
 
-### P149 — O ícone de autofill já aberto continua preenchendo depois do prazo (cofre, §4) — 🟡 aberto, sem prazo (achado dos dois revisores no #1336, Sessão 316)
+### P149 — O ícone de autofill já aberto continua preenchendo depois do prazo (cofre, §4) — ✅ **corrigido no #1345 (Sessão 317, 2026-12-21)**; chega ao usuário na próxima release da extensão
 
-`extension/src/autofill/overlay.ts`: a página recebe as entradas do site, com senha, quando acha o formulário, e o clique usa essa cópia. Candidata: receber só site e usuário, e pedir a senha ao background no clique (ele confere prazo e origem). O que a pessoa vê com a sessão vencida é texto novo, decisão do dono. **Só leitura.**
+**Correção:** a lista que vai para a página não leva mais senha; a de UMA entrada é pedida no clique, com prazo e origem conferidos. Sem ela, o menu avisa (texto do dono). **Limites:** o background não sabe se houve clique (um renderer comprometido pede cada `id`, na sessão viva, da própria origem); site e usuário ficam na página depois do prazo; aba aberta antes da atualização guarda o script antigo, com as senhas, até recarregar; `fill` não tem prazo próprio se o background nunca responder; dois cliques seguidos ficam com a última resposta, não o último clique; o handler do `background.ts` é conferido só por texto. Em navegador, só a sonda da auditoria (mini-extensão no Chromium, com o overlay e service worker próprio).
+
+Registro original: `extension/src/autofill/overlay.ts`: a página recebe as entradas do site, com senha, quando acha o formulário, e o clique usa essa cópia. Candidata: receber só site e usuário, e pedir a senha ao background no clique (ele confere prazo e origem). O que a pessoa vê com a sessão vencida é texto novo, decisão do dono. **Só leitura.**
 
 ### P150 — O popup aberto continua mostrando o cofre depois do prazo (cofre, §4) — 🟡 aberto, sem prazo (`security-auditor` no #1336, Sessão 316)
 

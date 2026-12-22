@@ -2,6 +2,8 @@
 // importar sem puxar junto a lógica de UI de overlay.ts (que só faz
 // sentido no contexto de content script).
 export const GET_MATCHING_ENTRIES_MESSAGE = 'truthid-get-matching-entries';
+// P149: usuário e senha de UMA entrada, pedidos no clique. A lista acima não leva senha.
+export const GET_AUTOFILL_CREDENTIAL_MESSAGE = 'truthid-get-autofill-credential';
 
 // Canal de login com passkey (Sessão 132) — dois passos de propósito: 1)
 // pergunta se há passkey pro hostname (sem assinar, decide se mostra o

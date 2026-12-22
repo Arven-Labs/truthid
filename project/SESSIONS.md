@@ -9693,3 +9693,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador.
 - **Abertos:** P146, P148, P149 e P150 (novos), P143 etapa 2, P144.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 317 — 2026-12-21: P149, a senha do autofill é pedida no clique — PR #1345 (individual)
+
+- **Correção:** a lista não leva senha; o clique pede a de uma entrada, com prazo e origem conferidos. Aviso no menu quando não vem (texto escolhido pelo dono, trocado depois da revisão para pedir que recarregue a página).
+- **Achado da auditoria, medido no Chromium:** com a extensão recarregada o aviso sumia no mesmo clique; corrigido com `stopPropagation`.
+- **Testes:** vermelho em `2c1a9046` (11), `0e7de890` (1) e `82b1b22a` (5); verde em `bdbdcc3e`. A asserção do `try` (`bdbdcc3e`) passou de primeira.
+- **Mutações:** #1346 a #1354 sobre `bdbdcc3e`, 9 de 9 caíram nos testes previstos.
+- **Revisões:** `security-auditor` e `adversarial-reviewer`, sem crítico; delta relido em `d3db6818`, depois mudaram só teste e registro.
+- **Não verificado:** a extensão real em navegador e Firefox.
+- **Abertos:** P146, P148, P150, P143 etapa 2, P144.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.

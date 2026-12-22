@@ -1,6 +1,9 @@
 import { pollVaultDeadDropOnce as pollVaultDeadDropTick } from '../src/session/vaultDeadDropTick';
 import { isAutofillDeadDropAlarmName } from '../src/session/autofillDeadDropAlarm';
-import { handleGetMatchingEntries } from '../src/autofill/matchingEntries';
+import {
+  handleGetAutofillCredential,
+  handleGetMatchingEntries,
+} from '../src/autofill/matchingEntries';
 import {
   handleStartVaultDeadDropPoll,
   START_DEAD_DROP_POLL_MESSAGE,
@@ -16,6 +19,7 @@ import {
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
   AUTOFILL_SWEEP_MESSAGE,
+  GET_AUTOFILL_CREDENTIAL_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
@@ -131,12 +135,32 @@ export default defineBackground(() => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
         const session = await loadActiveSession();
-        // P130 e P133 (b): a resposta ao content script traz só id, site, url, username e
-        // password (`AutofillEntry`); passkey, notas e perfis ficam aqui.
+        // P130, P133 (b) e P149: a resposta ao content script traz só id, site, url e username
+        // (`AutofillEntry`); senha, passkey, notas e perfis ficam aqui.
         // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
         sendResponse({ entries: handleGetMatchingEntries(sender, session?.entries ?? []) });
       })();
       return true; // mantém o canal aberto pro sendResponse assíncrono
+    },
+  );
+
+  // P149: a senha sai uma por vez, a pedido, com o prazo e a origem conferidos de novo. O
+  // background não tem como saber se houve clique: um renderer comprometido pode pedir, na
+  // sessão viva, cada `id` que recebeu na lista.
+  chrome.runtime.onMessage.addListener(
+    (message: { type?: string; id?: unknown } | undefined, sender, sendResponse) => {
+      if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;
+      void (async () => {
+        try {
+          const session = await loadActiveSession();
+          sendResponse({
+            credential: handleGetAutofillCredential(sender, message, session?.entries ?? []),
+          });
+        } catch {
+          sendResponse({ credential: null }); // sem isto a página fica sem resposta e sem aviso
+        }
+      })();
+      return true;
     },
   );
 
