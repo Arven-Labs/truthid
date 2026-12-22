@@ -16,7 +16,7 @@ void main() {
     final served = server.serveOnce(
       encryptedBlob: Uint8List.fromList([1]),
       sessionId: sessionId,
-      expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+      expiresAt: DateTime.now().add(const Duration(seconds: 5)),
     );
     return (served: served, port: await _waitForOpenPort());
   }

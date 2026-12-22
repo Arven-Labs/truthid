@@ -12,11 +12,14 @@ void main() {
       () async {
     const sessionId = '000102030405060708090a0b0c0d0e0f';
     final urls = <Uri>[];
+    // Cabeçalhos e corpo de cada pedido, para o sessionId não ir por outro caminho.
+    final sent = <String>[];
     final kubo = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => kubo.close(force: true));
     kubo.listen((request) async {
       urls.add(request.uri);
-      await request.drain<void>();
+      final body = await request.fold<List<int>>([], (all, c) => all..addAll(c));
+      sent.add('${request.headers}${latin1.decode(body)}');
       request.response.write(jsonEncode({'Hash': 'bafytest', 'Name': 'k51test'}));
       await request.response.close();
     });
@@ -40,6 +43,8 @@ void main() {
       '/api/v0/key/rm',
     ]);
     expect(urls.where((u) => '$u'.contains(sessionId)), isEmpty);
+    expect(sent, hasLength(4));
+    expect(sent.where((s) => s.contains(sessionId)), isEmpty);
     final keyName = 'truthid-dead-drop-$ipnsName';
     expect(urls[1].queryParameters['arg'], keyName);
     expect(urls[2].queryParameters['key'], keyName);

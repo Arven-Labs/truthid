@@ -3,8 +3,9 @@
 
     python3 -I project/vetores/lan_session_token.py
 
-Imprime o token de cada `sessionId` abaixo. O valor do primeiro está fixado em
-`mobile/test/services/remote_signer_lan_server_test.dart`. O CI não roda este script.
+Imprime o token de cada `sessionId` abaixo. Os dois valores estão fixados em
+`mobile/test/services/remote_signer_lan_server_test.dart`; quem derivar o token em outra
+linguagem fixa os dois (o segundo prova o zero à esquerda no hex). O CI não roda este script.
 HKDF-SHA256 (RFC 5869): IKM = bytes UTF-8 do `sessionId`, salt "TruthID LAN", info "path-v1",
 16 bytes, em hex minúsculo.
 """

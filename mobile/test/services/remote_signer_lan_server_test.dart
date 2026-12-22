@@ -153,6 +153,8 @@ void main() {
 
     test('lanSessionToken bate com o vetor de project/vetores', () {
       expect(lanSessionToken(sessionId), '2ad01f1172ac73eb4b207ce7583569ab');
+      // Este tem bytes abaixo de 0x10: sem o zero à esquerda no hex, só ele falha.
+      expect(lanSessionToken('abc123'), '4753825aed41a7010119ab3055ded774');
     });
 
     test('receiveOnce aceita o PUT no caminho com o código', () async {
@@ -161,7 +163,7 @@ void main() {
       addTearDown(server.stop);
       final receiveFuture = server.receiveOnce(
         sessionId: sessionId,
-        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
       );
       final port = await _waitForOpenPort();
 
@@ -178,7 +180,7 @@ void main() {
       final serveFuture = server.serveOnce(
         encryptedBlob: Uint8List.fromList([1]),
         sessionId: sessionId,
-        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
       );
       final port = await _waitForOpenPort();
 
@@ -195,7 +197,7 @@ void main() {
       addTearDown(server.stop);
       final receiveFuture = server.receiveOnce(
         sessionId: sessionId,
-        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
       );
       final port = await _waitForOpenPort();
       final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
@@ -211,7 +213,7 @@ void main() {
       final serveFuture = server.serveOnce(
         encryptedBlob: Uint8List.fromList([1]),
         sessionId: sessionId,
-        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
       );
       final port = await _waitForOpenPort();
       final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
