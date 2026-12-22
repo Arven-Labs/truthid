@@ -18,6 +18,10 @@ export async function loadSession(): Promise<SessionState | null> {
   return (result[STORAGE_KEY] as SessionState | undefined) ?? null;
 }
 
+export async function loadActiveSession(_now = Date.now()): Promise<SessionState | null> {
+  return loadSession();
+}
+
 export async function clearSession(): Promise<void> {
   await chrome.storage.session.remove(STORAGE_KEY);
 }

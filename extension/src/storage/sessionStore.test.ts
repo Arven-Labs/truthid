@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { SessionState } from '../session/sessionState';
+import { loadActiveSession } from './sessionStore';
+
+// P147: o prazo não pode depender só do alarme apagar a sessão.
+const NOW = 1_000_000;
+const SESSION: SessionState = {
+  status: 'received',
+  sessionId: 'aa',
+  ephemeralPrivateKeyHex: '11',
+  ephemeralPublicKeyHex: '0x22',
+  expiresAt: NOW + 1,
+  entries: [],
+};
+
+function stubStorage(stored?: SessionState) {
+  const remove = vi.fn(async () => {});
+  const set = vi.fn(async () => {});
+  vi.stubGlobal('chrome', {
+    storage: {
+      session: {
+        get: async (key: string) => (stored ? { [key]: stored } : {}),
+        set,
+        remove,
+      },
+    },
+  });
+  return { remove, set };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('loadActiveSession (P147)', () => {
+  it('devolve a sessão dentro do prazo', async () => {
+    stubStorage(SESSION);
+
+    expect(await loadActiveSession(NOW)).toEqual(SESSION);
+  });
+
+  it.each([
+    ['no instante do vencimento', NOW],
+    ['depois do vencimento', NOW - 1],
+  ])('trata como ausente %s, sem apagar nem gravar', async (_, expiresAt) => {
+    const { remove, set } = stubStorage({ ...SESSION, expiresAt });
+
+    expect(await loadActiveSession(NOW)).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('sem sessão, devolve null', async () => {
+    stubStorage();
+
+    expect(await loadActiveSession(NOW)).toBeNull();
+  });
+
+  it('sem hora informada, usa o relógio', async () => {
+    stubStorage({ ...SESSION, expiresAt: Date.now() - 1 });
+
+    expect(await loadActiveSession()).toBeNull();
+  });
+
+  // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
+  it('os três leitores do background usam a leitura com prazo', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
+      'utf8',
+    ).replace(/\/\/.*$/gm, '');
+
+    for (const message of [
+      'GET_MATCHING_ENTRIES_MESSAGE',
+      'WEBAUTHN_FIND_PASSKEY_MESSAGE',
+      'WEBAUTHN_SIGN_ASSERTION_MESSAGE',
+    ]) {
+      const start = source.indexOf(`message?.type !== ${message}`);
+      const listener = source.slice(start, source.indexOf('addListener(', start));
+
+      expect(start, message).toBeGreaterThan(-1);
+      expect(listener, message).toContain('await loadActiveSession()');
+    }
+    expect(source).not.toMatch(/await loadSession\(\)/);
+  });
+});
