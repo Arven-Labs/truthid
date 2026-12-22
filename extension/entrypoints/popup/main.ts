@@ -429,8 +429,8 @@ async function expireVault(): Promise<void> {
 // sozinho religaria a busca do dead-drop em laço.
 let renewedSessionId: string | null = null;
 setInterval(() => {
-  if (!currentState || !isExpired(currentState)) return;
-  if (currentState.status === 'received') {
+  if (!currentState) return;
+  if (currentState.status === 'received' && isExpired(currentState)) {
     void expireVault();
   } else if (currentState.sessionId === renewedSessionId) {
     renewedSessionId = null;
