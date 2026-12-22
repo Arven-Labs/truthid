@@ -23,9 +23,12 @@ export async function loadSession(): Promise<SessionState | null> {
  * não a tenha apagado (ou que uma gravação tardia a tenha devolvido). Não apaga: entre ler e
  * apagar, o popup pode gravar uma sessão nova.
  */
-export async function loadActiveSession(now = Date.now()): Promise<SessionState | null> {
+export async function loadActiveSession(
+  now: () => number = Date.now,
+): Promise<SessionState | null> {
+  const at = now();
   const session = await loadSession();
-  return session && !isExpired(session, now) ? session : null;
+  return session && !isExpired(session, at) ? session : null;
 }
 
 export async function clearSession(): Promise<void> {

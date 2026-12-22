@@ -37,7 +37,23 @@ describe('loadActiveSession (P147)', () => {
   it('devolve a sessão dentro do prazo', async () => {
     stubStorage(SESSION);
 
-    expect(await loadActiveSession(NOW)).toEqual(SESSION);
+    expect(await loadActiveSession(() => NOW)).toEqual(SESSION);
+  });
+
+  it('confere o prazo depois de ler: vencer durante a leitura também recusa', async () => {
+    let clock = NOW;
+    vi.stubGlobal('chrome', {
+      storage: {
+        session: {
+          get: async (key: string) => {
+            clock = SESSION.expiresAt;
+            return { [key]: SESSION };
+          },
+        },
+      },
+    });
+
+    expect(await loadActiveSession(() => clock)).toBeNull();
   });
 
   it.each([
@@ -46,7 +62,7 @@ describe('loadActiveSession (P147)', () => {
   ])('trata como ausente %s, sem apagar nem gravar', async (_, expiresAt) => {
     const { remove, set } = stubStorage({ ...SESSION, expiresAt });
 
-    expect(await loadActiveSession(NOW)).toBeNull();
+    expect(await loadActiveSession(() => NOW)).toBeNull();
     expect(remove).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
   });
@@ -54,13 +70,25 @@ describe('loadActiveSession (P147)', () => {
   it('sem sessão, devolve null', async () => {
     stubStorage();
 
-    expect(await loadActiveSession(NOW)).toBeNull();
+    expect(await loadActiveSession(() => NOW)).toBeNull();
   });
 
   it('sem hora informada, usa o relógio', async () => {
     stubStorage({ ...SESSION, expiresAt: Date.now() - 1 });
 
     expect(await loadActiveSession()).toBeNull();
+  });
+
+  // O alarme é a única limpeza automática do cofre (a leitura não apaga).
+  it('o alarme de expiração do background apaga a sessão', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
+      'utf8',
+    ).replace(/\/\/.*$/gm, '');
+
+    expect(source).toMatch(
+      /if \(alarm\.name === SESSION_EXPIRY_ALARM\) \{\s+void clearSession\(\);/,
+    );
   });
 
   // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
