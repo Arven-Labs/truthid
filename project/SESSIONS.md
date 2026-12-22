@@ -9660,7 +9660,7 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P143 (lido hoje em `lanDelivery.ts`; pede decisão de desenho), P144 (do dono), P140 (não reproduzido).
 
-### Sessão 314 — 2026-12-21: P143 etapa 1, o celular passa a aceitar um código na URL da rede local; P145 corrigido (individual)
+### Sessão 314 — 2026-12-21: P143 etapa 1, o celular passa a aceitar um código na URL da rede local; P145 corrigido — PR #1325 (individual)
 
 - **Decisões do dono:** celular primeiro (a extensão e o SDK só passam a enviar o código depois de o app ser publicado); plano aprovado em plan mode; depois da auditoria, incluir o servidor do cofre e o nome da chave no Kubo.
 - **O que mudou (só `mobile/`):** os dois servidores de rede local aceitam `/session/<código>` além de `/session/<sessionId>`; `lib/services/lan_session_token.dart` novo; a chave no Kubo passa a ser `truthid-dead-drop-<ipnsName>`. **O vazamento na rede local segue aberto** (P143). O P145 estava classificado errado como higiene: no `/pin` o `sessionId` do nome decifra.
