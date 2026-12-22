@@ -46,8 +46,11 @@ describe('storeReceivedEntries (P140)', () => {
     expect(await store({ ...SESSION, sessionId: 'bb'.repeat(16) })).toEqual(REFUSED);
   });
 
-  it('não grava no instante do vencimento nem depois', async () => {
-    expect(await store({ ...SESSION, expiresAt: NOW })).toEqual(REFUSED);
+  it.each([
+    ['no instante do vencimento', NOW],
+    ['depois do vencimento', NOW - 1],
+  ])('não grava %s', async (_, expiresAt) => {
+    expect(await store({ ...SESSION, expiresAt })).toEqual(REFUSED);
   });
 
   it('não devolve o cofre de uma sessão vencida que já tinha recebido', async () => {
@@ -74,12 +77,11 @@ describe('storeReceivedEntries (P140)', () => {
     const start = source.indexOf('async function handleBlobBytes(');
     const body = source.slice(start, source.indexOf('\n}', start));
 
-    expect(body).not.toContain('saveSession(currentState)');
+    // O popup não grava por conta própria: `saveSession` só aparece como dependência.
+    expect(body.match(/saveSession/g)).toHaveLength(1);
+    // Em ordem: confere, desiste se a tela já é de outra sessão, avisa na recusa, mostra.
     expect(body).toMatch(
-      /storeReceivedEntries\(session\.sessionId, entries, \{\s+loadSession,\s+saveSession,\s+now: Date\.now,?\s+\}\)/,
+      /storeReceivedEntries\(session\.sessionId, entries, \{\s+loadSession,\s+saveSession,\s+now: Date\.now,?\s+\}\);\s+if \(currentState\?\.sessionId !== session\.sessionId\) return;\s+if \(!stored\) \{\s+els\.statusText\.textContent = t\('statusSessionExpired'\);\s+return;\s+\}\s+currentState = stored\.state;\s+showEntries\(stored\.state\.entries \?\? \[\]\);/,
     );
-    expect(body).toMatch(/if \(currentState\?\.sessionId !== session\.sessionId\) return;/);
-    expect(body).toContain("t('statusSessionExpired')");
-    expect(body).toContain('showEntries(stored.state.entries');
   });
 });

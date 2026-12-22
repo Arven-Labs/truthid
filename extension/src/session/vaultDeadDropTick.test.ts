@@ -109,9 +109,10 @@ describe('pollVaultDeadDropOnce', () => {
     const newer = { ...SESSION, sessionId: 'cc'.repeat(16) };
     let stored: SessionState = SESSION;
     const saveSession = vi.fn(async () => {});
-    hooks.afterDecrypt = () => {
+    const afterDecrypt = vi.fn(() => {
       stored = newer;
-    };
+    });
+    hooks.afterDecrypt = afterDecrypt;
 
     await pollVaultDeadDropOnce({
       loadSession: async () => stored,
@@ -124,6 +125,7 @@ describe('pollVaultDeadDropOnce', () => {
     });
     hooks.afterDecrypt = undefined;
 
+    expect(afterDecrypt).toHaveBeenCalledOnce();
     expect(saveSession).not.toHaveBeenCalled();
   });
 
