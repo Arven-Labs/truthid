@@ -49,11 +49,12 @@ export async function expireStoredSession(
   rearm: (when: number) => void,
   now: () => number = Date.now,
 ): Promise<void> {
+  const at = now();
   const session = await loadSession().catch(() => undefined);
   if (session === null) return;
   if (session) {
     // Comparações afirmativas: sem prazo legível as duas são falsas e apaga.
-    const remaining = session.expiresAt - now();
+    const remaining = session.expiresAt - at;
     if (remaining > 0 && remaining <= SESSION_TTL_MS + CLOCK_SLACK_MS) {
       return rearm(session.expiresAt);
     }
