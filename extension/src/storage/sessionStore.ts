@@ -1,4 +1,4 @@
-import type { SessionState } from '../session/sessionState';
+import { isExpired, type SessionState } from '../session/sessionState';
 
 /**
  * Wrapper fino sobre `chrome.storage.session` — em-memória, nunca gravado em
@@ -18,8 +18,14 @@ export async function loadSession(): Promise<SessionState | null> {
   return (result[STORAGE_KEY] as SessionState | undefined) ?? null;
 }
 
-export async function loadActiveSession(_now = Date.now()): Promise<SessionState | null> {
-  return loadSession();
+/**
+ * P147: leitura de quem USA o cofre. Sessão vencida vale como ausente, mesmo que o alarme ainda
+ * não a tenha apagado (ou que uma gravação tardia a tenha devolvido). Não apaga: entre ler e
+ * apagar, o popup pode gravar uma sessão nova.
+ */
+export async function loadActiveSession(now = Date.now()): Promise<SessionState | null> {
+  const session = await loadSession();
+  return session && !isExpired(session, now) ? session : null;
 }
 
 export async function clearSession(): Promise<void> {

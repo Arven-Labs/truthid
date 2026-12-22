@@ -6,7 +6,12 @@ import {
   START_DEAD_DROP_POLL_MESSAGE,
   tryFetchDeadDrop,
 } from '../src/session/deadDropPolling';
-import { clearSession, loadSession, saveSession } from '../src/storage/sessionStore';
+import {
+  clearSession,
+  loadActiveSession,
+  loadSession,
+  saveSession,
+} from '../src/storage/sessionStore';
 import {
   AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE,
   AUTOFILL_MANUAL_FETCH_MESSAGE,
@@ -124,7 +129,7 @@ export default defineBackground(() => {
     (message: { type?: string } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         // P130 e P133 (b): a resposta ao content script traz só id, site, url, username e
         // password (`AutofillEntry`); passkey, notas e perfis ficam aqui.
         // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
@@ -142,7 +147,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & FindPasskeyMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_FIND_PASSKEY_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         // P127: a aba vem do `sender.url`; o `hostname` do corpo (da página) só filtra dentro dela.
         sendResponse(handleFindPasskey(message, sender, session?.entries ?? []));
       })();
@@ -154,7 +159,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & SignAssertionMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
       void (async () => {
-        const session = await loadSession();
+        const session = await loadActiveSession();
         if (!session) {
           sendResponse({ ok: false, error: 'not-found' });
           return;
