@@ -130,7 +130,7 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
   it('o formulário com senha digitada é apagado', async () => {
     await openPopup(VAULT);
     $('#new-entry-button').click();
-    const input = $<HTMLInputElement>('#entry-form-view input[type="password"]');
+    const input = $<HTMLInputElement>('#password-input');
     input.value = 'digitado';
     expect($('#entry-form-view').hidden).toBe(false);
 
