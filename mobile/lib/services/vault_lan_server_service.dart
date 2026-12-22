@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'lan_session_token.dart';
+
 /// Servidor HTTP efêmero (dart:io puro, sem `shelf` — só 1 endpoint, sem
 /// roteamento de verdade) que o mobile sobe para entregar um vault-session
 /// já cifrado (ECIES) para a extensão de navegador via LAN (13.9, fatia 1).
@@ -16,9 +18,10 @@ class VaultLanServerService {
   HttpServer? _server;
 
   /// Sobe o servidor na primeira porta livre da lista, responde exatamente 1
-  /// request GET em `/session/<sessionId>` com `{"blob": "<base64>"}` e
-  /// fecha. Se ninguém bater na porta certa antes de `expiresAt`, fecha
-  /// sozinho sem servir nada. Retorna `true` se serviu, `false` se expirou.
+  /// request GET em `/session/<sessionId>` ou `/session/<lanSessionToken>` com
+  /// `{"blob": "<base64>"}` e fecha. Se ninguém bater na porta certa antes de
+  /// `expiresAt`, fecha sozinho sem servir nada. Retorna `true` se serviu,
+  /// `false` se expirou.
   Future<bool> serveOnce({
     required Uint8List encryptedBlob,
     required String sessionId,
@@ -28,14 +31,19 @@ class VaultLanServerService {
     _server = server;
 
     final completer = Completer<bool>();
-    final expectedPath = '/session/$sessionId';
+    // O caminho com o `sessionId` sai quando ninguém mais o enviar (P143).
+    final expectedPaths = {
+      '/session/$sessionId',
+      '/session/${lanSessionToken(sessionId)}',
+    };
     final responseBody =
         utf8.encode(jsonEncode({'blob': base64Encode(encryptedBlob)}));
 
     final subscription = server.listen((request) async {
       // 404 uniforme pra path/sessionId errado — não vaza sinal de "quase
       // certo" pra quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'GET' || request.uri.path != expectedPath) {
+      if (request.method != 'GET' ||
+          !expectedPaths.contains(request.uri.path)) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
