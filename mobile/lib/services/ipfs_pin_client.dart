@@ -70,7 +70,9 @@ class IpfsPinClient {
 
     final provider = kubo.first;
     final key = await deriveIpnsDeadDropKey(sessionIdHex);
-    final keyName = 'truthid-dead-drop-$sessionIdHex';
+    // Nunca o sessionId: o nome vai na URL do Kubo, e no /pin o sessionId
+    // decifra o conteúdo recebido pela rede local (P143).
+    final keyName = 'truthid-dead-drop-${key.ipnsName}';
 
     final cid = await _kuboAdd(provider.endpointUrl, content);
     await kuboImportKey(provider.endpointUrl, keyName, key.privateKeyProtobuf);

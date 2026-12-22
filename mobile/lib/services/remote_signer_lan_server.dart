@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'lan_session_token.dart';
+
 /// Servidor HTTP efêmero (mesmo padrão de `VaultLanServerService`, mas em
 /// módulo próprio — canal separado da Vault, mesma razão que o Desktop já
 /// mantém `local_signer_server.rs` (app terceiro) fora de tudo que é Vault)
@@ -20,9 +22,10 @@ class RemoteSignerLanServer {
   HttpServer? _server;
 
   /// Sobe o servidor na primeira porta livre da lista, responde exatamente 1
-  /// request GET em `/session/<sessionId>` com `{"blob": "<base64>"}` e
-  /// fecha. Se ninguém bater na porta certa antes de `expiresAt`, fecha
-  /// sozinho sem servir nada. Retorna `true` se serviu, `false` se expirou.
+  /// request GET em `/session/<sessionId>` ou `/session/<lanSessionToken>` com
+  /// `{"blob": "<base64>"}` e fecha. Se ninguém bater na porta certa antes de
+  /// `expiresAt`, fecha sozinho sem servir nada. Retorna `true` se serviu,
+  /// `false` se expirou.
   Future<bool> serveOnce({
     required Uint8List encryptedBlob,
     required String sessionId,
@@ -32,14 +35,19 @@ class RemoteSignerLanServer {
     _server = server;
 
     final completer = Completer<bool>();
-    final expectedPath = '/session/$sessionId';
+    // O caminho com o `sessionId` sai quando ninguém mais o enviar (P143).
+    final expectedPaths = {
+      '/session/$sessionId',
+      '/session/${lanSessionToken(sessionId)}',
+    };
     final responseBody =
         utf8.encode(jsonEncode({'blob': base64Encode(encryptedBlob)}));
 
     final subscription = server.listen((request) async {
       // 404 uniforme pra path/sessionId errado — não vaza sinal de "quase
       // certo" pra quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'GET' || request.uri.path != expectedPath) {
+      if (request.method != 'GET' ||
+          !expectedPaths.contains(request.uri.path)) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
@@ -69,9 +77,9 @@ class RemoteSignerLanServer {
   }
 
   /// Sobe o servidor na primeira porta livre da lista, espera exatamente 1
-  /// request PUT em `/session/<sessionId>/content`, lê o corpo inteiro e
-  /// fecha. Irmã de [serveOnce], mas na direção contrária: aqui o celular
-  /// RECEBE um blob (o conteúdo cifrado a pinar, fase 1 do `/pin`
+  /// request PUT em `/session/<sessionId ou lanSessionToken>/content`, lê o
+  /// corpo inteiro e fecha. Irmã de [serveOnce], mas na direção contrária:
+  /// aqui o celular RECEBE um blob (o conteúdo cifrado a pinar, fase 1 do `/pin`
   /// cross-device) em vez de servir um já pronto. Mesmo bloco de portas — as
   /// duas fases nunca rodam ao mesmo tempo, então não há disputa real.
   /// Retorna os bytes recebidos, ou `null` se ninguém bater em `expiresAt`.
@@ -83,12 +91,16 @@ class RemoteSignerLanServer {
     _server = server;
 
     final completer = Completer<Uint8List?>();
-    final expectedPath = '/session/$sessionId/content';
+    final expectedPaths = {
+      '/session/$sessionId/content',
+      '/session/${lanSessionToken(sessionId)}/content',
+    };
 
     final subscription = server.listen((request) async {
       // Mesmo 404 uniforme do serveOnce: não vaza sinal de "quase certo" pra
       // quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'PUT' || request.uri.path != expectedPath) {
+      if (request.method != 'PUT' ||
+          !expectedPaths.contains(request.uri.path)) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
