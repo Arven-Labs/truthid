@@ -3,17 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'hkdf_util.dart';
-
-/// Código que identifica a sessão na URL da rede local sem expor o `sessionId`,
-/// do qual sai a chave do conteúdo cifrado (P143). Não volta ao `sessionId`.
-/// Quem envia precisa derivar igual; vetor em `project/vetores/lan_session_token.py`.
-String lanSessionToken(String sessionId) => hkdfSha256(
-      ikm: utf8.encode(sessionId),
-      salt: utf8.encode('TruthID LAN'),
-      info: utf8.encode('path-v1'),
-      length: 16,
-    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+import 'lan_session_token.dart';
 
 /// Servidor HTTP efêmero (mesmo padrão de `VaultLanServerService`, mas em
 /// módulo próprio — canal separado da Vault, mesma razão que o Desktop já

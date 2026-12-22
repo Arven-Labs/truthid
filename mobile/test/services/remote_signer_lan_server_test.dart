@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:truthid_mobile/services/lan_session_token.dart';
 import 'package:truthid_mobile/services/remote_signer_lan_server.dart';
 
 // Teste puro (test(), não testWidgets) — bind de socket real e request HTTP
