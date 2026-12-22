@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha256';
 
 import { bytesToHex } from '../util/bytes';
 
-const HKDF_SALT = new TextEncoder().encode('TruthID LAN');
+const HKDF_SALT = new TextEncoder().encode('TruthID Lan');
 const HKDF_INFO = new TextEncoder().encode('path-v1');
 
 /**
