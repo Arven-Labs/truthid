@@ -330,6 +330,7 @@ describe('handleGetAutofillCredential', () => {
     expect(block).toMatch(
       /sendResponse\(\{\s*credential: handleGetAutofillCredential\(sender, message, session\?\.entries \?\? \[\]\),?\s*\}\)/,
     );
+    expect(block).toMatch(/try \{\s*const session = await loadActiveSession\(\);/);
     expect(block).toMatch(/catch \{\s*sendResponse\(\{ credential: null \}\);/);
   });
 
