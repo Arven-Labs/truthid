@@ -47,7 +47,7 @@ const CLOCK_SLACK_MS = 5_000;
  */
 export async function expireStoredSession(
   rearm: (when: number) => void,
-  now: () => number = Date.now,
+  now: () => number = () => 0,
 ): Promise<void> {
   const session = await loadSession().catch(() => undefined);
   if (session === null) return;
