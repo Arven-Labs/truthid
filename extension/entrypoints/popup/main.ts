@@ -18,6 +18,7 @@ import type {
   VaultEntry,
 } from '../../src/session/sessionState';
 import { isExpired } from '../../src/session/sessionState';
+import { storeReceivedEntries } from '../../src/session/receivedEntries';
 import {
   clearSession,
   loadSession,
@@ -314,14 +315,26 @@ els.updateBanner.addEventListener('click', () => browser.tabs.create({ url: UPDA
 // nenhum envelope extra — confirmado em `vault_session_screen.dart`, é o
 // mesmo `encryptedBlob` usado nos dois transportes).
 async function handleBlobBytes(blob: Uint8Array): Promise<void> {
-  if (!currentState) return;
-  const priv = hexToBytes(currentState.ephemeralPrivateKeyHex);
+  const session = currentState;
+  if (!session) return;
+  const priv = hexToBytes(session.ephemeralPrivateKeyHex);
   const plaintext = await decrypt(blob, priv);
   const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
 
-  currentState = { ...currentState, status: 'received', entries };
-  await saveSession(currentState);
-  showEntries(entries);
+  // P140: a espera pela rede pode ter passado do prazo, ou a sessão ter sido trocada.
+  const stored = await storeReceivedEntries(session.sessionId, entries, {
+    loadSession,
+    saveSession,
+    now: Date.now,
+  });
+  // Uma sessão nova nesta mesma popup: o que está na tela já é dela.
+  if (currentState?.sessionId !== session.sessionId) return;
+  if (!stored) {
+    els.statusText.textContent = t('statusSessionExpired');
+    return;
+  }
+  currentState = stored.state;
+  showEntries(stored.state.entries ?? []);
 }
 
 async function handleBlob(blobBase64: string): Promise<void> {
