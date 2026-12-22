@@ -52,7 +52,7 @@
     "message": "Tentando $IP$...",
     "placeholders": { "ip": { "content": "$1" } }
   },
-  "statusCouldNotReachPhone": { "message": "Não foi possível alcançar seu celular nesse endereço. Confira se o app TruthID no seu celular está atualizado." },
+  "statusCouldNotReachPhone": { "message": "Não foi possível alcançar seu celular nesse endereço." },
   "pendingCountBadge": {
     "message": "$COUNT$ pendente(s)",
     "placeholders": { "count": { "content": "$1" } }
