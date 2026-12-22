@@ -438,9 +438,11 @@ Registro original: o endereço do Kubo fica em `chrome.storage.local` (`pinningP
 
 Registro original: `extension/src/autofill/overlay.ts`: a página recebe as entradas do site, com senha, quando acha o formulário, e o clique usa essa cópia. Candidata: receber só site e usuário, e pedir a senha ao background no clique (ele confere prazo e origem). O que a pessoa vê com a sessão vencida é texto novo, decisão do dono. **Só leitura.**
 
-### P151 — O alarme de vencimento pode apagar a sessão NOVA (extensão) — 🟡 aberto, sem prazo (`security-auditor` e `adversarial-reviewer` no #1355, Sessão 318)
+### P151 — O alarme de vencimento pode apagar a sessão NOVA (extensão) — ✅ **corrigido no #1369 (Sessão 319, 2026-12-22)**; chega ao usuário na próxima release da extensão
 
-`background.ts:107-108` chama `clearSession()` sem olhar qual sessão está guardada, e desde o #1355 o popup grava a nova logo depois do mesmo prazo. Se a gravação cair antes da remoção, o QR na tela fica sem sessão e a entrega é recusada; a saída é gerar outro. **Medido pelos revisores no Chromium:** nenhuma perda em 37 e em 68 vencimentos, com a remoção poucos ms depois do prazo; sob carga ou ao voltar da suspensão, não medido. Candidata: o alarme só apaga se a sessão guardada estiver vencida.
+**Correção:** `expireStoredSession` (`storage/sessionStore.ts`) apaga só a sessão vencida e rearma o alarme da que ainda vale; prazo ilegível, leitura que falha ou restante maior que o TTL mais 5 s também apagam. **Limites:** resta a janela entre ler e remover; um recuo do relógio de até ~3 min ainda mantém a sessão vencida pelo tamanho do recuo; os leitores seguem só com `isExpired`, sem teto; a fiação no `background.ts` é conferida por texto; a folga de 5 s não foi medida; nada rodou em navegador.
+
+Registro original: `background.ts:107-108` chama `clearSession()` sem olhar qual sessão está guardada, e desde o #1355 o popup grava a nova logo depois do mesmo prazo. Se a gravação cair antes da remoção, o QR na tela fica sem sessão e a entrega é recusada; a saída é gerar outro. **Medido pelos revisores no Chromium:** nenhuma perda em 37 e em 68 vencimentos, com a remoção poucos ms depois do prazo; sob carga ou ao voltar da suspensão, não medido. Candidata: o alarme só apaga se a sessão guardada estiver vencida.
 
 ### P150 — O popup aberto continua mostrando o cofre depois do prazo (cofre, §4) — ✅ **corrigido no #1355 (Sessão 318, 2026-12-22)**; chega ao usuário na próxima release da extensão
 

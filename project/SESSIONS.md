@@ -9714,3 +9714,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** a extensão real em Firefox e Brave, suspensão, o delta final em navegador.
 - **Abertos:** P146, P148, P151, P143 etapa 2, P144.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 319 — 2026-12-22: P151, o alarme de vencimento só apaga sessão vencida — PR #1369 (individual)
+
+- **Correção:** o alarme relê a sessão; apaga a vencida e rearma a que ainda vale. Teto de TTL mais 5 s, posto depois da revisão adversarial (relógio atrasado mantinha o cofre sem limite; decisão minha, só faz apagar mais).
+- **Testes:** vermelho em `d4465f3b` (3) e `18dba7ff` (1, o teto), verde em `6b8dede2`. Vencida, sem prazo, leitura que falha, relógio lido depois, relógio padrão e chave removida passaram de primeira.
+- **Mutações:** #1370 a #1381 sobre `6b8dede2`, 12 de 12 nos testes previstos.
+- **Revisões:** `security-auditor` (1 baixo, o do relógio) e `adversarial-reviewer` (o mesmo, e o relógio padrão sem teste); delta relido em `6b8dede2`, sem achado novo.
+- **Não verificado:** navegador real (ordem entre alarme e popup, suspensão, recuo do relógio), Firefox e Brave.
+- **Abertos:** P146, P148, P143 etapa 2, P144.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
