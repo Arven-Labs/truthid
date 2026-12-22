@@ -419,7 +419,6 @@ async function expireVault(): Promise<void> {
   await openSession();
   if (currentState && currentState.status !== 'received') {
     els.statusText.textContent = t('statusSessionExpiredNewQr');
-    renewedSessionId = currentState.sessionId;
   }
   if (overlay) showView(overlay);
 }
