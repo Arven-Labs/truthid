@@ -215,10 +215,9 @@ describe('popup aberto no vencimento da sessão (P150)', () => {
     await openPopup(VAULT);
     const area = chrome.storage.session;
     const set = vi.mocked(area.set);
-    const original = vi.mocked(area.get).getMockImplementation()!;
     vi.mocked(area.get).mockImplementation((async (key: string) => {
       await new Promise((done) => setTimeout(done, 5_000));
-      return original(key as never);
+      return key in session ? { [key]: session[key] } : {};
     }) as never);
     set.mockClear();
 
