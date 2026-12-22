@@ -33,6 +33,7 @@ export async function putSessionContent(
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
     });
+    if (!response.ok) await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}/content`);
     return response.ok;
   } catch {
     return false;
