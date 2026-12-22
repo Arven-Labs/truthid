@@ -401,7 +401,6 @@ async function openSession(): Promise<void> {
 // novo em procurar ou conectar não fazem nada até a sessão seguinte existir.
 function wipeVault(): void {
   currentState = null;
-  currentEntries = [];
   selectedEntry = null;
   els.vaultSearchInput.value = '';
   els.vaultList.replaceChildren();
