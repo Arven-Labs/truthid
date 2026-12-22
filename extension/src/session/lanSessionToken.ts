@@ -1,7 +1,7 @@
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
 
-import { bytesToHex } from '../util/bytes';
+import { bytesToHex, hexToBytes } from '../util/bytes';
 
 const HKDF_SALT = new TextEncoder().encode('TruthID LAN');
 const HKDF_INFO = new TextEncoder().encode('path-v1');
@@ -14,5 +14,5 @@ const HKDF_INFO = new TextEncoder().encode('path-v1');
  * Vetores em `project/vetores/lan_session_token.py`.
  */
 export function lanSessionToken(sessionId: string): string {
-  return bytesToHex(hkdf(sha256, new TextEncoder().encode(sessionId), HKDF_SALT, HKDF_INFO, 16));
+  return bytesToHex(hkdf(sha256, hexToBytes(sessionId), HKDF_SALT, HKDF_INFO, 16));
 }
