@@ -50,7 +50,6 @@ export async function expireStoredSession(
   now: () => number = Date.now,
 ): Promise<void> {
   const session = await loadSession().catch(() => undefined);
-  if (session === null) return;
   if (session) {
     // Comparações afirmativas: sem prazo legível as duas são falsas e apaga.
     const remaining = session.expiresAt - now();
