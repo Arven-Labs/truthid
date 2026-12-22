@@ -9746,3 +9746,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** extensão ou SDK contra um celular real, tráfego capturado, Firefox, quebra dos textos mais longos na tela, traduções por falante nativo; o fluxo `pin()` inteiro do SDK; o overlay de cartão não teve mutação própria.
 - **Abertos:** P143 (anchor, warden e a remoção no celular), P152 (novo), P144, P146, P148, manifesto do winget.
 - **Produto da vez:** `anchor`; endurecimento, não aproxima o primeiro pagante.
+
+### Sessão 322 — 2026-12-22: triagem dos 2 alertas do Dependabot — PR #1400 (individual)
+
+- **#269 `es-toolkit` (`desktop/`):** dispensado como `not_used` (dono). A falha é em `template` de `es-toolkit/compat`; `@walletconnect/core` e `universal-provider` importam só `isEqual` e `merge` (lido no `node_modules` local, sem `npm ci` novo).
+- **#268 `parse5` (`site/frontend/`):** corrigido só no lockfile (`hast-util-raw` 9.2.2, `parse5` 8.1.1, `entities` 9.0.0, que exige Node 20.19 ou mais novo). Quem o usa é a busca do `fumadocs-ui`, sobre o índice da própria documentação.
+- **Alertas:** 2 antes; depois da dispensa, 1 aberto (#268), a reler depois do merge.
+- **Não verificado:** a busca do site num navegador com o `parse5` novo (o `Site build` só compila).
+- **P47 do anchor:** feito em paralelo por esta sessão (anchor#1253, fechado) e pela do anchor (anchor#1252), que segue. O P143 será atualizado depois do merge do #1252.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
