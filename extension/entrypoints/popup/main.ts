@@ -328,7 +328,6 @@ async function handleBlobBytes(blob: Uint8Array): Promise<void> {
     now: Date.now,
   });
   // Uma sessão nova nesta mesma popup: o que está na tela já é dela.
-  if (currentState?.sessionId !== session.sessionId) return;
   if (!stored) {
     els.statusText.textContent = t('statusSessionExpired');
     return;
