@@ -37,7 +37,7 @@ export async function clearSession(): Promise<void> {
 }
 
 /** Folga para um ajuste pequeno do relógio logo depois de a sessão nascer. */
-const CLOCK_SLACK_MS = 5_000;
+const CLOCK_SLACK_MS = 0;
 
 /**
  * P151: o que o alarme de vencimento faz. Só apaga sessão vencida, porque o popup pode já ter
