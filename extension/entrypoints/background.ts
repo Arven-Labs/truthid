@@ -66,7 +66,7 @@ function pollDeadDropOnce(): Promise<void> {
     // storage se `status === 'received'` na próxima vez que abrir.
     notifyResolved: () =>
       void chrome.runtime.sendMessage({ type: DEAD_DROP_RESOLVED_MESSAGE }).catch(() => {}),
-    now: Date.now,
+    now: () => 0,
   });
 }
 
