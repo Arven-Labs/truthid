@@ -101,7 +101,7 @@ export default defineBackground(() => {
 
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SESSION_EXPIRY_ALARM) {
-      void clearSession();
+      void clearSession;
       return;
     }
     if (alarm.name === DEAD_DROP_POLL_ALARM) {
