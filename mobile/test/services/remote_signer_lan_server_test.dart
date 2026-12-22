@@ -191,6 +191,31 @@ void main() {
       expect(await serveFuture, isTrue);
     });
 
+    test('o método errado recebe 404, no caminho do PUT e no do GET', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      var port = await _waitForOpenPort();
+
+      expect(await _send('POST', port, '/session/$sessionId/content', [9]), 404);
+      expect(await _send('PUT', port, '/session/$sessionId/content', [7]), 200);
+      expect(await receiveFuture, [7]);
+
+      final serveFuture = server.serveOnce(
+        encryptedBlob: Uint8List.fromList([1]),
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      port = await _waitForOpenPort();
+
+      expect(await _send('POST', port, '/session/$sessionId'), 404);
+      expect(await _send('GET', port, '/session/$sessionId'), 200);
+      expect(await serveFuture, isTrue);
+    });
+
     test('o código de outra sessão recebe 404, no PUT', () async {
       final server = RemoteSignerLanServer();
       // Sem isto, um teste que falha deixa o servidor de pé, e ele atende o seguinte.

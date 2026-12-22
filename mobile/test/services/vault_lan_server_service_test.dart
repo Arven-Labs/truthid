@@ -34,16 +34,21 @@ void main() {
     final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
 
     expect(await _get(s.port, '/session/$other'), 404);
+    expect(await _post(s.port, '/session/$sessionId'), 404);
     expect(await _get(s.port, '/session/$sessionId'), 200);
     expect(await s.served, isTrue);
   });
 }
 
-Future<int> _get(int port, String path) async {
+Future<int> _get(int port, String path) => _send('GET', port, path);
+
+Future<int> _post(int port, String path) => _send('POST', port, path);
+
+Future<int> _send(String method, int port, String path) async {
   final client = HttpClient();
   try {
-    final request =
-        await client.getUrl(Uri.parse('http://127.0.0.1:$port$path'));
+    final request = await client.openUrl(
+        method, Uri.parse('http://127.0.0.1:$port$path'));
     final response = await request.close();
     await response.drain<void>();
     return response.statusCode;
