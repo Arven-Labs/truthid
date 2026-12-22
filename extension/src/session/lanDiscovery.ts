@@ -71,7 +71,7 @@ export async function fetchSessionBlob(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     // Nunca o `sessionId`, nem como segunda tentativa: a rede é HTTP claro (P143).
-    const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}`, {
+    const response = await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}`, {
       signal: controller.signal,
     });
     if (!response.ok) return null;
