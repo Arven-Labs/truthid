@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionState } from '../session/sessionState';
-import { loadActiveSession } from './sessionStore';
+import { expireStoredSession, loadActiveSession } from './sessionStore';
 
 // P147: o prazo não pode depender só do alarme apagar a sessão.
 const NOW = 1_000_000;
@@ -32,6 +32,68 @@ function stubStorage(stored?: SessionState) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+// P151: o popup pode gravar a sessão nova antes de o alarme da antiga chegar.
+describe('expireStoredSession (P151)', () => {
+  async function run(stored: SessionState | undefined, now: () => number = () => NOW) {
+    const { remove } = stubStorage(stored);
+    const rearm = vi.fn();
+    await expireStoredSession(rearm, now);
+    return { remove, rearm };
+  }
+
+  it('apaga a sessão que venceu', async () => {
+    const { remove, rearm } = await run({ ...SESSION, expiresAt: NOW });
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(rearm).not.toHaveBeenCalled();
+  });
+
+  it('mantém a sessão ainda válida e rearma o alarme no prazo dela', async () => {
+    const { remove, rearm } = await run({ ...SESSION, expiresAt: NOW + 180_000 });
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(rearm.mock.calls).toEqual([[NOW + 180_000]]);
+  });
+
+  it('sem sessão não apaga nada (o popup pode estar gravando uma)', async () => {
+    const { remove, rearm } = await run(undefined);
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(rearm).not.toHaveBeenCalled();
+  });
+
+  it('sessão sem prazo legível é apagada', async () => {
+    const { remove } = await run({ ...SESSION, expiresAt: undefined as unknown as number });
+
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('se a leitura falha, apaga', async () => {
+    const { remove } = stubStorage(SESSION);
+    chrome.storage.session.get = (async () => {
+      throw new Error('storage');
+    }) as never;
+
+    await expireStoredSession(vi.fn(), () => NOW);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('o relógio é lido depois do armazenamento', async () => {
+    const { remove } = stubStorage(SESSION);
+    let now = NOW;
+    const get = chrome.storage.session.get;
+    chrome.storage.session.get = (async (key: string) => {
+      now = SESSION.expiresAt;
+      return get(key);
+    }) as never;
+
+    await expireStoredSession(vi.fn(), () => now);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('loadActiveSession (P147)', () => {
   it('devolve a sessão dentro do prazo', async () => {
@@ -84,16 +146,17 @@ describe('loadActiveSession (P147)', () => {
     expect(await loadActiveSession()).toEqual(valid);
   });
 
-  // O alarme é a única limpeza automática do cofre (a leitura não apaga).
-  it('o alarme de expiração do background apaga a sessão', () => {
+  // O alarme é a limpeza automática do armazenamento (a leitura não apaga).
+  it('o alarme de expiração do background apaga só o que venceu e rearma o resto', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
       'utf8',
     ).replace(/\/\/.*$/gm, '');
 
     expect(source).toMatch(
-      /if \(alarm\.name === SESSION_EXPIRY_ALARM\) \{\s+void clearSession\(\);/,
+      /if \(alarm\.name === SESSION_EXPIRY_ALARM\) \{\s+void expireStoredSession\(\(when\) =>\s*chrome\.alarms\.create\(SESSION_EXPIRY_ALARM, \{ when \}\),?\s*\);/,
     );
+    expect(source).not.toContain('clearSession(');
   });
 
   // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.

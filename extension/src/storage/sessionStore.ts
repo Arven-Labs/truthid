@@ -34,3 +34,11 @@ export async function loadActiveSession(
 export async function clearSession(): Promise<void> {
   await chrome.storage.session.remove(STORAGE_KEY);
 }
+
+// Esqueleto do P151: ainda o comportamento antigo.
+export async function expireStoredSession(
+  _rearm: (when: number) => void,
+  _now: () => number = Date.now,
+): Promise<void> {
+  await clearSession();
+}
