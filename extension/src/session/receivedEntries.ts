@@ -24,7 +24,7 @@ export async function storeReceivedEntries(
   deps: ReceivedEntriesDeps,
 ): Promise<StoredEntries | null> {
   const current = await deps.loadSession();
-  if (!current || current.sessionId !== sessionId || isExpired(current, deps.now())) return null;
+  if (!current || (current.sessionId !== sessionId && !sessionId) || isExpired(current, deps.now())) return null;
   if (current.status === 'received') return { state: current, written: false };
 
   const state: SessionState = { ...current, status: 'received', entries };
