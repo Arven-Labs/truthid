@@ -9724,3 +9724,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador real (ordem entre alarme e popup, suspensão, recuo do relógio), Firefox e Brave.
 - **Abertos:** P146, P148, P143 etapa 2, P144.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 320 — 2026-12-22: release v2.2.11 — PR #1382 (individual)
+
+- **Versão:** desktop, celular e extensão em 2.2.11 (#1382, CI verde em `73bbe81d`). A extensão estava em 2.0.0 e mostrava o aviso de atualização mesmo com o zip mais novo.
+- **Extensão no navegador:** build da `main` em Chromium headless, 10 de 10 (aviso de atualização, com controle em 2.0.0; autofill preenche; cofre sai no prazo e aparece QR novo; menu aberto antes do prazo não preenche). O cofre e o alarme foram semeados direto no storage, sem celular.
+- **Release:** run 51084493854. O job do macOS foi cancelado duas vezes por falta de runner e passou na terceira.
+- **Conferido no rascunho:** `latest.json` 2.2.11 e assinatura do AppImage válida (1 byte trocado falha); AppImage sem `libwayland-*.so` (sobram pastas em `usr/share/doc`); APK 2.2.11+11 com o mesmo certificado da v2.2.10; `manifest.json` da extensão 2.2.11.
+- **Publicada** pelo dono em 2026-12-22; a API e o `latest.json` público respondem 2.2.11.
+- **Não verificado:** app de desktop e de celular (instalação, atualização automática, AppImage no Arch), Firefox e Brave.
+- **Abertos:** P146, P148, P143 etapa 2, P144, manifesto do winget.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
