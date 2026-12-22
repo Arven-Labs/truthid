@@ -7,9 +7,11 @@ import { attachAutofillIconIfMatches } from './overlay';
 // pergunta não leva `hostname`. Este arquivo é novo: o overlay não tinha teste.
 
 const ENTRY = { id: 'a', site: 'example.com', url: '', username: 'maria' };
-const CREDENTIAL = { username: 'maria', password: 'pw' };
+const OTHER = { id: 'b', site: 'example.com', url: '', username: 'joao' };
+// Diferente do usuário da lista, para o teste ver de onde o campo foi preenchido.
+const CREDENTIAL = { username: 'joao@example.com', password: 'pw' };
 const UNAVAILABLE =
-  'This entry is no longer available. Open TruthID to load your vault again.';
+  'This entry is no longer available. Open TruthID to load your vault again, then reload this page.';
 
 /**
  * Abre o menu do ícone e clica na entrada. A raiz é `closed`: o teste a captura na criação.
@@ -25,7 +27,7 @@ async function clickEntry(credential: () => Promise<unknown>) {
   // Sem `async`: o `sendMessage` de uma extensão recarregada lança na hora, dentro do clique.
   const sendMessage = vi.fn((message: { type: string }) =>
     message.type === GET_MATCHING_ENTRIES_MESSAGE
-      ? Promise.resolve({ entries: [ENTRY] })
+      ? Promise.resolve({ entries: [ENTRY, OTHER] })
       : credential(),
   );
   globalThis.chrome = {
@@ -35,7 +37,8 @@ async function clickEntry(credential: () => Promise<unknown>) {
 
   await attachAutofillIconIfMatches(fields.passwordField, fields.usernameField);
   root!.querySelector<HTMLButtonElement>('.icon')!.click();
-  root!.querySelector<HTMLElement>('.dropdown-item')!.click();
+  // A SEGUNDA entrada: o pedido tem de levar o id da clicada, não o da primeira.
+  root!.querySelectorAll<HTMLElement>('.dropdown-item')[1].click();
 
   return { ...fields, sendMessage, menu: () => root!.querySelector('.dropdown')?.textContent };
 }
@@ -78,9 +81,9 @@ describe('attachAutofillIconIfMatches', () => {
     const page = await clickEntry(async () => ({ credential: CREDENTIAL }));
 
     await vi.waitFor(() => expect(page.passwordField.value).toBe('pw'));
-    expect(page.usernameField.value).toBe('maria');
+    expect(page.usernameField.value).toBe('joao@example.com');
     expect(page.sendMessage.mock.calls[1]).toStrictEqual([
-      { type: GET_AUTOFILL_CREDENTIAL_MESSAGE, id: 'a' },
+      { type: GET_AUTOFILL_CREDENTIAL_MESSAGE, id: 'b' },
     ]);
     expect(page.menu()).toBeUndefined();
   });

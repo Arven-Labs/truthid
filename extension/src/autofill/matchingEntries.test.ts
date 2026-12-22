@@ -313,9 +313,24 @@ describe('handleGetAutofillCredential', () => {
 
   it('id desconhecido, ausente ou que não é texto: nada', () => {
     const semId = entry(undefined as unknown as string, 'bank.com');
+    const idVazio = entry('', 'bank.com');
     for (const id of ['outro', '', undefined, 1]) {
-      expect(get('https://bank.com/', id, [semId, BANK]), String(id)).toBeNull();
+      expect(get('https://bank.com/', id, [semId, idVazio, BANK]), String(id)).toBeNull();
     }
+  });
+
+  // `background.ts` não é importável: o teste lê o texto do handler (não prova que ele roda).
+  it('o handler no background responde com o sender, mantém o canal e responde nulo se falhar', () => {
+    const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
+    const start = source.indexOf('if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;');
+    expect(start).toBeGreaterThan(-1);
+    const block = source.slice(start, source.indexOf('return true;', start) + 'return true;'.length);
+    const next = source.indexOf('chrome.runtime.onMessage.addListener(', start);
+    expect(source.indexOf('return true;', start)).toBeLessThan(next);
+    expect(block).toMatch(
+      /sendResponse\(\{\s*credential: handleGetAutofillCredential\(sender, message, session\?\.entries \?\? \[\]\),?\s*\}\)/,
+    );
+    expect(block).toMatch(/catch \{\s*sendResponse\(\{ credential: null \}\);/);
   });
 
   it('sem sender, sem url ou sem mensagem: nada', () => {
