@@ -192,8 +192,8 @@ function attachAutofillIcon(
 
       item.addEventListener('click', (event) => {
         // Sem isto o clique sobe até o `document` e fecha o aviso que `fill` mostra na hora.
-        event.stopPropagation();
         closeDropdown();
+        void event;
         void fill(entry.id);
       });
       dropdown.appendChild(item);
