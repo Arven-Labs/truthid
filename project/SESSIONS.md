@@ -9659,3 +9659,16 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Abertos:** P143 (rede local), P144 (publicar), P145 (nome da chave no mobile).
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
 - **Próximo:** P143 (lido hoje em `lanDelivery.ts`; pede decisão de desenho), P144 (do dono), P140 (não reproduzido).
+
+### Sessão 314 — 2026-12-21: P143 etapa 1, o celular passa a aceitar um código na URL da rede local; P145 corrigido (individual)
+
+- **Decisões do dono:** celular primeiro (a extensão e o SDK só passam a enviar o código depois de o app ser publicado); plano aprovado em plan mode; depois da auditoria, incluir o servidor do cofre e o nome da chave no Kubo.
+- **O que mudou (só `mobile/`):** os dois servidores de rede local aceitam `/session/<código>` além de `/session/<sessionId>`; `lib/services/lan_session_token.dart` novo; a chave no Kubo passa a ser `truthid-dead-drop-<ipnsName>`. **O vazamento na rede local segue aberto** (P143). O P145 estava classificado errado como higiene: no `/pin` o `sessionId` do nome decifra.
+- **Sem CI para o mobile:** tudo em Docker (`mobile-flutter`), numa cópia. O único check do PR é o `guard`.
+- **Antes da correção:** 1ª rodada, 3 testes caíram por asserção (vetor, `PUT` e `GET` com o código); 2ª rodada, 2 caíram (Kubo e cofre com o código). Os de "código de outra sessão" passaram de primeira. O segundo vetor, a conferência do corpo no Kubo e o método errado entraram depois e não têm rodada vermelha.
+- **Depois:** 968 testes passaram, 2 pulados; `flutter analyze` sem erro nem aviso (75 `info`).
+- **Mutações (locais, sobre `16551d13`):** 18 de 18 caíram (salt, info, tamanho, zero à esquerda; cada servidor sem o código, sem o `sessionId`, aceitando qualquer caminho ou método; `sessionId` no nome e no corpo do Kubo). A do método sobrevivia antes do teste novo.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sem crítico. O adversarial marcou 1 importante (o vetor não provava o zero à esquerda), corrigido; as sugestões dos testes e do docstring, aplicadas.
+- **Não verificado:** aparelho real, build do APK (o workflow usa Flutter 3.44.4 e o Docker é mais novo), Kubo real com o nome novo do celular, tráfego capturado.
+- **Abertos:** P143 (etapa 2, depois da release do app, do dono), P144 (publicar o SDK).
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
