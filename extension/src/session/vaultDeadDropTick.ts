@@ -27,7 +27,20 @@ export async function pollVaultDeadDropOnce(deps: VaultDeadDropTickDeps): Promis
     const plaintext = await decrypt(blob, priv);
     const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
 
-    await deps.saveSession({ ...session, status: 'received', entries });
+    // P140: a busca e a decifragem demoram, e o storage pode ter mudado. Se a sessão é
+    // outra, sumiu, venceu ou já recebeu, não grava. O alarme fica: ele é um só, e pode ser
+    // o da sessão nova; se sobrar, o próximo tick o limpa.
+    const current = await deps.loadSession();
+    if (
+      !current ||
+      current.sessionId !== session.sessionId ||
+      current.status === 'received' ||
+      isExpired(current, deps.now())
+    ) {
+      return;
+    }
+
+    await deps.saveSession({ ...current, status: 'received', entries });
     deps.clearAlarm();
     deps.notifyResolved();
   } catch {
