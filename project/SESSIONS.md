@@ -9683,3 +9683,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador; o popup não é executado em teste.
 - **Abertos:** P146, P147, P148 (novos), P143 etapa 2, P144.
 - **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.
+
+### Sessão 316 — 2026-12-21: P147, sessão vencida vale como ausente para o background — PR #1336 (individual)
+
+- **Correção:** `loadActiveSession` nos três leitores (autofill, busca e assinatura de passkey), sem apagar.
+- **Testes:** vermelho em `4c17b665` (4 falhas) e em `152468fc` (1, o relógio lido antes da leitura, achado da auditoria). Em `a9956d57` caiu um teste antigo que fixava o nome da leitura. O teste do alarme passou de primeira. Verde em `8c99cde0`.
+- **Mutações:** #1337 a #1344 sobre `8c99cde0`, 8 de 8 caíram nos testes previstos.
+- **Revisões:** `security-auditor` e `adversarial-reviewer`, sem crítico nem importante; delta relido em `c816ddf8`, depois mudaram só teste e registro.
+- **Não verificado:** navegador.
+- **Abertos:** P146, P148, P149 e P150 (novos), P143 etapa 2, P144.
+- **Produto da vez:** `anchor`; manutenção, não aproxima o primeiro pagante.

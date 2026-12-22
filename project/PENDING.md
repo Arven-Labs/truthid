@@ -432,9 +432,19 @@ Registro original: o endereço do Kubo fica em `chrome.storage.local` (`pinningP
 
 `extension/entrypoints/background.ts`, listener de `WEBAUTHN_SIGN_ASSERTION_MESSAGE`: `loadSession`, assina e `saveSession({...session, entries})`. Sem rede no meio (janela de duas chamadas de storage), mas um `clearSession` ou uma sessão nova ali dentro é desfeito; e duas assinaturas simultâneas podem sair com o mesmo `sign_count`. Candidata: serializar as escritas da sessão no background e recusar sessão vencida. **Só leitura.**
 
-### P147 — Os leitores do cofre no background não conferem o prazo (cofre, §4) — 🟡 aberto, sem prazo (mesma revisão, Sessão 315)
+### P149 — O ícone de autofill já aberto continua preenchendo depois do prazo (cofre, §4) — 🟡 aberto, sem prazo (achado dos dois revisores no #1336, Sessão 316)
 
-Autofill, busca e assinatura de passkey (`background.ts`) usam `session?.entries` sem `isExpired`: o prazo de 3 min depende só de o alarme apagar a sessão. É o que deixa utilizável uma regravação que escape pela janela de P140 ou P146. Candidata: um ponto único de leitura que trate sessão vencida como ausente e a remova. **Só leitura.**
+`extension/src/autofill/overlay.ts`: a página recebe as entradas do site, com senha, quando acha o formulário, e o clique usa essa cópia. Candidata: receber só site e usuário, e pedir a senha ao background no clique (ele confere prazo e origem). O que a pessoa vê com a sessão vencida é texto novo, decisão do dono. **Só leitura.**
+
+### P150 — O popup aberto continua mostrando o cofre depois do prazo (cofre, §4) — 🟡 aberto, sem prazo (`security-auditor` no #1336, Sessão 316)
+
+`popup/main.ts`: a lista fica em memória, sem temporizador, e o aviso do background relê com `loadSession`. Pesa com o popup aberto em aba. Candidata: `loadActiveSession` no aviso e um temporizador no `expiresAt` (muda o visível). **Só leitura.**
+
+### P147 — Os leitores do cofre no background não conferem o prazo (cofre, §4) — ✅ **corrigido no #1336 (Sessão 316, 2026-12-21)**; chega ao usuário na próxima release da extensão
+
+**Correção:** `loadActiveSession` (`storage/sessionStore.ts`) trata sessão vencida como ausente, com o relógio lido depois do armazenamento; os três leitores do background passam por ela. **Não apaga** (a candidata pedia): entre ler e apagar, o popup pode gravar uma sessão nova. **Limites:** vale para pedidos novos ao background, não para o que já foi entregue (P149, P150); uma gravação tardia pode deixar o cofre vencido em `storage.session` até uma sessão nova ou o navegador fechar; o alarme que apaga e a fiação são conferidos só por texto, e a criação do alarme no popup não tem teste; nada rodou em navegador.
+
+Registro original: Autofill, busca e assinatura de passkey (`background.ts`) usam `session?.entries` sem `isExpired`: o prazo de 3 min depende só de o alarme apagar a sessão. É o que deixa utilizável uma regravação que escape pela janela de P140 ou P146. Candidata: um ponto único de leitura que trate sessão vencida como ausente e a remova. **Só leitura.**
 
 ### P148 — O popup escolhe a sessão quando o blob chega, não quando a busca começa (extensão) — 🟡 aberto, sem prazo (`adversarial-reviewer` no #1326, Sessão 315)
 
