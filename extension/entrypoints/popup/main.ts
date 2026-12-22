@@ -405,7 +405,6 @@ function wipeVault(): void {
   selectedEntry = null;
   els.vaultSearchInput.value = '';
   els.vaultList.replaceChildren();
-  els.entryDetailView.replaceChildren();
   els.entryFormView.replaceChildren();
 }
 
