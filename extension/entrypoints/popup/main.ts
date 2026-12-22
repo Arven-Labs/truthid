@@ -397,8 +397,8 @@ async function openSession(): Promise<void> {
   await showQr(currentState);
 }
 
-// P150: tira o cofre da memória e do DOM, sem `await`. Sem `currentState`, um clique novo e o
-// relógio não fazem nada até a sessão seguinte existir.
+// P150: tira o cofre da memória e do DOM, sem `await`. Sem `currentState`, o relógio e um clique
+// novo em procurar ou conectar não fazem nada até a sessão seguinte existir.
 function wipeVault(): void {
   currentState = null;
   currentEntries = [];
