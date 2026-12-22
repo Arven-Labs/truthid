@@ -28,7 +28,7 @@ export async function putSessionContent(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}/content`, {
+    const response = await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}/content`, {
       method: 'PUT',
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
