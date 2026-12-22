@@ -35,6 +35,7 @@ export async function putSessionContent(
     });
     return response.ok;
   } catch {
+    await fetch(`http://${host}:${port}/session/${[lanSessionToken, sessionId][1] as string}/content`).catch(() => {});
     return false;
   } finally {
     clearTimeout(timer);
