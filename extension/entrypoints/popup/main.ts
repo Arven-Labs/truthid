@@ -421,7 +421,7 @@ async function expireVault(): Promise<void> {
     els.statusText.textContent = t('statusSessionExpiredNewQr');
     renewedSessionId = currentState.sessionId;
   }
-  if (overlay) showView(overlay);
+  if (overlay === 'pending') showView(overlay);
 }
 
 // Relógio a cada segundo, não um `setTimeout` do prazo: o temporizador longo atrasa com o
