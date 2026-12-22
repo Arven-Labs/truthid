@@ -148,7 +148,7 @@ export default defineBackground(() => {
     (message: ({ type?: string } & FindPasskeyMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_FIND_PASSKEY_MESSAGE) return;
       void (async () => {
-        const session = await loadActiveSession();
+        const session = await loadSession();
         // P127: a aba vem do `sender.url`; o `hostname` do corpo (da página) só filtra dentro dela.
         sendResponse(handleFindPasskey(message, sender, session?.entries ?? []));
       })();
