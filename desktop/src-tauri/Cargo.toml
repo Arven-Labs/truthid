@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "2.2.10"
+version = "2.2.11"
 description = "TruthID Desktop"
 authors = ["masterlxz"]
 edition = "2021"
