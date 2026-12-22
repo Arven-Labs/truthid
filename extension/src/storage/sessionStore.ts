@@ -54,7 +54,7 @@ export async function expireStoredSession(
   if (session) {
     // Comparações afirmativas: sem prazo legível as duas são falsas e apaga.
     const remaining = session.expiresAt - now();
-    if (remaining > 0 && remaining <= SESSION_TTL_MS + CLOCK_SLACK_MS) {
+    if (remaining >= 0 && remaining <= SESSION_TTL_MS + CLOCK_SLACK_MS) {
       return rearm(session.expiresAt);
     }
   }
