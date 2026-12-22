@@ -403,7 +403,6 @@ function wipeVault(): void {
   currentState = null;
   currentEntries = [];
   selectedEntry = null;
-  els.vaultSearchInput.value = '';
   els.vaultList.replaceChildren();
   els.entryDetailView.replaceChildren();
   els.entryFormView.replaceChildren();
