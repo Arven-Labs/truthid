@@ -49,7 +49,7 @@ export async function expireStoredSession(
   rearm: (when: number) => void,
   now: () => number = Date.now,
 ): Promise<void> {
-  const session = await loadSession().catch(() => undefined);
+  const session = await loadSession().catch(() => null);
   if (session === null) return;
   if (session) {
     // Comparações afirmativas: sem prazo legível as duas são falsas e apaga.
