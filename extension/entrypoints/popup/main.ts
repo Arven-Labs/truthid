@@ -430,7 +430,7 @@ async function expireVault(): Promise<void> {
 let renewedSessionId: string | null = null;
 setInterval(() => {
   if (!currentState || !isExpired(currentState)) return;
-  if (currentState.status === 'received') {
+  if (currentState.status === 'received' || currentState.sessionId !== '') {
     void expireVault();
   } else if (currentState.sessionId === renewedSessionId) {
     renewedSessionId = null;
