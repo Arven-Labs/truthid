@@ -144,15 +144,21 @@ export default defineBackground(() => {
     },
   );
 
-  // P149: a senha de uma entrada só sai no clique, com o prazo e a origem conferidos de novo.
+  // P149: a senha sai uma por vez, a pedido, com o prazo e a origem conferidos de novo. O
+  // background não tem como saber se houve clique: um renderer comprometido pode pedir, na
+  // sessão viva, cada `id` que recebeu na lista.
   chrome.runtime.onMessage.addListener(
     (message: { type?: string; id?: unknown } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;
       void (async () => {
-        const session = await loadActiveSession();
-        sendResponse({
-          credential: handleGetAutofillCredential(sender, message, session?.entries ?? []),
-        });
+        try {
+          const session = await loadActiveSession();
+          sendResponse({
+            credential: handleGetAutofillCredential(sender, message, session?.entries ?? []),
+          });
+        } catch {
+          sendResponse({ credential: null }); // sem isto a página fica sem resposta e sem aviso
+        }
       })();
       return true;
     },

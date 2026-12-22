@@ -3,9 +3,9 @@ import { setNativeValue } from './fillField';
 import { GET_AUTOFILL_CREDENTIAL_MESSAGE, GET_MATCHING_ENTRIES_MESSAGE } from './messages';
 
 // P149: o mesmo aviso para toda causa (sessão vencida ou trocada, entrada apagada, extensão
-// recarregada): não afirma qual foi.
+// recarregada): não afirma qual foi. "Reload this page" é o que resolve a extensão recarregada.
 const UNAVAILABLE_NOTICE =
-  'This entry is no longer available. Open TruthID to load your vault again.';
+  'This entry is no longer available. Open TruthID to load your vault again, then reload this page.';
 
 // Só o subconjunto de tokens de ../ui/theme.css que o overlay usa — não dá
 // pra importar o CSS de tokens direto porque o Shadow DOM isola o overlay
@@ -190,7 +190,9 @@ function attachAutofillIcon(
       username.textContent = entry.username;
       item.appendChild(username);
 
-      item.addEventListener('click', () => {
+      item.addEventListener('click', (event) => {
+        // Sem isto o clique sobe até o `document` e fecha o aviso que `fill` mostra na hora.
+        event.stopPropagation();
         closeDropdown();
         void fill(entry.id);
       });
