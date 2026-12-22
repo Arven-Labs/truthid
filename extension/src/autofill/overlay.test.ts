@@ -22,8 +22,11 @@ async function clickEntry(credential: () => Promise<unknown>) {
     root = original.call(this, init);
     return root;
   });
-  const sendMessage = vi.fn(async (message: { type: string }) =>
-    message.type === GET_MATCHING_ENTRIES_MESSAGE ? { entries: [ENTRY] } : credential(),
+  // Sem `async`: o `sendMessage` de uma extensão recarregada lança na hora, dentro do clique.
+  const sendMessage = vi.fn((message: { type: string }) =>
+    message.type === GET_MATCHING_ENTRIES_MESSAGE
+      ? Promise.resolve({ entries: [ENTRY] })
+      : credential(),
   );
   globalThis.chrome = {
     runtime: { sendMessage, getURL: (path: string) => path },
@@ -89,6 +92,12 @@ describe('attachAutofillIconIfMatches', () => {
       'o envio falha',
       async () => {
         throw new Error('context invalidated');
+      },
+    ],
+    [
+      'o envio lança na hora (extensão recarregada)',
+      () => {
+        throw new Error('Extension context invalidated.');
       },
     ],
   ])('se %s, não preenche nada e avisa no menu (P149)', async (_, credential) => {
