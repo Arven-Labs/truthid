@@ -51,11 +51,10 @@ export const DEAD_DROP_POLL_ALARM = 'truthid-dead-drop-poll';
 export { START_DEAD_DROP_POLL_MESSAGE };
 export const DEAD_DROP_RESOLVED_MESSAGE = 'truthid-dead-drop-resolved';
 
-// Lê a sessão atual do storage (sempre a verdade corrente — só existe 1
-// sessão por vez; criar uma sessão nova substitui a anterior, "cancelando"
-// o polling dela sem lógica extra) e tenta resolver o dead-drop 1 vez. Não
-// lança: erro de rede ou nome ainda não propagado tentam de novo no próximo
-// alarme.
+// Lê a sessão atual do storage (só existe 1 por vez) e tenta resolver o
+// dead-drop 1 vez; a sessão pode mudar durante a busca, e o miolo
+// (`vaultDeadDropTick.ts`) a relê antes de gravar. Erro de rede ou nome ainda
+// não propagado tentam de novo no próximo alarme.
 function pollDeadDropOnce(): Promise<void> {
   return pollVaultDeadDropTick({
     loadSession,

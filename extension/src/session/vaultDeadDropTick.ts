@@ -29,7 +29,8 @@ export async function pollVaultDeadDropOnce(deps: VaultDeadDropTickDeps): Promis
 
     // P140: a busca e a decifragem demoram, e o storage pode ter mudado. Se a sessão é
     // outra, sumiu, venceu ou já recebeu, não grava. O alarme fica: ele é um só, e pode ser
-    // o da sessão nova; se sobrar, o próximo tick o limpa.
+    // o da sessão nova; se sobrar, o próximo tick o limpa. Reler e gravar não são atômicos:
+    // resta a janela entre as duas chamadas de storage.
     const current = await deps.loadSession();
     if (
       !current ||

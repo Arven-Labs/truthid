@@ -8,6 +8,20 @@ import { bytesToHex } from '../util/bytes';
 import type { SessionState, VaultEntry } from './sessionState';
 import { pollVaultDeadDropOnce } from './vaultDeadDropTick';
 
+// Troca o storage logo depois de decifrar: prende a releitura DEPOIS das duas esperas.
+const hooks = vi.hoisted(() => ({ afterDecrypt: undefined as undefined | (() => void) }));
+vi.mock('../crypto/ecies', async (original) => {
+  const real = await original<typeof import('../crypto/ecies')>();
+  return {
+    ...real,
+    decrypt: async (...args: Parameters<typeof real.decrypt>) => {
+      const plaintext = await real.decrypt(...args);
+      hooks.afterDecrypt?.();
+      return plaintext;
+    },
+  };
+});
+
 // P140: entre ler a sessão e gravar o que chegou há uma espera de rede (até 10 s).
 const NOW = 1_000_000;
 const PRIV = secp256k1.utils.randomPrivateKey();
@@ -91,6 +105,66 @@ describe('pollVaultDeadDropOnce', () => {
     expect(await tick({ duringFetch: newer })).toEqual({ ...UNTOUCHED, stored: newer });
   });
 
+  it('não sobrescreve a sessão criada durante a decifragem (P140)', async () => {
+    const newer = { ...SESSION, sessionId: 'cc'.repeat(16) };
+    let stored: SessionState = SESSION;
+    const saveSession = vi.fn(async () => {});
+    hooks.afterDecrypt = () => {
+      stored = newer;
+    };
+
+    await pollVaultDeadDropOnce({
+      loadSession: async () => stored,
+      saveSession,
+      fetchDeadDrop: async () =>
+        encrypt(new TextEncoder().encode(JSON.stringify(ENTRIES)), PUB),
+      clearAlarm: () => {},
+      notifyResolved: () => {},
+      now: () => NOW,
+    });
+    hooks.afterDecrypt = undefined;
+
+    expect(saveSession).not.toHaveBeenCalled();
+  });
+
+  // A ordem importa: o popup relê o storage ao ser avisado, e uma gravação que falha
+  // tem de deixar o alarme de pé. O `save` só entra na lista depois de terminar.
+  async function events(save: 'ok' | 'fails') {
+    const log: unknown[] = [];
+    const blob = await encrypt(new TextEncoder().encode(JSON.stringify(ENTRIES)), PUB);
+
+    await pollVaultDeadDropOnce({
+      loadSession: async () => SESSION,
+      saveSession: async (state) => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (save === 'fails') throw new Error('quota');
+        log.push(['save', state.status]);
+      },
+      fetchDeadDrop: async (sessionId) => {
+        log.push(['fetch', sessionId]);
+        return blob;
+      },
+      clearAlarm: () => log.push(['clear']),
+      notifyResolved: () => log.push(['notify']),
+      now: () => NOW,
+    });
+
+    return log;
+  }
+
+  it('busca pelo sessionId e só limpa o alarme e avisa depois de gravar', async () => {
+    expect(await events('ok')).toEqual([
+      ['fetch', SESSION.sessionId],
+      ['save', 'received'],
+      ['clear'],
+      ['notify'],
+    ]);
+  });
+
+  it('gravação que falha deixa o alarme e não avisa', async () => {
+    expect(await events('fails')).toEqual([['fetch', SESSION.sessionId]]);
+  });
+
   it('não regrava a sessão apagada durante a busca (P140)', async () => {
     expect(await tick({ duringFetch: null })).toEqual({ ...UNTOUCHED, stored: null });
   });
@@ -149,7 +223,7 @@ describe('pollVaultDeadDropOnce', () => {
     const call = source.slice(source.indexOf('pollVaultDeadDropTick({'));
 
     expect(call.slice(0, call.indexOf('});'))).toMatch(
-      /loadSession,\s+saveSession,\s+fetchDeadDrop: tryFetchDeadDrop,[\s\S]*DEAD_DROP_POLL_ALARM[\s\S]*now: Date\.now/,
+      /loadSession,\s+saveSession,\s+fetchDeadDrop: tryFetchDeadDrop,[\s\S]*chrome\.alarms\.clear\(DEAD_DROP_POLL_ALARM\)[\s\S]*type: DEAD_DROP_RESOLVED_MESSAGE[\s\S]*now: Date\.now/,
     );
   });
 });
