@@ -283,7 +283,7 @@ export function attachAddressAutofillIcon(group: AddressFieldGroup): void {
           if (blob) {
             void handleBlob(blob);
           } else if (!resolved) {
-            status.textContent = 'No response from that address — check the IP and try again. Make sure the TruthID app on your phone is up to date.';
+            status.textContent = 'No response from that address — check the IP and try again.';
           }
         })
         .catch(() => {
