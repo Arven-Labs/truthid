@@ -26,9 +26,9 @@ export async function loadSession(): Promise<SessionState | null> {
 export async function loadActiveSession(
   now: () => number = Date.now,
 ): Promise<SessionState | null> {
+  const at = now();
   const session = await loadSession();
-  // O relógio é lido depois: vencer durante a leitura também recusa.
-  return session && !isExpired(session, now()) ? session : null;
+  return session && !isExpired(session, at) ? session : null;
 }
 
 export async function clearSession(): Promise<void> {
