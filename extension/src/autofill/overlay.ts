@@ -166,7 +166,7 @@ function attachAutofillIcon(
       // Extensão recarregada ou service worker fora: mesmo aviso.
     }
     if (!credential) {
-      showNotice();
+      if (!usernameField) showNotice();
       return;
     }
     if (usernameField) setNativeValue(usernameField, credential.username);
