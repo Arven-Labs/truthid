@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+String lanSessionToken(String sessionId) => 'stub';
+
 /// Servidor HTTP efêmero (mesmo padrão de `VaultLanServerService`, mas em
 /// módulo próprio — canal separado da Vault, mesma razão que o Desktop já
 /// mantém `local_signer_server.rs` (app terceiro) fora de tudo que é Vault)

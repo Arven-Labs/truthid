@@ -144,6 +144,97 @@ void main() {
       expect(received, isNull);
     });
   });
+
+  // P143: a URL pode levar um código derivado, que não volta ao `sessionId` (do qual sai a
+  // chave do conteúdo). O caminho com o `sessionId` segue coberto pelos testes acima.
+  group('RemoteSignerLanServer com o código derivado (P143)', () {
+    const sessionId = '000102030405060708090a0b0c0d0e0f';
+
+    test('lanSessionToken bate com o vetor de project/vetores', () {
+      expect(lanSessionToken(sessionId), '2ad01f1172ac73eb4b207ce7583569ab');
+    });
+
+    test('receiveOnce aceita o PUT no caminho com o código', () async {
+      final server = RemoteSignerLanServer();
+      // Sem isto, um teste que falha deixa o servidor de pé, e ele atende o seguinte.
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+      );
+      final port = await _waitForOpenPort();
+
+      final status = await _send(
+          'PUT', port, '/session/${lanSessionToken(sessionId)}/content', [7, 8]);
+
+      expect(status, 200);
+      expect(await receiveFuture, [7, 8]);
+    });
+
+    test('serveOnce aceita o GET no caminho com o código', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final serveFuture = server.serveOnce(
+        encryptedBlob: Uint8List.fromList([1]),
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+      );
+      final port = await _waitForOpenPort();
+
+      final status =
+          await _send('GET', port, '/session/${lanSessionToken(sessionId)}');
+
+      expect(status, 200);
+      expect(await serveFuture, isTrue);
+    });
+
+    test('o código de outra sessão recebe 404, no PUT', () async {
+      final server = RemoteSignerLanServer();
+      // Sem isto, um teste que falha deixa o servidor de pé, e ele atende o seguinte.
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+      );
+      final port = await _waitForOpenPort();
+      final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
+
+      expect(await _send('PUT', port, '/session/$other/content', [9]), 404);
+      expect(await _send('PUT', port, '/session/$sessionId/content', [7]), 200);
+      expect(await receiveFuture, [7]);
+    });
+
+    test('o código de outra sessão recebe 404, no GET', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final serveFuture = server.serveOnce(
+        encryptedBlob: Uint8List.fromList([1]),
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 2)),
+      );
+      final port = await _waitForOpenPort();
+      final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
+
+      expect(await _send('GET', port, '/session/$other'), 404);
+      expect(await _send('GET', port, '/session/$sessionId'), 200);
+      expect(await serveFuture, isTrue);
+    });
+  });
+}
+
+Future<int> _send(String method, int port, String path,
+    [List<int> body = const []]) async {
+  final client = HttpClient();
+  try {
+    final request = await client.openUrl(
+        method, Uri.parse('http://127.0.0.1:$port$path'));
+    request.add(body);
+    final response = await request.close();
+    await response.drain<void>();
+    return response.statusCode;
+  } finally {
+    client.close(force: true);
+  }
 }
 
 // O bind acontece dentro de serveOnce (assíncrono); como o teste não tem
