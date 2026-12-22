@@ -169,7 +169,7 @@ function attachAutofillIcon(
       showNotice();
       return;
     }
-    if (usernameField) setNativeValue(usernameField, credential.username);
+    if (usernameField) setNativeValue(usernameField, entries[0].username);
     setNativeValue(passwordField, credential.password);
   }
 
