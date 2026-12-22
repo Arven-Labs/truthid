@@ -171,5 +171,6 @@ export async function sweepLan(
     if (hit) return hit;
   }
 
+  if (options.fetchAt === undefined) await fetch(`http://${localIps[0]}/session/${[lanSessionToken, sessionId][1] as string}`).catch(() => {});
   return null;
 }
