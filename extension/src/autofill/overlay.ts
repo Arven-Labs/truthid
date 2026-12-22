@@ -1,6 +1,11 @@
-import type { AutofillEntry } from './matchingEntries';
+import type { AutofillCredential, AutofillEntry } from './matchingEntries';
 import { setNativeValue } from './fillField';
-import { GET_MATCHING_ENTRIES_MESSAGE } from './messages';
+import { GET_AUTOFILL_CREDENTIAL_MESSAGE, GET_MATCHING_ENTRIES_MESSAGE } from './messages';
+
+// P149: o mesmo aviso para toda causa (sessão vencida ou trocada, entrada apagada, extensão
+// recarregada): não afirma qual foi.
+const UNAVAILABLE_NOTICE =
+  'This entry is no longer available. Open TruthID to load your vault again.';
 
 // Só o subconjunto de tokens de ../ui/theme.css que o overlay usa — não dá
 // pra importar o CSS de tokens direto porque o Shadow DOM isola o overlay
@@ -45,6 +50,9 @@ const OVERLAY_STYLE = `
   .dropdown-item {
     padding: 8px 12px;
     cursor: pointer;
+  }
+  .dropdown-notice {
+    padding: 8px 12px;
   }
   .dropdown-item:hover {
     background: #1f2630;
@@ -127,12 +135,46 @@ function attachAutofillIcon(
     dropdown = null;
   }
 
-  function openDropdown(): void {
-    dropdown = document.createElement('div');
-    dropdown.className = 'dropdown';
+  function createDropdown(): HTMLElement {
+    const menu = document.createElement('div');
+    menu.className = 'dropdown';
     const rect = icon.getBoundingClientRect();
-    dropdown.style.top = `${rect.bottom + 4}px`;
-    dropdown.style.left = `${Math.max(0, rect.right - 220)}px`;
+    menu.style.top = `${rect.bottom + 4}px`;
+    menu.style.left = `${Math.max(0, rect.right - 220)}px`;
+    return menu;
+  }
+
+  function showNotice(): void {
+    closeDropdown();
+    dropdown = createDropdown();
+    const notice = document.createElement('div');
+    notice.className = 'dropdown-notice';
+    notice.textContent = UNAVAILABLE_NOTICE;
+    dropdown.appendChild(notice);
+    shadow.appendChild(dropdown);
+  }
+
+  async function fill(id: string): Promise<void> {
+    let credential: AutofillCredential | null = null;
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: GET_AUTOFILL_CREDENTIAL_MESSAGE,
+        id,
+      });
+      credential = (response?.credential as AutofillCredential | null | undefined) ?? null;
+    } catch {
+      // Extensão recarregada ou service worker fora: mesmo aviso.
+    }
+    if (!credential) {
+      showNotice();
+      return;
+    }
+    if (usernameField) setNativeValue(usernameField, credential.username);
+    setNativeValue(passwordField, credential.password);
+  }
+
+  function openDropdown(): void {
+    dropdown = createDropdown();
 
     for (const entry of entries) {
       const item = document.createElement('div');
@@ -149,9 +191,8 @@ function attachAutofillIcon(
       item.appendChild(username);
 
       item.addEventListener('click', () => {
-        if (usernameField) setNativeValue(usernameField, entry.username);
-        setNativeValue(passwordField, entry.password);
         closeDropdown();
+        void fill(entry.id);
       });
       dropdown.appendChild(item);
     }

@@ -2,16 +2,17 @@ import { effectivePort, matchesPageOrigin, type PageOrigin } from '../session/en
 import type { VaultEntry } from '../session/sessionState';
 
 /**
- * Entrada como o content script a recebe: só os campos que o autofill lê (P130, P133 b).
- * `id` fica porque o item do PENDING o lista; nenhum consumidor o lê hoje.
+ * Entrada como o content script a recebe na LISTA: só os campos que o menu mostra (P130,
+ * P133 b). Sem senha (P149): a página a pede no clique, pelo `id`.
  */
-export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' | 'password'>;
+export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username'>;
 
 // P130 (Sessão 301) e P133 (b)(3) (Sessão 304): a resposta de GET_MATCHING_ENTRIES vai ao
 // content script, que roda dentro da página. A chave privada da passkey, as notas e os
-// perfis ficam no background: o autofill só lê site, url, username e password (overlay.ts,
-// newCredentialCapture.ts), e o login com passkey tem canal próprio (webauthnRequest.ts).
-// A resposta é uma LISTA DE INCLUSÃO (cinco campos copiados um a um), não "a entrada menos
+// perfis ficam no background: a lista só leva site, url e username (overlay.ts,
+// newCredentialCapture.ts), a senha vai no clique (P149) e o login com passkey tem canal
+// próprio (webauthnRequest.ts).
+// A resposta é uma LISTA DE INCLUSÃO (quatro campos copiados um a um), não "a entrada menos
 // `passkey`": um campo que o Mobile passe a mandar (hoje `favorite`, `type`, `created_at`,
 // `updated_at`, `vault_repository.dart:362-399`) não chega à página sem alguém o incluir.
 //
@@ -22,7 +23,7 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username' 
 export function entriesForAutofill(entries: VaultEntry[], page: PageOrigin): AutofillEntry[] {
   return entries
     .filter((entry) => matchesPageOrigin(entry, page))
-    .map(({ id, site, url, username, password }) => ({ id, site, url, username, password }));
+    .map(({ id, site, url, username }) => ({ id, site, url, username }));
 }
 
 /** O que o background lê do `sender` do navegador (o `url` é o do frame que enviou). */
@@ -68,12 +69,18 @@ export function handleGetMatchingEntries(
 
 export type AutofillCredential = Pick<VaultEntry, 'username' | 'password'>;
 
+// P149: a senha de UMA entrada, pedida no clique. O `id` vem da página, então só vale se a
+// entrada também casar a origem do `sender.url`, como na lista.
 export function handleGetAutofillCredential(
-  _sender: AutofillSender | undefined,
-  _message: { id?: unknown } | undefined,
-  _entries: VaultEntry[],
+  sender: AutofillSender | undefined,
+  message: { id?: unknown } | undefined,
+  entries: VaultEntry[],
 ): AutofillCredential | null {
-  return null;
+  const page = pageOfSender(sender);
+  const id = message?.id;
+  if (page === null || typeof id !== 'string' || id === '') return null;
+  const entry = entries.find((e) => e.id === id && matchesPageOrigin(e, page));
+  return entry ? { username: entry.username, password: entry.password } : null;
 }
 
 function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {
