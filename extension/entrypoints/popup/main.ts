@@ -400,7 +400,6 @@ async function openSession(): Promise<void> {
 // P150: tira o cofre da memória e do DOM, sem `await`. Sem `currentState`, o relógio e um clique
 // novo em procurar ou conectar não fazem nada até a sessão seguinte existir.
 function wipeVault(): void {
-  currentState = null;
   currentEntries = [];
   selectedEntry = null;
   els.vaultSearchInput.value = '';
