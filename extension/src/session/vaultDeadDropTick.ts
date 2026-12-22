@@ -31,7 +31,7 @@ export async function pollVaultDeadDropOnce(deps: VaultDeadDropTickDeps): Promis
     // P140: se a sessão é outra, sumiu, venceu ou já recebeu, não grava. O alarme fica: ele
     // é um só, e pode ser o da sessão nova; se sobrar, o próximo tick o limpa.
     const stored = await storeReceivedEntries(session.sessionId, entries, deps);
-    if (!stored?.written) return;
+    if (!stored) return;
 
     deps.clearAlarm();
     deps.notifyResolved();
