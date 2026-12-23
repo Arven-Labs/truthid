@@ -400,35 +400,37 @@ void main() {
       expect(await receiveFuture, [9, 8, 7]);
     });
 
-    test('PUT ocioso ocupa a vaga até 5 s (409 antes, libera depois)', () async {
-      final server = RemoteSignerLanServer();
+    test('PUT ocioso encerra a conexão sem ack e libera a vaga', () async {
+      final server = RemoteSignerLanServer(
+        putBodyIdleTimeout: const Duration(milliseconds: 500),
+      );
       addTearDown(server.stop);
       final receiveFuture = server.receiveOnce(
         sessionId: sessionId,
         expiresAt: DateTime.now().add(const Duration(seconds: 10)),
       );
       final port = await _waitForOpenPort();
-      final client = HttpClient();
-      addTearDown(() => client.close(force: true));
+      final socket = await Socket.connect('127.0.0.1', port);
+      addTearDown(socket.destroy);
+      final responseFuture = socket.cast<List<int>>().transform(utf8.decoder).join();
+      socket.add(utf8.encode(
+        'PUT /session/${lanSessionToken(sessionId)}/content HTTP/1.1\r\n'
+        'Host: 127.0.0.1:$port\r\n'
+        'Transfer-Encoding: chunked\r\n\r\n',
+      ));
+      socket.add(utf8.encode('1\r\n'));
+      socket.add([9]);
+      socket.add(utf8.encode('\r\n'));
+      await socket.flush();
 
-      final first = await client.openUrl(
-        'PUT',
-        Uri.parse('http://127.0.0.1:$port/session/${lanSessionToken(sessionId)}/content'),
-      );
-      first.add([9]);
-      await first.flush();
-      await Future<void>.delayed(const Duration(seconds: 4));
-
-      final early = await _trySendWithAck(
-        'PUT',
-        port,
-        '/session/${lanSessionToken(sessionId)}/content',
-        [4, 5, 6],
-      );
-      expect(early.status, 409);
-      expect(early.ack, isNull);
-
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      String raw;
+      try {
+        raw = await responseFuture.timeout(const Duration(seconds: 2));
+      } catch (_) {
+        raw = '';
+      }
+      expect(raw, isNot(contains(' 200 ')));
+      expect(raw.toLowerCase(), isNot(contains('x-truthid-ack')));
 
       final accepted = await _trySendWithAck(
         'PUT',
@@ -439,6 +441,40 @@ void main() {
       expect(accepted.status, 200);
       expect(accepted.ack, 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e');
       expect(await receiveFuture, [9, 8, 7]);
+    });
+
+    test('PUT em andamento quando expiresAt vence não recebe 200+ack', () async {
+      final server = RemoteSignerLanServer(
+        putBodyIdleTimeout: const Duration(seconds: 2),
+      );
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(milliseconds: 300)),
+      );
+      final port = await _waitForOpenPort();
+      final socket = await Socket.connect('127.0.0.1', port);
+      addTearDown(socket.destroy);
+      final responseFuture = socket.cast<List<int>>().transform(utf8.decoder).join();
+      socket.add(utf8.encode(
+        'PUT /session/${lanSessionToken(sessionId)}/content HTTP/1.1\r\n'
+        'Host: 127.0.0.1:$port\r\n'
+        'Transfer-Encoding: chunked\r\n\r\n',
+      ));
+      socket.add(utf8.encode('1\r\n'));
+      socket.add([9]);
+      socket.add(utf8.encode('\r\n'));
+      await socket.flush();
+
+      expect(await receiveFuture, isNull);
+      String raw;
+      try {
+        raw = await responseFuture.timeout(const Duration(seconds: 1));
+      } catch (_) {
+        raw = '';
+      }
+      expect(raw, isNot(contains(' 200 ')));
+      expect(raw.toLowerCase(), isNot(contains('x-truthid-ack')));
     });
   });
 }

@@ -18,6 +18,11 @@ import 'lan_session_token.dart';
 /// canal loopback com app terceiro) — precisa ser espelhado manualmente do
 /// lado do app terceiro quando essa integração existir.
 class RemoteSignerLanServer {
+  /// [putBodyIdleTimeout] é injetável para teste (default 5 s, P152).
+  RemoteSignerLanServer({
+    this.putBodyIdleTimeout = const Duration(seconds: 5),
+  });
+
   static const candidatePorts = [48050, 48051, 48052, 48053, 48054];
 
   /// Teto do corpo do PUT no [receiveOnce] (P152): 50 MiB, o mesmo limite de
@@ -31,9 +36,9 @@ class RemoteSignerLanServer {
   static const int maxPutBodyBytes = 50 * 1024 * 1024;
 
   /// Prazo máximo sem receber nenhum chunk do corpo de um PUT (P152): um
-  /// envio parcial/ocioso recebe 408 e libera a vaga do único upload; o
-  /// cliente legítimo reenvia do zero no próximo retry.
-  static const Duration putBodyIdleTimeout = Duration(seconds: 5);
+  /// envio parcial/ocioso tem a conexão encerrada sem ack e libera a vaga do
+  /// único upload; o cliente legítimo reenvia do zero no próximo retry.
+  final Duration putBodyIdleTimeout;
 
   HttpServer? _server;
 
@@ -103,11 +108,11 @@ class RemoteSignerLanServer {
   /// A resposta 200 leva o ack [lanPutAck] no cabeçalho [lanPutAckHeader]
   /// (P152): o cliente só conta como entregue o 200 que o traz. Só um PUT lê o
   /// corpo por vez: um PUT concorrente recebe 409 sem ack, e um corpo ocioso
-  /// por [putBodyIdleTimeout] recebe 408 e libera a vaga. O 200 + ack só sai
-  /// para a requisição que de fato completa este `receiveOnce`; corpo acima do
-  /// teto recebe 413 sem encerrar a recepção (o PUT válido seguinte ainda
-  /// entrega). Retorna os bytes recebidos, ou `null` se ninguém bater em
-  /// `expiresAt`.
+  /// por [putBodyIdleTimeout] tem a conexão encerrada sem ack e libera a vaga.
+  /// O 200 + ack só sai para a requisição que de fato completa este
+  /// `receiveOnce`; corpo acima do teto recebe 413 sem encerrar a recepção (o
+  /// PUT válido seguinte ainda entrega). Retorna os bytes recebidos, ou `null`
+  /// se ninguém bater em `expiresAt`.
   Future<Uint8List?> receiveOnce({
     required String sessionId,
     required DateTime expiresAt,
@@ -167,12 +172,9 @@ class RemoteSignerLanServer {
           builder.add(chunk);
         }
       } catch (_) {
-        // Cliente caiu ou ficou ocioso no meio do corpo: devolve 408 (se a
-        // conexão ainda aceitar), libera a vaga e segue esperando.
+        // Cliente caiu ou ficou ocioso no meio do corpo: o timeout/encerramento
+        // do stream fecha a conexão sem ack; libera a vaga e segue esperando.
         uploading = false;
-        request.response
-          ..statusCode = HttpStatus.requestTimeout
-          ..persistentConnection = false;
         try {
           await request.response.close();
         } catch (_) {}
