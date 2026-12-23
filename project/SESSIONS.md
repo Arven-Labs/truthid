@@ -9755,3 +9755,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** a busca do site num navegador com o `parse5` novo (o `Site build` só compila).
 - **P47 do anchor:** feito em paralelo por esta sessão (anchor#1253, fechado) e pela do anchor (anchor#1252), mesclado. P143 atualizado: falta o warden e a remoção do caminho antigo no celular.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 323 — 2026-12-22: triagem dos 3 alertas do `domutils` (individual)
+
+- **#270, #273 e #274 (`extension/`, desenvolvimento):** dispensados como `not_used` (dono). Quem puxa é o `wxt` 0.20.27 via `linkedom` 0.18.13, que no build e no modo de desenvolvimento lê o HTML do próprio projeto (lido no tarball do `wxt`); os avisos são de CPU excessiva com documentos hostis. A extensão não importa esses pacotes.
+- **Sem correção pelo lockfile:** a cópia 3.2.2 (`htmlparser2` 10) está na faixa vulnerável e a correção só existe na 4.1.0.
+- **Alertas:** 3 antes, 0 depois (relido da API).
+- **Não verificado:** se uma release futura do `wxt` passa a ler HTML de terceiros.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
