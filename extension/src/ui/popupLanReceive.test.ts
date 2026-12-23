@@ -288,6 +288,10 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     vi.mocked(globalThis.chrome.permissions.contains).mockImplementationOnce(
       (() => permission) as never,
     );
+    // `contains` false leva `ensureHostPermission` a chamar `request`, que também recusa.
+    globalThis.chrome.permissions.request = vi.fn(
+      async () => false,
+    ) as unknown as typeof chrome.permissions.request;
 
     $('#find-button').click();
     await settle();
@@ -297,6 +301,7 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     releasePermission(false);
     await settle();
 
+    expect(globalThis.chrome.permissions.request).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(stored()).toEqual(fresh);
     expect($('#status-text').textContent).toBe(hint);
