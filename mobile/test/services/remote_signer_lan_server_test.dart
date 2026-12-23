@@ -100,6 +100,9 @@ void main() {
         );
         request.add(sentBody);
         final response = await request.close();
+        // P152, vetor de `project/vetores/lan_put_ack.py` para 'abc123' + [9,8,7,6,5].
+        expect(response.headers.value('x-truthid-ack'),
+            'f25c2b97f80c38d68396a7d9370a47eef63a93d19237b6b8ba080057212eb792');
         await response.drain<void>();
         expect(response.statusCode, 200);
       } finally {
@@ -248,9 +251,118 @@ void main() {
       expect(await serveFuture, isTrue);
     });
   });
+
+  // P152: o 200 de uma máquina qualquer da rede não conta como celular; o ack é o
+  // HMAC-SHA256 do corpo com o sessionId (vetores de `project/vetores/lan_put_ack.py`).
+  group('RemoteSignerLanServer.receiveOnce: ack do PUT (P152)', () {
+    test('responde o ack do sessionId e do corpo nos vetores do script', () async {
+      final vectors = <(String, List<int>, String)>[
+        (
+          '000102030405060708090a0b0c0d0e0f',
+          [9, 8, 7],
+          'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e',
+        ),
+        (
+          'ffffffffffffffffffffffffffffffff',
+          [9, 8, 7],
+          '703c49e4ca0a8dc3f75a6ab6d08e09864c96221e741125a7c3706989327ff60c',
+        ),
+        (
+          '000102030405060708090a0b0c0d0e0f',
+          <int>[],
+          '9b71f1f7432faba8d7103996cc8f39afa15f62c2bc4ea5300f093854ea31cbb9',
+        ),
+      ];
+      for (final (sessionId, body, expectedAck) in vectors) {
+        final server = RemoteSignerLanServer();
+        addTearDown(server.stop);
+        final receiveFuture = server.receiveOnce(
+          sessionId: sessionId,
+          expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+        );
+        final port = await _waitForOpenPort();
+        final response = await _sendWithAck(
+          'PUT',
+          port,
+          '/session/${lanSessionToken(sessionId)}/content',
+          body,
+        );
+        expect(response.status, 200);
+        expect(response.ack, expectedAck);
+        expect(await receiveFuture, body);
+      }
+    });
+  });
+
+  // P152: teto de 2 MiB no corpo do PUT (o pior caso legítimo da extensão é
+  // MAX_TOTAL 50 x MAX_PROPOSAL_BYTES 32 KiB, ~1,6 MiB).
+  group('RemoteSignerLanServer.receiveOnce: teto do PUT (P152)', () {
+    const maxPutBody = 2 * 1024 * 1024;
+    const sessionId = '000102030405060708090a0b0c0d0e0f';
+
+    test('aceita um corpo exatamente no teto', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 10)),
+      );
+      final port = await _waitForOpenPort();
+      final body = Uint8List(maxPutBody)..[maxPutBody - 1] = 7;
+
+      final response = await _sendWithAck(
+        'PUT',
+        port,
+        '/session/${lanSessionToken(sessionId)}/content',
+        body,
+      );
+
+      expect(response.status, 200);
+      expect(response.ack, isNotNull);
+      final received = await receiveFuture;
+      expect(received, isNotNull);
+      expect(received!.length, maxPutBody);
+      expect(received.last, 7);
+    });
+
+    test('recusa acima do teto com 413 e o PUT válido seguinte ainda entrega', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 10)),
+      );
+      final port = await _waitForOpenPort();
+      final oversize = Uint8List(maxPutBody + 1);
+
+      final rejected = await _sendWithAck(
+        'PUT',
+        port,
+        '/session/${lanSessionToken(sessionId)}/content',
+        oversize,
+      );
+      expect(rejected.status, 413);
+
+      final accepted = await _sendWithAck(
+        'PUT',
+        port,
+        '/session/${lanSessionToken(sessionId)}/content',
+        [9, 8, 7],
+      );
+      expect(accepted.status, 200);
+      expect(accepted.ack, 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e');
+      expect(await receiveFuture, [9, 8, 7]);
+    });
+  });
 }
 
 Future<int> _send(String method, int port, String path,
+    [List<int> body = const []]) async {
+  return (await _sendWithAck(method, port, path, body)).status;
+}
+
+Future<({int status, String? ack})> _sendWithAck(
+    String method, int port, String path,
     [List<int> body = const []]) async {
   final client = HttpClient();
   try {
@@ -258,8 +370,9 @@ Future<int> _send(String method, int port, String path,
         method, Uri.parse('http://127.0.0.1:$port$path'));
     request.add(body);
     final response = await request.close();
+    final ack = response.headers.value('x-truthid-ack');
     await response.drain<void>();
-    return response.statusCode;
+    return (status: response.statusCode, ack: ack);
   } finally {
     client.close(force: true);
   }

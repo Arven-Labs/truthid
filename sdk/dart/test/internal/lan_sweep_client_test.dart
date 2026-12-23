@@ -85,7 +85,12 @@ void main() {
       expect(result, isNull);
     });
 
-    test('putSessionContent succeeds against a 200 response and delivers the body', () async {
+    // P152: vetores de `project/vetores/lan_put_ack.py` (HMAC-SHA256 do corpo com o
+    // sessionId). O 200 de uma máquina qualquer da rede não prova entrega.
+    const sessionId = '000102030405060708090a0b0c0d0e0f';
+    const ackBody987 = 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e';
+
+    test('putSessionContent succeeds with the ack and delivers the body', () async {
       final sentBody = Uint8List.fromList([9, 8, 7]);
       final received = <int>[];
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -96,15 +101,119 @@ void main() {
           received.addAll(chunk);
         }
         request.response.statusCode = 200;
+        request.response.headers.set('x-truthid-ack', ackBody987);
         await request.response.close();
       });
 
       final client = HttpClient();
-      final ok = await putSessionContent(client, host, port, 'session-1', sentBody);
+      final ok = await putSessionContent(client, host, port, sessionId, sentBody);
       client.close();
 
       expect(ok, isTrue);
       expect(received, sentBody);
+    });
+
+    test('putSessionContent returns false on a 200 without the ack header', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 200;
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      client.close();
+
+      expect(ok, isFalse);
+    });
+
+    test('putSessionContent returns false on a 200 with the ack of another body', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 200;
+        // ack do corpo vazio para o mesmo sessionId
+        request.response.headers.set(
+          'x-truthid-ack',
+          '9b71f1f7432faba8d7103996cc8f39afa15f62c2bc4ea5300f093854ea31cbb9',
+        );
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      client.close();
+
+      expect(ok, isFalse);
+    });
+
+    test('putSessionContent returns false on a 200 with the ack of another session', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 200;
+        // ack de outra sessão para o mesmo corpo [9, 8, 7]
+        request.response.headers.set(
+          'x-truthid-ack',
+          '703c49e4ca0a8dc3f75a6ab6d08e09864c96221e741125a7c3706989327ff60c',
+        );
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      client.close();
+
+      expect(ok, isFalse);
+    });
+
+    test('putSessionContent returns false on a 201 with the valid ack', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 201;
+        request.response.headers.set('x-truthid-ack', ackBody987);
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      client.close();
+
+      expect(ok, isFalse);
     });
 
     test('putSessionContent returns false on a non-200 response', () async {

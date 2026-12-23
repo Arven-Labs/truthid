@@ -11,6 +11,12 @@ const SESSION_ID = '000102030405060708090a0b0c0d0e0f';
 const TOKEN = '2ad01f1172ac73eb4b207ce7583569ab';
 const HOST = '192.168.1.42';
 const MOBILE_PORTS = [48050, 48051, 48052, 48053, 48054];
+// P152: acks de `project/vetores/lan_put_ack.py` (HMAC-SHA256 do corpo com a chave do
+// sessionId), literais para não depender de `lanPutAck()` no teste.
+const ACK_BODY_987 = 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e';
+const ACK_OTHER_SESSION_BODY_987 = '703c49e4ca0a8dc3f75a6ab6d08e09864c96221e741125a7c3706989327ff60c';
+const ACK_EMPTY_BODY = '9b71f1f7432faba8d7103996cc8f39afa15f62c2bc4ea5300f093854ea31cbb9';
+const ACK_HEADER = 'X-TruthID-Ack';
 
 function stubFetch(answer: () => Promise<Response>) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
@@ -97,14 +103,39 @@ describe('PUT na rede local', () => {
     expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:48050/session/${TOKEN}/content`]);
   });
 
-  it('200: manda o corpo por PUT e devolve true', async () => {
-    const calls = stubFetch(async () => new Response(null, { status: 200 }));
+  it('200 com o ack da sessão e do corpo: manda o corpo por PUT e devolve true', async () => {
+    const calls = stubFetch(
+      async () => new Response(null, { status: 200, headers: { [ACK_HEADER]: ACK_BODY_987 } }),
+    );
     const ok = await putSessionContent(HOST, 48050, SESSION_ID, body);
     expect(ok).toBe(true);
     expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:48050/session/${TOKEN}/content`]);
     expect(calls[0].init?.method).toBe('PUT');
     const sent = new Uint8Array(await (calls[0].init?.body as Blob).arrayBuffer());
     expect(Array.from(sent)).toEqual([9, 8, 7]);
+  });
+
+  it('200 sem o ack (qualquer máquina da rede): devolve false', async () => {
+    const calls = stubFetch(async () => new Response(null, { status: 200 }));
+    const ok = await putSessionContent(HOST, 48050, SESSION_ID, body);
+    expect(ok).toBe(false);
+    expect(calls.map((c) => c.url)).toEqual([`http://${HOST}:48050/session/${TOKEN}/content`]);
+  });
+
+  it('200 com o ack de outro corpo ou de outra sessão: devolve false', async () => {
+    for (const ack of [ACK_EMPTY_BODY, ACK_OTHER_SESSION_BODY_987]) {
+      stubFetch(async () => new Response(null, { status: 200, headers: { [ACK_HEADER]: ack } }));
+      expect(await putSessionContent(HOST, 48050, SESSION_ID, body)).toBe(false);
+    }
+  });
+
+  it('201 com o ack certo e 500 com o ack certo: devolve false (só 200)', async () => {
+    for (const status of [201, 500]) {
+      stubFetch(
+        async () => new Response(null, { status, headers: { [ACK_HEADER]: ACK_BODY_987 } }),
+      );
+      expect(await putSessionContent(HOST, 48050, SESSION_ID, body)).toBe(false);
+    }
   });
 
   it('"Send to phone" por IP manual: nenhuma das cinco URLs leva o sessionId', async () => {
