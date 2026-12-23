@@ -43,6 +43,7 @@ void main() {
         expect(sameLanPutAck(ack, flip(i)), isFalse);
       }
       expect(sameLanPutAck(ack, ack.substring(0, ack.length - 1)), isFalse);
+      expect(sameLanPutAck(ack, '${ack}0'), isFalse);
       expect(sameLanPutAck(ack, null), isFalse);
     });
   });

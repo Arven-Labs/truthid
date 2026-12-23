@@ -399,6 +399,47 @@ void main() {
       expect(firstAck, 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e');
       expect(await receiveFuture, [9, 8, 7]);
     });
+
+    test('PUT ocioso ocupa a vaga até 5 s (409 antes, libera depois)', () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 10)),
+      );
+      final port = await _waitForOpenPort();
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+
+      final first = await client.openUrl(
+        'PUT',
+        Uri.parse('http://127.0.0.1:$port/session/${lanSessionToken(sessionId)}/content'),
+      );
+      first.add([9]);
+      await first.flush();
+      await Future<void>.delayed(const Duration(seconds: 4));
+
+      final early = await _trySendWithAck(
+        'PUT',
+        port,
+        '/session/${lanSessionToken(sessionId)}/content',
+        [4, 5, 6],
+      );
+      expect(early.status, 409);
+      expect(early.ack, isNull);
+
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+
+      final accepted = await _trySendWithAck(
+        'PUT',
+        port,
+        '/session/${lanSessionToken(sessionId)}/content',
+        [9, 8, 7],
+      );
+      expect(accepted.status, 200);
+      expect(accepted.ack, 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e');
+      expect(await receiveFuture, [9, 8, 7]);
+    });
   });
 }
 

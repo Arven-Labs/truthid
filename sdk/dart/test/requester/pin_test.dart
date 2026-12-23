@@ -177,4 +177,11 @@ void main() {
     expect(result.delivered, isFalse);
     expect(sweepCalls, 0);
   });
+
+  test('pinContentOverheadBytes matches encryptPinContent output growth', () async {
+    final key = derivePinContentKey('000102030405060708090a0b0c0d0e0f');
+    final plaintext = Uint8List.fromList([1, 2, 3]);
+    final encrypted = await encryptPinContent(plaintext, key);
+    expect(encrypted.length - plaintext.length, pinContentOverheadBytes);
+  });
 }

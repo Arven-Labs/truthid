@@ -31,6 +31,7 @@ describe('lanPutAck (P152)', () => {
       expect(sameLanPutAck(ack, flip(i))).toBe(false);
     }
     expect(sameLanPutAck(ack, ack.slice(0, -1))).toBe(false);
+    expect(sameLanPutAck(ack, `${ack}0`)).toBe(false);
     expect(sameLanPutAck(ack, null)).toBe(false);
   });
 });

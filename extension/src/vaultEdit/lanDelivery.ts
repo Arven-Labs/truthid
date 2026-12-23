@@ -15,10 +15,29 @@ const DEFAULT_TIMEOUT_MS = 800;
 /**
  * Teto do corpo do PUT (P152): 50 MiB, o mesmo limite de conteúdo grande do
  * produto. Espelha `RemoteSignerLanServer.maxPutBodyBytes`
- * (`mobile/lib/services/remote_signer_lan_server.dart`). Acima disso nem sai
- * pedido: a proposta fica na fila e o usuário vê a falha.
+ * (`mobile/lib/services/remote_signer_lan_server.dart`) e
+ * `maxLanPutBodyBytes` do SDK Dart. Acima disso nem sai pedido: a proposta
+ * fica na fila e o usuário vê a falha.
  */
 export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Taxa mínima assumida para o upload do PUT (0,5 MiB/s ≈ 4 Mbps): o prazo
+ * cresce com o corpo (`800 ms + bytes/512`) para que um corpo grande não
+ * seja abortado no meio por causa do orçamento de descoberta de 800 ms.
+ */
+export const MIN_UPLOAD_RATE_BYTES_PER_MS = 512;
+
+export function lanPutBodyFits(bodyLength: number): boolean {
+  return bodyLength <= MAX_LAN_PUT_BODY_BYTES;
+}
+
+export function lanUploadTimeoutMs(
+  bodyLength: number,
+  baseMs: number = DEFAULT_TIMEOUT_MS,
+): number {
+  return baseMs + Math.ceil(bodyLength / MIN_UPLOAD_RATE_BYTES_PER_MS);
+}
 
 /**
  * PUT `/session/<lanSessionToken>/content` num host:porta — espelha
@@ -27,8 +46,9 @@ export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
  * recebe o corpo inteiro (não espera a aprovação humana — essa só acontece
  * depois, na tela do celular). O ack é o HMAC-SHA256 do corpo com a chave =
  * bytes UTF-8 do `sessionId` (P152): um 200 de qualquer outra máquina da rede
- * não conta como entrega. Corpo acima de [MAX_LAN_PUT_BODY_BYTES] nem é
- * enviado. Retorna `true` só em 200 com o ack certo, nunca lança.
+ * não conta como entrega. Corpo que não cabe em [MAX_LAN_PUT_BODY_BYTES] nem
+ * é enviado; o timeout cresce com o corpo ([lanUploadTimeoutMs]). Retorna
+ * `true` só em 200 com o ack certo, nunca lança.
  */
 export async function putSessionContent(
   host: string,
@@ -37,9 +57,9 @@ export async function putSessionContent(
   body: Uint8Array,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<boolean> {
-  if (body.length > MAX_LAN_PUT_BODY_BYTES) return false;
+  if (!lanPutBodyFits(body.length)) return false;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), lanUploadTimeoutMs(body.length, timeoutMs));
   try {
     const response = await fetch(`http://${host}:${port}/session/${lanSessionToken(sessionId)}/content`, {
       method: 'PUT',

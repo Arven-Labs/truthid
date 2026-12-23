@@ -3,9 +3,33 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
+import 'package:truthid_sdk/src/internal/lan_put_ack.dart';
 import 'package:truthid_sdk/src/internal/lan_sweep_client.dart';
+import 'package:truthid_sdk/src/internal/pin_content_cipher.dart';
 
 void main() {
+  group('maxLanPutBodyBytes', () {
+    test('matches the phone receiver cap (50 MiB)', () {
+      expect(maxLanPutBodyBytes, 50 * 1024 * 1024);
+    });
+  });
+
+  group('LAN PUT boundaries and upload timeout', () {
+    test('putBodyFitsLanCap and pinContentFitsLanPut close the 50 MiB edges', () {
+      expect(putBodyFitsLanCap(maxLanPutBodyBytes), isTrue);
+      expect(putBodyFitsLanCap(maxLanPutBodyBytes + 1), isFalse);
+      expect(pinContentFitsLanPut(maxLanPutBodyBytes - pinContentOverheadBytes), isTrue);
+      expect(pinContentFitsLanPut(maxLanPutBodyBytes - pinContentOverheadBytes + 1), isFalse);
+    });
+
+    test('lanUploadTimeout grows at 512 bytes/ms above the base timeout', () {
+      const base = Duration(milliseconds: 800);
+      expect(lanUploadTimeout(0, timeout: base), const Duration(milliseconds: 800));
+      expect(lanUploadTimeout(512, timeout: base), const Duration(milliseconds: 801));
+      expect(lanUploadTimeout(512 * 100, timeout: base), const Duration(milliseconds: 900));
+    });
+  });
+
   group('subnetHosts', () {
     test('generates all 254 hosts of the /24', () {
       final hosts = subnetHosts('192.168.1.42');
@@ -297,6 +321,61 @@ void main() {
       expect(ok, isFalse);
     });
 
+    test('putSessionContent refuses a body above the cap without connecting', () async {
+      var requests = 0;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        requests++;
+        await request.drain<void>();
+        request.response.statusCode = 404;
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List(maxLanPutBodyBytes + 1),
+      );
+      client.close(force: true);
+
+      expect(ok, isFalse);
+      expect(requests, 0);
+    });
+
+    test('putSessionContent scales the upload timeout with the body', () async {
+      final body = Uint8List(512 * 100);
+      final expectedAck = lanPutAck(sessionId, body);
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        request.response.statusCode = 200;
+        request.response.headers.set('x-truthid-ack', expectedAck);
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      // Base 100 ms < atraso de 150 ms; o prazo escalado é 100 + 100 = 200 ms.
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        body,
+        timeout: const Duration(milliseconds: 100),
+      );
+      client.close(force: true);
+
+      expect(ok, isTrue);
+    });
+
     test('putSessionContent returns false without waiting for a 200 body that has no ack', () async {
       HttpResponse? hanging;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -316,17 +395,21 @@ void main() {
       });
 
       final client = HttpClient();
+      final stopwatch = Stopwatch()..start();
       final ok = await putSessionContent(
         client,
         host,
         port,
         sessionId,
         Uint8List.fromList([9, 8, 7]),
-        timeout: const Duration(milliseconds: 200),
-      ).timeout(const Duration(seconds: 2), onTimeout: () => true);
+        timeout: const Duration(seconds: 1),
+      ).timeout(const Duration(seconds: 3), onTimeout: () => true);
+      stopwatch.stop();
       client.close(force: true);
 
       expect(ok, isFalse);
+      // Volta assim que lê o 200 sem ack; não espera o timeout de 1 s.
+      expect(stopwatch.elapsedMilliseconds, lessThan(700));
     });
   });
 }

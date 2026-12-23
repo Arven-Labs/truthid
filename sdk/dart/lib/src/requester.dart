@@ -278,7 +278,7 @@ class TruthIDRequester {
       // P152: o PUT do celular tem teto de 50 MiB (`maxPutBodyBytes`); o
       // cifrado soma `pinContentOverheadBytes`. Recusa antes de cifrar e varrer
       // em vez de levar 413 em todo retry até o timeout.
-      if (content.length > maxLanPutBodyBytes - pinContentOverheadBytes) {
+      if (!pinContentFitsLanPut(content.length)) {
         return const TransportResult<PinResult>(delivered: false);
       }
 

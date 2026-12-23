@@ -23,11 +23,17 @@ class RemoteSignerLanServer {
   /// Teto do corpo do PUT no [receiveOnce] (P152): 50 MiB, o mesmo limite de
   /// conteúdo grande do produto (`_maxDocumentBytes` em
   /// `mobile/lib/screens/vault_entry_form_screen.dart` e `MAX_DOCUMENT_BYTES`
-  /// em `desktop/src/components/VaultManagement.tsx`). Cobre o `/pin` de
-  /// conteúdo arbitrário até esse teto e o lote da extensão (pior caso da
+  /// em `desktop/src/components/VaultManagement.tsx`). O corpo é o cifrado:
+  /// cobre o `/pin` de conteúdo em claro até 50 MiB - 28 bytes (nonce+tag do
+  /// AES-GCM, `pinContentOverheadBytes`) e o lote da extensão (pior caso da
   /// página: `MAX_TOTAL` 50 x `MAX_PROPOSAL_BYTES` 32 KiB ≈ 1,6 MiB). Acima
   /// disso a requisição recebe 413 e não consome a recepção.
   static const int maxPutBodyBytes = 50 * 1024 * 1024;
+
+  /// Prazo máximo sem receber nenhum chunk do corpo de um PUT (P152): um
+  /// envio parcial/ocioso recebe 408 e libera a vaga do único upload; o
+  /// cliente legítimo reenvia do zero no próximo retry.
+  static const Duration putBodyIdleTimeout = Duration(seconds: 5);
 
   HttpServer? _server;
 
@@ -96,7 +102,8 @@ class RemoteSignerLanServer {
   ///
   /// A resposta 200 leva o ack [lanPutAck] no cabeçalho [lanPutAckHeader]
   /// (P152): o cliente só conta como entregue o 200 que o traz. Só um PUT lê o
-  /// corpo por vez: um PUT concorrente recebe 409 sem ack. O 200 + ack só sai
+  /// corpo por vez: um PUT concorrente recebe 409 sem ack, e um corpo ocioso
+  /// por [putBodyIdleTimeout] recebe 408 e libera a vaga. O 200 + ack só sai
   /// para a requisição que de fato completa este `receiveOnce`; corpo acima do
   /// teto recebe 413 sem encerrar a recepção (o PUT válido seguinte ainda
   /// entrega). Retorna os bytes recebidos, ou `null` se ninguém bater em
@@ -137,7 +144,9 @@ class RemoteSignerLanServer {
         request.response
           ..statusCode = HttpStatus.conflict
           ..persistentConnection = false;
-        await request.response.close();
+        try {
+          await request.response.close();
+        } catch (_) {}
         return;
       }
 
@@ -145,19 +154,28 @@ class RemoteSignerLanServer {
       final builder = BytesBuilder(copy: false);
       var size = 0;
       try {
-        await for (final chunk in request) {
+        await for (final chunk in request.timeout(putBodyIdleTimeout)) {
           size += chunk.length;
           if (size > maxPutBodyBytes) {
             uploading = false;
             request.response.statusCode = HttpStatus.requestEntityTooLarge;
-            await request.response.close();
+            try {
+              await request.response.close();
+            } catch (_) {}
             return;
           }
           builder.add(chunk);
         }
       } catch (_) {
-        // Cliente caiu no meio do corpo: libera a vaga e segue esperando.
+        // Cliente caiu ou ficou ocioso no meio do corpo: devolve 408 (se a
+        // conexão ainda aceitar), libera a vaga e segue esperando.
         uploading = false;
+        request.response
+          ..statusCode = HttpStatus.requestTimeout
+          ..persistentConnection = false;
+        try {
+          await request.response.close();
+        } catch (_) {}
         return;
       }
 
@@ -168,7 +186,9 @@ class RemoteSignerLanServer {
         request.response
           ..statusCode = HttpStatus.conflict
           ..persistentConnection = false;
-        await request.response.close();
+        try {
+          await request.response.close();
+        } catch (_) {}
         return;
       }
 

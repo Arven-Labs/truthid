@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'lan_put_ack.dart';
 import 'lan_session_token.dart';
+import 'pin_content_cipher.dart';
 
 /// Port block of the mobile app's `RemoteSignerLanServer` — distinct from
 /// the vault-pairing read block (`47850-47854`) and the Desktop loopback
@@ -13,11 +14,34 @@ const List<int> requesterCandidatePorts = [48050, 48051, 48052, 48053, 48054];
 
 /// Teto do corpo do PUT aceito pelo celular (P152); espelha
 /// `RemoteSignerLanServer.maxPutBodyBytes` (50 MiB, o mesmo limite de
-/// documento do produto). O `pin` recusa conteúdo que não cabe antes de varrer.
+/// documento do produto). Vale para o corpo cifrado: o conteúdo do `pin` vai
+/// até 50 MiB - [pinContentOverheadBytes], e o `pin` recusa antes de varrer.
 const int maxLanPutBodyBytes = 50 * 1024 * 1024;
 
 const int _defaultConcurrency = 50;
 const Duration _defaultTimeout = Duration(milliseconds: 800);
+
+/// Taxa mínima assumida para o upload do PUT (0,5 MiB/s ≈ 4 Mbps): o prazo de
+/// `request.close()` cresce com o corpo para não estourar o orçamento de
+/// descoberta de 800 ms no meio do envio. Espelha
+/// `MIN_UPLOAD_RATE_BYTES_PER_MS` da extensão
+/// (`extension/src/vaultEdit/lanDelivery.ts`). O connect e o `putUrl` seguem
+/// no prazo base de 800 ms (`connectionTimeout`), não no tempo do corpo.
+const int minUploadBytesPerMs = 512;
+
+bool putBodyFitsLanCap(int bodyBytes) => bodyBytes <= maxLanPutBodyBytes;
+
+/// O conteúdo em claro do `pin` mais nonce/tag do AES-GCM cabe no corpo do PUT?
+bool pinContentFitsLanPut(int plaintextBytes) =>
+    plaintextBytes <= maxLanPutBodyBytes - pinContentOverheadBytes;
+
+/// Prazo total de um PUT com [bodyBytes] no corpo: o prazo base mais o tempo
+/// a [minUploadBytesPerMs], arredondado para cima em ms.
+Duration lanUploadTimeout(int bodyBytes, {Duration timeout = _defaultTimeout}) =>
+    timeout +
+    Duration(
+      milliseconds: (bodyBytes + minUploadBytesPerMs - 1) ~/ minUploadBytesPerMs,
+    );
 
 // Prefixes of virtual/container interface names (Docker, libvirt,
 // VirtualBox, VPN...) — never where the phone actually is. Without this
@@ -95,8 +119,11 @@ Future<Uint8List?> fetchSessionBlob(
 /// payload — mirrors `RemoteSignerLanServer.receiveOnce()`, which replies `200` with the
 /// `X-TruthID-Ack` header as soon as it has read the whole request. The ack is the
 /// HMAC-SHA256 of [body] keyed by [sessionId] (P152): a `200` from any other machine on
-/// the network does not count as delivery. Returns `true` only on `200` with the matching
-/// ack; never throws.
+/// the network does not count as delivery. Bodies above [maxLanPutBodyBytes] are refused
+/// before connecting. `putUrl`/connect stay on [timeout]; `request.close()` gets
+/// [lanUploadTimeout] (the upload grows with the body) and is aborted on timeout/failure
+/// so an abandoned upload does not keep feeding the phone slot. Returns `true` only on
+/// `200` with the matching ack; never throws.
 Future<bool> putSessionContent(
   HttpClient client,
   String host,
@@ -105,22 +132,27 @@ Future<bool> putSessionContent(
   Uint8List body, {
   Duration timeout = _defaultTimeout,
 }) async {
+  if (!putBodyFitsLanCap(body.length)) return false;
+  HttpClientRequest? request;
   try {
-    final request = await client
+    request = await client
         .putUrl(Uri.parse('http://$host:$port/session/${lanSessionToken(sessionId)}/content'))
         .timeout(timeout);
     request.add(body);
-    final response = await request.close().timeout(timeout);
+    final response = await request.close().timeout(
+          lanUploadTimeout(body.length, timeout: timeout),
+        );
     final ack = response.headers.value(lanPutAckHeader);
     final ok = response.statusCode == 200 &&
         sameLanPutAck(lanPutAck(sessionId, body), ack);
     // Sem ack válido já é não-entregue: não espera o corpo de quem respondeu
     // (um 200 sem ack que nunca termina o corpo travaria a varredura). Com o
-    // ack válido, drena com o mesmo prazo (P152, achado do auditor).
+    // ack válido, drena com o prazo base (P152, achado do auditor).
     if (!ok) return false;
     await response.drain<void>().timeout(timeout);
     return true;
   } catch (_) {
+    request?.abort();
     return false;
   }
 }

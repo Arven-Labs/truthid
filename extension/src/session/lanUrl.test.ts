@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { handleManualFetch, sweepMobileForBlob } from '../autofill/lanPull';
-import { pushToMobile, putSessionContent } from '../vaultEdit/lanDelivery';
+import {
+  MAX_LAN_PUT_BODY_BYTES,
+  lanPutBodyFits,
+  lanUploadTimeoutMs,
+  pushToMobile,
+  putSessionContent,
+} from '../vaultEdit/lanDelivery';
 import { startMobileDelivery } from '../vaultEdit/mobileDelivery';
 import { fetchSessionBlob, sweepLan } from './lanDiscovery';
 
@@ -35,6 +43,7 @@ const networkError = async (): Promise<Response> => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -136,6 +145,54 @@ describe('PUT na rede local', () => {
       );
       expect(await putSessionContent(HOST, 48050, SESSION_ID, body)).toBe(false);
     }
+  });
+
+  it('MAX_LAN_PUT_BODY_BYTES fixa 50 MiB e bate com o SDK Dart, o celular e o limite de documento', () => {
+    const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+    const cap = '50 * 1024 * 1024';
+    expect(MAX_LAN_PUT_BODY_BYTES).toBe(50 * 1024 * 1024);
+    expect(read('../../../sdk/dart/lib/src/internal/lan_sweep_client.dart')).toContain(
+      `maxLanPutBodyBytes = ${cap}`,
+    );
+    expect(read('../../../mobile/lib/services/remote_signer_lan_server.dart')).toContain(
+      `maxPutBodyBytes = ${cap}`,
+    );
+    expect(read('../../../mobile/lib/screens/vault_entry_form_screen.dart')).toContain(
+      `_maxDocumentBytes = ${cap}`,
+    );
+    expect(read('../../../desktop/src/components/VaultManagement.tsx')).toContain(
+      `MAX_DOCUMENT_BYTES = ${cap}`,
+    );
+  });
+
+  it('lanPutBodyFits e o timeout do upload fecham as bordas em 50 MiB e 512 bytes/ms', () => {
+    expect(lanPutBodyFits(50 * 1024 * 1024)).toBe(true);
+    expect(lanPutBodyFits(50 * 1024 * 1024 + 1)).toBe(false);
+    expect(lanUploadTimeoutMs(0, 800)).toBe(800);
+    expect(lanUploadTimeoutMs(512, 800)).toBe(801);
+    expect(lanUploadTimeoutMs(512 * 100, 800)).toBe(900);
+  });
+
+  it('timeout do PUT cresce com o corpo (não aborta 50 KiB em 800 ms)', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    let abortedAt: number | null = null;
+    vi.stubGlobal(
+      'fetch',
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            abortedAt = Date.now() - start;
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    const pending = putSessionContent(HOST, 48050, SESSION_ID, new Uint8Array(512 * 100));
+    await vi.advanceTimersByTimeAsync(880);
+    expect(abortedAt).toBeNull();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(abortedAt).toBe(900);
+    expect(await pending).toBe(false);
   });
 
   it('corpo acima de 50 MiB: devolve false sem nenhum pedido', async () => {
