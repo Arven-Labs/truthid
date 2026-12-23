@@ -499,7 +499,7 @@ els.manualConnectButton.addEventListener('click', async () => {
   els.statusText.textContent = t('statusTryingIp', [ip]);
   for (const port of CANDIDATE_PORTS) {
     const blob = await fetchSessionBlob(ip, port, session.sessionId);
-    if (!currentState || currentState.sessionId !== session.sessionId) return;
+    if (!currentState || currentState.sessionId === session.sessionId) return;
     if (blob) {
       await handleBlob(session, blob);
       return;
