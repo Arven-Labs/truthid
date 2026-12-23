@@ -351,14 +351,7 @@ async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise
 }
 
 async function handleBlob(session: SessionState, blobBase64: string): Promise<void> {
-  let blob: Uint8Array;
-  try {
-    blob = base64ToBytes(blobBase64);
-  } catch {
-    showUnreadableAnswer(session);
-    return;
-  }
-  await handleBlobBytes(session, blob);
+  await handleBlobBytes(session, base64ToBytes(blobBase64));
 }
 
 // O dead-drop é decifrado dentro do background (não aqui — ver
