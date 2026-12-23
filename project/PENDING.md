@@ -430,6 +430,10 @@ As versões 0.1.0 e 0.1.1 no pub.dev têm o defeito (o `security-auditor` baixou
 
 `extension/src/vaultEdit/lanDelivery.ts`, `putSessionContent`: `PUT http://<host>:<porta>/session/<sessionId>/content`, com o blob no corpo; a chave sai do `sessionId` (`cipher.ts`). Mesmo desenho em `sdk/dart/lib/src/internal/lan_sweep_client.dart:86-100`. Quem escuta a rede, ou atende na porta do endereço tentado, recebe os dois. Corrigir muda o protocolo com o celular (rota e compatibilidade entre versões). **Lido, tráfego não capturado.**
 
+### P153 — O build do site roda no mesmo job que importa a chave GPG do repositório APT (CI, §4) — 🔴 aberto (achado do `security-auditor` no #1400, Sessão 322, 2026-12-22; anterior ao PR; não reproduzido)
+
+Em `.github/workflows/deploy-docs.yml`, o job `build` roda `npm ci` (linha 51) e `npm run build` (67) e depois usa `APT_GPG_PRIVATE_KEY` (79). Uma dependência do site comprometida poderia alterar o ambiente do job antes da assinatura. Correção proposta: montar e assinar o APT num job separado, sem `npm ci`. Mudança de CI, decisão do dono.
+
 ### P152 — Quem responde 200 a um PUT na rede local conta como celular (cofre/rede, §4) — 🔴 aberto (achado do `security-auditor` no plano do #1384, Sessão 321, 2026-12-22; anterior ao PR)
 
 Qualquer máquina varrida que responda 200 faz a extensão apagar da fila a proposta como "enviada" (`extension/src/vaultEdit/lanDelivery.ts`, `putSessionContent`; `extension/entrypoints/popup/main.ts:636-643`) e o `delivered` do SDK virar `true`. Desde a etapa 2 do P143 ela recebe só a cifra, mas a proposta se perde. À parte: o PUT recebido pelo celular não tem teto de tamanho (`mobile/lib/services/remote_signer_lan_server.dart:109-113`). **Lido, não reproduzido.**
