@@ -53,7 +53,7 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
     sender: PasskeySender | undefined,
   ): Promise<SignAssertionResult> {
     const session = await deps.loadActiveSession();
-    if (!session) return refused();
+    if (!session) throw new Error('no session');
     const { response, updatedEntries } = handleSignAssertion(message, sender, session.entries ?? []);
     if (!updatedEntries) return response;
 
