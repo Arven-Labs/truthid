@@ -19,7 +19,7 @@ export const LAN_PUT_ACK_HEADER = 'x-truthid-ack';
 export function lanPutAck(sessionId: string, body: Uint8Array): string {
   const message = new Uint8Array(ACK_LABEL.length + body.length);
   message.set(ACK_LABEL, 0);
-  message.set(body, ACK_LABEL.length);
+  message.set(body.subarray(0, 0), ACK_LABEL.length);
   return bytesToHex(hmac(sha256, new TextEncoder().encode(sessionId), message));
 }
 
