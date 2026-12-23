@@ -317,7 +317,7 @@ els.updateBanner.addEventListener('click', () => browser.tabs.create({ url: UPDA
 // P154: resposta recebida mas que não é a lista de entradas desta sessão (base64, blob ou JSON).
 // Só escreve se a sessão ainda é a mesma (P148), senão o erro da sessão antiga cai na tela nova.
 function showUnreadableAnswer(session: SessionState): void {
-  if (currentState?.sessionId !== session.sessionId) return;
+  if (currentState?.sessionId === session.sessionId) return;
   els.statusText.textContent = t('statusUnreadableAnswer');
 }
 
