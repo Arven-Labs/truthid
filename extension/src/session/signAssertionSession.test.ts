@@ -9,7 +9,7 @@ import type {
 } from '../webauthnRequest';
 import type { SessionState, VaultEntry } from './sessionState';
 import { createSignAssertionSession } from './signAssertionSession';
-import { loadActiveSession } from './sessionStore';
+import { loadActiveSession } from '../storage/sessionStore';
 
 // P146: a assinatura de passkey lê e regrava a sessão do cofre. Dois pedidos simultâneos
 // não podem partir do mesmo retrato (o último apagaria o `sign_count` do outro), e a
@@ -182,6 +182,24 @@ describe('createSignAssertionSession: sessão muda entre assinar e gravar (P146)
     expect(result).toEqual({ ok: false, error: 'not-found' });
     expect(saveSession).not.toHaveBeenCalled();
     expect(signCountOf(stored, 'bank')).toBe(0);
+  });
+
+  it('pedido recusado pela origem não relê nem grava', async () => {
+    let reads = 0;
+    const saveSession = vi.fn(async (_state: SessionState) => {});
+    const signWithSession = createSignAssertionSession({
+      loadActiveSession: async () => {
+        reads += 1;
+        return session([BANK]);
+      },
+      saveSession,
+    });
+
+    const result = await signWithSession(signMessage(), { url: 'https://evil.com/' });
+
+    expect(result).toEqual({ ok: false, error: 'not-found' });
+    expect(reads).toBe(1);
+    expect(saveSession).not.toHaveBeenCalled();
   });
 
   it('pedido que falha não trava a fila', async () => {
