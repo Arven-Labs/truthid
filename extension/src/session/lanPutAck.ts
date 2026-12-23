@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha256';
 
 import { bytesToHex } from '../util/bytes';
 
-const ACK_LABEL = new TextEncoder().encode('TruthID LAN PUT ack v1');
+const ACK_LABEL = new TextEncoder().encode('TruthID LAN PUT ack v2');
 
 /** Cabeçalho da resposta 200 do `RemoteSignerLanServer.receiveOnce` com o ack (P152). */
 export const LAN_PUT_ACK_HEADER = 'x-truthid-ack';
