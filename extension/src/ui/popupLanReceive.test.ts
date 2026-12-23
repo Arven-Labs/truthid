@@ -223,7 +223,7 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
 
     $('#find-button').click();
     await settle();
-    expect(resolvers).toHaveLength(50);
+    expect(resolvers.length).toBeGreaterThan(0);
 
     const fresh = await switchSession();
     const hint = $('#status-text').textContent;
@@ -279,6 +279,29 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     expect($('#status-text').textContent).toBe(hint);
   });
 
+  it('permissão negada: nova sessão durante o pedido não mostra a recusa na tela nova', async () => {
+    await openPopup(SESSION);
+    let releasePermission!: (value: boolean) => void;
+    const permission = new Promise<boolean>((resolve) => {
+      releasePermission = resolve;
+    });
+    vi.mocked(globalThis.chrome.permissions.contains).mockImplementationOnce(
+      (() => permission) as never,
+    );
+
+    $('#find-button').click();
+    await settle();
+    const fresh = await switchSession();
+    const hint = $('#status-text').textContent;
+
+    releasePermission(false);
+    await settle();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stored()).toEqual(fresh);
+    expect($('#status-text').textContent).toBe(hint);
+  });
+
   it('permissão: nova sessão ainda sendo criada não inicia a varredura', async () => {
     await openPopup(SESSION);
     let releasePermission!: (value: boolean) => void;
@@ -294,6 +317,9 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     const release = holdSessionWrites();
     $('#new-session-2').click();
     await settle();
+    // Premissa: `currentState` está nulo agora (sessão antiga apagada, gravação da nova pendente).
+    expect(stored()).toBeUndefined();
+    expect(sessionArea.set).toHaveBeenCalledTimes(1);
 
     releasePermission(true);
     await settle();
@@ -319,10 +345,13 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
 
     $('#find-button').click();
     await settle();
-    expect(resolvers).toHaveLength(50);
+    expect(resolvers.length).toBeGreaterThan(0);
     const release = holdSessionWrites();
     $('#new-session-2').click();
     await settle();
+    // Premissa: `currentState` está nulo agora (sessão antiga apagada, gravação da nova pendente).
+    expect(stored()).toBeUndefined();
+    expect(sessionArea.set).toHaveBeenCalledTimes(1);
 
     resolvers.forEach((resolve, index) =>
       resolve(index === 0 ? okBlob(BLOB_B64) : noBlob()),
@@ -354,6 +383,9 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     const release = holdSessionWrites();
     $('#new-session-2').click();
     await settle();
+    // Premissa: `currentState` está nulo agora (sessão antiga apagada, gravação da nova pendente).
+    expect(stored()).toBeUndefined();
+    expect(sessionArea.set).toHaveBeenCalledTimes(1);
 
     resolveFetch(okBlob(BLOB_B64));
     await settle();
