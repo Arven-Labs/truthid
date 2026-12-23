@@ -1,4 +1,5 @@
 import { getLocalIpsViaChromeApi, subnetHosts } from '../session/lanDiscovery';
+import { LAN_PUT_ACK_HEADER, lanPutAck, sameLanPutAck } from '../session/lanPutAck';
 import { lanSessionToken } from '../session/lanSessionToken';
 
 // Portas do `RemoteSignerLanServer` do Mobile — bloco próprio, distinto de
@@ -12,11 +13,28 @@ const DEFAULT_CONCURRENCY = 50;
 const DEFAULT_TIMEOUT_MS = 800;
 
 /**
+ * Teto do corpo do PUT (P152): 50 MiB, o mesmo limite de conteúdo grande do
+ * produto. Espelha `RemoteSignerLanServer.maxPutBodyBytes`
+ * (`mobile/lib/services/remote_signer_lan_server.dart`) e
+ * `maxLanPutBodyBytes` do SDK Dart. Acima disso nem sai pedido: a proposta
+ * fica na fila e o usuário vê a falha. O orçamento de cada PUT na LAN continua
+ * os 800 ms por alvo já existentes (corpo grande pode estourar como antes).
+ */
+export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
+
+export function lanPutBodyFits(bodyLength: number): boolean {
+  return bodyLength <= MAX_LAN_PUT_BODY_BYTES;
+}
+
+/**
  * PUT `/session/<lanSessionToken>/content` num host:porta — espelha
  * `RemoteSignerLanServer.receiveOnce()` (Dart), que espera exatamente essa
- * rota/verbo e responde 200 assim que recebe o corpo inteiro (não espera a
- * aprovação humana — essa só acontece depois, na tela do celular). Retorna
- * `true` só em 200, nunca lança.
+ * rota/verbo e responde 200 com o ack no cabeçalho `X-TruthID-Ack` assim que
+ * recebe o corpo inteiro (não espera a aprovação humana — essa só acontece
+ * depois, na tela do celular). O ack é o HMAC-SHA256 do corpo com a chave =
+ * bytes UTF-8 do `sessionId` (P152): um 200 de qualquer outra máquina da rede
+ * não conta como entrega. Corpo que não cabe em [MAX_LAN_PUT_BODY_BYTES] nem
+ * é enviado. Retorna `true` só em 200 com o ack certo, nunca lança.
  */
 export async function putSessionContent(
   host: string,
@@ -25,6 +43,7 @@ export async function putSessionContent(
   body: Uint8Array,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<boolean> {
+  if (!lanPutBodyFits(body.length)) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -33,7 +52,13 @@ export async function putSessionContent(
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
     });
-    return response.ok;
+    if (response.status !== 200) {
+      controller.abort();
+      return false;
+    }
+    const ackOk = sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
+    if (!ackOk) controller.abort();
+    return ackOk;
   } catch {
     return false;
   } finally {

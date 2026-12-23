@@ -104,7 +104,8 @@ export function addPendingEdit(
     };
     // Uma única proposta por entrada editada (a última vence): o celular recusa
     // o lote inteiro quando um `targetEntryId` não vazio se repete, e a fila é
-    // apagada assim que o PUT devolve 200, antes da aprovação. Criações (sem
+    // apagada quando o PUT devolve 200 com o ack do celular (`X-TruthID-Ack`,
+    // P152), antes da aprovação. Criações (sem
     // `targetEntryId`, ou vazio) nunca colidem, como na normalização do celular.
     const targetId = proposal.targetEntryId;
     const proposals = (await loadAll()).filter(

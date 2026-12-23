@@ -16,6 +16,9 @@ import 'hkdf.dart';
 const _pinContentHkdfSalt = 'TruthID Pin Content';
 const _pinContentHkdfInfo = 'content-key-v1';
 
+/// Bytes que [encryptPinContent] soma ao conteúdo: nonce(12) + tag(16).
+const int pinContentOverheadBytes = 12 + 16;
+
 /// Derives the phase-1 AES-256 key from the `sessionId` (hex).
 Uint8List derivePinContentKey(String sessionIdHex) {
   final sessionIdBytes = hexToBytes(sessionIdHex);

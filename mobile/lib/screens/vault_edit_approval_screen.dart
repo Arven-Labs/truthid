@@ -120,8 +120,9 @@ class _VaultEditProposal {
 /// desvios reais:
 ///   1. Sem fase de retorno — a extensão só faz HTTP client, não sobe
 ///      servidor, então não há pra onde entregar um resultado. A extensão
-///      considera a proposta "enviada" assim que o PUT retorna 200, sem
-///      esperar confirmação de publicação (best-effort).
+///      considera a proposta "enviada" assim que o PUT retorna 200 com o ack
+///      de recebimento do celular (`X-TruthID-Ack`, P152), sem esperar
+///      confirmação de publicação (best-effort).
 ///   2. No approve, o conteúdo recebido JÁ é a lista de propostas de entrada
 ///      em si (não algo genérico a repassar) — persiste cada uma via
 ///      `VaultRepository.addEntry` e publica **uma vez só**, no fim, via
