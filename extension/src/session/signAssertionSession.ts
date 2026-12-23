@@ -33,11 +33,13 @@ function refused(): SignAssertionResult {
  * (outro contexto, que não passa por esta fila) apaga ou troca a sessão, ou o alarme a remove
  * vencida — a gravação do background ainda pode desfazer isso (P140/P151 têm o mesmo limite).
  * A recusa por sessão vencida, apagada ou trocada reusa `not-found`, o mesmo erro de sessão
- * ausente ou entrada que não pertence à aba. Hoje `entries` só muda junto de um `sessionId` novo
- * ou por esta fila; se outro escritor editar `entries` sob a mesma sessão, o `updatedEntries`
- * derivado da 1ª leitura a sobrescreve. A fila só vive no service worker (um por vez); falha de
- * storage rejeita o pedido (no listener, o `sendResponse` não é chamado) e libera o próximo; uma
- * promise de storage que nunca assente trava os pedidos seguintes.
+ * ausente ou entrada que não pertence à aba. Depois de `received`, hoje `entries` só muda por
+ * esta fila: a transição para `received` (`storeReceivedEntries`) grava `entries` sob o mesmo
+ * `sessionId`, mas é o que popula a sessão para assinar, e depois disso não grava mais
+ * (`receivedEntries.ts:28`); se outro escritor editar `entries` sob a mesma sessão, o
+ * `updatedEntries` derivado da 1ª leitura a sobrescreve. A fila só vive no service worker (um por
+ * vez); falha de storage rejeita o pedido (no listener, o `sendResponse` não é chamado) e libera
+ * o próximo; uma promise de storage que nunca assente trava os pedidos seguintes.
  *
  * A gravação é só da cópia em memória da sessão (`chrome.storage.session`), nunca do Vault
  * sincronizado: a extensão não tem autoridade de escrita sobre ele (mesma limitação do "Testar
