@@ -13,13 +13,22 @@ const DEFAULT_CONCURRENCY = 50;
 const DEFAULT_TIMEOUT_MS = 800;
 
 /**
+ * Teto do corpo do PUT (P152): 50 MiB, o mesmo limite de conteúdo grande do
+ * produto. Espelha `RemoteSignerLanServer.maxPutBodyBytes`
+ * (`mobile/lib/services/remote_signer_lan_server.dart`). Acima disso nem sai
+ * pedido: a proposta fica na fila e o usuário vê a falha.
+ */
+export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
+
+/**
  * PUT `/session/<lanSessionToken>/content` num host:porta — espelha
  * `RemoteSignerLanServer.receiveOnce()` (Dart), que espera exatamente essa
  * rota/verbo e responde 200 com o ack no cabeçalho `X-TruthID-Ack` assim que
  * recebe o corpo inteiro (não espera a aprovação humana — essa só acontece
- * depois, na tela do celular). O ack é o HMAC-SHA256 do corpo com o
- * `sessionId` (P152): um 200 de qualquer outra máquina da rede não conta como
- * entrega. Retorna `true` só em 200 com o ack certo, nunca lança.
+ * depois, na tela do celular). O ack é o HMAC-SHA256 do corpo com a chave =
+ * bytes UTF-8 do `sessionId` (P152): um 200 de qualquer outra máquina da rede
+ * não conta como entrega. Corpo acima de [MAX_LAN_PUT_BODY_BYTES] nem é
+ * enviado. Retorna `true` só em 200 com o ack certo, nunca lança.
  */
 export async function putSessionContent(
   host: string,
@@ -28,6 +37,7 @@ export async function putSessionContent(
   body: Uint8Array,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<boolean> {
+  if (body.length > MAX_LAN_PUT_BODY_BYTES) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

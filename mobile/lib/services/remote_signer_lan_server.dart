@@ -20,11 +20,14 @@ import 'lan_session_token.dart';
 class RemoteSignerLanServer {
   static const candidatePorts = [48050, 48051, 48052, 48053, 48054];
 
-  /// Teto do corpo do PUT no [receiveOnce] (P152). O pior caso legítimo é o
-  /// lote da extensão no vault-edit: `MAX_TOTAL` 50 x `MAX_PROPOSAL_BYTES`
-  /// 32 KiB (`extension/src/vaultEdit/queueLimits.ts`) ≈ 1,6 MiB; 2 MiB cobre
-  /// com folga. Acima disso a requisição recebe 413 e não consome a recepção.
-  static const int maxPutBodyBytes = 2 * 1024 * 1024;
+  /// Teto do corpo do PUT no [receiveOnce] (P152): 50 MiB, o mesmo limite de
+  /// conteúdo grande do produto (`_maxDocumentBytes` em
+  /// `mobile/lib/screens/vault_entry_form_screen.dart` e `MAX_DOCUMENT_BYTES`
+  /// em `desktop/src/components/VaultManagement.tsx`). Cobre o `/pin` de
+  /// conteúdo arbitrário até esse teto e o lote da extensão (pior caso da
+  /// página: `MAX_TOTAL` 50 x `MAX_PROPOSAL_BYTES` 32 KiB ≈ 1,6 MiB). Acima
+  /// disso a requisição recebe 413 e não consome a recepção.
+  static const int maxPutBodyBytes = 50 * 1024 * 1024;
 
   HttpServer? _server;
 
@@ -92,8 +95,10 @@ class RemoteSignerLanServer {
   /// não há disputa real.
   ///
   /// A resposta 200 leva o ack [lanPutAck] no cabeçalho [lanPutAckHeader]
-  /// (P152): o cliente só conta como entregue o 200 que o traz. Corpo acima
-  /// do teto recebe 413 sem encerrar a recepção (o PUT válido seguinte ainda
+  /// (P152): o cliente só conta como entregue o 200 que o traz. Só um PUT lê o
+  /// corpo por vez: um PUT concorrente recebe 409 sem ack. O 200 + ack só sai
+  /// para a requisição que de fato completa este `receiveOnce`; corpo acima do
+  /// teto recebe 413 sem encerrar a recepção (o PUT válido seguinte ainda
   /// entrega). Retorna os bytes recebidos, ou `null` se ninguém bater em
   /// `expiresAt`.
   Future<Uint8List?> receiveOnce({
@@ -104,6 +109,12 @@ class RemoteSignerLanServer {
     _server = server;
 
     final completer = Completer<Uint8List?>();
+    var uploading = false;
+    var accepted = false;
+    final remaining = expiresAt.difference(DateTime.now());
+    final timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
+      if (!completer.isCompleted) completer.complete(null);
+    });
     final expectedPaths = {
       '/session/$sessionId/content',
       '/session/${lanSessionToken(sessionId)}/content',
@@ -119,29 +130,62 @@ class RemoteSignerLanServer {
         return;
       }
 
+      // Um corpo por vez: o teto protege a memória de um PUT, e esta recusa
+      // impede que N conexões concorrentes multipliquem a alocação. Também
+      // recusa depois de aceito/vencido (o slot não aceita um segundo corpo).
+      if (uploading || accepted || completer.isCompleted) {
+        request.response
+          ..statusCode = HttpStatus.conflict
+          ..persistentConnection = false;
+        await request.response.close();
+        return;
+      }
+
+      uploading = true;
       final builder = BytesBuilder(copy: false);
       var size = 0;
-      await for (final chunk in request) {
-        size += chunk.length;
-        if (size > maxPutBodyBytes) {
-          request.response.statusCode = HttpStatus.requestEntityTooLarge;
-          await request.response.close();
-          return;
+      try {
+        await for (final chunk in request) {
+          size += chunk.length;
+          if (size > maxPutBodyBytes) {
+            uploading = false;
+            request.response.statusCode = HttpStatus.requestEntityTooLarge;
+            await request.response.close();
+            return;
+          }
+          builder.add(chunk);
         }
-        builder.add(chunk);
+      } catch (_) {
+        // Cliente caiu no meio do corpo: libera a vaga e segue esperando.
+        uploading = false;
+        return;
       }
-      final body = builder.takeBytes();
 
+      if (accepted ||
+          completer.isCompleted ||
+          !DateTime.now().isBefore(expiresAt)) {
+        uploading = false;
+        request.response
+          ..statusCode = HttpStatus.conflict
+          ..persistentConnection = false;
+        await request.response.close();
+        return;
+      }
+
+      final body = builder.takeBytes();
+      accepted = true;
+      timer.cancel();
       request.response.statusCode = HttpStatus.ok;
       request.response.headers.set(lanPutAckHeader, lanPutAck(sessionId, body));
-      await request.response.close();
-
-      if (!completer.isCompleted) completer.complete(body);
-    });
-
-    final remaining = expiresAt.difference(DateTime.now());
-    final timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
-      if (!completer.isCompleted) completer.complete(null);
+      try {
+        await request.response.close();
+      } catch (_) {
+        // Cliente sumiu depois de mandar o corpo: o celular recebe o conteúdo,
+        // mas o remetente não teve o ack.
+      } finally {
+        uploading = false;
+        if (!completer.isCompleted) completer.complete(body);
+      }
     });
 
     try {

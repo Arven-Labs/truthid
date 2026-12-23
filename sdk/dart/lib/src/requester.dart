@@ -275,6 +275,13 @@ class TruthIDRequester {
     };
 
     final resultFuture = () async {
+      // P152: o PUT do celular tem teto de 50 MiB (`maxPutBodyBytes`); o
+      // cifrado soma `pinContentOverheadBytes`. Recusa antes de cifrar e varrer
+      // em vez de levar 413 em todo retry até o timeout.
+      if (content.length > maxLanPutBodyBytes - pinContentOverheadBytes) {
+        return const TransportResult<PinResult>(delivered: false);
+      }
+
       // Phase 1: push the encrypted content — the phone only starts
       // listening after it scans the QR, which can happen any time before
       // expiresAt, so this has to keep retrying rather than sweep once.

@@ -112,9 +112,14 @@ Future<bool> putSessionContent(
     request.add(body);
     final response = await request.close().timeout(timeout);
     final ack = response.headers.value(lanPutAckHeader);
-    await response.drain<void>();
-    return response.statusCode == 200 &&
+    final ok = response.statusCode == 200 &&
         sameLanPutAck(lanPutAck(sessionId, body), ack);
+    // Sem ack válido já é não-entregue: não espera o corpo de quem respondeu
+    // (um 200 sem ack que nunca termina o corpo travaria a varredura). Com o
+    // ack válido, drena com o mesmo prazo (P152, achado do auditor).
+    if (!ok) return false;
+    await response.drain<void>().timeout(timeout);
+    return true;
   } catch (_) {
     return false;
   }
