@@ -29,10 +29,10 @@ import { pollAutofillDeadDropOnce as pollAutofillDeadDropTick } from '../src/aut
 import { handleManualFetch, sweepMobileForBlob } from '../src/autofill/lanPull';
 import {
   handleFindPasskey,
-  handleSignAssertion,
   type FindPasskeyMessage,
   type SignAssertionMessage,
 } from '../src/webauthnRequest';
+import { createSignAssertionSession } from '../src/session/signAssertionSession';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { onEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { createInFlightGate, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_TAB } from '../src/vaultEdit/queueLimits';
@@ -99,6 +99,11 @@ function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
     now: Date.now,
   });
 }
+
+// P146: ler-assinar-gravar a sessão fica numa fila do service worker (`signAssertionSession.ts`),
+// que relê e só grava se a sessão ainda é a mesma e não venceu (a janela entre a 2ª leitura e a
+// gravação continua; ver o docstring do módulo).
+const signWithSession = createSignAssertionSession({ loadActiveSession, saveSession });
 
 export default defineBackground(() => {
   void restrictLocalStorageAccess(chrome.storage.local);
@@ -183,21 +188,9 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: ({ type?: string } & SignAssertionMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
-      void (async () => {
-        const session = await loadActiveSession();
-        if (!session) {
-          sendResponse({ ok: false, error: 'not-found' });
-          return;
-        }
-        // P127: a origem e o gate de host saem do `sender.url`; `origin` do corpo é ignorado.
-        const { response, updatedEntries } = handleSignAssertion(message, sender, session.entries ?? []);
-        // Incrementa só a cópia em memória da sessão (chrome.storage.session)
-        // — a extensão nunca escreve de volta no Vault sincronizado (sem
-        // autoridade de escrita), mesma limitação que o "Testar assinatura"
-        // do Desktop já aceita (também não persiste o signCount novo).
-        if (updatedEntries) await saveSession({ ...session, entries: updatedEntries });
-        sendResponse(response);
-      })();
+      // P127: a origem e o gate de host saem do `sender.url`; `origin` do corpo é ignorado.
+      // P146: a fila do módulo serializa os pedidos e relê a sessão antes de gravar o `sign_count`.
+      void signWithSession(message, sender).then(sendResponse);
       return true;
     },
   );

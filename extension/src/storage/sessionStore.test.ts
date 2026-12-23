@@ -181,7 +181,9 @@ describe('loadActiveSession (P147)', () => {
   });
 
   // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
-  it('os quatro leitores do background usam a leitura com prazo', () => {
+  // A assinatura de passkey (P146) deixou de ser leitor direto: passa por `signAssertionSession.ts`,
+  // cujo teste confere a fiação e a leitura com prazo.
+  it('os três leitores diretos do background usam a leitura com prazo', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
       'utf8',
@@ -191,7 +193,6 @@ describe('loadActiveSession (P147)', () => {
       'GET_MATCHING_ENTRIES_MESSAGE',
       'GET_AUTOFILL_CREDENTIAL_MESSAGE',
       'WEBAUTHN_FIND_PASSKEY_MESSAGE',
-      'WEBAUTHN_SIGN_ASSERTION_MESSAGE',
     ]) {
       const start = source.indexOf(`message?.type !== ${message}`);
       const listener = source.slice(start, source.indexOf('addListener(', start));
