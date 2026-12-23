@@ -52,7 +52,7 @@ export async function putSessionContent(
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
     });
-    if (response.status !== 200) {
+    if (response.status === 0) {
       controller.abort();
       return false;
     }
