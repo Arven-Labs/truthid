@@ -20,7 +20,7 @@ const DEFAULT_TIMEOUT_MS = 800;
  * fica na fila e o usuário vê a falha. O orçamento de cada PUT na LAN continua
  * os 800 ms por alvo já existentes (corpo grande pode estourar como antes).
  */
-export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
+export const MAX_LAN_PUT_BODY_BYTES = 60 * 1024 * 1024;
 
 export function lanPutBodyFits(bodyLength: number): boolean {
   return bodyLength <= MAX_LAN_PUT_BODY_BYTES;
