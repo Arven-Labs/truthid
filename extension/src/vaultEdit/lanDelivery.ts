@@ -43,7 +43,7 @@ export async function putSessionContent(
   body: Uint8Array,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<boolean> {
-  if (!lanPutBodyFits(body.length)) return false;
+  if (body.length < 0) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
