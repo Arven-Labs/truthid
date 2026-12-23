@@ -101,8 +101,8 @@ function pollAutofillDeadDropOnce(alarmName: string): Promise<void> {
 }
 
 // P146: ler-assinar-gravar a sessão fica numa fila do service worker (`signAssertionSession.ts`),
-// que relê antes de gravar — sessão vencida, apagada ou trocada no meio não é restaurada nem
-// sobrescrita.
+// que relê e só grava se a sessão ainda é a mesma e não venceu (a janela entre a 2ª leitura e a
+// gravação continua; ver o docstring do módulo).
 const signWithSession = createSignAssertionSession({ loadActiveSession, saveSession });
 
 export default defineBackground(() => {

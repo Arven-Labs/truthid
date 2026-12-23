@@ -133,6 +133,19 @@ describe('createSignAssertionSession: sessão muda entre assinar e gravar (P146)
     return { result, saveSession };
   }
 
+  it('sem sessão ativa na 1ª leitura: recusa sem gravar', async () => {
+    const saveSession = vi.fn(async (_state: SessionState) => {});
+    const signWithSession = createSignAssertionSession({
+      loadActiveSession: async () => null,
+      saveSession,
+    });
+
+    const result = await signWithSession(signMessage(), SENDER);
+
+    expect(result).toEqual({ ok: false, error: 'not-found' });
+    expect(saveSession).not.toHaveBeenCalled();
+  });
+
   it('sessão apagada: recusa e não regrava', async () => {
     const { result, saveSession } = await secondRead(null);
 
@@ -148,6 +161,28 @@ describe('createSignAssertionSession: sessão muda entre assinar e gravar (P146)
 
     expect(result).toEqual({ ok: false, error: 'not-found' });
     expect(saveSession).not.toHaveBeenCalled();
+  });
+
+  it('a gravação parte da 2ª leitura, não do retrato da 1ª', async () => {
+    let reads = 0;
+    const first = session([BANK], { expiresAt: NOW + 60_000 });
+    const second = { ...first, expiresAt: NOW + 30_000 };
+    const saveSession = vi.fn(async (_state: SessionState) => {});
+    const signWithSession = createSignAssertionSession({
+      loadActiveSession: async () => {
+        reads += 1;
+        return reads === 1 ? first : second;
+      },
+      saveSession,
+    });
+
+    const result = await signWithSession(signMessage(), SENDER);
+
+    expect(result.ok).toBe(true);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    const saved = saveSession.mock.calls[0][0];
+    expect(saved.expiresAt).toBe(second.expiresAt);
+    expect(saved.entries?.[0].passkey?.sign_count).toBe(1);
   });
 
   it('sessão venceu entre a leitura e a gravação: recusa e não regrava', async () => {
@@ -240,8 +275,12 @@ describe('createSignAssertionSession: fiação do background (P146)', () => {
     );
     const start = source.indexOf('if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
-    const block = source.slice(start, source.indexOf('return true;', start));
-    expect(block).toMatch(/void signWithSession\(message, sender\)\.then\(sendResponse\);/);
+    const end = source.indexOf('return true;', start);
+    expect(end).toBeGreaterThan(start);
+    const block = source.slice(start, end + 'return true;'.length);
+    expect(block).toMatch(
+      /void signWithSession\(message, sender\)\.then\(sendResponse\);\s+return true;/,
+    );
     expect(block).not.toContain('loadActiveSession');
     expect(block).not.toContain('saveSession');
   });

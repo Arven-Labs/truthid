@@ -27,10 +27,17 @@ function refused(): SignAssertionResult {
  * primeiro gravou; sem ela os dois partem do mesmo retrato e o último a gravar apaga o
  * incremento do outro (as duas asserções sairiam com o mesmo `sign_count`).
  *
- * Depois de assinar, relê a sessão: um `clearSession`, uma sessão nova ou o vencimento no meio
- * da janela não são desfeitos, nem a sessão antiga é gravada por cima da nova. A releitura e a
- * gravação não são atômicas: a popup grava `chrome.storage.session` por outro contexto e não
- * passa por esta fila. A fila só vive no service worker (um por vez).
+ * Depois de assinar, relê a sessão e só grava se ainda é a mesma e não venceu: um `clearSession`,
+ * uma sessão nova ou o vencimento até a 2ª leitura fazem o pedido ser recusado sem gravar. Reler
+ * e gravar não são atômicos: entre a 2ª leitura e a gravação continua a janela em que a popup
+ * (outro contexto, que não passa por esta fila) apaga ou troca a sessão, ou o alarme a remove
+ * vencida — a gravação do background ainda pode desfazer isso (P140/P151 têm o mesmo limite).
+ * A recusa por sessão vencida, apagada ou trocada reusa `not-found`, o mesmo erro de sessão
+ * ausente ou entrada que não pertence à aba. Hoje `entries` só muda junto de um `sessionId` novo
+ * ou por esta fila; se outro escritor editar `entries` sob a mesma sessão, o `updatedEntries`
+ * derivado da 1ª leitura a sobrescreve. A fila só vive no service worker (um por vez); falha de
+ * storage rejeita o pedido (no listener, o `sendResponse` não é chamado) e libera o próximo; uma
+ * promise de storage que nunca assente trava os pedidos seguintes.
  *
  * A gravação é só da cópia em memória da sessão (`chrome.storage.session`), nunca do Vault
  * sincronizado: a extensão não tem autoridade de escrita sobre ele (mesma limitação do "Testar
