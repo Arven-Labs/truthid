@@ -355,7 +355,6 @@ async function handleBlob(session: SessionState, blobBase64: string): Promise<vo
   try {
     blob = base64ToBytes(blobBase64);
   } catch {
-    showUnreadableAnswer(session);
     return;
   }
   await handleBlobBytes(session, blob);
