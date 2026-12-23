@@ -53,6 +53,7 @@
     "placeholders": { "ip": { "content": "$1" } }
   },
   "statusCouldNotReachPhone": { "message": "Couldn't reach your phone at that address. Make sure the TruthID app on your phone is up to date." },
+  "statusUnreadableAnswer": { "message": "Received an answer, but couldn't read it." },
   "pendingCountBadge": {
     "message": "$COUNT$ pending",
     "placeholders": { "count": { "content": "$1" } }

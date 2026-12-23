@@ -314,10 +314,25 @@ els.updateBanner.addEventListener('click', () => browser.tabs.create({ url: UPDA
 // entrega os bytes crus do gateway diretamente (mesmo blob ECIES sem
 // nenhum envelope extra — confirmado em `vault_session_screen.dart`, é o
 // mesmo `encryptedBlob` usado nos dois transportes).
+// P154: resposta recebida mas que não é a lista de entradas desta sessão (base64, blob ou JSON).
+// Só escreve se a sessão ainda é a mesma (P148), senão o erro da sessão antiga cai na tela nova.
+function showUnreadableAnswer(session: SessionState): void {
+  if (currentState?.sessionId !== session.sessionId) return;
+  els.statusText.textContent = t('statusUnreadableAnswer');
+}
+
 async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise<void> {
-  const priv = hexToBytes(session.ephemeralPrivateKeyHex);
-  const plaintext = await decrypt(blob, priv);
-  const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
+  let entries: VaultEntry[];
+  try {
+    const priv = hexToBytes(session.ephemeralPrivateKeyHex);
+    const plaintext = await decrypt(blob, priv);
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(plaintext));
+    if (!Array.isArray(parsed)) throw new Error('blob plaintext is not a vault entries list');
+    entries = parsed as VaultEntry[];
+  } catch {
+    showUnreadableAnswer(session);
+    return;
+  }
 
   // P140: a espera pela rede pode ter passado do prazo, ou a sessão ter sido trocada.
   const stored = await storeReceivedEntries(session.sessionId, entries, {
@@ -336,7 +351,14 @@ async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise
 }
 
 async function handleBlob(session: SessionState, blobBase64: string): Promise<void> {
-  await handleBlobBytes(session, base64ToBytes(blobBase64));
+  let blob: Uint8Array;
+  try {
+    blob = base64ToBytes(blobBase64);
+  } catch {
+    showUnreadableAnswer(session);
+    return;
+  }
+  await handleBlobBytes(session, blob);
 }
 
 // O dead-drop é decifrado dentro do background (não aqui — ver

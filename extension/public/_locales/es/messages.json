@@ -53,6 +53,7 @@
     "placeholders": { "ip": { "content": "$1" } }
   },
   "statusCouldNotReachPhone": { "message": "No se pudo contactar tu teléfono en esa dirección. Asegúrate de que la app TruthID de tu teléfono esté actualizada." },
+  "statusUnreadableAnswer": { "message": "Se recibió una respuesta, pero no se pudo leer." },
   "pendingCountBadge": {
     "message": "$COUNT$ pendiente(s)",
     "placeholders": { "count": { "content": "$1" } }
