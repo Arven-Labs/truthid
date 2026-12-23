@@ -64,6 +64,7 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
   }
 
   return (message, sender) => {
+    tail = Promise.resolve();
     const result = tail.then(() => sign(message, sender));
     // A fila segue depois de uma falha: o pedido que falhou recebe a rejeição, o próximo roda.
     tail = result.then(
