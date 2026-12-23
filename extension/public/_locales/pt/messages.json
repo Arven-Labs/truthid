@@ -53,7 +53,7 @@
     "placeholders": { "ip": { "content": "$1" } }
   },
   "statusCouldNotReachPhone": { "message": "Não foi possível alcançar seu celular nesse endereço. Confira se o app TruthID no seu celular está atualizado." },
-  "statusUnreadableAnswer": { "message": "Recebemos uma resposta, mas não foi possível lê-la." },
+  "statusUnreadableAnswer": { "message": "Recebemos uma resposta, mas não conseguimos lê-la." },
   "pendingCountBadge": {
     "message": "$COUNT$ pendente(s)",
     "placeholders": { "count": { "content": "$1" } }
