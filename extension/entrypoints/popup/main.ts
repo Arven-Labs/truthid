@@ -327,7 +327,6 @@ async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise
     const priv = hexToBytes(session.ephemeralPrivateKeyHex);
     const plaintext = await decrypt(blob, priv);
     const parsed: unknown = JSON.parse(new TextDecoder().decode(plaintext));
-    if (!Array.isArray(parsed)) throw new Error('blob plaintext is not a vault entries list');
     entries = parsed as VaultEntry[];
   } catch {
     showUnreadableAnswer(session);
