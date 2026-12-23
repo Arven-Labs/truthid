@@ -454,7 +454,7 @@ els.findButton.addEventListener('click', async () => {
   // não do sweep de LAN em si) preso pra sempre em "Open the extension icon
   // once..." sem nenhum caminho real de concessão nesses browsers.
   const granted = await ensureHostPermission();
-  if (!currentState || currentState.sessionId !== session.sessionId) return;
+  if (!currentState) return;
   if (!granted) {
     els.statusText.textContent = t('statusPermissionDeniedManualIp');
     return;
