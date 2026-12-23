@@ -9763,3 +9763,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Alertas:** 3 antes, 0 depois (relido da API).
 - **Não verificado:** se uma release futura do `wxt` passa a ler HTML de terceiros.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 324 — 2026-12-23: P146, a assinatura de passkey serializa a sessão e relê antes de gravar — PR #1403 (individual)
+
+- **Correção:** `extension/src/session/signAssertionSession.ts` coloca ler-assinar-gravar numa fila do service worker e relê a sessão (`loadActiveSession`) antes de gravar; só grava se o `sessionId` ainda é o mesmo e a sessão não venceu; `extension/entrypoints/background.ts` passa pelo módulo. Recusa com `not-found` (o mesmo de sessão ausente) quando a sessão vence, é apagada ou é trocada até a 2ª leitura.
+- **Testes:** o primeiro vermelho (`1bf6dfa`, run 51425970080) parou no Typecheck por import errado e não contou; o vermelho válido em `1fcb843` (run 51426317328) teve 6 por asserção (os 2 simultâneos, apagada, nova, venceu e a fiação); verdes em `2d2ae00` (run 51426616303), `540c78b` (run 51427667450) e `a10417f` (run 51428358954). `pedido recusado...`, `pedido que falha...` e os dois acrescentados depois da revisão (`sem sessão ativa...`, `a gravação parte da 2ª leitura...`) passaram de primeira ou sem rodada vermelha; as mutações os provam.
+- **Mutações:** #1404 a #1412 sobre `a10417f`, 9 de 9 caíram nos testes previstos (a de `current` × `session` é a que o revisor adversarial pediu o teste).
+- **Revisões:** `security-auditor` em `2d2ae00` (1 baixo na docstring e sugestões de teste; aplicado em `540c78b`) e delta até `a10417f` sem achado novo; `adversarial-reviewer` em `2d2ae00` (sugestões de teste e limite da fila; aplicado) e deltas até `a10417f` sem achado novo; `revisao-de-arquitetura` em `2d2ae00` sem crítico/importante.
+- **Não verificado:** navegador real (tempo entre as duas leituras/gravação, popup × service worker, suspensão), Firefox e Brave; a janela entre a 2ª leitura e o `saveSession` fica documentada no docstring (como P140/P151); a fiação é conferida por texto.
+- **Abertos:** P143 (warden), P144, P148, P152, P153, P126 (Dart).
+- **Produto da vez:** `anchor`; manutenção de segurança do cofre, não aproxima o primeiro pagante.
