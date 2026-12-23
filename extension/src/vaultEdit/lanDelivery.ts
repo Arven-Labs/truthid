@@ -1,4 +1,5 @@
 import { getLocalIpsViaChromeApi, subnetHosts } from '../session/lanDiscovery';
+import { LAN_PUT_ACK_HEADER, lanPutAck, sameLanPutAck } from '../session/lanPutAck';
 import { lanSessionToken } from '../session/lanSessionToken';
 
 // Portas do `RemoteSignerLanServer` do Mobile — bloco próprio, distinto de
@@ -14,9 +15,11 @@ const DEFAULT_TIMEOUT_MS = 800;
 /**
  * PUT `/session/<lanSessionToken>/content` num host:porta — espelha
  * `RemoteSignerLanServer.receiveOnce()` (Dart), que espera exatamente essa
- * rota/verbo e responde 200 assim que recebe o corpo inteiro (não espera a
- * aprovação humana — essa só acontece depois, na tela do celular). Retorna
- * `true` só em 200, nunca lança.
+ * rota/verbo e responde 200 com o ack no cabeçalho `X-TruthID-Ack` assim que
+ * recebe o corpo inteiro (não espera a aprovação humana — essa só acontece
+ * depois, na tela do celular). O ack é o HMAC-SHA256 do corpo com o
+ * `sessionId` (P152): um 200 de qualquer outra máquina da rede não conta como
+ * entrega. Retorna `true` só em 200 com o ack certo, nunca lança.
  */
 export async function putSessionContent(
   host: string,
@@ -33,7 +36,8 @@ export async function putSessionContent(
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
     });
-    return response.ok;
+    if (response.status !== 200) return false;
+    return sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
   } catch {
     return false;
   } finally {

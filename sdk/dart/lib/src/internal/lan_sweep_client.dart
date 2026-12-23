@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'lan_put_ack.dart';
 import 'lan_session_token.dart';
 
 /// Port block of the mobile app's `RemoteSignerLanServer` — distinct from
@@ -86,9 +87,11 @@ Future<Uint8List?> fetchSessionBlob(
 }
 
 /// `PUT /session/<lanSessionToken>/content` on a host:port with [body] as the raw
-/// payload — mirrors `RemoteSignerLanServer.receiveOnce()`, which replies
-/// `200` (no body) as soon as it has read the whole request. Returns `true`
-/// only on `200`; never throws.
+/// payload — mirrors `RemoteSignerLanServer.receiveOnce()`, which replies `200` with the
+/// `X-TruthID-Ack` header as soon as it has read the whole request. The ack is the
+/// HMAC-SHA256 of [body] keyed by [sessionId] (P152): a `200` from any other machine on
+/// the network does not count as delivery. Returns `true` only on `200` with the matching
+/// ack; never throws.
 Future<bool> putSessionContent(
   HttpClient client,
   String host,
@@ -103,8 +106,10 @@ Future<bool> putSessionContent(
         .timeout(timeout);
     request.add(body);
     final response = await request.close().timeout(timeout);
+    final ack = response.headers.value(lanPutAckHeader);
     await response.drain<void>();
-    return response.statusCode == 200;
+    return response.statusCode == 200 &&
+        sameLanPutAck(lanPutAck(sessionId, body), ack);
   } catch (_) {
     return false;
   }

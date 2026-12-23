@@ -637,8 +637,9 @@ async function attemptMobileDelivery(
     if (sent) {
       // Best-effort: a extensão não tem como receber confirmação de volta
       // de que o celular publicou de verdade (não roda servidor nenhum) —
-      // marca como enviada assim que o PUT chega, mesmo espírito best-effort
-      // já aceito em outros lugares do projeto (dead-drop, por exemplo).
+      // marca como enviada assim que o PUT volta com o ack de recebimento
+      // do celular (`X-TruthID-Ack`, P152), mesmo espírito best-effort já
+      // aceito em outros lugares do projeto (dead-drop, por exemplo).
       await removePendingEdits(proposals.map((p) => p.id));
       els.pendingEditsStatus.textContent = t('pendingStatusSentToPhone');
       els.pendingEditQrWrapper.hidden = true;
