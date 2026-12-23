@@ -47,6 +47,7 @@ const SESSION: SessionState = {
 };
 
 let session: Record<string, unknown>;
+let sessionArea: ReturnType<typeof area>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function area(data: Record<string, unknown>) {
@@ -78,8 +79,9 @@ async function settle(): Promise<void> {
 
 async function openPopup(state: SessionState): Promise<void> {
   session = { [KEY]: state };
+  sessionArea = area(session);
   globalThis.chrome = {
-    storage: { session: area(session), local: area({}) },
+    storage: { session: sessionArea, local: area({}) },
     runtime: {
       sendMessage: vi.fn(async () => undefined),
       onMessage: { addListener: vi.fn() },
@@ -97,6 +99,20 @@ async function openPopup(state: SessionState): Promise<void> {
   await settle();
 }
 
+/** `startNewSession` grava a sessão nova antes de trocar `currentState`; segurar o `set`
+ * deixa o popup de fato sem sessão durante o await que o teste controla. */
+function holdSessionWrites(): () => void {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  sessionArea.set.mockImplementation(async (values: Record<string, unknown>) => {
+    await gate;
+    Object.assign(session, values);
+  });
+  return () => release();
+}
+
 async function switchSession(): Promise<SessionState> {
   $('#new-session-2').click();
   await settle();
@@ -104,7 +120,7 @@ async function switchSession(): Promise<SessionState> {
   expect(fresh).toBeDefined();
   expect(fresh!.sessionId).not.toBe(SESSION.sessionId);
   expect(fresh!.status).toBe('showingQr');
-  return fresh!;
+  return JSON.parse(JSON.stringify(fresh)) as SessionState;
 }
 
 beforeEach(() => {
@@ -222,5 +238,133 @@ describe('busca na rede local presa à sessão que a começou (P148)', () => {
     expect($('#vault-view').hidden).toBe(true);
     expect($('#vault-list').children).toHaveLength(0);
     expect($('#status-text').textContent).toBe(hint);
+  });
+
+  it('controle: achar o celular entrega o primeiro blob com a chave da sessão', async () => {
+    await openPopup(SESSION);
+    let calls = 0;
+    fetchMock.mockImplementation(async () => (calls++ === 0 ? okBlob(BLOB_B64) : noBlob()));
+
+    $('#find-button').click();
+    await settle();
+
+    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(decrypt.mock.calls[0][1]).toEqual(hexToBytes(SESSION.ephemeralPrivateKeyHex));
+    expect(stored()).toMatchObject({ status: 'received', entries: ENTRIES });
+    expect($('#vault-list').textContent).toContain('maria');
+  });
+
+  it('permissão: nova sessão enquanto o navegador pergunta não inicia a varredura', async () => {
+    await openPopup(SESSION);
+    let releasePermission!: (value: boolean) => void;
+    const permission = new Promise<boolean>((resolve) => {
+      releasePermission = resolve;
+    });
+    vi.mocked(globalThis.chrome.permissions.contains).mockImplementationOnce(
+      (() => permission) as never,
+    );
+
+    $('#find-button').click();
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const fresh = await switchSession();
+    const hint = $('#status-text').textContent;
+
+    releasePermission(true);
+    await settle();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stored()).toEqual(fresh);
+    expect($('#status-text').textContent).toBe(hint);
+  });
+
+  it('permissão: nova sessão ainda sendo criada não inicia a varredura', async () => {
+    await openPopup(SESSION);
+    let releasePermission!: (value: boolean) => void;
+    const permission = new Promise<boolean>((resolve) => {
+      releasePermission = resolve;
+    });
+    vi.mocked(globalThis.chrome.permissions.contains).mockImplementationOnce(
+      (() => permission) as never,
+    );
+
+    $('#find-button').click();
+    await settle();
+    const release = holdSessionWrites();
+    $('#new-session-2').click();
+    await settle();
+
+    releasePermission(true);
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    release();
+    await settle();
+    const fresh = stored();
+    expect(fresh).toMatchObject({ status: 'showingQr' });
+    expect(fresh!.sessionId).not.toBe(SESSION.sessionId);
+    expect($('#vault-view').hidden).toBe(true);
+  });
+
+  it('buscar o celular: nova sessão ainda sendo criada descarta o blob antigo', async () => {
+    await openPopup(SESSION);
+    const resolvers: Array<(value: Response) => void> = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    $('#find-button').click();
+    await settle();
+    expect(resolvers).toHaveLength(50);
+    const release = holdSessionWrites();
+    $('#new-session-2').click();
+    await settle();
+
+    resolvers.forEach((resolve, index) =>
+      resolve(index === 0 ? okBlob(BLOB_B64) : noBlob()),
+    );
+    await settle();
+    expect(decrypt).not.toHaveBeenCalled();
+
+    release();
+    await settle();
+    const fresh = stored();
+    expect(fresh).toMatchObject({ status: 'showingQr' });
+    expect(fresh!.sessionId).not.toBe(SESSION.sessionId);
+    expect($('#vault-list').children).toHaveLength(0);
+  });
+
+  it('IP manual: nova sessão ainda sendo criada descarta o blob antigo', async () => {
+    await openPopup(SESSION);
+    let resolveFetch!: (value: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    $<HTMLInputElement>('#manual-ip').value = '192.168.1.42';
+
+    $('#manual-connect').click();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const release = holdSessionWrites();
+    $('#new-session-2').click();
+    await settle();
+
+    resolveFetch(okBlob(BLOB_B64));
+    await settle();
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    release();
+    await settle();
+    const fresh = stored();
+    expect(fresh).toMatchObject({ status: 'showingQr' });
+    expect(fresh!.sessionId).not.toBe(SESSION.sessionId);
+    expect($('#vault-list').children).toHaveLength(0);
   });
 });
