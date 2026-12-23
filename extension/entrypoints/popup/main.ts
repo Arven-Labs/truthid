@@ -314,9 +314,7 @@ els.updateBanner.addEventListener('click', () => browser.tabs.create({ url: UPDA
 // entrega os bytes crus do gateway diretamente (mesmo blob ECIES sem
 // nenhum envelope extra — confirmado em `vault_session_screen.dart`, é o
 // mesmo `encryptedBlob` usado nos dois transportes).
-async function handleBlobBytes(blob: Uint8Array): Promise<void> {
-  const session = currentState;
-  if (!session) return;
+async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise<void> {
   const priv = hexToBytes(session.ephemeralPrivateKeyHex);
   const plaintext = await decrypt(blob, priv);
   const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
@@ -337,8 +335,8 @@ async function handleBlobBytes(blob: Uint8Array): Promise<void> {
   showEntries(stored.state.entries ?? []);
 }
 
-async function handleBlob(blobBase64: string): Promise<void> {
-  await handleBlobBytes(base64ToBytes(blobBase64));
+async function handleBlob(session: SessionState, blobBase64: string): Promise<void> {
+  await handleBlobBytes(session, base64ToBytes(blobBase64));
 }
 
 // O dead-drop é decifrado dentro do background (não aqui — ver
@@ -444,6 +442,9 @@ els.findButton.addEventListener('click', async () => {
     els.statusText.textContent = t('statusSessionExpired');
     return;
   }
+  // P148: a busca pertence à sessão que a começou; se outra a substituir no meio,
+  // o resultado (e a falta dele) não é decifrado nem escrito na tela da nova.
+  const session = currentState;
 
   // Pedido de permissão vem primeiro, aproveitando o gesto de usuário real
   // deste clique — achado real: com o check de LAN antes, browsers sem
@@ -453,6 +454,7 @@ els.findButton.addEventListener('click', async () => {
   // não do sweep de LAN em si) preso pra sempre em "Open the extension icon
   // once..." sem nenhum caminho real de concessão nesses browsers.
   const granted = await ensureHostPermission();
+  if (!currentState || currentState.sessionId !== session.sessionId) return;
   if (!granted) {
     els.statusText.textContent = t('statusPermissionDeniedManualIp');
     return;
@@ -470,9 +472,10 @@ els.findButton.addEventListener('click', async () => {
 
   els.statusText.textContent = t('statusLookingForPhone');
 
-  const blob = await sweepLan(currentState.sessionId);
+  const blob = await sweepLan(session.sessionId);
+  if (!currentState || currentState.sessionId !== session.sessionId) return;
   if (blob) {
-    await handleBlob(blob);
+    await handleBlob(session, blob);
     return;
   }
 
@@ -491,11 +494,14 @@ els.manualConnectButton.addEventListener('click', async () => {
   const ip = els.manualIpInput.value.trim();
   if (!ip) return;
 
+  // P148: a busca pertence à sessão que a começou (ver `findButton`).
+  const session = currentState;
   els.statusText.textContent = t('statusTryingIp', [ip]);
   for (const port of CANDIDATE_PORTS) {
-    const blob = await fetchSessionBlob(ip, port, currentState.sessionId);
+    const blob = await fetchSessionBlob(ip, port, session.sessionId);
+    if (!currentState || currentState.sessionId !== session.sessionId) return;
     if (blob) {
-      await handleBlob(blob);
+      await handleBlob(session, blob);
       return;
     }
   }
