@@ -280,7 +280,7 @@ describe('resposta malformada da rede local (P154)', () => {
 
     rejectDecrypt(new Error('bad ciphertext'));
     await settle();
-    expect($('#status-text').textContent).not.toBe(UNREADABLE);
+    expect($('#status-text').textContent).toBe('Trying 192.168.1.42...');
 
     release();
     await settle();
