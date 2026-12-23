@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -380,7 +381,7 @@ void main() {
       );
       first.add([9]);
       await first.flush();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
 
       final second = await _trySendWithAck(
         'PUT',
@@ -400,6 +401,10 @@ void main() {
       expect(await receiveFuture, [9, 8, 7]);
     });
 
+    test('default do putBodyIdleTimeout é 5 s', () {
+      expect(RemoteSignerLanServer().putBodyIdleTimeout, const Duration(seconds: 5));
+    });
+
     test('PUT ocioso encerra a conexão sem ack e libera a vaga', () async {
       final server = RemoteSignerLanServer(
         putBodyIdleTimeout: const Duration(milliseconds: 500),
@@ -412,7 +417,6 @@ void main() {
       final port = await _waitForOpenPort();
       final socket = await Socket.connect('127.0.0.1', port);
       addTearDown(socket.destroy);
-      final responseFuture = socket.cast<List<int>>().transform(utf8.decoder).join();
       socket.add(utf8.encode(
         'PUT /session/${lanSessionToken(sessionId)}/content HTTP/1.1\r\n'
         'Host: 127.0.0.1:$port\r\n'
@@ -423,12 +427,7 @@ void main() {
       socket.add(utf8.encode('\r\n'));
       await socket.flush();
 
-      String raw;
-      try {
-        raw = await responseFuture.timeout(const Duration(seconds: 2));
-      } catch (_) {
-        raw = '';
-      }
+      final raw = await _readRawResponse(socket);
       expect(raw, isNot(contains(' 200 ')));
       expect(raw.toLowerCase(), isNot(contains('x-truthid-ack')));
 
@@ -448,14 +447,14 @@ void main() {
         putBodyIdleTimeout: const Duration(seconds: 2),
       );
       addTearDown(server.stop);
+      final expireAt = DateTime.now().add(const Duration(seconds: 1));
       final receiveFuture = server.receiveOnce(
         sessionId: sessionId,
-        expiresAt: DateTime.now().add(const Duration(milliseconds: 300)),
+        expiresAt: expireAt,
       );
       final port = await _waitForOpenPort();
       final socket = await Socket.connect('127.0.0.1', port);
       addTearDown(socket.destroy);
-      final responseFuture = socket.cast<List<int>>().transform(utf8.decoder).join();
       socket.add(utf8.encode(
         'PUT /session/${lanSessionToken(sessionId)}/content HTTP/1.1\r\n'
         'Host: 127.0.0.1:$port\r\n'
@@ -466,17 +465,37 @@ void main() {
       socket.add(utf8.encode('\r\n'));
       await socket.flush();
 
-      expect(await receiveFuture, isNull);
-      String raw;
-      try {
-        raw = await responseFuture.timeout(const Duration(seconds: 1));
-      } catch (_) {
-        raw = '';
-      }
+      var completed = false;
+      final wrapped = receiveFuture.then((value) {
+        completed = true;
+        return value;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(completed, isFalse);
+      expect(await wrapped, isNull);
+
+      final raw = await _readRawResponse(socket);
       expect(raw, isNot(contains(' 200 ')));
       expect(raw.toLowerCase(), isNot(contains('x-truthid-ack')));
     });
   });
+}
+
+/// Lê a resposta crua até o servidor fechar a conexão. Timeout (2 s) propaga:
+/// o teste falha se o servidor não encerrar a conexão no prazo; reset/erro de
+/// socket conta como conexão encerrada (string vazia).
+Future<String> _readRawResponse(Socket socket) async {
+  try {
+    return await socket
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 2));
+  } on TimeoutException {
+    rethrow;
+  } catch (_) {
+    return '';
+  }
 }
 
 Future<int> _send(String method, int port, String path,

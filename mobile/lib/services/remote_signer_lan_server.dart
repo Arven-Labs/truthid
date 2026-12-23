@@ -172,9 +172,13 @@ class RemoteSignerLanServer {
           builder.add(chunk);
         }
       } catch (_) {
-        // Cliente caiu ou ficou ocioso no meio do corpo: o timeout/encerramento
-        // do stream fecha a conexão sem ack; libera a vaga e segue esperando.
+        // Cliente caiu ou ficou ocioso no meio do corpo: nunca fecha com 200
+        // default do dart:io; tenta 408 sem keep-alive (o timeout do stream
+        // costuma já ter derrubado a conexão), libera a vaga e segue esperando.
         uploading = false;
+        request.response
+          ..statusCode = HttpStatus.requestTimeout
+          ..persistentConnection = false;
         try {
           await request.response.close();
         } catch (_) {}

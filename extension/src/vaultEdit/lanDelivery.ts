@@ -52,8 +52,13 @@ export async function putSessionContent(
       body: new Blob([body as unknown as BlobPart]),
       signal: controller.signal,
     });
-    if (response.status !== 200) return false;
-    return sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
+    if (response.status !== 200) {
+      controller.abort();
+      return false;
+    }
+    const ackOk = sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
+    if (!ackOk) controller.abort();
+    return ackOk;
   } catch {
     return false;
   } finally {
