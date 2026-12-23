@@ -58,7 +58,7 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
     if (!updatedEntries) return response;
 
     const current = await deps.loadActiveSession();
-    if (!current || current.sessionId !== session.sessionId) return refused();
+    if (!current) return refused();
     await deps.saveSession({ ...current, entries: updatedEntries });
     return response;
   }
