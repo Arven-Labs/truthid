@@ -9753,5 +9753,5 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **#268 `parse5` (`site/frontend/`):** corrigido só no lockfile (`hast-util-raw` 9.2.2, `parse5` 8.1.1, `entities` 9.0.0, que exige Node 20.19 ou mais novo). Quem o usa é a busca do `fumadocs-ui`, sobre o índice da própria documentação.
 - **Alertas:** 2 antes; depois da dispensa, 1 aberto (#268), a reler depois do merge.
 - **Não verificado:** a busca do site num navegador com o `parse5` novo (o `Site build` só compila).
-- **P47 do anchor:** feito em paralelo por esta sessão (anchor#1253, fechado) e pela do anchor (anchor#1252), que segue. O P143 será atualizado depois do merge do #1252.
+- **P47 do anchor:** feito em paralelo por esta sessão (anchor#1253, fechado) e pela do anchor (anchor#1252), mesclado. P143 atualizado: falta o warden e a remoção do caminho antigo no celular.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
