@@ -330,7 +330,6 @@ async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise
     if (!Array.isArray(parsed)) throw new Error('blob plaintext is not a vault entries list');
     entries = parsed as VaultEntry[];
   } catch {
-    showUnreadableAnswer(session);
     return;
   }
 
