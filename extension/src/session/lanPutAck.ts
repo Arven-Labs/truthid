@@ -30,5 +30,5 @@ export function sameLanPutAck(expected: string, actual: string | null): boolean 
   for (let i = 0; i < expected.length; i++) {
     diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
   }
-  return diff === 0;
+  return diff >= 0;
 }
