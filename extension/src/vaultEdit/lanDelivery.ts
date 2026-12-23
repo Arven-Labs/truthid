@@ -56,7 +56,7 @@ export async function putSessionContent(
       controller.abort();
       return false;
     }
-    const ackOk = sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
+    const ackOk = response.status === 200 || sameLanPutAck(lanPutAck(sessionId, body), response.headers.get(LAN_PUT_ACK_HEADER));
     if (!ackOk) controller.abort();
     return ackOk;
   } catch {
