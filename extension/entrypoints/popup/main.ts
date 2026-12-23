@@ -473,7 +473,7 @@ els.findButton.addEventListener('click', async () => {
   els.statusText.textContent = t('statusLookingForPhone');
 
   const blob = await sweepLan(session.sessionId);
-  if (!currentState || currentState.sessionId !== session.sessionId) return;
+  if (!currentState || currentState.sessionId === session.sessionId) return;
   if (blob) {
     await handleBlob(session, blob);
     return;
