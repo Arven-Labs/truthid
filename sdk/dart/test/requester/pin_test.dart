@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart' show AesGcm, SecretBox, SecretKe
 import 'package:test/test.dart';
 import 'package:truthid_sdk/src/internal/dead_drop_poll_client.dart';
 import 'package:truthid_sdk/src/internal/ecies.dart';
+import 'package:truthid_sdk/src/internal/lan_sweep_client.dart' show maxLanPutBodyBytes;
 import 'package:truthid_sdk/src/internal/pin_content_cipher.dart';
 import 'package:truthid_sdk/src/requester.dart';
 
@@ -142,5 +143,38 @@ void main() {
     final result = await pending.result;
     expect(result.delivered, isTrue);
     expect(result.data!.status, 'rejected');
+  });
+
+  test('refuses content above the phone PUT body cap without sweeping the LAN', () async {
+    var sweepCalls = 0;
+    Uint8List? resultBlob;
+    final ecies = EciesService();
+    final requester = TruthIDRequester(
+      deadDropClient: _deadFastDeadDrop(),
+      lanSweepToPush: (sessionId, body) async {
+        sweepCalls++;
+        return true;
+      },
+      lanSweepForResult: (sessionId) async => resultBlob,
+    );
+
+    // O cifrado soma `pinContentOverheadBytes` ao conteúdo; um byte acima do
+    // teto do PUT (50 MiB, `RemoteSignerLanServer.maxPutBodyBytes`) não sai.
+    final content = Uint8List(maxLanPutBodyBytes - pinContentOverheadBytes + 1);
+    final pending = requester.pin(
+      appName: 'Test App',
+      content: content,
+      timeout: const Duration(seconds: 30),
+    );
+    final payload = jsonDecode(pending.qrPayload) as Map<String, dynamic>;
+    final ephemeralPubKey = payload['ephemeralPubKey'] as String;
+    resultBlob = await ecies.encrypt(
+      Uint8List.fromList(utf8.encode(jsonEncode({'status': 'rejected'}))),
+      ephemeralPubKey,
+    );
+
+    final result = await pending.result;
+    expect(result.delivered, isFalse);
+    expect(sweepCalls, 0);
   });
 }

@@ -23,6 +23,7 @@ def lan_put_ack(session_id: str, body: bytes) -> str:
 
 VECTORS = [
     ("000102030405060708090a0b0c0d0e0f", bytes([9, 8, 7])),
+    ("000102030405060708090a0b0c0d0e0f", bytes([4, 5, 6])),
     ("ffffffffffffffffffffffffffffffff", bytes([9, 8, 7])),
     ("abc123", bytes([9, 8, 7, 6, 5])),
     ("000102030405060708090a0b0c0d0e0f", b""),

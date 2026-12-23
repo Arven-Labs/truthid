@@ -129,13 +129,22 @@ describe('PUT na rede local', () => {
     }
   });
 
-  it('201 com o ack certo e 500 com o ack certo: devolve false (só 200)', async () => {
-    for (const status of [201, 500]) {
+  it('201, 413 ou 500 com o ack certo: devolve false (só 200)', async () => {
+    for (const status of [201, 413, 500]) {
       stubFetch(
         async () => new Response(null, { status, headers: { [ACK_HEADER]: ACK_BODY_987 } }),
       );
       expect(await putSessionContent(HOST, 48050, SESSION_ID, body)).toBe(false);
     }
+  });
+
+  it('corpo acima de 50 MiB: devolve false sem nenhum pedido', async () => {
+    const calls = stubFetch(
+      async () => new Response(null, { status: 200, headers: { [ACK_HEADER]: ACK_BODY_987 } }),
+    );
+    const ok = await putSessionContent(HOST, 48050, SESSION_ID, new Uint8Array(50 * 1024 * 1024 + 1));
+    expect(ok).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it('"Send to phone" por IP manual: nenhuma das cinco URLs leva o sessionId', async () => {

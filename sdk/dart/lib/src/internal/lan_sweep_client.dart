@@ -11,6 +11,11 @@ import 'lan_session_token.dart';
 /// `mobile/lib/services/remote_signer_lan_server.dart::candidatePorts`.
 const List<int> requesterCandidatePorts = [48050, 48051, 48052, 48053, 48054];
 
+/// Teto do corpo do PUT aceito pelo celular (P152); espelha
+/// `RemoteSignerLanServer.maxPutBodyBytes` (50 MiB, o mesmo limite de
+/// documento do produto). O `pin` recusa conteúdo que não cabe antes de varrer.
+const int maxLanPutBodyBytes = 50 * 1024 * 1024;
+
 const int _defaultConcurrency = 50;
 const Duration _defaultTimeout = Duration(milliseconds: 800);
 

@@ -13,6 +13,10 @@ void main() {
         'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e',
       );
       expect(
+        lanPutAck('000102030405060708090a0b0c0d0e0f', Uint8List.fromList([4, 5, 6])),
+        '4955170778baaa0827a98df96707c39002c6afd40a951546857e0d0a06db4792',
+      );
+      expect(
         lanPutAck('ffffffffffffffffffffffffffffffff', Uint8List.fromList([9, 8, 7])),
         '703c49e4ca0a8dc3f75a6ab6d08e09864c96221e741125a7c3706989327ff60c',
       );
@@ -29,8 +33,15 @@ void main() {
     test('sameLanPutAck aceita só os mesmos 64 hex e nunca ausência ou tamanho errado', () {
       const ack = 'ac948c821bc1a5afff2cb0b21ad02bce304529f70bd177b1c83bfe3bf10fc07e';
       expect(sameLanPutAck(ack, ack), isTrue);
-      // Diferente só no último caractere: o laço não pode parar antes dele.
-      expect(sameLanPutAck(ack, '${ack.substring(0, ack.length - 1)}d'), isFalse);
+      // Diferenças no primeiro, no meio e no último caractere: a comparação cobre os 64.
+      String flip(int i) {
+        final digit = ack[i] == '0' ? '1' : '0';
+        return '${ack.substring(0, i)}$digit${ack.substring(i + 1)}';
+      }
+
+      for (final i in [0, 32, ack.length - 1]) {
+        expect(sameLanPutAck(ack, flip(i)), isFalse);
+      }
       expect(sameLanPutAck(ack, ack.substring(0, ack.length - 1)), isFalse);
       expect(sameLanPutAck(ack, null), isFalse);
     });

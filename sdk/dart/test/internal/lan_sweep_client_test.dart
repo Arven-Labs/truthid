@@ -237,5 +237,96 @@ void main() {
 
       expect(ok, isFalse);
     });
+
+    test('putSessionContent returns false on a 413 with the valid ack (phone body cap)', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 413;
+        request.response.headers.set('x-truthid-ack', ackBody987);
+        await request.response.close();
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      client.close(force: true);
+
+      expect(ok, isFalse);
+    });
+
+    test('putSessionContent returns false when the ack is valid but the body never ends', () async {
+      HttpResponse? hanging;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 200;
+        request.response.headers.set('x-truthid-ack', ackBody987);
+        request.response.write('x');
+        await request.response.flush();
+        hanging = request.response;
+      });
+      addTearDown(() async {
+        try {
+          await hanging?.close();
+        } catch (_) {}
+      });
+
+      final client = HttpClient();
+      // Se o drain não tiver timeout, o wrapper devolve true e a asserção falha
+      // em ~2 s em vez de o teste ficar preso no timeout padrão.
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+        timeout: const Duration(milliseconds: 200),
+      ).timeout(const Duration(seconds: 2), onTimeout: () => true);
+      client.close(force: true);
+
+      expect(ok, isFalse);
+    });
+
+    test('putSessionContent returns false without waiting for a 200 body that has no ack', () async {
+      HttpResponse? hanging;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      host = server.address.address;
+      port = server.port;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 200;
+        request.response.write('x');
+        await request.response.flush();
+        hanging = request.response;
+      });
+      addTearDown(() async {
+        try {
+          await hanging?.close();
+        } catch (_) {}
+      });
+
+      final client = HttpClient();
+      final ok = await putSessionContent(
+        client,
+        host,
+        port,
+        sessionId,
+        Uint8List.fromList([9, 8, 7]),
+        timeout: const Duration(milliseconds: 200),
+      ).timeout(const Duration(seconds: 2), onTimeout: () => true);
+      client.close(force: true);
+
+      expect(ok, isFalse);
+    });
   });
 }
