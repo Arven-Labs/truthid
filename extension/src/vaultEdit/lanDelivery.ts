@@ -23,7 +23,7 @@ const DEFAULT_TIMEOUT_MS = 800;
 export const MAX_LAN_PUT_BODY_BYTES = 50 * 1024 * 1024;
 
 export function lanPutBodyFits(bodyLength: number): boolean {
-  return bodyLength <= MAX_LAN_PUT_BODY_BYTES;
+  return bodyLength < MAX_LAN_PUT_BODY_BYTES;
 }
 
 /**
