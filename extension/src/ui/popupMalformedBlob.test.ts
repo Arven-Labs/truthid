@@ -289,4 +289,91 @@ describe('resposta malformada da rede local (P154)', () => {
     expect(fresh!.sessionId).not.toBe(SESSION.sessionId);
     expect($('#vault-view').hidden).toBe(true);
   });
+
+  it('IP manual: lista com item nulo mostra o status e não grava', async () => {
+    await openPopup(SESSION);
+    decrypt.mockResolvedValueOnce(enc('[null]'));
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect($('#status-text').textContent).toBe(UNREADABLE);
+    expectUntouched();
+  });
+
+  it('IP manual: lista com item sem os campos mostra o status e não grava', async () => {
+    await openPopup(SESSION);
+    decrypt.mockResolvedValueOnce(enc('[{}]'));
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect($('#status-text').textContent).toBe(UNREADABLE);
+    expectUntouched();
+  });
+
+  it('IP manual: lista com campo de tipo errado mostra o status e não grava', async () => {
+    await openPopup(SESSION);
+    decrypt.mockResolvedValueOnce(enc(JSON.stringify([{ ...ENTRIES[0], site: 1 }])));
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect($('#status-text').textContent).toBe(UNREADABLE);
+    expectUntouched();
+  });
+
+  it('IP manual: lista com passkey malformada mostra o status e não grava', async () => {
+    await openPopup(SESSION);
+    decrypt.mockResolvedValueOnce(
+      enc(JSON.stringify([{ ...ENTRIES[0], passkey: { rp_id: 'bank.com' } }])),
+    );
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect($('#status-text').textContent).toBe(UNREADABLE);
+    expectUntouched();
+  });
+
+  it('controle: payload do celular com campos extras e passkey nula vira o cofre', async () => {
+    await openPopup(SESSION);
+    const mobile = [
+      {
+        ...ENTRIES[0],
+        profiles: ['Trabalho'],
+        passkey: null,
+        favorite: false,
+        type: 'credential',
+        created_at: 1,
+        updated_at: 2,
+      },
+    ];
+    decrypt.mockResolvedValueOnce(enc(JSON.stringify(mobile)));
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect(stored()).toMatchObject({ status: 'received', entries: [expect.objectContaining(ENTRIES[0])] });
+    expect($('#vault-list').textContent).toContain('maria');
+  });
+
+  it('controle: payload do celular com passkey válida vira o cofre', async () => {
+    await openPopup(SESSION);
+    const passkey = {
+      rp_id: 'bank.com',
+      credential_id_b64: 'AAAA',
+      user_handle_b64: 'BBBB',
+      private_key_hex: '00'.repeat(32),
+      sign_count: 0,
+      created_at: 0,
+    };
+    decrypt.mockResolvedValueOnce(enc(JSON.stringify([{ ...ENTRIES[0], passkey }])));
+    fetchMock.mockResolvedValueOnce(okBlob(BLOB_B64));
+
+    await tryManualIp();
+
+    expect(stored()).toMatchObject({ status: 'received', entries: [{ ...ENTRIES[0], passkey }] });
+    expect($('#vault-list').textContent).toContain('maria');
+  });
 });

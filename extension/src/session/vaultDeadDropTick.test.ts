@@ -216,6 +216,55 @@ describe('pollVaultDeadDropOnce', () => {
     });
   });
 
+  const encrypted = (json: string) => encrypt(new TextEncoder().encode(json), PUB);
+
+  it.each([
+    ['objeto', '{}'],
+    ['nulo', 'null'],
+    ['número', '42'],
+    ['string', '"x"'],
+  ])('blob que decifra para JSON não-lista (%s) não grava e deixa o alarme', async (_, json) => {
+    expect(await tick({ blob: await encrypted(json) })).toEqual({
+      ...UNTOUCHED,
+      stored: SESSION,
+    });
+  });
+
+  it.each([
+    ['item nulo', [null]],
+    ['objeto vazio', [{}]],
+    ['campo de tipo errado', [{ ...ENTRIES[0], site: 1 }]],
+    ['profiles ausente', [{ id: '1', site: 's', url: 'u', username: 'n', password: 'p', notes: '' }]],
+    ['profiles com número', [{ ...ENTRIES[0], profiles: [1] }]],
+    ['passkey malformada', [{ ...ENTRIES[0], passkey: { rp_id: 's' } }]],
+  ])('blob que decifra para lista com %s não grava e deixa o alarme', async (_, entries) => {
+    expect(await tick({ blob: await encrypted(JSON.stringify(entries)) })).toEqual({
+      ...UNTOUCHED,
+      stored: SESSION,
+    });
+  });
+
+  it('aceita campos extras do celular e passkey nula (payload real)', async () => {
+    const payload = [
+      {
+        ...ENTRIES[0],
+        passkey: null,
+        favorite: false,
+        type: 'credential',
+        created_at: 1,
+        updated_at: 2,
+      },
+    ];
+
+    expect(await tick({ blob: await encrypted(JSON.stringify(payload)) })).toEqual({
+      stored: { ...SESSION, status: 'received', entries: payload },
+      fetched: 1,
+      saved: 1,
+      cleared: 1,
+      notified: 1,
+    });
+  });
+
   // `background.ts` não é importado por nenhum teste: confere o texto da fiação.
   it('o background liga o miolo ao storage de sessão, à busca e ao relógio', () => {
     const source = readFileSync(
