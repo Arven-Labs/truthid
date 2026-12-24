@@ -1,3 +1,4 @@
+import { parse } from 'tldts';
 import type { VaultEntry } from './sessionState';
 
 /**
@@ -43,12 +44,21 @@ function extractHostname(value: string): string | null {
  * 2. A entrada `www.X` também casa a página `X`, e só ela (não `m.X` nem `login.X`):
  *    desfaz o custo acima para a captura em `www.bank.com`. `X` precisa ter dois
  *    rótulos, senão a entrada `www.com` casaria a página `com` (e `www.com.`, a página
- *    `com.`), o caso que a regra 1 fecha.
+ *    `com.`), o caso que a regra 1 fecha. P159 (Sessão 338): `X` também não pode ser
+ *    sufixo público (`www.github.io` não casa a página `github.io`, nem `www.co.uk` a
+ *    `co.uk`); `www.X` com `X` registrável (`www.bank.com`, `www.mysite.github.io`)
+ *    continua casando a página `X`.
  *
- * Limite que continua aberto (sem a Public Suffix List, decisão do dono): a regra 1 só
- * olha se a entrada tem dois rótulos, então `evil.github.io` ainda recebe a entrada
- * `github.io`, e uma entrada `co.uk` ainda casa `bbc.co.uk`. Esta função compara só o HOST: o
- * esquema e a porta da entrada são comparados por `matchesPageOrigin` (P133 (b)(2)).
+ * P133 (Sessão 337): a regra 1 não vale quando o host da entrada É um sufixo público (lista
+ * ICANN e seção privada da Public Suffix List, `tldts` com `allowPrivateDomains`): `github.io`
+ * e `co.uk` são o sufixo de páginas de donos diferentes, então `evil.github.io` não recebe a
+ * entrada `github.io`, nem `bbc.co.uk` a `co.uk`. Vale também com ponto final (`github.io.`). A
+ * igualdade (`github.io` × `github.io`) e o domínio registrável abaixo do sufixo privado
+ * (`mysite.github.io` × `www.mysite.github.io`) continuam casando.
+ *
+ * Esta função compara só o HOST: o esquema e a porta da entrada são comparados por
+ * `matchesPageOrigin` (P133 (b)(2)). O IP (`192.168.1.1`) não é sufixo público e segue como
+ * antes (a regra 1 só olha rótulos), como o texto que o `tldts` não reconhece.
  */
 export function matchesOrigin(entry: Pick<VaultEntry, 'site' | 'url'>, hostname: string): boolean {
   const target = hostname.toLowerCase();
@@ -141,14 +151,33 @@ function hasTwoLabels(host: string): boolean {
   return host.split('.').filter((label) => label !== '').length >= 2;
 }
 
+/**
+ * P133 (Sessão 337) e P159 (Sessão 338): o host é um sufixo público (lista ICANN ou seção
+ * privada: `com`, `co.uk`, `github.io`, `herokuapp.com`, `s3.amazonaws.com`)? O `tldts` devolve
+ * `publicSuffix` preenchido e `domain` (o domínio registrável) nulo nesses casos; para um domínio
+ * registrável (`bank.com`, `mysite.github.io`) o `domain` vem preenchido, e para IP o
+ * `publicSuffix` é nulo (`false`, segue como antes). As duas regras de `candidateMatches` (1 e
+ * 2) chamam esta função depois do seu `hasTwoLabels`: host de um rótulo só (`localhost`) já é
+ * barrado por `hasTwoLabels` (nem chega aqui), e a forma com ponto inicial (`.github.io`) sai
+ * daqui como `true` e é barrada pelo `!isPublicSuffix` de cada regra.
+ */
+function isPublicSuffix(host: string): boolean {
+  const parsed = parse(host, { allowPrivateDomains: true });
+  return parsed.publicSuffix !== null && parsed.domain === null;
+}
+
 function candidateMatches(candidate: string, target: string): boolean {
   if (candidate === target) return true;
-  // Regra 1: entrada de um rótulo só (com ou sem ponto final) só casa por igualdade.
-  if (hasTwoLabels(candidate) && target.endsWith(`.${candidate}`)) return true;
-  // Regra 2: `www.X` da entrada vale na página `X`, exata.
+  // Regra 1: entrada de um rótulo só (com ou sem ponto final) só casa por igualdade. P133
+  // (Sessão 337): o sufixo público também só casa por igualdade.
+  if (hasTwoLabels(candidate) && !isPublicSuffix(candidate) && target.endsWith(`.${candidate}`)) {
+    return true;
+  }
+  // Regra 2: `www.X` da entrada vale na página `X`, exata. P159 (Sessão 338): `X` não pode
+  // ser sufixo público (`www.github.io` não casa `github.io`).
   if (candidate.startsWith('www.')) {
     const bare = candidate.slice(4);
-    return hasTwoLabels(bare) && bare === target;
+    return hasTwoLabels(bare) && !isPublicSuffix(bare) && bare === target;
   }
   return false;
 }

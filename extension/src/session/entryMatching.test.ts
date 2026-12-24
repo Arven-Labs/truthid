@@ -105,10 +105,57 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: '', url: 'http://com/' }, 'bank.com')).toBe(false);
   });
 
-  // Limite aberto (decisão do dono, 2026-12-20: sem a Public Suffix List): `github.io` tem
-  // ponto, então a regra 1 não o pega. Este teste FIXA o limite; não o aprova.
-  it('limite aberto (caracterização): a entrada github.io ainda casa evil.github.io', () => {
-    expect(matchesOrigin({ site: 'github.io', url: '' }, 'evil.github.io')).toBe(true);
+  // P133 (Sessão 337): a regra 1 não vale quando o host da entrada É um sufixo público (lista
+  // ICANN e seção privada, via `tldts`): `github.io` é o sufixo de milhares de páginas
+  // independentes, não um domínio de alguém. A forma com ponto final também é o mesmo sufixo.
+  it('entrada que É sufixo público não casa as páginas abaixo dela (ICANN, privado e ponto final)', () => {
+    const errados = [
+      ['github.io', 'evil.github.io'],
+      ['github.io.', 'evil.github.io.'],
+      ['GITHUB.IO', 'evil.github.io'],
+      ['co.uk', 'bbc.co.uk'],
+      ['com.br', 'banco.com.br'],
+      ['herokuapp.com', 'app.herokuapp.com'],
+      ['s3.amazonaws.com', 'mybucket.s3.amazonaws.com'],
+      // IDN (Unicode e punycode), regra curinga (`*.ck`) e exceção (`!www.ck` é registrável).
+      ['公司.cn', 'foo.公司.cn'],
+      ['xn--55qx5d.cn', 'foo.xn--55qx5d.cn'],
+      ['foo.ck', 'bar.foo.ck'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
+  });
+
+  it('a mesma regra vale quando o sufixo público vem em entry.url (github.io/ e co.uk/)', () => {
+    // Controle positivo do mesmo formato: o host da URL é extraído e casa por igualdade.
+    expect(matchesOrigin({ site: '', url: 'https://github.io/login' }, 'github.io')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://co.uk/login' }, 'co.uk')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://github.io/login' }, 'evil.github.io')).toBe(false);
+    expect(matchesOrigin({ site: '', url: 'https://co.uk/login' }, 'bbc.co.uk')).toBe(false);
+  });
+
+  it('a igualdade e o domínio registrável abaixo de um sufixo privado continuam casando', () => {
+    expect(matchesOrigin({ site: 'github.io', url: '' }, 'github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'co.uk', url: '' }, 'co.uk')).toBe(true);
+    expect(matchesOrigin({ site: 'mysite.github.io', url: '' }, 'www.mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://mysite.github.io/login' }, 'www.mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'app.herokuapp.com', url: '' }, 'www.app.herokuapp.com')).toBe(true);
+    expect(matchesOrigin({ site: 'mybucket.s3.amazonaws.com', url: '' }, 'x.mybucket.s3.amazonaws.com')).toBe(true);
+    expect(matchesOrigin({ site: 'bbc.co.uk', url: '' }, 'www.bbc.co.uk')).toBe(true);
+    expect(matchesOrigin({ site: 'bank.com', url: '' }, 'login.bank.com')).toBe(true);
+    // A exceção da PSL: `www.ck` é domínio registrável (não sufixo), então casa o subdomínio.
+    expect(matchesOrigin({ site: 'www.ck', url: '' }, 'sub.www.ck')).toBe(true);
+    // TLD desconhecido não vira sufixo público: o domínio registrável continua casando o subdomínio.
+    expect(matchesOrigin({ site: 'bank.internal', url: '' }, 'login.bank.internal')).toBe(true);
+  });
+
+  // Caracterização (verde antes e depois): IP não é sufixo público no `tldts`
+  // (`publicSuffix` nulo), então a regra 1 segue como era; o `!parsed.publicSuffix` da
+  // guarda é o que mantém isto.
+  it('IP não é sufixo público: a entrada IP continua casando por sufixo como antes (caracterização)', () => {
+    expect(matchesOrigin({ site: '192.168.1.1', url: '' }, '192.168.1.1')).toBe(true);
+    expect(matchesOrigin({ site: '192.168.1.1', url: '' }, 'x.192.168.1.1')).toBe(true);
   });
 
   // Regra 2: a captura grava `site = location.hostname` (`www.bank.com`); a mesma entrada
@@ -119,6 +166,40 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: '', url: 'https://www.bank.com/login' }, 'bank.com')).toBe(true);
     // A regra 1 continua valendo para a entrada `www.bank.com` (a ordem das regras não a esconde).
     expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'login.www.bank.com')).toBe(true);
+  });
+
+  // P159 (Sessão 338): a regra 2 também consulta a PSL: `www.<sufixo público>` não casa a
+  // página do próprio sufixo (`github.io`, `co.uk`), que é o apex do provedor; `www.bank.com`
+  // e `www.mysite.github.io` (bare registrável) continuam casando a página `X`.
+  it('www.X com X sufixo público não casa a página X (ICANN, privado, ponto final, maiúsculas, IDN e curinga)', () => {
+    const errados = [
+      ['www.github.io', 'github.io'],
+      ['www.herokuapp.com', 'herokuapp.com'],
+      ['www.co.uk', 'co.uk'],
+      ['www.com.br', 'com.br'],
+      ['www.github.io.', 'github.io.'],
+      ['www.GITHUB.IO', 'github.io'],
+      ['www.公司.cn', '公司.cn'],
+      ['www.xn--55qx5d.cn', 'xn--55qx5d.cn'],
+      ['www.foo.ck', 'foo.ck'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
+  });
+
+  it('www.X com X sufixo público em entry.url também não casa a página X', () => {
+    expect(matchesOrigin({ site: '', url: 'https://www.github.io/' }, 'github.io')).toBe(false);
+    expect(matchesOrigin({ site: '', url: 'https://www.co.uk/' }, 'co.uk')).toBe(false);
+  });
+
+  it('www.X com X registrável continua casando a página X (controle da regra 2)', () => {
+    expect(matchesOrigin({ site: 'www.mysite.github.io', url: '' }, 'mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://www.mysite.github.io/' }, 'mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'www.app.herokuapp.com', url: '' }, 'app.herokuapp.com')).toBe(true);
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
+    // A exceção da PSL: `www.ck` é registrável, então `www.www.ck` casa a página `www.ck`.
+    expect(matchesOrigin({ site: 'www.www.ck', url: '' }, 'www.ck')).toBe(true);
   });
 
   it('www.X não vale além de X: outro subdomínio, outro domínio, www.com e www no meio do host não casam', () => {
