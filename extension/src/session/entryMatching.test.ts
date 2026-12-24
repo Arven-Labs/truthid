@@ -105,10 +105,36 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: '', url: 'http://com/' }, 'bank.com')).toBe(false);
   });
 
-  // Limite aberto (decisão do dono, 2026-12-20: sem a Public Suffix List): `github.io` tem
-  // ponto, então a regra 1 não o pega. Este teste FIXA o limite; não o aprova.
-  it('limite aberto (caracterização): a entrada github.io ainda casa evil.github.io', () => {
-    expect(matchesOrigin({ site: 'github.io', url: '' }, 'evil.github.io')).toBe(true);
+  // P133 (Sessão 337): a regra 1 não vale quando o host da entrada É um sufixo público (lista
+  // ICANN e seção privada, via `tldts`): `github.io` é o sufixo de milhares de páginas
+  // independentes, não um domínio de alguém. A forma com ponto final também é o mesmo sufixo.
+  it('entrada que É sufixo público não casa as páginas abaixo dela (ICANN, privado e ponto final)', () => {
+    const errados = [
+      ['github.io', 'evil.github.io'],
+      ['github.io.', 'evil.github.io.'],
+      ['co.uk', 'bbc.co.uk'],
+      ['com.br', 'banco.com.br'],
+      ['herokuapp.com', 'app.herokuapp.com'],
+      ['s3.amazonaws.com', 'mybucket.s3.amazonaws.com'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
+  });
+
+  it('a mesma regra vale quando o sufixo público vem em entry.url (github.io/ e co.uk/)', () => {
+    expect(matchesOrigin({ site: '', url: 'https://github.io/login' }, 'evil.github.io')).toBe(false);
+    expect(matchesOrigin({ site: '', url: 'https://co.uk/login' }, 'bbc.co.uk')).toBe(false);
+  });
+
+  it('a igualdade e o domínio registrável abaixo de um sufixo privado continuam casando', () => {
+    expect(matchesOrigin({ site: 'github.io', url: '' }, 'github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'co.uk', url: '' }, 'co.uk')).toBe(true);
+    expect(matchesOrigin({ site: 'mysite.github.io', url: '' }, 'www.mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'app.herokuapp.com', url: '' }, 'www.app.herokuapp.com')).toBe(true);
+    expect(matchesOrigin({ site: 'mybucket.s3.amazonaws.com', url: '' }, 'x.mybucket.s3.amazonaws.com')).toBe(true);
+    expect(matchesOrigin({ site: 'bbc.co.uk', url: '' }, 'www.bbc.co.uk')).toBe(true);
+    expect(matchesOrigin({ site: 'bank.com', url: '' }, 'login.bank.com')).toBe(true);
   });
 
   // Regra 2: a captura grava `site = location.hostname` (`www.bank.com`); a mesma entrada

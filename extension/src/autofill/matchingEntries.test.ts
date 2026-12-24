@@ -207,6 +207,15 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://me.github.io/', [BANK, me])).toEqual(['me']);
   });
 
+  // P133 (Sessão 337): a entrada cujo host É um sufixo público (`github.io`) fica na igualdade
+  // e não é entregue a outra página abaixo dele (`evil.github.io`, de outro dono).
+  it('a entrada do próprio sufixo público (github.io) não vai para outra página abaixo dele (evil.github.io)', () => {
+    const sufixo = entry('sufixo', 'github.io');
+    expect(ids('https://github.io/', [BANK, sufixo])).toEqual(['sufixo']);
+    expect(ids('https://evil.github.io/', [BANK, sufixo])).toEqual([]);
+    expect(ids('https://sub.bank.com/', [BANK, sufixo])).toEqual(['bank']);
+  });
+
   it('host com ponto final não casa, como o location.hostname já não casava (caracterização)', () => {
     expect(ids('https://bank.com./', [BANK])).toEqual([]);
   });
