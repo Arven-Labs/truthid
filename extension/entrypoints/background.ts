@@ -252,7 +252,7 @@ export default defineBackground(() => {
     (message: { type?: string; sessionId?: string } | undefined, _sender, sendResponse) => {
       if (message?.type !== AUTOFILL_SWEEP_MESSAGE) return;
       const sessionId = message.sessionId;
-      if (!sessionId) return;
+      if (!sessionId) return respondAutofillBlob(async () => null, sendResponse);
       // P157: falha da varredura vira `{ blob: null }` uma vez (respondAutofillBlob).
       return respondAutofillBlob(() => sweepMobileForBlob(sessionId), sendResponse);
     },
