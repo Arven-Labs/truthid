@@ -9955,11 +9955,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Abertos:** P144 (release do SDK Dart); P126 (lockfile/Gemfile/pubspec.lock).
 - **Produto da vez:** `anchor`; manutenção de CI do truthid, não aproxima o primeiro pagante.
 
-### Sessão 341 — 2026-12-24: P116 (#1502), conflito com a `main` resolvido e checks do ruleset verdes; pré-merge (individual)
+### Sessão 341 — 2026-12-24: P116 (#1502), conflito com a `main` resolvido, checks do ruleset verdes e merge (alerta #276 fechado) — PR #1502 (individual)
 
 - **Contexto:** o #1502 (Sessão 336) ficou `CONFLICTING` com a `main` (Sessões 337–340 tocaram os mesmos `project/PENDING.md`/`project/SESSIONS.md`) e foi aberto antes dos checks de SDK no ruleset (só `guard`/`test`/`screens` no head `ba574d69`).
 - **O que mudou:** merge de `origin/main` em `deps/axios-1.22` (`720ce6b`), sem force push; conflito só de texto em `project/SESSIONS.md` (Sessão 336 na frente das 337–340, mantidas na ordem); `project/PENDING.md` auto-mergeou. O diff contra a `main` segue só `desktop/package-lock.json` + os 2 registros (`axios` 1.21.1→1.23.0, saída de `proxy-from-env`).
 - **Verificação:** head `720ce6b`, `MERGEABLE`/`CLEAN`, checks verdes: `guard` (run 51664671164), `Desktop tests` `test`/`screens` (51664671123), `dart-test` (51664671209), `python-test` (51664671165), `ruby-test` (51664671090). Sem código novo; mesmas revisões da Sessão 336.
-- **Não verificado:** o alerta #276 na API depois do merge (reler a contagem; esperado 0).
-- **Próximo:** mesclar o #1502 e reler a contagem de alertas.
+- **Pós-merge (2026-12-24T20:56:10Z, `7371ca51`):** mesclado por squash (`--match-head-commit ac7cd4b`) depois de `pr-ready.sh` `PRONTO` e `merge-gate` `PRONTO`; branch `deps/axios-1.22` apagada; alerta #276 lido na API como `fixed` (`fixed_at` 2026-12-24T20:56:19Z) e **0 alertas abertos** (`dependabot/alerts?state=open`).
+- **Não verificado:** o comportamento em runtime do `axios` 1.23.0 (mesmos limites da Sessão 336).
+- **Próximo:** P144 (release do SDK Dart) e P126 (lockfile/Gemfile/pubspec.lock) seguem abertos.
 - **Produto da vez:** `anchor`; manutenção de dependência do truthid, não aproxima o primeiro pagante.
