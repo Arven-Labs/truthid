@@ -298,7 +298,7 @@ describe('requestCreatePasskey (MAIN -> bridge, P132)', () => {
   it('param rpId/userName ausentes são enviados como undefined e não quebram o pedido', async () => {
     const w = await iniciar(TIMEOUT, { rpId: undefined, userName: undefined, challenge: new Uint8Array([4]) });
     expect(Object.keys(w.posted[0].message).sort()).toEqual(
-      ['action', 'channel', 'challenge', 'direction', 'requestId', 'rpId', 'userName'],
+      ['action', 'challenge', 'channel', 'direction', 'requestId', 'rpId', 'userName'],
     );
     expect(w.posted[0].message.rpId).toBeUndefined();
     expect(w.posted[0].message.userName).toBeUndefined();
