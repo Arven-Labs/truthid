@@ -10,14 +10,20 @@ export function respondOnce<T>(
   fallback: T,
   sendResponse: (response: T) => void,
 ): true {
-  void Promise.resolve()
-    .then(work)
-    .then(
-      (response) => sendResponse(response),
-      () => {
-        void fallback;
-      },
-    )
-    .catch(() => {});
+  const respond = (response: T) => {
+    try {
+      sendResponse(response);
+    } catch {
+      // Sem a quem responder; não propaga nem chama `respond` de novo.
+    }
+  };
+  let result: T | Promise<T>;
+  try {
+    result = work();
+  } catch {
+    respond(fallback);
+    return true;
+  }
+  void Promise.resolve(result).then(respond, () => respond(fallback));
   return true;
 }
