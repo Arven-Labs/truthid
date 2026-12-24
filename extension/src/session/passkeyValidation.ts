@@ -59,7 +59,7 @@ export function isValidPasskey(value: unknown): value is Passkey {
   return (
     isWellFormedString(rp_id) &&
     isBase64UrlDecodable(credential_id_b64) &&
-    isBase64UrlDecodable(user_handle_b64) &&
+    isWellFormedString(user_handle_b64) &&
     isPrivateKeyHex(private_key_hex) &&
     isU32(sign_count) &&
     isCreatedAt(created_at)
