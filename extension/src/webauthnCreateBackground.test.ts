@@ -239,7 +239,7 @@ describe('handleCreatePasskey: gate, fila e erro', () => {
     expect(add).toHaveBeenCalledTimes(1);
   });
 
-  it('a vaga é solta depois de recusa da fila e de create que lança', async () => {
+  it('a vaga é solta depois de create que lança e de recusa na fila', async () => {
     const gate = createInFlightGate({ max: 1, maxPerKey: 1 });
     const addFalha = vi.fn(async () => {
       throw new QueueFullError();
@@ -247,19 +247,17 @@ describe('handleCreatePasskey: gate, fila e erro', () => {
     const createThrows = vi.fn((): CreatedPasskey => {
       throw new Error('rng');
     });
-    const r1 = await handleCreatePasskey(
-      msg(),
-      SENDER,
-      addFalha as unknown as (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
-      gate,
-      () => NOW,
-      createThrows,
-    );
+    const r1 = await handleCreatePasskey(msg(), SENDER, addFalha, gate, () => NOW, createThrows);
     expect(r1).toEqual({ ok: false });
-    // create lançou, o gate foi solto: o próximo entra (e com fake bom gera).
+    expect(addFalha).not.toHaveBeenCalled();
+    // create lançou, o gate foi solto: o próximo entra e cai na fila (QueueFull).
+    const r2 = await handleCreatePasskey(msg(), SENDER, addFalha, gate, () => NOW, () => fakeCreated());
+    expect(r2).toEqual({ ok: false });
+    expect(addFalha).toHaveBeenCalledTimes(1);
+    // A recusa da fila também soltou a vaga: o seguinte entra e grava.
     const addOk = vi.fn(async (_proposal: ContentProposal, _options?: AddOptions) => undefined);
-    const r2 = await handleCreatePasskey(msg(), SENDER, addOk, gate, () => NOW, () => fakeCreated());
-    expect(r2.ok).toBe(true);
+    const r3 = await handleCreatePasskey(msg(), SENDER, addOk, gate, () => NOW, () => fakeCreated());
+    expect(r3.ok).toBe(true);
     expect(addOk).toHaveBeenCalledTimes(1);
   });
 

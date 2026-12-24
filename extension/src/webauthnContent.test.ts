@@ -176,7 +176,7 @@ describe('webauthn.content.ts: create() pede a passkey ao background (P132)', ()
   });
 
   it('challenge inválido (não BufferSource) cai no create nativo sem rejeitar', async () => {
-    const options = { publicKey: { challenge: {}, rp: { id: 'bank.com' } } };
+    const options = { publicKey: { challenge: null, rp: { id: 'bank.com' } } };
     await expect(navigator.credentials.create(options as never)).resolves.toBe('native-create');
     expect(posted).toHaveLength(0);
   });

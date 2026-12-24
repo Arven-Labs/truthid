@@ -1,22 +1,32 @@
 import type { SessionState, VaultEntry } from './session/sessionState';
-import { isValidPasskey } from './session/passkeyValidation';
-import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
+import { isValidPasskey, isWellFormedString } from './session/passkeyValidation';
+import {
+  ENQUEUE_DEADLINE_MS,
+  enqueueWithSlot,
+  isSecureContextUrl,
+  rpIdBelongsToHost,
+  type AddOptions,
+  type ContentProposal,
+  type EnqueueSender,
+} from './vaultEdit/contentProposal';
+import { MAX_PROPOSAL_BYTES, type InFlightGate } from './vaultEdit/queueLimits';
 import { respondOnce } from './util/respondOnce';
 import { createPasskey, signAssertion, type CreatedPasskey, type SignedAssertion } from './webauthn';
-import type { AddOptions, ContentProposal, EnqueueSender } from './vaultEdit/contentProposal';
-import type { InFlightGate } from './vaultEdit/queueLimits';
-import type {
-  CreatePasskeyMessage,
-  CreatePasskeyResponse,
+import {
+  MAX_RP_ID_LENGTH,
+  parseCreateChallenge,
+  type CreatePasskeyMessage,
+  type CreatePasskeyResponse,
 } from './webauthnCreateProtocol';
 
-// Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
-// página (qualquer script dela posta no canal `__truthid_webauthn__`; o bridge
-// só repassa): o `rpId` e o `origin` que ela manda não valem. O `background` é o
-// único contexto que recebe o `sender` autêntico do navegador, e é daqui que
-// saem o host e a origem. Mesma regra do #1059 (`contentProposal.ts`): a
-// passkey só serve à aba cujo host é o `rp_id` ou um subdomínio dele, em
-// `https:` ou `localhost`.
+// Passkey no background (P127, Sessão 296; P132, Sessão 332): o corpo das mensagens
+// `WEBAUTHN_*` vem da página (qualquer script dela posta no canal `__truthid_webauthn__`;
+// o bridge só repassa): o `rpId` e o `origin` que ela manda não valem. O `background` é o
+// único contexto que recebe o `sender` autêntico do navegador, e é daqui que saem o host
+// e a origem. Mesma regra do #1059 (`contentProposal.ts`): a passkey só serve à aba cujo
+// host é o `rp_id` ou um subdomínio dele, em `https:` ou `localhost`. O `create` também
+// gera a chave e enfileira a proposta aqui (`handleCreatePasskey`); o MAIN world só pede
+// e recebe a credencial pública.
 //
 // Vale `sender.url` (o URL do frame que enviou), nunca `sender.tab.url`: num
 // iframe, a aba é a do topo. Hoje o bridge e o interceptor só rodam no frame do
@@ -186,21 +196,88 @@ export function handleSignAssertion(
 
 // P132 (Sessão 332): `create()` de passkey pedido pelo MAIN world via bridge. A chave
 // privada é gerada aqui (nunca no MAIN); a resposta leva só a credencial pública.
+// Validações do `sender.url`/`rpId`/`challenge`/`userName` acontecem ANTES de ocupar a
+// vaga do gate; a vaga é adquirida antes de `create` (dentro de `enqueueWithSlot`), para
+// a página não forçar geração P-256/CBOR sem teto. A proposta passa pelo mesmo
+// `acceptContentProposal`/`handleEnqueueMessage` (prazo, tetos, fila).
 export async function handleCreatePasskey(
-  _message: CreatePasskeyMessage | undefined,
-  _sender: EnqueueSender | undefined,
-  _add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
-  _gate: InFlightGate,
-  _now: () => number = Date.now,
-  _create: (params: { rpId: string; challenge: Uint8Array; origin: string }) => CreatedPasskey = createPasskey,
+  message: CreatePasskeyMessage | undefined,
+  sender: EnqueueSender | undefined,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  gate: InFlightGate,
+  now: () => number = Date.now,
+  create: (params: { rpId: string; challenge: Uint8Array; origin: string }) => CreatedPasskey = createPasskey,
 ): Promise<CreatePasskeyResponse> {
-  void _message;
-  void _sender;
-  void _add;
-  void _gate;
-  void _now;
-  void _create;
-  return { ok: false };
+  const refused: CreatePasskeyResponse = { ok: false };
+  const tab = tabContext(sender);
+  if (!tab) return refused;
+
+  const rawRpId = message?.rpId;
+  const rpId = rawRpId === undefined ? tab.host : rawRpId;
+  if (
+    typeof rpId !== 'string' ||
+    rpId.length === 0 ||
+    rpId.length > MAX_RP_ID_LENGTH ||
+    !rpIdBelongsToHost(rpId, tab.host)
+  ) {
+    return refused;
+  }
+
+  const rawUserName = message?.userName;
+  const userName = rawUserName === undefined || rawUserName === null ? '' : rawUserName;
+  if (typeof userName !== 'string' || userName.length > MAX_PROPOSAL_BYTES || !isWellFormedString(userName)) {
+    return refused;
+  }
+
+  const challenge = parseCreateChallenge(message?.challenge);
+  if (challenge === null) return refused;
+
+  const state: { created: CreatedPasskey | null } = { created: null };
+  let stored = false;
+  try {
+    stored = await enqueueWithSlot(
+      sender,
+      add,
+      { notAfterMs: now() + ENQUEUE_DEADLINE_MS },
+      gate,
+      () => {
+        let created: CreatedPasskey;
+        try {
+          created = create({ rpId, challenge: Uint8Array.from(challenge), origin: tab.origin });
+        } catch {
+          state.created = null;
+          return null;
+        }
+        state.created = created;
+        return {
+          site: rpId,
+          url: tab.origin,
+          username: userName,
+          password: '',
+          notes: '',
+          passkey: {
+            rp_id: rpId,
+            credential_id_b64: created.credentialIdB64,
+            user_handle_b64: created.userHandleB64,
+            private_key_hex: created.privateKeyHex,
+            sign_count: created.signCount,
+            created_at: created.createdAt,
+          },
+        };
+      },
+    );
+  } catch {
+    // gate/release injetado que lança: mesma recusa, sem rejeição solta.
+    return refused;
+  }
+  const created = state.created;
+  if (!stored || created === null) return refused;
+  return {
+    ok: true,
+    credentialIdB64: created.credentialIdB64,
+    clientDataJSON: created.clientDataJSON,
+    attestationObject: Array.from(created.attestationObject),
+  };
 }
 
 export function respondCreatePasskey(

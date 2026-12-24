@@ -2,6 +2,7 @@
 // background para criar passkey sem a chave privada no realm da página. Sem
 // `chrome`, sem crypto de curva: só constantes e validação de forma, importado
 // pelos três lados (fonte única das regras de challenge e da resposta pública).
+import { isBase64UrlDecodable, isWellFormedString } from './session/passkeyValidation';
 
 /** Teto do `challenge` aceito do bridge para o background (WebAuthn não fixa; servidores usam 16-64 bytes). */
 export const MAX_CHALLENGE_BYTES = 1024;
@@ -27,12 +28,46 @@ export interface CreatePasskeyFields {
 
 export type CreatePasskeyResponse = ({ ok: true } & CreatePasskeyFields) | { ok: false };
 
-export function parseCreateChallenge(_value: unknown): number[] | null {
-  void _value;
-  return null;
+function isByte(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255;
 }
 
-export function publicCredentialFields(_record: Record<string, unknown>): CreatePasskeyFields | null {
-  void _record;
-  return null;
+/**
+ * Converte o challenge recebido (array denso ou `Uint8Array`) em `number[]`; `null`
+ * se não for byte 0..255, se passar de `MAX_CHALLENGE_BYTES` ou se for esparso (o
+ * laço por índice pega o buraco como `undefined`, ao contrário de `every`).
+ * Vazio é aceito: o código antigo aceitava qualquer challenge vindo do `create()`.
+ */
+export function parseCreateChallenge(value: unknown): number[] | null {
+  let bytes: ArrayLike<unknown>;
+  if (Array.isArray(value)) bytes = value;
+  else if (value instanceof Uint8Array) bytes = value;
+  else return null;
+  if (bytes.length > MAX_CHALLENGE_BYTES) return null;
+  const out: number[] = [];
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (!isByte(b)) return null;
+    out.push(b);
+  }
+  return out;
+}
+
+/**
+ * Os três campos públicos de uma credencial criada; `null` se algum faltar ou tiver
+ * forma inválida. Lista de inclusão: devolve um objeto novo com só esses campos
+ * (nunca `...record`), para nenhum `private_key_hex`/`user_handle_b64` acidental vazar.
+ */
+export function publicCredentialFields(record: Record<string, unknown>): CreatePasskeyFields | null {
+  const { credentialIdB64, clientDataJSON, attestationObject } = record;
+  if (!isBase64UrlDecodable(credentialIdB64)) return null;
+  if (!isWellFormedString(clientDataJSON)) return null;
+  if (!Array.isArray(attestationObject) || attestationObject.length > MAX_ATTESTATION_BYTES) return null;
+  const out: number[] = [];
+  for (let i = 0; i < attestationObject.length; i++) {
+    const b = attestationObject[i];
+    if (!isByte(b)) return null;
+    out.push(b);
+  }
+  return { credentialIdB64, clientDataJSON, attestationObject: out };
 }

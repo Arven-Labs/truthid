@@ -17,9 +17,10 @@ import { QueueFullError, type QueueLimits } from './queueLimits';
 // silenciosamente, nenhuma proposta era enfileirada). Content scripts devem
 // mandar `chrome.runtime.sendMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, ... })`
 // pro background (único contexto com storage liberado) chamar `addPendingEdit`
-// por eles — ver `entrypoints/background.ts` e `entrypoints/webauthn-bridge.
-// content.ts`. `listPendingEdits`/`removePendingEdits` são seguros só em
-// contextos de extensão de verdade (popup, background) — nunca em content
+// por eles — ver `entrypoints/background.ts` (e, na passkey desde o P132, o
+// handler `handleCreatePasskey` em `src/webauthnRequest.ts`). `listPendingEdits`/
+// `removePendingEdits` são seguros só em contextos de extensão de verdade (popup,
+// background) — nunca em content
 // script. O projeto não tem ESLint configurado pra uma regra de
 // import-boundary automática; este comentário é a única barreira.
 const STORAGE_KEY = 'truthid_pending_vault_edits';

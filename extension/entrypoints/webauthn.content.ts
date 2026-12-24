@@ -6,13 +6,14 @@ import {
   type WindowLike,
 } from '../src/webauthnCreate';
 
-// Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
-// canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a
-// espera da confirmação e o prazo, `STORE_CONFIRMATION_TIMEOUT_MS`) e
-// `src/vaultEdit/bridgeRelay.ts` (o lado do bridge). O site espera até esse prazo
-// antes do `create` nativo quando a confirmação não chega: bridge ainda não carregado
-// (`document_idle` contra o `document_start` deste script), background lento ou com a
-// fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
+// P132 (Sessão 332): o `create()` de passkey não gera mais a chave aqui no MAIN
+// world. O pedido `action:'create'` vai pelo canal `__truthid_webauthn__` ao
+// bridge, que repassa ao background (`src/webauthnCreate.ts` tem o pedido e a
+// resposta tipados; `CREATE_CONFIRMATION_TIMEOUT_MS` é o prazo no MAIN). Só a
+// credencial pública volta; o site espera até esse prazo antes do `create` nativo
+// quando o pedido é recusado ou não chega: bridge ainda não carregado
+// (`document_idle` contra o `document_start` deste script), background lento ou
+// com a fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
 
 // Intercepta `navigator.credentials.get()` de verdade na página (Sessão
 // 132) — precisa rodar no main-world (o mesmo contexto JS da página, não o
