@@ -10,8 +10,13 @@ name: SDK Python tests
 # no repo; até a Sessão 340 este job, o de Ruby e o de TS se chamavam `test`,
 # como outros jobs ainda se chamam — Rust, desktop, extensão, contratos, backend —,
 # e um required check `test` seria satisfeito por qualquer um deles).
-# As dependências ficam soltas (não há lockfile): uma versão nova de `web3` pode
-# derrubar o job sem mudança de código. Custo medido (Sessão 288): ~20 s por rodada.
+# As dependências do CI estão fixas em sdk/python/requirements-dev.txt (pin do
+# Python 3.12 do runner, gerado com `pip freeze`; inclui o backend de build
+# `hatchling` + `editables` e suas dependências para `--no-build-isolation`): um
+# release novo de `web3` ou de transitiva não muda o job; para subir, atualizar o
+# arquivo num PR. O pacote publicado continua com os ranges do pyproject.toml
+# (`web3>=6.0.0`); o `pip check` depois do install editável confere que os pins
+# satisfazem esses ranges. Custo medido (Sessão 288): ~20 s por rodada.
 on:
   pull_request:
   workflow_dispatch:
@@ -39,7 +44,10 @@ jobs:
           python-version: '3.12'
 
       - name: pip install
-        run: pip install -e sdk/python pytest
+        run: |
+          pip install -r sdk/python/requirements-dev.txt
+          pip install --no-build-isolation --no-deps -e sdk/python
+          python -m pip check
 
       - name: pytest
         run: python -m pytest sdk/python/tests -q

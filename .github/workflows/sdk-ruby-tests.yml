@@ -10,9 +10,14 @@ name: SDK Ruby tests
 # repo; até a Sessão 340 este job, o de Python e o de TS se chamavam `test`,
 # como outros jobs ainda se chamam — Rust, desktop, extensão, contratos, backend —,
 # e um required check `test` seria satisfeito por qualquer um deles).
-# As dependências ficam soltas (não há Gemfile nem lockfile): uma versão nova de
-# `eth` pode derrubar o job sem mudança de código. Custo medido (Sessão 288):
-# ~2 min por rodada, dominado pelo `gem install` (4 extensões nativas).
+# As dependências do CI estão fixas em sdk/ruby/Gemfile + Gemfile.lock (o Gemfile
+# só faz `gemspec`; o gem publicado continua com os ranges do truthid-sdk.gemspec):
+# um release novo de `eth` ou de transitiva não muda o job; para subir, atualizar
+# o lock num PR. Com `bundler-cache: true` o setup-ruby instala a partir do lock em
+# deployment (falha se Gemfile e lock divergirem) e guarda o bundle no cache,
+# inclusive as extensões nativas. Custo: Sessão 288 (fluxo anterior, sem cache e
+# com `gem install`): ~2 min; com o lock + cache, run 51674287833 (grava o cache)
+# 90 s e run 51674646648 (cache hit de ~38 MB) 22 s do evento ao fim.
 on:
   pull_request:
   workflow_dispatch:
@@ -38,10 +43,9 @@ jobs:
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
-
-      - name: gem install
-        run: gem install eth:'~> 0.5' rspec:'~> 3.13' --no-document
+          working-directory: sdk/ruby
+          bundler-cache: true
 
       - name: rspec
         working-directory: sdk/ruby
-        run: rspec
+        run: bundle exec rspec

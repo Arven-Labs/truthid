@@ -9,9 +9,14 @@ name: SDK Dart tests
 # Sem `paths` porque um check obrigatório (ruleset `protect-main`, P126) cujo
 # workflow tem `paths` fica esperando para sempre em PR que não toca `sdk/dart/**`:
 # o check nem é criado.
-# As dependências ficam soltas (não há pubspec.lock rastreado: o .gitignore do
-# pacote o ignora, como é padrão de biblioteca Dart): uma versão nova de
-# `web3dart`/`cryptography`/`test` pode derrubar o job sem mudança de código.
+# As dependências do CI estão fixas em sdk/dart/pubspec.lock (rastreado apesar de
+# a convenção de biblioteca Dart o ignorar; `dart pub publish` não o empacota —
+# `_basicIgnoreRules` em dart-lang/pub lib/src/package.dart). O passo usa
+# `--enforce-lockfile`: falha se o lock não resolver exatamente o pubspec.yaml ou se
+# o hash de um pacote hosteado mudou; um release novo de `web3dart`/`cryptography`/
+# `test` não muda o job. Para subir, `dart pub upgrade` e commitar o lock num PR; o
+# pacote publicado continua com os ranges do pubspec.yaml. O lock resolveu pacotes
+# que pedem Dart >=3.13.0 (o `environment` do pubspec.yaml pede ^3.12.2).
 # Custo medido (run 51622438165, 2026-12-24; Dart 3.14.5): job 35 s; run 2 min 19 s
 # do evento ao fim, ~1 min 43 s de fila do runner.
 on:
@@ -53,7 +58,7 @@ jobs:
         run: dart --version
 
       - name: dart pub get
-        run: dart pub get
+        run: dart pub get --enforce-lockfile
 
       # Portão de erro do analisador: lints do lints/recommended.yaml saem como
       # `info` e não derrubam o passo; para isso, `--fatal-infos` (decisão futura).
