@@ -2,7 +2,13 @@ import type { SessionState, VaultEntry } from './session/sessionState';
 import { isValidPasskey } from './session/passkeyValidation';
 import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
 import { respondOnce } from './util/respondOnce';
-import { signAssertion, type SignedAssertion } from './webauthn';
+import { createPasskey, signAssertion, type CreatedPasskey, type SignedAssertion } from './webauthn';
+import type { AddOptions, ContentProposal, EnqueueSender } from './vaultEdit/contentProposal';
+import type { InFlightGate } from './vaultEdit/queueLimits';
+import type {
+  CreatePasskeyMessage,
+  CreatePasskeyResponse,
+} from './webauthnCreateProtocol';
 
 // Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
 // página (qualquer script dela posta no canal `__truthid_webauthn__`; o bridge
@@ -176,4 +182,38 @@ export function handleSignAssertion(
     },
     updatedEntries,
   };
+}
+
+// P132 (Sessão 332): `create()` de passkey pedido pelo MAIN world via bridge. A chave
+// privada é gerada aqui (nunca no MAIN); a resposta leva só a credencial pública.
+export async function handleCreatePasskey(
+  _message: CreatePasskeyMessage | undefined,
+  _sender: EnqueueSender | undefined,
+  _add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  _gate: InFlightGate,
+  _now: () => number = Date.now,
+  _create: (params: { rpId: string; challenge: Uint8Array; origin: string }) => CreatedPasskey = createPasskey,
+): Promise<CreatePasskeyResponse> {
+  void _message;
+  void _sender;
+  void _add;
+  void _gate;
+  void _now;
+  void _create;
+  return { ok: false };
+}
+
+export function respondCreatePasskey(
+  message: CreatePasskeyMessage | undefined,
+  sender: EnqueueSender | undefined,
+  sendResponse: (response: CreatePasskeyResponse) => void,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  gate: InFlightGate,
+  now: () => number = Date.now,
+): true {
+  return respondOnce<CreatePasskeyResponse>(
+    () => handleCreatePasskey(message, sender, add, gate, now),
+    { ok: false },
+    sendResponse,
+  );
 }

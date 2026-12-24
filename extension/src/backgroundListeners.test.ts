@@ -5,6 +5,7 @@ import {
   AUTOFILL_SWEEP_MESSAGE,
   GET_AUTOFILL_CREDENTIAL_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
+  WEBAUTHN_CREATE_PASSKEY_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
 } from './autofill/messages';
 import type { SessionState, VaultEntry } from './session/sessionState';
@@ -308,5 +309,46 @@ describe('background: canais sem resposta quando a leitura/fetch falha (P157)', 
 
     expect(owners).toHaveLength(1);
     expect(sendResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('WEBAUTHN_CREATE_PASSKEY: gera no background, grava a proposta na sessão e responde só a credencial pública', async () => {
+    sessionGet.mockResolvedValueOnce({});
+    const sendResponse = vi.fn();
+
+    const { owners } = await dispatch(
+      { type: WEBAUTHN_CREATE_PASSKEY_MESSAGE, rpId: 'bank.com', userName: 'ana', challenge: [1, 2, 3] },
+      sendResponse,
+    );
+
+    expect(owners).toHaveLength(1);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    const resposta = sendResponse.mock.calls[0][0] as Record<string, unknown>;
+    expect(resposta.ok).toBe(true);
+    expect(Object.keys(resposta).sort()).toEqual(['attestationObject', 'clientDataJSON', 'credentialIdB64', 'ok']);
+    expect(JSON.stringify(resposta)).not.toMatch(/private|user_handle|userHandle|passkey/i);
+
+    // A proposta gravada na fila carrega a passkey completa (chave privada inclusive),
+    // e a pública bate com a resposta ao site.
+    expect(sessionSet).toHaveBeenCalledTimes(1);
+    const gravado = sessionSet.mock.calls[0][0] as {
+      truthid_pending_vault_edits: Array<{ passkey: Record<string, unknown> }>;
+    };
+    const [proposta] = gravado.truthid_pending_vault_edits;
+    expect(proposta.passkey.private_key_hex).toMatch(/^[0-9a-f]{64}$/);
+    expect(proposta.passkey.credential_id_b64).toBe(resposta.credentialIdB64);
+    expect(proposta.passkey.rp_id).toBe('bank.com');
+  });
+
+  it('WEBAUTHN_CREATE_PASSKEY: sender sem contexto seguro responde { ok: false } uma vez, sem gravar', async () => {
+    const sendResponse = vi.fn();
+    const { owners } = await dispatch(
+      { type: WEBAUTHN_CREATE_PASSKEY_MESSAGE, rpId: 'bank.com', userName: 'ana', challenge: [1] },
+      sendResponse,
+      { url: 'http://bank.com/login' },
+    );
+    expect(owners).toHaveLength(1);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(sendResponse.mock.calls[0]).toStrictEqual([{ ok: false }]);
+    expect(sessionSet).not.toHaveBeenCalled();
   });
 });

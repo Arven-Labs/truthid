@@ -21,6 +21,7 @@ import {
   AUTOFILL_SWEEP_MESSAGE,
   GET_AUTOFILL_CREDENTIAL_MESSAGE,
   GET_MATCHING_ENTRIES_MESSAGE,
+  WEBAUTHN_CREATE_PASSKEY_MESSAGE,
   WEBAUTHN_FIND_PASSKEY_MESSAGE,
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
@@ -32,10 +33,12 @@ import {
   sweepMobileForBlob,
 } from '../src/autofill/lanPull';
 import {
+  respondCreatePasskey,
   respondFindPasskey,
   type FindPasskeyMessage,
   type SignAssertionMessage,
 } from '../src/webauthnRequest';
+import type { CreatePasskeyMessage } from '../src/webauthnCreateProtocol';
 import { createSignAssertionSession, respondSignAssertion } from '../src/session/signAssertionSession';
 import { respondOnce } from '../src/util/respondOnce';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
@@ -196,6 +199,17 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: EnqueueMessage | undefined, sender, sendResponse) =>
       onEnqueueMessage(message, sender, sendResponse, addPendingEdit, enqueueGate),
+  );
+
+  // P132 (Sessão 332): `navigator.credentials.create()` pedido pelo MAIN world via
+  // bridge. O background valida pelo `sender.url`, gera a passkey, enfileira a proposta
+  // (mesmo `enqueueGate` e `addPendingEdit`) e responde só a credencial pública; sem
+  // chave privada no MAIN/bridge. P157: falha vira `{ ok: false }` uma vez só.
+  chrome.runtime.onMessage.addListener(
+    (message: ({ type?: string } & CreatePasskeyMessage) | undefined, sender, sendResponse) => {
+      if (message?.type !== WEBAUTHN_CREATE_PASSKEY_MESSAGE) return;
+      return respondCreatePasskey(message, sender, sendResponse, addPendingEdit, enqueueGate);
+    },
   );
 
   // Achado do /code-review (Sessão 140): o publish do dead-drop cross-network

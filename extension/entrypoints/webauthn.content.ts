@@ -1,7 +1,10 @@
-import { decideCreate } from '../src/passkeyCreate';
-import { requestStore, STORE_CONFIRMATION_TIMEOUT_MS, type WindowLike } from '../src/vaultEdit/storeRequest';
 import { base64UrlDecode } from '../src/util/bytes';
-import { createPasskey } from '../src/webauthn';
+import {
+  CREATE_CONFIRMATION_TIMEOUT_MS,
+  WEBAUTHN_CHANNEL,
+  requestCreatePasskey,
+  type WindowLike,
+} from '../src/webauthnCreate';
 
 // Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
 // canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a
@@ -19,7 +22,7 @@ import { createPasskey } from '../src/webauthn';
 // aqui (restrição do main-world) — tudo que precisa de uma API de extensão
 // passa por `window.postMessage` até `webauthn-bridge.content.ts` (isolated
 // world, mesma aba), que fala com o background pelos canais normais.
-const CHANNEL = '__truthid_webauthn__';
+const CHANNEL = WEBAUTHN_CHANNEL;
 // Tempo suficiente pro usuário ver o prompt de confirmação e clicar — não
 // trava pra sempre se o bridge nunca responder (ex: service worker morto).
 const RESPONSE_TIMEOUT_MS = 20000;
@@ -86,42 +89,39 @@ export default defineContentScript({
       const publicKey = options?.publicKey;
       if (!publicKey) return originalCreate(options);
 
-      // Gera a passkey localmente — não precisa de aprovação do Device pra
-      // *gerar* (só pra *persistir*): o site não espera o usuário aprovar em outro
-      // dispositivo. P128 b (Sessão 297): mas só recebe a credencial depois de o
-      // background confirmar que a proposta ficou gravada na fila (e de o filtro
-      // do #1059 aceitá-la); senão `decideCreate` devolve `null` e roda o `create`
-      // nativo. A regra e os testes moram em `src/passkeyCreate.ts` (aqui só a
-      // fiação, sem teste).
-      const passkey = await decideCreate(
-        {
-          rpId: publicKey.rp?.id,
-          userName: publicKey.user?.name,
-          challenge: toUint8Array(publicKey.challenge as BufferSource),
-        },
-        {
-          createPasskey,
-          requestStore: (proposal) =>
-            requestStore(window as unknown as WindowLike, proposal, {
-              requestId: crypto.randomUUID(),
-              targetOrigin: location.origin,
-              timeoutMs: STORE_CONFIRMATION_TIMEOUT_MS,
-            }),
-          location: { href: location.href, origin: location.origin, hostname: location.hostname },
-        },
-      );
-      if (passkey === null) return originalCreate(options);
+      // P132 (Sessão 332): o MAIN world não gera mais a passkey; pede ao bridge,
+      // que repassa ao background (chave privada nunca entra neste realm). Só a
+      // credencial pública volta; falha, prazo ou resposta recusada caem no
+      // `create` nativo, como antes.
+      try {
+        const created = await requestCreatePasskey(
+          window as unknown as WindowLike,
+          {
+            rpId: publicKey.rp?.id,
+            userName: publicKey.user?.name,
+            challenge: toUint8Array(publicKey.challenge as BufferSource),
+          },
+          {
+            requestId: crypto.randomUUID(),
+            targetOrigin: location.origin,
+            timeoutMs: CREATE_CONFIRMATION_TIMEOUT_MS,
+          },
+        );
+        if (created === null) return originalCreate(options);
 
-      return {
-        id: passkey.credentialIdB64,
-        type: 'public-key',
-        rawId: toArrayBuffer(base64UrlDecode(passkey.credentialIdB64)),
-        response: {
-          clientDataJSON: toArrayBuffer(new TextEncoder().encode(passkey.clientDataJSON)),
-          attestationObject: toArrayBuffer(passkey.attestationObject),
-        },
-        getClientExtensionResults: () => ({}),
-      };
+        return {
+          id: created.credentialIdB64,
+          type: 'public-key',
+          rawId: toArrayBuffer(base64UrlDecode(created.credentialIdB64)),
+          response: {
+            clientDataJSON: toArrayBuffer(new TextEncoder().encode(created.clientDataJSON)),
+            attestationObject: toArrayBuffer(created.attestationObject),
+          },
+          getClientExtensionResults: () => ({}),
+        };
+      } catch {
+        return originalCreate(options);
+      }
     }) as typeof navigator.credentials.create;
 
     navigator.credentials.get = (async (options?: CredentialRequestOptions) => {
