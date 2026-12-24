@@ -52,11 +52,7 @@ function isByte(value: unknown): value is number {
 // de tipo; o que fecha é cada byte lido passar por `isByte` (0..255, ≤ `MAX_CHALLENGE_BYTES`)
 // e o background revalidar a mesma regra.
 function isUint8Array(value: unknown): value is Uint8Array {
-  return (
-    ArrayBuffer.isView(value) &&
-    Object.prototype.toString.call(value) === '[object Uint8Array]' &&
-    (value as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1
-  );
+  return value instanceof Uint8Array;
 }
 
 /**
