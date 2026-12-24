@@ -86,11 +86,7 @@ export function respondSignAssertion(
   sendResponse: (response: SignAssertionResult) => void,
 ): true {
   const respond = (response: SignAssertionResult) => {
-    try {
-      sendResponse(response);
-    } catch {
-      // Sem a quem responder; não propaga rejeição nem chama `respond` uma 2ª vez.
-    }
+    sendResponse(response);
   };
   try {
     void sign(message, sender).then(respond, () => respond(refused()));
