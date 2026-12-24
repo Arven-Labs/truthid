@@ -21,18 +21,6 @@ function base64UrlEncode(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// Decodifica de volta pra bytes o `credential_id_b64`/`user_handle_b64` já
-// sincronizados (o Desktop só gera/exibe essas strings, nunca precisou
-// decodificar — a extensão precisa pra montar o `rawId`/`userHandle` reais
-// do objeto de resposta que a página espera).
-export function base64UrlDecode(b64url: string): Uint8Array {
-  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64url.length / 4) * 4, '=');
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
 function concatBytes(...chunks: Uint8Array[]): Uint8Array {
   const total = chunks.reduce((sum, c) => sum + c.length, 0);
   const out = new Uint8Array(total);

@@ -1,6 +1,7 @@
 import { decideCreate } from '../src/passkeyCreate';
 import { requestStore, STORE_CONFIRMATION_TIMEOUT_MS, type WindowLike } from '../src/vaultEdit/storeRequest';
-import { base64UrlDecode, createPasskey } from '../src/webauthn';
+import { base64UrlDecode } from '../src/util/bytes';
+import { createPasskey } from '../src/webauthn';
 
 // Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
 // canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a

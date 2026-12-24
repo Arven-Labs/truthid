@@ -1,6 +1,7 @@
 import type { VaultEntry } from './session/sessionState';
+import { isValidPasskey } from './session/passkeyValidation';
 import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
-import { signAssertion } from './webauthn';
+import { signAssertion, type SignedAssertion } from './webauthn';
 
 // Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
 // página (qualquer script dela posta no canal `__truthid_webauthn__`; o bridge
@@ -91,7 +92,8 @@ export function handleFindPasskey(
   const matches = entries
     // P129: o `rpIdHash` da asserção é o do `rp_id` da passkey, e o site só aceita
     // o do rpId que pediu. `rp_id` igual ao pedido; o pedido já pertence à aba (acima).
-    .filter((entry) => entry.passkey?.rp_id === requested)
+    // P156: passkey com conteúdo inválido (sessão antiga/escrita futura) não é oferecida.
+    .filter((entry) => entry.passkey?.rp_id === requested && isValidPasskey(entry.passkey))
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
@@ -107,17 +109,39 @@ export function handleSignAssertion(
   if (!tab) return refused;
   const index = entries.findIndex((entry) => entry.id === message?.entryId);
   const passkey = index >= 0 ? entries[index].passkey : undefined;
-  if (!passkey || !message?.challenge || !rpIdBelongsToHost(passkey.rp_id, tab.host)) return refused;
+  // P156: revalida no uso (sessão anterior ao fix ou escrita futura) antes de assinar; o
+  // tipo do erro existente (`not-found`) já vira fallback nativo no bridge.
+  if (
+    !passkey ||
+    !isValidPasskey(passkey) ||
+    !message?.challenge ||
+    !rpIdBelongsToHost(passkey.rp_id, tab.host)
+  ) {
+    return refused;
+  }
 
-  const assertion = signAssertion({
-    privateKeyHex: passkey.private_key_hex,
-    rpId: passkey.rp_id,
-    signCount: passkey.sign_count,
-    challenge: Uint8Array.from(message.challenge),
-    origin: tab.origin,
-  });
+  let assertion: SignedAssertion;
+  try {
+    assertion = signAssertion({
+      privateKeyHex: passkey.private_key_hex,
+      rpId: passkey.rp_id,
+      signCount: passkey.sign_count,
+      challenge: Uint8Array.from(message.challenge),
+      origin: tab.origin,
+    });
+  } catch {
+    // P156: escalar fora de [1,N-1] (hex válido) ou outro erro do sign vira recusa em vez
+    // de promise rejeitada sem resposta; sem `updatedEntries`, o sign_count não é gravado.
+    return refused;
+  }
   const updatedEntries = entries.slice();
-  updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
+  // P156: `signAssertion` soma 1 sem wrap e grava 2**32 quando o `sign_count` começa no
+  // teto u32; o authData já trunca no `setUint32`. Normaliza o valor gravado para u32 para
+  // a revalidação do próximo sign aceitar (o próximo incremento volta a 0).
+  updatedEntries[index] = {
+    ...entries[index],
+    passkey: { ...passkey, sign_count: assertion.newSignCount >>> 0 },
+  };
   return {
     response: {
       ok: true,

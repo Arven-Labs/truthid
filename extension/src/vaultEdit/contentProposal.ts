@@ -1,5 +1,6 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
+import { isWellFormedString, isValidPasskey } from '../session/passkeyValidation';
 import type { VaultEditProposal } from './pendingEdits';
 import {
   DEFAULT_QUEUE_LIMITS,
@@ -19,8 +20,9 @@ import {
 //
 // O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
 // módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
-// site: é seguro porque aqui só há `import` de constantes (`autofill/messages`) e
-// `import type`, nada de `chrome.*` (`queueLimits.ts`, que também entra, é puro). O que
+// site: é seguro porque aqui só há imports puros, sem `chrome.*`: constantes
+// (`autofill/messages`), `import type`, `queueLimits.ts` e `session/passkeyValidation.ts`
+// (o `base64UrlDecode` que ele usa mora em `util/bytes.ts`, sem API de extensão). O que
 // NÃO pode ir ao MAIN é `pendingEdits.ts`.
 //
 // ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
@@ -32,21 +34,8 @@ export interface EnqueueMessage {
   proposal?: ContentProposal;
 }
 
-const MAX_U32 = 2 ** 32 - 1;
-// O celular lê `created_at` como segundos e faz `DateTime.fromMillisecondsSinceEpoch(created_at * 1000)`
-// (`mobile/lib/services/vault_repository.dart:52-55`), que lança acima de 8,64e15 ms.
-const MAX_CREATED_AT = 8_640_000_000_000;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// Surrogate isolado: o `serde_json` do Desktop recusa o corpo inteiro (o
-// `JSON.stringify` o emite como `\udXXX`).
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
-function isWellFormedString(value: unknown): value is string {
-  return typeof value === 'string' && !LONE_SURROGATE.test(value);
 }
 
 // `str::trim` do Rust (que o Desktop usa em `vault_edit.rs`) remove U+0085; o
@@ -123,28 +112,15 @@ export function isSecureContextUrl(tab: URL): boolean {
   return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
 }
 
-// Espelha o que o Desktop (`vault_edit.rs:30-31`) e o celular recusam: o lote
-// inteiro cai se uma passkey tem `sign_count` fora de u32 ou `created_at` fora
-// de faixa. Monta o objeto campo a campo (nada além dos 6 campos sai).
+// A faixa de `sign_count` (u32) e de `created_at` (teto do `DateTime` do celular) espelha
+// o que o Desktop (`vault_edit.rs:30-31`, serde u32/u64) e o celular
+// (`vault_repository.dart:51-55`) recusam; ID fora de base64url e chave fora de 64 hex são
+// regra da extensão para não gravar passkey que quebraria o decoder/sign local (P156,
+// regra única em `session/passkeyValidation.ts`). Monta o objeto campo a campo (nada além
+// dos 6 campos sai).
 function acceptPasskey(raw: unknown): Passkey | null {
-  if (!isRecord(raw)) return null;
+  if (!isValidPasskey(raw)) return null;
   const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } = raw;
-  if (
-    !isWellFormedString(rp_id) ||
-    !isWellFormedString(credential_id_b64) ||
-    !isWellFormedString(user_handle_b64) ||
-    !isWellFormedString(private_key_hex) ||
-    typeof sign_count !== 'number' ||
-    !Number.isInteger(sign_count) ||
-    sign_count < 0 ||
-    sign_count > MAX_U32 ||
-    typeof created_at !== 'number' ||
-    !Number.isSafeInteger(created_at) ||
-    created_at < 0 ||
-    created_at > MAX_CREATED_AT
-  ) {
-    return null;
-  }
   return { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at };
 }
 

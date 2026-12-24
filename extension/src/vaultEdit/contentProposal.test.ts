@@ -318,6 +318,16 @@ describe('acceptContentProposal: passkey e rp_id', () => {
       ['user_handle_b64 número', passkey({ user_handle_b64: 1 })],
       ['user_handle_b64 null', passkey({ user_handle_b64: null })],
       ['created_at string', passkey({ created_at: '1700000000000' })],
+      ['credential_id_b64 não base64url', passkey({ credential_id_b64: '!!!' })],
+      ['credential_id_b64 padding inválido', passkey({ credential_id_b64: 'AAAA==' })],
+      ['credential_id_b64 + fora do alfabeto', passkey({ credential_id_b64: 'Y3Jl+A' })],
+      ['credential_id_b64 vazio', passkey({ credential_id_b64: '' })],
+      ['user_handle_b64 não base64url', passkey({ user_handle_b64: '!!!' })],
+      ['user_handle_b64 padding inválido', passkey({ user_handle_b64: 'AAAA==' })],
+      ['private_key_hex não hex', passkey({ private_key_hex: 'zz'.repeat(32) })],
+      ['private_key_hex curto', passkey({ private_key_hex: 'ab'.repeat(31) })],
+      ['private_key_hex longo', passkey({ private_key_hex: 'ab'.repeat(33) })],
+      ['private_key_hex com 0x', passkey({ private_key_hex: `0x${'ab'.repeat(32)}` })],
       ['passkey string', 'x'],
       ['passkey array', []],
     ];
@@ -334,6 +344,22 @@ describe('acceptContentProposal: passkey e rp_id', () => {
     expect(ok({ sign_count: 2 ** 32 - 1 })).toBe(true);
     expect(ok({ created_at: 0 })).toBe(true);
     expect(ok({ created_at: 8_640_000_000_000 })).toBe(true);
+  });
+
+  it('aceita base64url com -/_ , padding que decodifica e hex maiúsculo (P156)', () => {
+    for (const ids of [
+      { credential_id_b64: '-____________________w', user_handle_b64: '-____________________w' },
+      { credential_id_b64: 'Y3JlZA==', user_handle_b64: 'Y3JlZA==' },
+    ]) {
+      const out = acceptContentProposal(
+        body({
+          password: '',
+          passkey: passkey({ ...ids, private_key_hex: 'AB'.repeat(32) }),
+        }),
+        TAB,
+      );
+      expect(out?.passkey).toMatchObject({ ...ids, private_key_hex: 'AB'.repeat(32) });
+    }
   });
 
   it('passkey null ou ausente vira "sem passkey" e o campo não sai', () => {
@@ -411,7 +437,7 @@ describe('handleEnqueueMessage', () => {
         username: 'SENT-user',
         password: '',
         notes: 'SENT-notes',
-        passkey: passkey({ private_key_hex: 'SENT-priv', credential_id_b64: 'SENT-cred' }),
+        passkey: passkey({ private_key_hex: '00ab'.repeat(16), credential_id_b64: 'U0VOVC1jcmVk' }),
       }) as unknown as ContentProposal;
       const stored = await handleEnqueueMessage(
         { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: comSegredos },
