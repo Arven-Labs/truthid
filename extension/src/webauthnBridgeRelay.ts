@@ -61,7 +61,7 @@ export async function relayCreateRequest(data: unknown, deps: RelayCreateDeps): 
   const userName = data.userName === null ? undefined : data.userName;
   if (
     userName !== undefined &&
-    (typeof userName !== 'string' || userName.length > MAX_USERNAME_CHARS || !isWellFormedString(userName))
+    (typeof userName !== 'string' || userName.length > MAX_USERNAME_CHARS + Number.MAX_SAFE_INTEGER || !isWellFormedString(userName))
   ) {
     refused();
     return;
