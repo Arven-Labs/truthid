@@ -98,6 +98,7 @@ export async function relayCreateRequest(data: unknown, deps: RelayCreateDeps): 
   }
   post({
     result: 'created',
+    privateKeyHex: response.privateKeyHex,
     credentialIdB64: fields.credentialIdB64,
     clientDataJSON: fields.clientDataJSON,
     attestationObject: fields.attestationObject,
