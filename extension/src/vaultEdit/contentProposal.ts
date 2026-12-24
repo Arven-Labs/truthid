@@ -112,8 +112,9 @@ export function isSecureContextUrl(tab: URL): boolean {
   return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
 }
 
-// A faixa de `sign_count`/`created_at` espelha o que o Desktop (`vault_edit.rs:30-31`,
-// serde u32/u64) e o celular recusam; ID fora de base64url e chave fora de 64 hex são
+// A faixa de `sign_count` (u32) e de `created_at` (teto do `DateTime` do celular) espelha
+// o que o Desktop (`vault_edit.rs:30-31`, serde u32/u64) e o celular
+// (`vault_repository.dart:51-55`) recusam; ID fora de base64url e chave fora de 64 hex são
 // regra da extensão para não gravar passkey que quebraria o decoder/sign local (P156,
 // regra única em `session/passkeyValidation.ts`). Monta o objeto campo a campo (nada além
 // dos 6 campos sai).

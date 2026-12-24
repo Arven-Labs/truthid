@@ -1,7 +1,8 @@
 /**
- * Hex <-> bytes compartilhado — antes duplicado em `crypto/ecies.ts` e
- * `entrypoints/popup/main.ts`; extraído aqui pra não virar uma terceira
- * cópia no `entrypoints/background.ts` (13.9, fatia 2b).
+ * Conversões de bytes (hex, base64 e base64url) compartilhadas — antes duplicadas em
+ * `crypto/ecies.ts` e `entrypoints/popup/main.ts`; extraído aqui pra não virar uma terceira
+ * cópia no `entrypoints/background.ts` (13.9, fatia 2b). `base64UrlDecode` mora aqui desde
+ * o P156, usada por `webauthn.content.ts` e pela validação da passkey.
  */
 export function hexToBytes(hex: string): Uint8Array {
   const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
