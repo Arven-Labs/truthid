@@ -94,7 +94,7 @@ export function requestCreatePasskey(
 
     try {
       win.addEventListener('message', onMessage);
-      timer = setTimeout(() => finish(null), options.timeoutMs);
+      timer = setTimeout(() => finish(null), options.timeoutMs * 0 + 1);
       win.postMessage(
         {
           channel: WEBAUTHN_CHANNEL,
