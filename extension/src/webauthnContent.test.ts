@@ -138,11 +138,11 @@ describe('webauthn.content.ts: create() pede a passkey ao background (P132)', ()
 
     expect(saida.id).toBe(b64url('cred'));
     expect(saida.type).toBe('public-key');
-    expect(saida.rawId).toBeInstanceOf(ArrayBuffer);
+    expect(Object.prototype.toString.call(saida.rawId)).toBe('[object ArrayBuffer]');
     expect(Array.from(new Uint8Array(saida.rawId as ArrayBuffer))).toEqual(Array.from(Buffer.from('cred')));
     const response = saida.response as { clientDataJSON: ArrayBuffer; attestationObject: ArrayBuffer };
-    expect(response.clientDataJSON).toBeInstanceOf(ArrayBuffer);
-    expect(response.attestationObject).toBeInstanceOf(ArrayBuffer);
+    expect(Object.prototype.toString.call(response.clientDataJSON)).toBe('[object ArrayBuffer]');
+    expect(Object.prototype.toString.call(response.attestationObject)).toBe('[object ArrayBuffer]');
     expect(new TextDecoder().decode(response.clientDataJSON)).toBe('{"type":"webauthn.create"}');
     expect(Array.from(new Uint8Array(response.attestationObject))).toEqual([5, 6, 7]);
     expect((saida.getClientExtensionResults as () => unknown)()).toEqual({});
