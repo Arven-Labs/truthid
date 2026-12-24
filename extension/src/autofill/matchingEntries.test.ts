@@ -216,6 +216,15 @@ describe('handleGetMatchingEntries: o host vem do sender.url, não do corpo', ()
     expect(ids('https://sub.bank.com/', [BANK, sufixo])).toEqual(['bank']);
   });
 
+  // P159 (Sessão 338): a regra 2 (`www.X` ↔ `X`) também consulta a PSL; a página do sufixo
+  // público (`github.io`) não recebe a entrada `www.github.io`, e a página registrável recebe.
+  it('a entrada www.github.io não vai para a página github.io; www.bank.com continua indo para bank.com', () => {
+    const gh = entry('wgh', 'www.github.io');
+    expect(ids('https://github.io/', [BANK, gh])).toEqual([]);
+    expect(ids('https://www.github.io/', [BANK, gh])).toEqual(['wgh']);
+    expect(ids('https://bank.com/', [BANK, entry('wb', 'www.bank.com')])).toEqual(['bank', 'wb']);
+  });
+
   it('host com ponto final não casa, como o location.hostname já não casava (caracterização)', () => {
     expect(ids('https://bank.com./', [BANK])).toEqual([]);
   });

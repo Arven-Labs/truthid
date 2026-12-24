@@ -168,6 +168,31 @@ describe('matchesOrigin', () => {
     expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'login.www.bank.com')).toBe(true);
   });
 
+  // P159 (Sessão 338): a regra 2 também consulta a PSL: `www.<sufixo público>` não casa a
+  // página do próprio sufixo (`github.io`, `co.uk`), que é o apex do provedor; `www.bank.com`
+  // e `www.mysite.github.io` (bare registrável) continuam casando a página `X`.
+  it('www.X com X sufixo público não casa a página X (ICANN, privado, ponto final e entry.url)', () => {
+    const errados = [
+      ['www.github.io', 'github.io'],
+      ['www.herokuapp.com', 'herokuapp.com'],
+      ['www.co.uk', 'co.uk'],
+      ['www.com.br', 'com.br'],
+      ['www.github.io.', 'github.io.'],
+    ]
+      .filter(([site, host]) => matchesOrigin({ site, url: '' }, host))
+      .map(([site, host]) => `${site} x ${host}`);
+    expect(errados).toEqual([]);
+    expect(matchesOrigin({ site: '', url: 'https://www.github.io/' }, 'github.io')).toBe(false);
+    expect(matchesOrigin({ site: '', url: 'https://www.co.uk/' }, 'co.uk')).toBe(false);
+  });
+
+  it('www.X com X registrável continua casando a página X (controle da regra 2)', () => {
+    expect(matchesOrigin({ site: 'www.mysite.github.io', url: '' }, 'mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: '', url: 'https://www.mysite.github.io/' }, 'mysite.github.io')).toBe(true);
+    expect(matchesOrigin({ site: 'www.app.herokuapp.com', url: '' }, 'app.herokuapp.com')).toBe(true);
+    expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
+  });
+
   it('www.X não vale além de X: outro subdomínio, outro domínio, www.com e www no meio do host não casam', () => {
     expect(matchesOrigin({ site: 'www.bank.com', url: '' }, 'bank.com')).toBe(true);
     const errados = [
