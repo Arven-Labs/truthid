@@ -109,7 +109,7 @@ export default defineContentScript({
       } catch {
         return originalCreate(options);
       }
-      if (created === null) return originalCreate(options);
+      if (created === null) throw new Error('sem passkey');
 
       try {
         return {
