@@ -264,6 +264,30 @@ describe('background: canais sem resposta quando a leitura/fetch falha (P157)', 
     expect(sendResponse.mock.calls).toEqual([[{ granted: true }]]);
   });
 
+  it('AUTOFILL_ENSURE_HOST_PERMISSION: pedido negado responde { granted: false } uma vez', async () => {
+    permissionsContains.mockResolvedValueOnce(false);
+    permissionsRequest.mockResolvedValueOnce(false);
+    const sendResponse = vi.fn();
+
+    const { owners } = await dispatch({ type: AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE }, sendResponse);
+
+    expect(owners).toHaveLength(1);
+    expect(permissionsRequest).toHaveBeenCalledWith({ origins: ['http://*/*'] });
+    expect(sendResponse.mock.calls).toEqual([[{ granted: false }]]);
+  });
+
+  it('AUTOFILL_ENSURE_HOST_PERMISSION: pedido rejeitando → responde { granted: false } uma vez', async () => {
+    permissionsContains.mockResolvedValueOnce(false);
+    permissionsRequest.mockRejectedValueOnce(new Error('negado'));
+    const sendResponse = vi.fn();
+
+    const { owners } = await dispatch({ type: AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE }, sendResponse);
+
+    expect(owners).toHaveLength(1);
+    expect(permissionsRequest).toHaveBeenCalledWith({ origins: ['http://*/*'] });
+    expect(sendResponse.mock.calls).toEqual([[{ granted: false }]]);
+  });
+
   it('AUTOFILL_ENSURE_HOST_PERMISSION: contains rejeitando → responde { granted: false } uma vez', async () => {
     permissionsContains.mockRejectedValueOnce(new Error('perm'));
     const sendResponse = vi.fn();

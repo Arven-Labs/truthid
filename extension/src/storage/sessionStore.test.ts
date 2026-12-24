@@ -180,7 +180,8 @@ describe('loadActiveSession (P147)', () => {
     expect(source).not.toContain('clearSession(');
   });
 
-  // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
+  // `background.ts` só é importado por `backgroundListeners.test.ts` (com stub de
+  // `chrome`/`defineBackground`); este teste confere o texto dos leitores.
   // A assinatura de passkey (P146) e os demais canais (P157) passam por módulos
   // próprios, cujo teste confere a fiação e a leitura com prazo.
   it('os canais que leem a sessão no background usam a leitura com prazo', () => {

@@ -120,8 +120,9 @@ export function isSessionId(id: unknown): id is string {
 /**
  * P134: miolo do handler de `AUTOFILL_MANUAL_FETCH` (`entrypoints/background.ts`), fora do
  * `chrome` para ser testável. Host ou `sessionId` recusado: não faz GET e devolve `null`
- * (o overlay mostra "No response from that address"). O que continua só na leitura: a linha
- * do `background.ts` que chama esta função e responde `{ blob }`.
+ * (o overlay mostra "No response from that address"). A fiação do listener é exercitada
+ * em `backgroundListeners.test.ts`; o fallback `{ blob: null }` de `respondAutofillBlob`
+ * é coberto em `lanPull.test.ts`.
  */
 export async function handleManualFetch(
   message: { host?: unknown; sessionId?: unknown },

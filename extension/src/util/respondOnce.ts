@@ -17,13 +17,17 @@ export function respondOnce<T>(
       // Sem a quem responder; não propaga nem chama `respond` de novo.
     }
   };
-  let result: T | Promise<T>;
   try {
-    result = work();
+    const result = work();
+    try {
+      void Promise.resolve(result).then(respond, () => respond(fallback));
+    } catch {
+      // Promise nativa com `constructor` adulterado faz `Promise.resolve` lançar;
+      // a resposta ainda sai uma vez com o fallback.
+      respond(fallback);
+    }
   } catch {
     respond(fallback);
-    return true;
   }
-  void Promise.resolve(result).then(respond, () => respond(fallback));
   return true;
 }

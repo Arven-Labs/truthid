@@ -28,10 +28,11 @@ import { signAssertion, type SignedAssertion } from './webauthn';
 // `https://bank.com` tem `sender.url` com a origem normal. Hipótese, não
 // medida: a resposta não chega à página, porque o `respond()` do bridge posta
 // com `targetOrigin = location.origin`; o prompt aparece e o `sign_count` em
-// memória sobe. (3) A fiação do listener do background é exercitada em
-// `backgroundListeners.test.ts`; a do prompt com `location.hostname` no bridge não tem teste.
+// memória sobe. (3) A fiação do listener de FIND do background é exercitada em
+// `backgroundListeners.test.ts`; a do listener de sign é lida no texto em
+// `signAssertionSession.test.ts`; a do prompt com `location.hostname` no bridge não tem teste.
 //
-// ⚠️ Só o `background` importa este módulo, fora dos testes (a fiação do listener fica lá).
+// ⚠️ O `background` e o `signAssertionSession` importam este módulo, fora dos testes.
 export interface PasskeySender {
   url?: string;
 }

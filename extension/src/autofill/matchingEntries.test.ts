@@ -126,8 +126,8 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect(original.passkey?.private_key_hex).toBe(PRIVATE_KEY_HEX);
   });
 
-  // A fiação: o listener do `background.ts` é conferido no texto (os outros testes
-  // não importam o background). O comportamento do responder é testado abaixo.
+  // A fiação: os testes de texto leem o listener do `background.ts` (o teste de execução
+  // com import é `backgroundListeners.test.ts`). O comportamento do responder é testado abaixo.
   it('o listener de GET_MATCHING_ENTRIES chama respondMatchingEntries com loadActiveSession, sender e sendResponse', () => {
     const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
     const start = source.indexOf('if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;');

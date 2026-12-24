@@ -197,9 +197,12 @@ export const ENQUEUE_DEADLINE_MS = 4000;
 
 /**
  * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
- * foi concluída, não só iniciada). Nunca rejeita: filtro que recusa, `add` que
- * falha (inclusive por prazo vencido) ou mensagem de outro tipo viram `false`
- * (P128 b: o interceptor só entrega a passkey ao site com `true`). O prazo de
+ * foi concluída, não só iniciada). Não rejeita pelo filtro nem pelo `add`: filtro que
+ * recusa, `add` que falha (inclusive por prazo vencido) ou mensagem de outro tipo
+ * viram `false` (P128 b: o interceptor só entrega a passkey ao site com `true`);
+ * `gate.tryEnter` e o `finally` ficam fora do `try` interno — se um gate injetado
+ * lançar, a promessa rejeita e o listener `onEnqueueMessage` responde `{ stored: false }`
+ * (P157). O prazo de
  * `options` vai ao `add` SÓ para proposta com passkey (senha nunca recebe prazo); os
  * tetos da fila (`limits`, P128 a) vão SEMPRE, para senha também.
  *

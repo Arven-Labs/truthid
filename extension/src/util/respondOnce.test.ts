@@ -14,6 +14,75 @@ describe('respondOnce (P157)', () => {
     expect(sendResponse.mock.calls).toEqual([['ok']]);
   });
 
+  it('work roda de forma síncrona e valor não-Promise é respondido uma vez em microtask', async () => {
+    const sendResponse = vi.fn();
+    let called = false;
+
+    expect(
+      respondOnce(
+        () => {
+          called = true;
+          return 'ok';
+        },
+        'fallback',
+        sendResponse,
+      ),
+    ).toBe(true);
+    expect(called).toBe(true);
+    expect(sendResponse).not.toHaveBeenCalled();
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([['ok']]);
+  });
+
+  it('thenable hostil (getter `then` lança): responde o fallback uma vez', async () => {
+    const sendResponse = vi.fn();
+    const hostile = {
+      get then(): never {
+        throw new Error('getter');
+      },
+    } as unknown as Promise<string>;
+
+    expect(respondOnce(() => hostile, 'fallback', sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([['fallback']]);
+  });
+
+  it('thenable que resolve e depois rejeita: responde só o primeiro valor', async () => {
+    const sendResponse = vi.fn();
+    const thenable = {
+      then(resolve: (value: string) => void, reject: (reason?: unknown) => void) {
+        resolve('primeiro');
+        reject(new Error('depois'));
+      },
+    } as unknown as Promise<string>;
+
+    expect(respondOnce(() => thenable, 'fallback', sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([['primeiro']]);
+  });
+
+  it('sendResponse lança no caminho síncrono do fallback: retorna true, chamado uma vez', async () => {
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(
+      respondOnce(
+        () => {
+          throw new Error('sync');
+        },
+        'fallback',
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
+  });
+
   it('work rejeita: responde o fallback uma vez em vez de ficar mudo', async () => {
     const sendResponse = vi.fn();
 
