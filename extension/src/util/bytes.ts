@@ -16,6 +16,17 @@ export function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Decodifica base64url para bytes (`credential_id_b64`/`user_handle_b64` da passkey). Mora
+// aqui (e não em `webauthn.ts`) para a validação de forma da passkey não importar o módulo
+// de criptografia; o `webauthn.content.ts` também usa esta mesma função.
+export function base64UrlDecode(b64url: string): Uint8Array {
+  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64url.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 // Usado por `background.ts` (Fase 15.4, fatia 2) pra reempacotar o blob cru
 // que `tryFetchDeadDrop` devolve no mesmo formato base64 que o caminho LAN
 // já entrega pro `handleBlob` dos overlays (`addressOverlay.ts`/

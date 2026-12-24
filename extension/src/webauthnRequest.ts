@@ -92,7 +92,8 @@ export function handleFindPasskey(
   const matches = entries
     // P129: o `rpIdHash` da asserção é o do `rp_id` da passkey, e o site só aceita
     // o do rpId que pediu. `rp_id` igual ao pedido; o pedido já pertence à aba (acima).
-    .filter((entry) => entry.passkey?.rp_id === requested)
+    // P156: passkey com conteúdo inválido (sessão antiga/escrita futura) não é oferecida.
+    .filter((entry) => entry.passkey?.rp_id === requested && isValidPasskey(entry.passkey))
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
@@ -134,7 +135,13 @@ export function handleSignAssertion(
     return refused;
   }
   const updatedEntries = entries.slice();
-  updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
+  // P156: `signAssertion` soma 1 sem wrap e grava 2**32 quando o `sign_count` começa no
+  // teto u32; o authData já trunca no `setUint32`. Normaliza o valor gravado para u32 para
+  // a revalidação do próximo sign aceitar (o próximo incremento volta a 0).
+  updatedEntries[index] = {
+    ...entries[index],
+    passkey: { ...passkey, sign_count: assertion.newSignCount >>> 0 },
+  };
   return {
     response: {
       ok: true,

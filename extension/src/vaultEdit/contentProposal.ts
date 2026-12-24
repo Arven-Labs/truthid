@@ -22,7 +22,7 @@ import {
 // módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
 // site: é seguro porque aqui só há imports puros, sem `chrome.*`: constantes
 // (`autofill/messages`), `import type`, `queueLimits.ts` e `session/passkeyValidation.ts`
-// (o `base64UrlDecode` que ele usa mora em `webauthn.ts`, sem API de extensão). O que
+// (o `base64UrlDecode` que ele usa mora em `util/bytes.ts`, sem API de extensão). O que
 // NÃO pode ir ao MAIN é `pendingEdits.ts`.
 //
 // ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
@@ -112,10 +112,11 @@ export function isSecureContextUrl(tab: URL): boolean {
   return tab.protocol === 'https:' || stripTrailingDot(tab.hostname) === 'localhost';
 }
 
-// Espelha o que o Desktop (`vault_edit.rs:30-31`) e o celular recusam: o lote
-// inteiro cai se uma passkey tem `sign_count`/`created_at` fora de faixa, ID fora de
-// base64url ou chave fora de 64 hex (P156; regra única em `session/passkeyValidation.ts`).
-// Monta o objeto campo a campo (nada além dos 6 campos sai).
+// A faixa de `sign_count`/`created_at` espelha o que o Desktop (`vault_edit.rs:30-31`,
+// serde u32/u64) e o celular recusam; ID fora de base64url e chave fora de 64 hex são
+// regra da extensão para não gravar passkey que quebraria o decoder/sign local (P156,
+// regra única em `session/passkeyValidation.ts`). Monta o objeto campo a campo (nada além
+// dos 6 campos sai).
 function acceptPasskey(raw: unknown): Passkey | null {
   if (!isValidPasskey(raw)) return null;
   const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } = raw;

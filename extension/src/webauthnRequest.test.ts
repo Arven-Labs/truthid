@@ -170,6 +170,12 @@ describe('handleFindPasskey: a passkey só aparece para a aba a que pertence', (
       expect(ids(handleFindPasskey({ hostname: 'localhost' }, { url }, [local]))).toEqual([]);
     }
   });
+
+  it('P156: passkey com conteúdo inválido não é oferecida no find', () => {
+    const bad = entry('bank', 'bank.com');
+    bad.passkey = { ...bad.passkey!, private_key_hex: 'zz' };
+    expect(ids(handleFindPasskey({ hostname: 'bank.com' }, { url: 'https://bank.com/login' }, [bad]))).toEqual([]);
+  });
 });
 
 describe('handleSignAssertion: assina para a origem da aba, só passkey que pertence a ela', () => {
@@ -312,5 +318,19 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     bad.passkey = { ...bad.passkey!, credential_id_b64: 'cred-bank' };
     const result = handleSignAssertion(signMessage('bank'), { url: 'https://bank.com/' }, [bad]);
     expect(result).toEqual({ response: { ok: false, error: 'not-found' } });
+  });
+
+  it('P156: sign_count no teto u32 assina e volta a 0, então a próxima assinatura funciona', () => {
+    const top = entry('bank', 'bank.com', 2 ** 32 - 1);
+    const first = handleSignAssertion(signMessage('bank'), { url: 'https://bank.com/' }, [top]);
+    expect(first.response.ok).toBe(true);
+    expect(first.updatedEntries?.[0].passkey?.sign_count).toBe(0);
+    const second = handleSignAssertion(
+      signMessage('bank'),
+      { url: 'https://bank.com/' },
+      first.updatedEntries ?? [],
+    );
+    expect(second.response.ok).toBe(true);
+    expect(second.updatedEntries?.[0].passkey?.sign_count).toBe(1);
   });
 });

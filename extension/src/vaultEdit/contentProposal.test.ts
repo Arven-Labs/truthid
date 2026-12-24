@@ -347,22 +347,19 @@ describe('acceptContentProposal: passkey e rp_id', () => {
   });
 
   it('aceita base64url com -/_ , padding que decodifica e hex maiúsculo (P156)', () => {
-    const out = acceptContentProposal(
-      body({
-        password: '',
-        passkey: passkey({
-          credential_id_b64: '-____________________w',
-          user_handle_b64: 'Y3JlZA==',
-          private_key_hex: 'AB'.repeat(32),
+    for (const ids of [
+      { credential_id_b64: '-____________________w', user_handle_b64: '-____________________w' },
+      { credential_id_b64: 'Y3JlZA==', user_handle_b64: 'Y3JlZA==' },
+    ]) {
+      const out = acceptContentProposal(
+        body({
+          password: '',
+          passkey: passkey({ ...ids, private_key_hex: 'AB'.repeat(32) }),
         }),
-      }),
-      TAB,
-    );
-    expect(out?.passkey).toMatchObject({
-      credential_id_b64: '-____________________w',
-      user_handle_b64: 'Y3JlZA==',
-      private_key_hex: 'AB'.repeat(32),
-    });
+        TAB,
+      );
+      expect(out?.passkey).toMatchObject({ ...ids, private_key_hex: 'AB'.repeat(32) });
+    }
   });
 
   it('passkey null ou ausente vira "sem passkey" e o campo não sai', () => {

@@ -75,20 +75,27 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
   };
 }
 
-// P156: listener do background. Uma resposta só (`.then(onOk, onErr)`, não `.then().catch()`,
-// que responderia duas vezes se `sendResponse` lançasse no sucesso); rejeição do sign
-// (storage, escalar etc.) e lançamento síncrono viram `not-found`, o mesmo erro de recusa.
+// P156: listener do background. Uma resposta só e nenhuma rejeição solta: o erro do
+// `sendResponse` (porta fechada/contexto invalidado) é descartado sem chamar de novo; a
+// rejeição do sign (storage, escalar etc.) e o lançamento síncrono viram `not-found`, o
+// mesmo erro de recusa.
 export function respondSignAssertion(
   sign: SignAssertionSession,
   message: SignAssertionMessage | undefined,
   sender: PasskeySender | undefined,
   sendResponse: (response: SignAssertionResult) => void,
 ): true {
-  const onError = () => sendResponse(refused());
+  const respond = (response: SignAssertionResult) => {
+    try {
+      sendResponse(response);
+    } catch {
+      // Sem a quem responder; não propaga rejeição nem chama `respond` uma 2ª vez.
+    }
+  };
   try {
-    void sign(message, sender).then(sendResponse, onError);
+    void sign(message, sender).then(respond, () => respond(refused()));
   } catch {
-    onError();
+    respond(refused());
   }
   return true;
 }

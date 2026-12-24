@@ -279,14 +279,14 @@ describe('createSignAssertionSession: fiação do background (P146)', () => {
     );
     const start = source.indexOf('if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
-    const end = source.indexOf('return true;', start);
+    const call = 'return respondSignAssertion(signWithSession, message, sender, sendResponse);';
+    const end = source.indexOf(call, start);
     expect(end).toBeGreaterThan(start);
-    const block = source.slice(start, end + 'return true;'.length);
-    expect(block).toMatch(
-      /return respondSignAssertion\(signWithSession, message, sender, sendResponse\);/,
-    );
+    const block = source.slice(start, end + call.length);
+    expect(block).toContain(call);
     expect(block).not.toContain('loadActiveSession');
     expect(block).not.toContain('saveSession');
+    expect(block).not.toContain('return true;');
   });
 });
 
@@ -329,5 +329,17 @@ describe('respondSignAssertion (P156)', () => {
     expect(respondSignAssertion(sign, signMessage(), SENDER, sendResponse)).toBe(true);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
     expect(sendResponse.mock.calls).toEqual([[{ ok: false, error: 'not-found' }]]);
+  });
+
+  it('sendResponse lança no sucesso: chamado uma vez só, sem propagar nem chamar de novo', async () => {
+    const sign = vi.fn(async () => SIGNED);
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(respondSignAssertion(sign, signMessage(), SENDER, sendResponse)).toBe(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sendResponse.mock.calls).toEqual([[SIGNED]]);
   });
 });

@@ -128,17 +128,17 @@ describe('parseVaultEntries (P156: conteúdo da passkey)', () => {
   }
 
   it('aceita base64url com -/_ , padding que decodifica e hex maiúsculo', () => {
-    const entry = {
-      ...VALID_ENTRY,
-      passkey: {
-        ...VALID_PASSKEY,
-        credential_id_b64: '-____________________w',
-        user_handle_b64: 'Y3JlZA==',
-        private_key_hex: 'AB'.repeat(32),
-      },
-    };
+    for (const ids of [
+      { credential_id_b64: '-____________________w', user_handle_b64: '-____________________w' },
+      { credential_id_b64: 'Y3JlZA==', user_handle_b64: 'Y3JlZA==' },
+    ]) {
+      const entry = {
+        ...VALID_ENTRY,
+        passkey: { ...VALID_PASSKEY, ...ids, private_key_hex: 'AB'.repeat(32) },
+      };
 
-    expect(parseVaultEntries(json(JSON.stringify([entry])))).toEqual([entry]);
+      expect(parseVaultEntries(json(JSON.stringify([entry])))).toEqual([entry]);
+    }
   });
 
   it.each(['credential_id_b64', 'user_handle_b64'])(

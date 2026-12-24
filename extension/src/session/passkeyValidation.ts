@@ -1,12 +1,13 @@
-import { base64UrlDecode } from '../webauthn';
+import { base64UrlDecode } from '../util/bytes';
 import type { Passkey } from './sessionState';
 
 // Regra única do conteúdo de uma Passkey na entrada da extensão (P156): usada nas
 // propostas de passkey (`contentProposal.ts`) e no cofre recebido (`receivedEntries.ts`).
 // Os três produtores (extensão/Desktop/Mobile) emitem IDs base64url sem padding de 16 bytes
-// e `private_key_hex` de 64 hex minúsculo; o Desktop/Mobile leem `sign_count` como u32 e
-// `created_at` em faixa (`desktop/src-tauri/src/vault_edit.rs:30-31`,
-// `mobile/lib/services/vault_repository.dart:52-55`).
+// e `private_key_hex` de 64 hex minúsculo. A faixa de `sign_count` (u32) e de `created_at`
+// espelha o que Desktop/Mobile recusam (`desktop/src-tauri/src/vault_edit.rs:30-31`,
+// `mobile/lib/services/vault_repository.dart:52-55`); base64url e 64 hex são regra da
+// extensão para não gravar passkey que quebraria o decoder/sign local.
 const MAX_U32 = 2 ** 32 - 1;
 // O celular lê `created_at` como segundos e faz
 // `DateTime.fromMillisecondsSinceEpoch(created_at * 1000)`, que lança acima de 8,64e15 ms.
@@ -33,9 +34,9 @@ function isCreatedAt(value: unknown): value is number {
   );
 }
 
-// Tem de decodificar no mesmo `base64UrlDecode` do `webauthn.content.ts` (atob pode lançar,
-// ex.: `"AAAA=="`) e só usar o alfabeto base64url: `+`/`/` passam no atob mas não são
-// base64url. Vazio não é ID de passkey.
+// Tem de decodificar no mesmo `base64UrlDecode` (`util/bytes.ts`, usado pelo
+// `webauthn.content.ts`; atob pode lançar, ex.: `"AAAA=="`) e só usar o alfabeto base64url:
+// `+`/`/` passam no atob mas não são base64url. Vazio não é ID de passkey.
 function isBase64UrlDecodable(value: unknown): value is string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+={0,2}$/.test(value)) return false;
   try {
