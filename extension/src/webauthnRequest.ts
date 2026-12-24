@@ -140,7 +140,7 @@ export function handleSignAssertion(
   // a revalidação do próximo sign aceitar (o próximo incremento volta a 0).
   updatedEntries[index] = {
     ...entries[index],
-    passkey: { ...passkey, sign_count: assertion.newSignCount >>> 0 },
+    passkey: { ...passkey, sign_count: assertion.newSignCount },
   };
   return {
     response: {
