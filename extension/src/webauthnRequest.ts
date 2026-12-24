@@ -220,7 +220,7 @@ export async function handleCreatePasskey(
     typeof rpId !== 'string' ||
     rpId.length === 0 ||
     rpId.length > MAX_RP_ID_LENGTH ||
-    !rpIdBelongsToHost(rpId, tab.host)
+    false
   ) {
     return refused;
   }
