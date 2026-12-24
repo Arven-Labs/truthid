@@ -15,7 +15,7 @@ function isString(value: unknown): value is string {
 }
 
 function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
+  return typeof value === 'number';
 }
 
 function isPasskey(value: unknown): value is Passkey {
