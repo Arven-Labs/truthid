@@ -11,7 +11,7 @@ import { WEBAUTHN_CHANNEL } from './webauthnCreate';
 let listener: ((event: { source: unknown; data: unknown }) => void) | undefined;
 let sendMessage: ReturnType<typeof vi.fn>;
 let posted: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
-let postMessageSpy: ReturnType<typeof vi.fn>;
+let postMessageSpy: ReturnType<typeof vi.fn<(message: unknown, targetOrigin: string) => void>>;
 
 function b64url(text: string): string {
   return Buffer.from(text).toString('base64url');
@@ -33,14 +33,14 @@ beforeAll(async () => {
   vi.stubGlobal('chrome', { runtime: { sendMessage } });
 
   vi.spyOn(window, 'addEventListener').mockImplementation((type, fn) => {
-    if (type === 'message') listener = fn as (event: { source: unknown; data: unknown }) => void;
+    if (type === 'message') listener = fn as unknown as (event: { source: unknown; data: unknown }) => void;
   });
   posted = [];
-  postMessageSpy = vi.fn((message: unknown, targetOrigin: string) => {
+  postMessageSpy = vi.fn<(message: unknown, targetOrigin: string) => void>((message, targetOrigin) => {
     posted.push({ message: message as Record<string, unknown>, targetOrigin });
   });
-  vi.spyOn(window, 'postMessage').mockImplementation((message: unknown, targetOrigin: string) =>
-    postMessageSpy(message, targetOrigin),
+  vi.spyOn(window, 'postMessage').mockImplementation((message: unknown, options?: unknown) =>
+    postMessageSpy(message, options as string),
   );
 
   await import('../entrypoints/webauthn-bridge.content');

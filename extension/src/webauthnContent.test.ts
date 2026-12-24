@@ -6,13 +6,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WEBAUTHN_CHANNEL } from './webauthnCreate';
 
-let messageListeners: Array<(event: { source: unknown; data: unknown }) => void>;
+type Listener = (event: { source: unknown; data: unknown }) => void;
+let messageListeners: Listener[];
 let posted: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
 let reply: ((request: Record<string, unknown>) => Record<string, unknown> | null) | null;
 let originalCreate: ReturnType<typeof vi.fn>;
 let originalGet: ReturnType<typeof vi.fn>;
 let randomUUID: ReturnType<typeof vi.fn>;
-let postMessageMock: ReturnType<typeof vi.fn>;
+let postMessageMock: ReturnType<typeof vi.fn<(message: unknown, targetOrigin: string) => void>>;
 
 function b64url(text: string): string {
   return Buffer.from(text).toString('base64url');
@@ -48,16 +49,17 @@ beforeAll(async () => {
 
   messageListeners = [];
   vi.spyOn(window, 'addEventListener').mockImplementation((type, listener) => {
-    if (type === 'message') messageListeners.push(listener as (event: { source: unknown; data: unknown }) => void);
+    if (type === 'message') messageListeners.push(listener as unknown as Listener);
   });
   vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener) => {
     if (type === 'message') {
-      messageListeners = messageListeners.filter((l) => l !== listener);
+      const fn = listener as unknown as Listener;
+      messageListeners = messageListeners.filter((l) => l !== fn);
     }
   });
 
   posted = [];
-  postMessageMock = vi.fn((message: unknown, targetOrigin: string) => {
+  postMessageMock = vi.fn<(message: unknown, targetOrigin: string) => void>((message, targetOrigin) => {
     const request = message as Record<string, unknown>;
     posted.push({ message: request, targetOrigin });
     if (reply) {
@@ -69,8 +71,8 @@ beforeAll(async () => {
       }
     }
   });
-  vi.spyOn(window, 'postMessage').mockImplementation((message: unknown, targetOrigin: string) =>
-    postMessageMock(message, targetOrigin),
+  vi.spyOn(window, 'postMessage').mockImplementation((message: unknown, options?: unknown) =>
+    postMessageMock(message, options as string),
   );
 
   randomUUID = vi.fn(() => 'req-1');

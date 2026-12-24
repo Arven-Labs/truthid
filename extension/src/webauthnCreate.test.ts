@@ -7,6 +7,7 @@ import {
   WEBAUTHN_CHANNEL,
   relayCreateRequest,
   requestCreatePasskey,
+  type CreateRequestParams,
   type MessageEventLike,
   type WindowLike,
 } from './webauthnCreate';
@@ -184,7 +185,7 @@ function resposta(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 const PARAMS = { rpId: 'bank.com', userName: 'ana', challenge: Uint8Array.from([1, 2, 3]) };
 
-async function iniciar(timeoutMs = TIMEOUT, params = PARAMS) {
+async function iniciar(timeoutMs = TIMEOUT, params: CreateRequestParams = PARAMS) {
   const w = fakeWindow();
   const promessa = requestCreatePasskey(w.win, params, {
     requestId: 'r1',
