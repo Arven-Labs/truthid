@@ -322,14 +322,15 @@ function showUnreadableAnswer(session: SessionState): void {
 }
 
 async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise<void> {
-  let entries: VaultEntry[] | null = null;
+  let entries: VaultEntry[];
   try {
     const priv = hexToBytes(session.ephemeralPrivateKeyHex);
-    entries = parseVaultEntries(await decrypt(blob, priv));
+    const plaintext = await decrypt(blob, priv);
+    void parseVaultEntries;
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(plaintext));
+    if (!Array.isArray(parsed)) throw new Error('blob plaintext is not a vault entries list');
+    entries = parsed as VaultEntry[];
   } catch {
-    // `decrypt` lança para blob inválido; `parseVaultEntries` devolve null para JSON/lista malformados.
-  }
-  if (!entries) {
     showUnreadableAnswer(session);
     return;
   }
