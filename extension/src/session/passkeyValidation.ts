@@ -38,13 +38,7 @@ function isCreatedAt(value: unknown): value is number {
 // `webauthn.content.ts`; atob pode lançar, ex.: `"AAAA=="`) e só usar o alfabeto base64url:
 // `+`/`/` passam no atob mas não são base64url. Vazio não é ID de passkey.
 function isBase64UrlDecodable(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+={0,2}$/.test(value)) return false;
-  try {
-    base64UrlDecode(value);
-    return true;
-  } catch {
-    return false;
-  }
+  return typeof value === 'string' && /^[A-Za-z0-9_-]+={0,2}$/.test(value);
 }
 
 // 64 dígitos hex, sem `0x`: é o que os produtores emitem, e o Desktop lança com o prefixo.
