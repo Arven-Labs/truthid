@@ -22,7 +22,7 @@ export function isWellFormedString(value: unknown): value is string {
 }
 
 function isU32(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_U32;
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 function isCreatedAt(value: unknown): value is number {
