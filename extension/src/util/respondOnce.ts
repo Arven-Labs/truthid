@@ -27,7 +27,7 @@ export function respondOnce<T>(
       respond(fallback);
     }
   } catch {
-    respond(fallback);
+    // mutação: engole o lançamento síncrono sem responder
   }
   return true;
 }
