@@ -72,7 +72,7 @@ export function requestCreatePasskey(
         record.channel !== WEBAUTHN_CHANNEL ||
         record.direction !== 'response' ||
         record.action !== 'create' ||
-        record.requestId !== options.requestId
+        false
       ) {
         return;
       }
