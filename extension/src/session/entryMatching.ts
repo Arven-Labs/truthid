@@ -152,13 +152,14 @@ function hasTwoLabels(host: string): boolean {
 }
 
 /**
- * P133 (Sessão 337): o host é um sufixo público (lista ICANN ou seção privada: `com`, `co.uk`,
- * `github.io`, `herokuapp.com`, `s3.amazonaws.com`)? O `tldts` devolve `publicSuffix` preenchido
- * e `domain` (o domínio registrável) nulo nesses casos; para um domínio registrável (`bank.com`,
- * `mysite.github.io`) o `domain` vem preenchido, e para IP o `publicSuffix` é nulo (`false`,
- * segue como antes). Só chamado depois de `hasTwoLabels` em `candidateMatches`: host de um
- * rótulo só (`localhost`) e forma com ponto inicial (`.github.io`) também saem daqui como
- * `true`, e a regra 1 já os barra antes.
+ * P133 (Sessão 337) e P159 (Sessão 338): o host é um sufixo público (lista ICANN ou seção
+ * privada: `com`, `co.uk`, `github.io`, `herokuapp.com`, `s3.amazonaws.com`)? O `tldts` devolve
+ * `publicSuffix` preenchido e `domain` (o domínio registrável) nulo nesses casos; para um domínio
+ * registrável (`bank.com`, `mysite.github.io`) o `domain` vem preenchido, e para IP o
+ * `publicSuffix` é nulo (`false`, segue como antes). As duas regras de `candidateMatches` (1 e
+ * 2) chamam esta função depois do seu `hasTwoLabels`: host de um rótulo só (`localhost`) já é
+ * barrado por `hasTwoLabels` (nem chega aqui), e a forma com ponto inicial (`.github.io`) sai
+ * daqui como `true` e é barrada pelo `!isPublicSuffix` de cada regra.
  */
 function isPublicSuffix(host: string): boolean {
   const parsed = parse(host, { allowPrivateDomains: true });
