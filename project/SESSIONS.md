@@ -9921,3 +9921,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador real (Chrome/Firefox), entrega no overlay/content script, bundle de release, custo do `parse`.
 - **Próximo:** o dono mescla o #1509; P159 fechado; em aberto mais relevante: P131 (fila em `chrome.storage.session`, decisão do dono), P126 (checks obrigatórios/lockfiles) e P144 (release do SDK Dart).
 - **Produto da vez:** `anchor`; endurecimento do casamento do autofill no truthid, não aproxima o primeiro pagante.
+
+### Sessão 339 — 2026-12-24: P131 decidido pelo dono (opção a), só registro — PR #1513 (individual)
+
+- **Decisão do dono (2026-12-24):** P131, opção (a) — aceitar e documentar o comportamento efêmero da fila de propostas, sem mudança de código. A fila grava em `chrome.storage.session` (`extension/src/vaultEdit/pendingEdits.ts:44-52`; docstring `:5-8`), que o navegador limpa ao fechar e a extensão ao recarregar/atualizar; a popup apaga a leva ao aprovar ou recusar no Desktop (`extension/entrypoints/popup/main.ts:601-609`) e logo depois do PUT com ack do celular (`:664-671`, recebimento sem aprovação).
+- **Alternativas descartadas:** (b) `chrome.storage.local` — sobreviveria a fechar/reabrir, mas gravaria senha em texto claro e `passkey.private_key_hex` no perfil do navegador; cifrar com chave guardada no mesmo perfil é ofuscação (a extensão não é um Device, não tem chave persistente); (c) não apagar no ack do celular — exige retorno real de aprovação do celular para a extensão e não resolve o fechamento do navegador.
+- **Verificação:** mudança só em `project/PENDING.md` e `project/SESSIONS.md`; sem código, testes ou mutações; CI só roda `guard` (`CI Private Files`); não reproduzido em navegador real (jsdom/vitest não tem `chrome.storage.session` real).
+- **Não verificado:** nada em navegador; a decisão é de risco aceito.
+- **Abertos:** P144 (release do SDK Dart) e P126 (checks obrigatórios/lockfiles).
+- **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
