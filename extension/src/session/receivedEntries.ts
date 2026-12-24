@@ -1,4 +1,5 @@
-import { isExpired, type Passkey, type SessionState, type VaultEntry } from './sessionState';
+import { isValidPasskey } from './passkeyValidation';
+import { isExpired, type SessionState, type VaultEntry } from './sessionState';
 
 export interface ReceivedEntriesDeps {
   loadSession: () => Promise<SessionState | null>;
@@ -14,30 +15,6 @@ function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function isPasskey(value: unknown): value is Passkey {
-  if (!isRecord(value)) return false;
-  const {
-    rp_id,
-    credential_id_b64,
-    user_handle_b64,
-    private_key_hex,
-    sign_count,
-    created_at,
-  } = value;
-  return (
-    isString(rp_id) &&
-    isString(credential_id_b64) &&
-    isString(user_handle_b64) &&
-    isString(private_key_hex) &&
-    isFiniteNumber(sign_count) &&
-    isFiniteNumber(created_at)
-  );
-}
-
 function isVaultEntry(value: unknown): value is VaultEntry {
   if (!isRecord(value)) return false;
   const { id, site, url, username, password, notes, profiles, passkey } = value;
@@ -50,7 +27,7 @@ function isVaultEntry(value: unknown): value is VaultEntry {
     isString(notes) &&
     Array.isArray(profiles) &&
     profiles.every(isString) &&
-    (passkey === undefined || passkey === null || isPasskey(passkey))
+    (passkey === undefined || passkey === null || isValidPasskey(passkey))
   );
 }
 
@@ -59,6 +36,8 @@ function isVaultEntry(value: unknown): value is VaultEntry {
  * `Array.isArray` sozinho deixa passar `[null]`/`[{}]`/campo de tipo errado, que quebram o
  * render depois da gravação. Campos extras do payload do celular são mantidos como vieram e
  * `passkey: null` é aceita (o valor continua no objeto, como veio).
+ * P156: a passkey também passa pela regra de conteúdo (`isValidPasskey`: IDs base64url que
+ * decodificam, `private_key_hex` de 64 hex, `sign_count` u32 e `created_at` na faixa).
  */
 export function parseVaultEntries(plaintext: Uint8Array): VaultEntry[] | null {
   let parsed: unknown;

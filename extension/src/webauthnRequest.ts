@@ -1,6 +1,7 @@
 import type { VaultEntry } from './session/sessionState';
+import { isValidPasskey } from './session/passkeyValidation';
 import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
-import { signAssertion } from './webauthn';
+import { signAssertion, type SignedAssertion } from './webauthn';
 
 // Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
 // página (qualquer script dela posta no canal `__truthid_webauthn__`; o bridge
@@ -107,15 +108,31 @@ export function handleSignAssertion(
   if (!tab) return refused;
   const index = entries.findIndex((entry) => entry.id === message?.entryId);
   const passkey = index >= 0 ? entries[index].passkey : undefined;
-  if (!passkey || !message?.challenge || !rpIdBelongsToHost(passkey.rp_id, tab.host)) return refused;
+  // P156: revalida no uso (sessão anterior ao fix ou escrita futura) antes de assinar; o
+  // tipo do erro existente (`not-found`) já vira fallback nativo no bridge.
+  if (
+    !passkey ||
+    !isValidPasskey(passkey) ||
+    !message?.challenge ||
+    !rpIdBelongsToHost(passkey.rp_id, tab.host)
+  ) {
+    return refused;
+  }
 
-  const assertion = signAssertion({
-    privateKeyHex: passkey.private_key_hex,
-    rpId: passkey.rp_id,
-    signCount: passkey.sign_count,
-    challenge: Uint8Array.from(message.challenge),
-    origin: tab.origin,
-  });
+  let assertion: SignedAssertion;
+  try {
+    assertion = signAssertion({
+      privateKeyHex: passkey.private_key_hex,
+      rpId: passkey.rp_id,
+      signCount: passkey.sign_count,
+      challenge: Uint8Array.from(message.challenge),
+      origin: tab.origin,
+    });
+  } catch {
+    // P156: escalar fora de [1,N-1] (hex válido) ou outro erro do sign vira recusa em vez
+    // de promise rejeitada sem resposta; sem `updatedEntries`, o sign_count não é gravado.
+    return refused;
+  }
   const updatedEntries = entries.slice();
   updatedEntries[index] = { ...entries[index], passkey: { ...passkey, sign_count: assertion.newSignCount } };
   return {

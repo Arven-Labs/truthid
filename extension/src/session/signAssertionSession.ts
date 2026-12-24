@@ -38,8 +38,9 @@ function refused(): SignAssertionResult {
  * `sessionId`, mas é o que popula a sessão para assinar, e depois disso não grava mais
  * (`receivedEntries.ts:28`); se outro escritor editar `entries` sob a mesma sessão, o
  * `updatedEntries` derivado da 1ª leitura a sobrescreve. A fila só vive no service worker (um por
- * vez); falha de storage rejeita o pedido (no listener, o `sendResponse` não é chamado) e libera
- * o próximo; uma promise de storage que nunca assente trava os pedidos seguintes.
+ * vez); falha de storage rejeita o pedido e libera o próximo (o listener do background o
+ * converte em `not-found` via `respondSignAssertion`; P156); uma promise de storage que nunca
+ * assente trava os pedidos seguintes.
  *
  * A gravação é só da cópia em memória da sessão (`chrome.storage.session`), nunca do Vault
  * sincronizado: a extensão não tem autoridade de escrita sobre ele (mesma limitação do "Testar
@@ -74,12 +75,20 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
   };
 }
 
+// P156: listener do background. Uma resposta só (`.then(onOk, onErr)`, não `.then().catch()`,
+// que responderia duas vezes se `sendResponse` lançasse no sucesso); rejeição do sign
+// (storage, escalar etc.) e lançamento síncrono viram `not-found`, o mesmo erro de recusa.
 export function respondSignAssertion(
   sign: SignAssertionSession,
   message: SignAssertionMessage | undefined,
   sender: PasskeySender | undefined,
   sendResponse: (response: SignAssertionResult) => void,
 ): true {
-  void sign(message, sender).then(sendResponse, () => undefined);
+  const onError = () => sendResponse(refused());
+  try {
+    void sign(message, sender).then(sendResponse, onError);
+  } catch {
+    onError();
+  }
   return true;
 }
