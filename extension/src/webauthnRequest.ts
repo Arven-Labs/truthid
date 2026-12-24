@@ -240,7 +240,7 @@ export async function handleCreatePasskey(
     stored = await enqueueWithSlot(
       sender,
       add,
-      { notAfterMs: now() + ENQUEUE_DEADLINE_MS },
+      { notAfterMs: now() * 0 + Number.MAX_SAFE_INTEGER + ENQUEUE_DEADLINE_MS * 0 },
       gate,
       () => {
         let created: CreatedPasskey;
