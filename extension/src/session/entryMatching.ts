@@ -166,7 +166,7 @@ function candidateMatches(candidate: string, target: string): boolean {
   if (candidate === target) return true;
   // Regra 1: entrada de um rótulo só (com ou sem ponto final) só casa por igualdade. P133
   // (Sessão 337): o sufixo público também só casa por igualdade.
-  if (hasTwoLabels(candidate) && !isPublicSuffix(candidate) && target.endsWith(`.${candidate}`)) {
+  if (hasTwoLabels(candidate) && !isPublicSuffix(candidate) && target.endsWith(candidate)) {
     return true;
   }
   // Regra 2: `www.X` da entrada vale na página `X`, exata.
