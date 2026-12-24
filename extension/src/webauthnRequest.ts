@@ -236,42 +236,37 @@ export async function handleCreatePasskey(
 
   const state: { created: CreatedPasskey | null } = { created: null };
   let stored = false;
-  try {
-    stored = await enqueueWithSlot(
-      sender,
-      add,
-      { notAfterMs: now() + ENQUEUE_DEADLINE_MS },
-      gate,
-      () => {
-        let created: CreatedPasskey;
-        try {
-          created = create({ rpId, challenge: Uint8Array.from(challenge), origin: tab.origin });
-        } catch {
-          state.created = null;
-          return null;
-        }
-        state.created = created;
-        return {
-          site: rpId,
-          url: tab.origin,
-          username: userName,
-          password: '',
-          notes: '',
-          passkey: {
-            rp_id: rpId,
-            credential_id_b64: created.credentialIdB64,
-            user_handle_b64: created.userHandleB64,
-            private_key_hex: created.privateKeyHex,
-            sign_count: created.signCount,
-            created_at: created.createdAt,
-          },
-        };
-      },
-    );
-  } catch {
-    // gate/release injetado que lança: mesma recusa, sem rejeição solta.
-    return refused;
-  }
+  stored = await enqueueWithSlot(
+    sender,
+    add,
+    { notAfterMs: now() + ENQUEUE_DEADLINE_MS },
+    gate,
+    () => {
+      let created: CreatedPasskey;
+      try {
+        created = create({ rpId, challenge: Uint8Array.from(challenge), origin: tab.origin });
+      } catch {
+        state.created = null;
+        return null;
+      }
+      state.created = created;
+      return {
+        site: rpId,
+        url: tab.origin,
+        username: userName,
+        password: '',
+        notes: '',
+        passkey: {
+          rp_id: rpId,
+          credential_id_b64: created.credentialIdB64,
+          user_handle_b64: created.userHandleB64,
+          private_key_hex: created.privateKeyHex,
+          sign_count: created.signCount,
+          created_at: created.createdAt,
+        },
+      };
+    },
+  );
   const created = state.created;
   if (!stored || created === null) return refused;
   return {
