@@ -44,7 +44,10 @@ function extractHostname(value: string): string | null {
  * 2. A entrada `www.X` também casa a página `X`, e só ela (não `m.X` nem `login.X`):
  *    desfaz o custo acima para a captura em `www.bank.com`. `X` precisa ter dois
  *    rótulos, senão a entrada `www.com` casaria a página `com` (e `www.com.`, a página
- *    `com.`), o caso que a regra 1 fecha.
+ *    `com.`), o caso que a regra 1 fecha. P159 (Sessão 338): `X` também não pode ser
+ *    sufixo público (`www.github.io` não casa a página `github.io`, nem `www.co.uk` a
+ *    `co.uk`); `www.X` com `X` registrável (`www.bank.com`, `www.mysite.github.io`)
+ *    continua casando a página `X`.
  *
  * P133 (Sessão 337): a regra 1 não vale quando o host da entrada É um sufixo público (lista
  * ICANN e seção privada da Public Suffix List, `tldts` com `allowPrivateDomains`): `github.io`
@@ -169,10 +172,11 @@ function candidateMatches(candidate: string, target: string): boolean {
   if (hasTwoLabels(candidate) && !isPublicSuffix(candidate) && target.endsWith(`.${candidate}`)) {
     return true;
   }
-  // Regra 2: `www.X` da entrada vale na página `X`, exata.
+  // Regra 2: `www.X` da entrada vale na página `X`, exata. P159 (Sessão 338): `X` não pode
+  // ser sufixo público (`www.github.io` não casa `github.io`).
   if (candidate.startsWith('www.')) {
     const bare = candidate.slice(4);
-    return hasTwoLabels(bare) && bare === target;
+    return hasTwoLabels(bare) && !isPublicSuffix(bare) && bare === target;
   }
   return false;
 }
