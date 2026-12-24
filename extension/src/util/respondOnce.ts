@@ -11,11 +11,7 @@ export function respondOnce<T>(
   sendResponse: (response: T) => void,
 ): true {
   const respond = (response: T) => {
-    try {
-      sendResponse(response);
-    } catch {
-      // Sem a quem responder; não propaga nem chama `respond` de novo.
-    }
+    sendResponse(response);
   };
   try {
     const result = work();
