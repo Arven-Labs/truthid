@@ -122,6 +122,70 @@ describe('parseVaultEntries (P155)', () => {
   });
 });
 
+describe('parseVaultEntries (P156: conteúdo da passkey)', () => {
+  function withPasskey(over: Record<string, unknown>): Uint8Array {
+    return json(JSON.stringify([{ ...VALID_ENTRY, passkey: { ...VALID_PASSKEY, ...over } }]));
+  }
+
+  it('aceita base64url com -/_ , padding que decodifica e hex maiúsculo', () => {
+    const entry = {
+      ...VALID_ENTRY,
+      passkey: {
+        ...VALID_PASSKEY,
+        credential_id_b64: '-____________________w',
+        user_handle_b64: 'Y3JlZA==',
+        private_key_hex: 'AB'.repeat(32),
+      },
+    };
+
+    expect(parseVaultEntries(json(JSON.stringify([entry])))).toEqual([entry]);
+  });
+
+  it.each(['credential_id_b64', 'user_handle_b64'])(
+    'devolve null se %s não decodifica em base64url',
+    (field) => {
+      for (const value of ['!!!', 'A', 'AAAAA', 'AAAA==', 'Y3Jl+A', 'Y3Jl/A', '']) {
+        expect(parseVaultEntries(withPasskey({ [field]: value }))).toBeNull();
+      }
+    },
+  );
+
+  it.each([
+    ['não hex', 'zz'.repeat(32)],
+    ['curto', 'ab'.repeat(31)],
+    ['longo', 'ab'.repeat(33)],
+    ['prefixo 0x', `0x${'ab'.repeat(32)}`],
+    ['surrogate isolado', 'a\ud800b'],
+  ])('devolve null se private_key_hex é inválido (%s)', (_, value) => {
+    expect(parseVaultEntries(withPasskey({ private_key_hex: value }))).toBeNull();
+  });
+
+  it.each([
+    ['sign_count negativo', { sign_count: -1 }],
+    ['sign_count fracionário', { sign_count: 1.5 }],
+    ['sign_count 2^32', { sign_count: 2 ** 32 }],
+    ['created_at negativo', { created_at: -1 }],
+    ['created_at fracionário', { created_at: 1.5 }],
+    ['created_at acima do teto', { created_at: 8_640_000_000_001 }],
+  ])('devolve null para %s', (_, over) => {
+    expect(parseVaultEntries(withPasskey(over))).toBeNull();
+  });
+
+  it('aceita os limites exatos de sign_count e created_at', () => {
+    for (const [sign_count, created_at] of [
+      [0, 0],
+      [2 ** 32 - 1, 8_640_000_000_000],
+    ]) {
+      const entry = { ...VALID_ENTRY, passkey: { ...VALID_PASSKEY, sign_count, created_at } };
+      expect(parseVaultEntries(json(JSON.stringify([entry])))).toEqual([entry]);
+    }
+  });
+
+  it('devolve null se passkey.rp_id tem surrogate isolado', () => {
+    expect(parseVaultEntries(withPasskey({ rp_id: 'a\ud800b' }))).toBeNull();
+  });
+});
+
 describe('storeReceivedEntries (P140)', () => {
   it('grava as entradas na sessão que pediu', async () => {
     const state = { ...SESSION, status: 'received', entries: ENTRIES };

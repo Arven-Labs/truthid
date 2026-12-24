@@ -18,6 +18,10 @@ import {
 const KEY_HEX = '0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20';
 const CHALLENGE = Array.from({ length: 32 }, (_, i) => i + 1);
 
+function b64url(text: string): string {
+  return Buffer.from(text).toString('base64url');
+}
+
 function entry(id: string, rpId: string, signCount = 0): VaultEntry {
   return {
     id,
@@ -29,8 +33,8 @@ function entry(id: string, rpId: string, signCount = 0): VaultEntry {
     profiles: [],
     passkey: {
       rp_id: rpId,
-      credential_id_b64: `cred-${id}`,
-      user_handle_b64: `user-${id}`,
+      credential_id_b64: b64url(`cred-${id}`),
+      user_handle_b64: b64url(`user-${id}`),
       private_key_hex: KEY_HEX,
       sign_count: signCount,
       created_at: 1700000000000,
@@ -180,8 +184,8 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     const data = clientData(response.clientDataJSON);
     expect(data.type).toBe('webauthn.get');
     expect(data.origin).toBe('https://bank.com');
-    expect(response.credentialIdB64).toBe('cred-bank');
-    expect(response.userHandleB64).toBe('user-bank');
+    expect(response.credentialIdB64).toBe(b64url('cred-bank'));
+    expect(response.userHandleB64).toBe(b64url('user-bank'));
     expect(updatedEntries?.find((e) => e.id === 'bank')?.passkey?.sign_count).toBe(1);
     expect(updatedEntries?.find((e) => e.id === 'evil')?.passkey?.sign_count).toBe(0);
   });
@@ -294,5 +298,19 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     const result = handleSignAssertion(signMessage('bank'), { url: 'https://evil.com/' }, entries);
     expect(result.response.ok).toBe(false);
     expect(result.updatedEntries).toBeUndefined();
+  });
+
+  it('P156: escalar fora de faixa (hex válido) é recusado sem lançar e sem gravar sign_count', () => {
+    const bad = entry('bank', 'bank.com');
+    bad.passkey = { ...bad.passkey!, private_key_hex: '00'.repeat(32) };
+    const result = handleSignAssertion(signMessage('bank'), { url: 'https://bank.com/' }, [bad]);
+    expect(result).toEqual({ response: { ok: false, error: 'not-found' } });
+  });
+
+  it('P156: passkey com conteúdo inválido é revalidada no uso e recusada antes de assinar', () => {
+    const bad = entry('bank', 'bank.com');
+    bad.passkey = { ...bad.passkey!, credential_id_b64: 'cred-bank' };
+    const result = handleSignAssertion(signMessage('bank'), { url: 'https://bank.com/' }, [bad]);
+    expect(result).toEqual({ response: { ok: false, error: 'not-found' } });
   });
 });

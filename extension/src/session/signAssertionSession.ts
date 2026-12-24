@@ -73,3 +73,13 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
     return result;
   };
 }
+
+export function respondSignAssertion(
+  sign: SignAssertionSession,
+  message: SignAssertionMessage | undefined,
+  sender: PasskeySender | undefined,
+  sendResponse: (response: SignAssertionResult) => void,
+): true {
+  void sign(message, sender).then(sendResponse, () => undefined);
+  return true;
+}

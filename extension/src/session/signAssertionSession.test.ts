@@ -8,7 +8,7 @@ import type {
   SignAssertionResult,
 } from '../webauthnRequest';
 import type { SessionState, VaultEntry } from './sessionState';
-import { createSignAssertionSession } from './signAssertionSession';
+import { createSignAssertionSession, respondSignAssertion, type SignAssertionSession } from './signAssertionSession';
 import { loadActiveSession } from '../storage/sessionStore';
 
 // P146: a assinatura de passkey lê e regrava a sessão do cofre. Dois pedidos simultâneos
@@ -18,6 +18,10 @@ const NOW = 1_000_000;
 const KEY_HEX = '0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20';
 const CHALLENGE = Array.from({ length: 32 }, (_, i) => i + 1);
 const STORAGE_KEY = 'truthid_vault_session';
+
+function b64url(text: string): string {
+  return Buffer.from(text).toString('base64url');
+}
 
 function passkeyEntry(id: string, rpId: string, signCount = 0): VaultEntry {
   return {
@@ -30,8 +34,8 @@ function passkeyEntry(id: string, rpId: string, signCount = 0): VaultEntry {
     profiles: [],
     passkey: {
       rp_id: rpId,
-      credential_id_b64: `cred-${id}`,
-      user_handle_b64: `user-${id}`,
+      credential_id_b64: b64url(`cred-${id}`),
+      user_handle_b64: b64url(`user-${id}`),
       private_key_hex: KEY_HEX,
       sign_count: signCount,
       created_at: 1_700_000_000_000,
@@ -279,9 +283,51 @@ describe('createSignAssertionSession: fiação do background (P146)', () => {
     expect(end).toBeGreaterThan(start);
     const block = source.slice(start, end + 'return true;'.length);
     expect(block).toMatch(
-      /void signWithSession\(message, sender\)\.then\(sendResponse\);\s+return true;/,
+      /return respondSignAssertion\(signWithSession, message, sender, sendResponse\);/,
     );
     expect(block).not.toContain('loadActiveSession');
     expect(block).not.toContain('saveSession');
+  });
+});
+
+describe('respondSignAssertion (P156)', () => {
+  const SIGNED: SignAssertionResult = {
+    ok: true,
+    credentialIdB64: 'Y3JlZA',
+    userHandleB64: 'dXNlcg',
+    authenticatorData: [1],
+    clientDataJSON: '{}',
+    signatureDer: [2],
+  };
+
+  it('sucesso: sendResponse uma vez com o resultado e retorna true', async () => {
+    const sign = vi.fn(async () => SIGNED);
+    const sendResponse = vi.fn();
+
+    expect(respondSignAssertion(sign, signMessage(), SENDER, sendResponse)).toBe(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(sendResponse.mock.calls).toEqual([[SIGNED]]);
+  });
+
+  it('rejeição do sign: sendResponse uma vez com not-found e retorna true', async () => {
+    const sign = vi.fn(async (): Promise<SignAssertionResult> => {
+      throw new Error('storage');
+    });
+    const sendResponse = vi.fn();
+
+    expect(respondSignAssertion(sign, signMessage(), SENDER, sendResponse)).toBe(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(sendResponse.mock.calls).toEqual([[{ ok: false, error: 'not-found' }]]);
+  });
+
+  it('lançamento síncrono do sign: sendResponse uma vez com not-found e retorna true', async () => {
+    const sign = (() => {
+      throw new Error('sync');
+    }) as unknown as SignAssertionSession;
+    const sendResponse = vi.fn();
+
+    expect(respondSignAssertion(sign, signMessage(), SENDER, sendResponse)).toBe(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+    expect(sendResponse.mock.calls).toEqual([[{ ok: false, error: 'not-found' }]]);
   });
 });
