@@ -1,6 +1,7 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
 import { isWellFormedString, isValidPasskey } from '../session/passkeyValidation';
+import { respondOnce } from '../util/respondOnce';
 import type { VaultEditProposal } from './pendingEdits';
 import {
   DEFAULT_QUEUE_LIMITS,
@@ -21,7 +22,8 @@ import {
 // O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
 // módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
 // site: é seguro porque aqui só há imports puros, sem `chrome.*`: constantes
-// (`autofill/messages`), `import type`, `queueLimits.ts` e `session/passkeyValidation.ts`
+// (`autofill/messages`), `import type`, `queueLimits.ts`, `util/respondOnce.ts` e
+// `session/passkeyValidation.ts`
 // (o `base64UrlDecode` que ele usa mora em `util/bytes.ts`, sem API de extensão). O que
 // NÃO pode ir ao MAIN é `pendingEdits.ts`.
 //
@@ -285,7 +287,8 @@ function senderKey(sender: EnqueueSender | undefined): string {
  * DESTE tipo e devolve `undefined` nas outras: os outros handlers (autofill, login
  * por passkey) respondem de forma assíncrona e a primeira resposta ganha, então uma
  * resposta a todo tipo os derrubaria. `true` mantém o canal aberto para o
- * `sendResponse` assíncrono (não torne o listener `async`).
+ * `sendResponse` assíncrono (não torne o listener `async`). P157: falha do
+ * `handleEnqueueMessage` ou do `sendResponse` vira `{ stored: false }` uma vez só.
  */
 export function onEnqueueMessage(
   message: EnqueueMessage | undefined,
@@ -296,8 +299,17 @@ export function onEnqueueMessage(
   now: () => number = Date.now,
 ): true | undefined {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE) return undefined;
-  void handleEnqueueMessage(message, sender, add, { notAfterMs: now() + ENQUEUE_DEADLINE_MS }, gate).then((stored) =>
-    sendResponse({ stored }),
+  return respondOnce<{ stored: boolean }>(
+    async () => ({
+      stored: await handleEnqueueMessage(
+        message,
+        sender,
+        add,
+        { notAfterMs: now() + ENQUEUE_DEADLINE_MS },
+        gate,
+      ),
+    }),
+    { stored: false },
+    sendResponse,
   );
-  return true;
 }

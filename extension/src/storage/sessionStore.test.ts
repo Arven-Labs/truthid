@@ -181,24 +181,26 @@ describe('loadActiveSession (P147)', () => {
   });
 
   // `background.ts` não é importado por nenhum teste: confere o texto dos leitores.
-  // A assinatura de passkey (P146) deixou de ser leitor direto: passa por `signAssertionSession.ts`,
-  // cujo teste confere a fiação e a leitura com prazo.
-  it('os três leitores diretos do background usam a leitura com prazo', () => {
+  // A assinatura de passkey (P146) e os demais canais (P157) passam por módulos
+  // próprios, cujo teste confere a fiação e a leitura com prazo.
+  it('os canais que leem a sessão no background usam a leitura com prazo', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),
       'utf8',
     ).replace(/\/\/.*$/gm, '');
 
-    for (const message of [
-      'GET_MATCHING_ENTRIES_MESSAGE',
-      'GET_AUTOFILL_CREDENTIAL_MESSAGE',
-      'WEBAUTHN_FIND_PASSKEY_MESSAGE',
-    ]) {
+    const expected: Array<[string, string]> = [
+      ['GET_MATCHING_ENTRIES_MESSAGE', 'respondMatchingEntries(loadActiveSession,'],
+      ['GET_AUTOFILL_CREDENTIAL_MESSAGE', 'respondAutofillCredential(loadActiveSession,'],
+      ['WEBAUTHN_FIND_PASSKEY_MESSAGE', 'respondFindPasskey(loadActiveSession,'],
+    ];
+    for (const [message, call] of expected) {
       const start = source.indexOf(`message?.type !== ${message}`);
       const listener = source.slice(start, source.indexOf('addListener(', start));
 
       expect(start, message).toBeGreaterThan(-1);
-      expect(listener, message).toContain('await loadActiveSession()');
+      expect(listener, message).toContain(call);
+      expect(listener, message).not.toMatch(/\bloadSession\b/);
     }
     expect(source).not.toMatch(/await loadSession\(\)/);
   });

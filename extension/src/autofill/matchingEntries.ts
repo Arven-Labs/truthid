@@ -1,5 +1,6 @@
 import { effectivePort, matchesPageOrigin, type PageOrigin } from '../session/entryMatching';
-import type { VaultEntry } from '../session/sessionState';
+import type { SessionState, VaultEntry } from '../session/sessionState';
+import { respondOnce } from '../util/respondOnce';
 
 /**
  * Entrada como o content script a recebe na LISTA: só os campos que o menu mostra (P130,
@@ -18,8 +19,9 @@ export type AutofillEntry = Pick<VaultEntry, 'id' | 'site' | 'url' | 'username'>
 //
 // Limites conhecidos: (1) o pedido pelo `hostname` do corpo foi fechado no P133
 // (`handleGetMatchingEntries`, abaixo); o que sobra do casamento por sufixo está nos
-// limites daquela função. (2) A fiação em `background.ts` só é provada por um teste que lê
-// o texto dela, não por execução.
+// limites daquela função. (2) A fiação em `background.ts` é exercitada por
+// `backgroundListeners.test.ts` (importa o background com stub de `chrome`); não é
+// prova no navegador real.
 export function entriesForAutofill(entries: VaultEntry[], page: PageOrigin): AutofillEntry[] {
   return entries
     .filter((entry) => matchesPageOrigin(entry, page))
@@ -56,9 +58,8 @@ export interface AutofillSender {
 // como o `location.hostname` já não casava. (3) Content script em iframe não existe hoje
 // (sem `allFrames`, lido); com site isolation um renderer comprometido só alcança frames
 // do próprio processo, sem ele (Firefox para Android sem Fission) a premissa "só no
-// topo" vale para o script honesto, não para o processo. (4) A fiação do handler só é
-// provada por um teste que lê o texto de `background.ts`, não por execução; nada rodou no
-// navegador.
+// topo" vale para o script honesto, não para o processo. (4) A fiação do handler é
+// exercitada por `backgroundListeners.test.ts`; nada rodou no navegador.
 export function handleGetMatchingEntries(
   sender: AutofillSender | undefined,
   entries: VaultEntry[],
@@ -81,6 +82,47 @@ export function handleGetAutofillCredential(
   if (page === null || typeof id !== 'string' || id === '') return null;
   const entry = entries.find((e) => e.id === id && matchesPageOrigin(e, page));
   return entry ? { username: entry.username, password: entry.password } : null;
+}
+
+export interface MatchingEntriesResponse {
+  entries: AutofillEntry[];
+}
+
+/** P157: resposta do canal GET_MATCHING_ENTRIES; falha de leitura responde lista vazia. */
+export function respondMatchingEntries(
+  loadActiveSession: () => Promise<SessionState | null>,
+  sender: AutofillSender | undefined,
+  sendResponse: (response: MatchingEntriesResponse) => void,
+): true {
+  return respondOnce<MatchingEntriesResponse>(
+    async () => {
+      const session = await loadActiveSession();
+      return { entries: handleGetMatchingEntries(sender, session?.entries ?? []) };
+    },
+    { entries: [] },
+    sendResponse,
+  );
+}
+
+export interface AutofillCredentialResponse {
+  credential: AutofillCredential | null;
+}
+
+/** P157: resposta do canal GET_AUTOFILL_CREDENTIAL; falha de leitura responde null. */
+export function respondAutofillCredential(
+  loadActiveSession: () => Promise<SessionState | null>,
+  sender: AutofillSender | undefined,
+  message: { id?: unknown } | undefined,
+  sendResponse: (response: AutofillCredentialResponse) => void,
+): true {
+  return respondOnce<AutofillCredentialResponse>(
+    async () => {
+      const session = await loadActiveSession();
+      return { credential: handleGetAutofillCredential(sender, message, session?.entries ?? []) };
+    },
+    { credential: null },
+    sendResponse,
+  );
 }
 
 function pageOfSender(sender: AutofillSender | undefined): PageOrigin | null {

@@ -1,9 +1,10 @@
 import { sha256 } from '@noble/hashes/sha256';
-import { describe, expect, it } from 'vitest';
-import type { VaultEntry } from './session/sessionState';
+import { describe, expect, it, vi } from 'vitest';
+import type { SessionState, VaultEntry } from './session/sessionState';
 import {
   handleFindPasskey,
   handleSignAssertion,
+  respondFindPasskey,
   type PasskeySender,
   type SignAssertionMessage,
 } from './webauthnRequest';
@@ -332,5 +333,97 @@ describe('handleSignAssertion: assina para a origem da aba, só passkey que pert
     );
     expect(second.response.ok).toBe(true);
     expect(second.updatedEntries?.[0].passkey?.sign_count).toBe(1);
+  });
+});
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function session(entries: VaultEntry[]): SessionState {
+  return {
+    status: 'received',
+    sessionId: 'aa'.repeat(16),
+    ephemeralPrivateKeyHex: '01'.repeat(32),
+    ephemeralPublicKeyHex: `02${'00'.repeat(32)}`,
+    expiresAt: Date.now() + 60_000,
+    entries,
+  };
+}
+
+describe('respondFindPasskey (P157)', () => {
+  it('responde as passkeys da sessão que casam com o pedido e a aba', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK, EVIL]));
+    const sendResponse = vi.fn();
+
+    expect(
+      respondFindPasskey(
+        loadActiveSession,
+        { hostname: 'bank.com' },
+        { url: 'https://bank.com/login' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(loadActiveSession).toHaveBeenCalledTimes(1);
+    expect(sendResponse.mock.calls).toEqual([
+      [{ matches: [{ entryId: 'bank', rpId: 'bank.com', site: 'bank.com' }] }],
+    ]);
+  });
+
+  it('promessa rejeitada vira { matches: [] } uma vez', async () => {
+    const loadActiveSession = vi.fn(async (): Promise<SessionState | null> => {
+      throw new Error('storage');
+    });
+    const sendResponse = vi.fn();
+
+    expect(
+      respondFindPasskey(
+        loadActiveSession,
+        { hostname: 'bank.com' },
+        { url: 'https://bank.com/login' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ matches: [] }]]);
+  });
+
+  it('lançamento síncrono vira { matches: [] } uma vez', async () => {
+    const loadActiveSession = vi.fn((): Promise<SessionState | null> => {
+      throw new Error('sync');
+    });
+    const sendResponse = vi.fn();
+
+    expect(
+      respondFindPasskey(
+        loadActiveSession,
+        { hostname: 'bank.com' },
+        { url: 'https://bank.com/login' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ matches: [] }]]);
+  });
+
+  it('sendResponse lançando é chamado uma vez só', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK]));
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(
+      respondFindPasskey(
+        loadActiveSession,
+        { hostname: 'bank.com' },
+        { url: 'https://bank.com/login' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
   });
 });

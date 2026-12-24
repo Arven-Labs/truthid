@@ -1,4 +1,5 @@
 import { fetchSessionBlob, getLocalIpsViaChromeApi, subnetHosts } from '../session/lanDiscovery';
+import { respondOnce } from '../util/respondOnce';
 import { MOBILE_CANDIDATE_PORTS } from '../vaultEdit/lanDelivery';
 
 const DEFAULT_CONCURRENCY = 50;
@@ -128,4 +129,20 @@ export async function handleManualFetch(
 ): Promise<string | null> {
   if (!isManualLanHost(message.host) || !isSessionId(message.sessionId)) return null;
   return fetchMobileBlobAt(message.host, message.sessionId, fetchAt);
+}
+
+export interface AutofillBlobResponse {
+  blob: string | null;
+}
+
+/** P157: resposta dos canais AUTOFILL_SWEEP e AUTOFILL_MANUAL_FETCH; falha responde null. */
+export function respondAutofillBlob(
+  work: () => Promise<string | null>,
+  sendResponse: (response: AutofillBlobResponse) => void,
+): true {
+  return respondOnce<AutofillBlobResponse>(
+    async () => ({ blob: await work() }),
+    { blob: null },
+    sendResponse,
+  );
 }

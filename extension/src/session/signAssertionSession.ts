@@ -4,6 +4,7 @@ import {
   type SignAssertionMessage,
   type SignAssertionResult,
 } from '../webauthnRequest';
+import { respondOnce } from '../util/respondOnce';
 import type { SessionState } from './sessionState';
 
 export interface SignAssertionSessionDeps {
@@ -75,7 +76,7 @@ export function createSignAssertionSession(deps: SignAssertionSessionDeps): Sign
   };
 }
 
-// P156: listener do background. Uma resposta só e nenhuma rejeição solta: o erro do
+// P156/P157: listener do background. Uma resposta só e nenhuma rejeição solta: o erro do
 // `sendResponse` (porta fechada/contexto invalidado) é descartado sem chamar de novo; a
 // rejeição do sign (storage, escalar etc.) e o lançamento síncrono viram `not-found`, o
 // mesmo erro de recusa.
@@ -85,17 +86,5 @@ export function respondSignAssertion(
   sender: PasskeySender | undefined,
   sendResponse: (response: SignAssertionResult) => void,
 ): true {
-  const respond = (response: SignAssertionResult) => {
-    try {
-      sendResponse(response);
-    } catch {
-      // Sem a quem responder; não propaga rejeição nem chama `respond` uma 2ª vez.
-    }
-  };
-  try {
-    void sign(message, sender).then(respond, () => respond(refused()));
-  } catch {
-    respond(refused());
-  }
-  return true;
+  return respondOnce<SignAssertionResult>(() => sign(message, sender), refused(), sendResponse);
 }

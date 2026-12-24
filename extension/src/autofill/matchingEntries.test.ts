@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PageOrigin } from '../session/entryMatching';
-import type { VaultEntry } from '../session/sessionState';
+import type { SessionState, VaultEntry } from '../session/sessionState';
 import {
   entriesForAutofill,
   handleGetAutofillCredential,
   handleGetMatchingEntries,
+  respondAutofillCredential,
+  respondMatchingEntries,
 } from './matchingEntries';
 
 // P133 (b)(2): `entriesForAutofill` recebe a página inteira (host, esquema e porta efetiva).
@@ -124,19 +126,20 @@ describe('entriesForAutofill: o content script não recebe a passkey', () => {
     expect(original.passkey?.private_key_hex).toBe(PRIVATE_KEY_HEX);
   });
 
-  // A fiação: `background.ts` não é importado por nenhum teste (ele registra listeners do
-  // `chrome` ao carregar). O teste lê o texto do handler e prova só que ele chama a função;
-  // não prova que o handler roda nem o que o navegador entrega.
-  it('o handler de GET_MATCHING_ENTRIES no background responde por handleGetMatchingEntries com o sender, sem ler o hostname do corpo', () => {
+  // A fiação: o listener do `background.ts` é conferido no texto (os outros testes
+  // não importam o background). O comportamento do responder é testado abaixo.
+  it('o listener de GET_MATCHING_ENTRIES chama respondMatchingEntries com loadActiveSession, sender e sendResponse', () => {
     const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
     const start = source.indexOf('if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
-    const listener = source.slice(source.lastIndexOf('chrome.runtime.onMessage.addListener(', start), start);
-    const block = source.slice(start, source.indexOf('return true;', start)).replace(/\/\/.*$/gm, '');
+    const listenerStart = source.lastIndexOf('chrome.runtime.onMessage.addListener(', start);
+    const listenerEnd = source.indexOf('chrome.runtime.onMessage.addListener(', start);
+    const listener = source.slice(listenerStart, listenerEnd).replace(/\/\/.*$/gm, '');
+    const block = source.slice(start, listenerEnd).replace(/\/\/.*$/gm, '');
     expect(listener).toContain(', sender, sendResponse)');
     expect(listener).not.toMatch(/\bhostname\b/);
-    expect(block).toContain('await loadActiveSession()');
-    expect(block).toContain('sendResponse({ entries: handleGetMatchingEntries(sender, ');
+    expect(block).toContain('return respondMatchingEntries(loadActiveSession, sender, sendResponse);');
+    expect(block).not.toContain('handleGetMatchingEntries(');
     expect(block).not.toMatch(/\bhostname\b/);
     expect(block).not.toContain('matchesOrigin');
     expect(block).not.toContain('.filter(');
@@ -319,24 +322,152 @@ describe('handleGetAutofillCredential', () => {
     }
   });
 
-  // `background.ts` não é importável: o teste lê o texto do handler (não prova que ele roda).
-  it('o handler no background responde com o sender, mantém o canal e responde nulo se falhar', () => {
+  // O background chama o responder; a fiação é conferida pelo texto e o responder abaixo.
+  it('o listener de GET_AUTOFILL_CREDENTIAL passa por respondAutofillCredential (uma resposta só, sem try/catch no listener)', () => {
     const source = readFileSync(fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)), 'utf8');
     const start = source.indexOf('if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;');
     expect(start).toBeGreaterThan(-1);
-    const block = source.slice(start, source.indexOf('return true;', start) + 'return true;'.length);
-    const next = source.indexOf('chrome.runtime.onMessage.addListener(', start);
-    expect(source.indexOf('return true;', start)).toBeLessThan(next);
-    expect(block).toMatch(
-      /sendResponse\(\{\s*credential: handleGetAutofillCredential\(sender, message, session\?\.entries \?\? \[\]\),?\s*\}\)/,
-    );
-    expect(block).toMatch(/try \{\s*const session = await loadActiveSession\(\);/);
-    expect(block).toMatch(/catch \{\s*sendResponse\(\{ credential: null \}\);/);
+    const listenerStart = source.lastIndexOf('chrome.runtime.onMessage.addListener(', start);
+    const listenerEnd = source.indexOf('chrome.runtime.onMessage.addListener(', start);
+    const block = source.slice(listenerStart, listenerEnd).replace(/\/\/.*$/gm, '');
+    expect(block).toContain('return respondAutofillCredential(loadActiveSession, sender, message, sendResponse);');
+    expect(block).not.toContain('sendResponse({');
+    expect(block).not.toContain('catch');
   });
 
   it('sem sender, sem url ou sem mensagem: nada', () => {
     expect(handleGetAutofillCredential(undefined, { id: 'bank' }, [BANK])).toBeNull();
     expect(get(undefined, 'bank')).toBeNull();
     expect(handleGetAutofillCredential({ url: 'https://bank.com/' }, undefined, [BANK])).toBeNull();
+  });
+});
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function session(entries: VaultEntry[]): SessionState {
+  return {
+    status: 'received',
+    sessionId: 'aa'.repeat(16),
+    ephemeralPrivateKeyHex: '01'.repeat(32),
+    ephemeralPublicKeyHex: `02${'00'.repeat(32)}`,
+    expiresAt: Date.now() + 60_000,
+    entries,
+  };
+}
+
+describe('respondMatchingEntries (P157)', () => {
+  const BANK = entry('bank', 'bank.com', { url: 'https://bank.com/login', password: 'pw-bank' });
+  const EVIL = entry('evil', 'evil.com', { url: 'https://evil.com/login', password: 'pw-evil' });
+
+  it('responde a lista da aba vinda de loadActiveSession, só com os campos do autofill', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK, EVIL]));
+    const sendResponse = vi.fn();
+
+    expect(respondMatchingEntries(loadActiveSession, { url: 'https://bank.com/login' }, sendResponse)).toBe(true);
+    await settle();
+
+    expect(loadActiveSession).toHaveBeenCalledTimes(1);
+    expect(sendResponse.mock.calls).toEqual([
+      [
+        {
+          entries: [{ id: 'bank', site: 'bank.com', url: 'https://bank.com/login', username: 'user-bank' }],
+        },
+      ],
+    ]);
+  });
+
+  it('promessa rejeitada vira { entries: [] } uma vez', async () => {
+    const loadActiveSession = vi.fn(async (): Promise<SessionState | null> => {
+      throw new Error('storage');
+    });
+    const sendResponse = vi.fn();
+
+    expect(respondMatchingEntries(loadActiveSession, { url: 'https://bank.com/login' }, sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ entries: [] }]]);
+  });
+
+  it('lançamento síncrono vira { entries: [] } uma vez', async () => {
+    const loadActiveSession = vi.fn((): Promise<SessionState | null> => {
+      throw new Error('sync');
+    });
+    const sendResponse = vi.fn();
+
+    expect(respondMatchingEntries(loadActiveSession, { url: 'https://bank.com/login' }, sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ entries: [] }]]);
+  });
+
+  it('sendResponse lançando é chamado uma vez só', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK]));
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(respondMatchingEntries(loadActiveSession, { url: 'https://bank.com/login' }, sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('respondAutofillCredential (P157)', () => {
+  const BANK = entry('bank', 'bank.com', { url: 'https://bank.com/login', password: 'pw-bank' });
+
+  it('responde usuário e senha da entrada da aba', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK]));
+    const sendResponse = vi.fn();
+
+    expect(
+      respondAutofillCredential(
+        loadActiveSession,
+        { url: 'https://bank.com/login' },
+        { id: 'bank' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ credential: { username: 'user-bank', password: 'pw-bank' } }]]);
+  });
+
+  it('promessa rejeitada vira { credential: null } uma vez', async () => {
+    const loadActiveSession = vi.fn(async (): Promise<SessionState | null> => {
+      throw new Error('storage');
+    });
+    const sendResponse = vi.fn();
+
+    expect(
+      respondAutofillCredential(
+        loadActiveSession,
+        { url: 'https://bank.com/login' },
+        { id: 'bank' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ credential: null }]]);
+  });
+
+  it('sendResponse lançando é chamado uma vez só, sem segunda resposta pelo catch', async () => {
+    const loadActiveSession = vi.fn(async () => session([BANK]));
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(
+      respondAutofillCredential(
+        loadActiveSession,
+        { url: 'https://bank.com/login' },
+        { id: 'bank' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
   });
 });

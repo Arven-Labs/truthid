@@ -4,6 +4,7 @@ import {
   handleManualFetch,
   isManualLanHost,
   isSessionId,
+  respondAutofillBlob,
   sweepMobileForBlob,
 } from './lanPull';
 import { MOBILE_CANDIDATE_PORTS } from '../vaultEdit/lanDelivery';
@@ -286,5 +287,58 @@ describe('sweepMobileForBlob com sessionId recusado (P134)', () => {
 
     expect(respostas).toEqual(ids.map(() => null));
     expect(fetchAt).not.toHaveBeenCalled();
+  });
+});
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe('respondAutofillBlob (P157)', () => {
+  it('work com blob responde { blob } e work com null responde { blob: null } (controles)', async () => {
+    const sendBlob = vi.fn();
+    expect(respondAutofillBlob(async () => 'ZmFrZS1ibG9p', sendBlob)).toBe(true);
+    await settle();
+    expect(sendBlob.mock.calls).toEqual([[{ blob: 'ZmFrZS1ibG9p' }]]);
+
+    const sendNull = vi.fn();
+    expect(respondAutofillBlob(async () => null, sendNull)).toBe(true);
+    await settle();
+    expect(sendNull.mock.calls).toEqual([[{ blob: null }]]);
+  });
+
+  it('promessa rejeitada vira { blob: null } uma vez', async () => {
+    const sendResponse = vi.fn();
+
+    expect(
+      respondAutofillBlob(async () => {
+        throw new Error('network');
+      }, sendResponse),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ blob: null }]]);
+  });
+
+  it('lançamento síncrono vira { blob: null } uma vez', async () => {
+    const sendResponse = vi.fn();
+
+    expect(
+      respondAutofillBlob(() => {
+        throw new Error('sync');
+      }, sendResponse),
+    ).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([[{ blob: null }]]);
+  });
+
+  it('sendResponse lançando é chamado uma vez só', async () => {
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(respondAutofillBlob(async () => 'ZmFrZS1ibG9p', sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
   });
 });
