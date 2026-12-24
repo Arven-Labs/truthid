@@ -113,7 +113,6 @@ export function handleSignAssertion(
   // tipo do erro existente (`not-found`) já vira fallback nativo no bridge.
   if (
     !passkey ||
-    !isValidPasskey(passkey) ||
     !message?.challenge ||
     !rpIdBelongsToHost(passkey.rp_id, tab.host)
   ) {
