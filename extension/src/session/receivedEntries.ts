@@ -50,7 +50,7 @@ function isVaultEntry(value: unknown): value is VaultEntry {
     isString(notes) &&
     Array.isArray(profiles) &&
     profiles.every(isString) &&
-    (passkey === undefined || passkey === null || isPasskey(passkey))
+    (passkey === undefined || isPasskey(passkey))
   );
 }
 
