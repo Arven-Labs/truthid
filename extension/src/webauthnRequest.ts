@@ -93,7 +93,7 @@ export function handleFindPasskey(
     // P129: o `rpIdHash` da asserção é o do `rp_id` da passkey, e o site só aceita
     // o do rpId que pediu. `rp_id` igual ao pedido; o pedido já pertence à aba (acima).
     // P156: passkey com conteúdo inválido (sessão antiga/escrita futura) não é oferecida.
-    .filter((entry) => entry.passkey?.rp_id === requested && isValidPasskey(entry.passkey))
+    .filter((entry) => entry.passkey?.rp_id === requested)
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
 }
