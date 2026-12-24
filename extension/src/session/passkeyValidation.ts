@@ -49,7 +49,7 @@ function isBase64UrlDecodable(value: unknown): value is string {
 
 // 64 dígitos hex, sem `0x`: é o que os produtores emitem, e o Desktop lança com o prefixo.
 function isPrivateKeyHex(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9a-fA-F]{64}$/.test(value);
+  return typeof value === 'string' && /^[0-9a-fA-F]+$/.test(value);
 }
 
 export function isValidPasskey(value: unknown): value is Passkey {
