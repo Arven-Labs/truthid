@@ -50,7 +50,9 @@ export interface AutofillSender {
 // `bank.com` no P133 (b)(1) (Sessão 305), e uma entrada de um rótulo só (`com`) só casa por
 // igualdade. O sufixo público (`github.io`, `co.uk`, `herokuapp.com`) saiu no sentido direto
 // na Sessão 337 (`matchesOrigin` consulta a Public Suffix List via `tldts`): a entrada do
-// sufixo só casa por igualdade. O esquema e a porta do `sender.url` entram na comparação
+// sufixo só casa por igualdade, e a regra 2 (`www.X` ↔ `X`) também consulta a PSL desde o P159
+// (Sessão 338): `www.github.io` não casa a página `github.io`, `www.bank.com` continua casando
+// `bank.com`. O esquema e a porta do `sender.url` entram na comparação
 // (P133 (b)(2), Sessão 307, `matchesPageOrigin`):
 // uma entrada `https://bank.com` não é mais oferecida em `http://bank.com` nem em
 // `https://bank.com:8443`; a entrada sem esquema http(s) na `url`/`site` só olha o host (limite).
