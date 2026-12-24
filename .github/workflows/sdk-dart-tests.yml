@@ -1,0 +1,55 @@
+name: SDK Dart tests
+
+# Roda em PR que toca o SDK Dart (truthid_sdk no pub.dev) ou este workflow, e sob
+# demanda. Não roda em push na main nem em tag. Antes deste workflow só os SDKs
+# TypeScript, Python e Ruby tinham CI (sdk-tests.yml, sdk-python-tests.yml,
+# sdk-ruby-tests.yml); os testes do SDK Dart e o `dart analyze` só rodavam no
+# contêiner de quem os escrevia (P126).
+# As dependências ficam soltas (não há pubspec.lock rastreado: o .gitignore do
+# pacote o ignora, como é padrão de biblioteca Dart): uma versão nova de
+# `web3dart`/`cryptography`/`test` pode derrubar o job sem mudança de código.
+# Custo: ainda não medido (1ª rodada nesta PR; atualizar depois).
+# Este check NÃO está no ruleset de `main`: não bloqueia merge até o dono incluí-lo.
+on:
+  pull_request:
+    paths:
+      - 'sdk/dart/**'
+      - '.github/workflows/sdk-dart-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  # Nome próprio (`dart-test`, não `test`): os checks de Python/Ruby/TS se chamam
+  # `test`, e um `required_status_checks: test` no ruleset seria satisfeito por
+  # qualquer um deles.
+  dart-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: sdk/dart
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Dart version
+        run: dart --version
+
+      - name: dart pub get
+        run: dart pub get
+
+      - name: dart analyze
+        run: dart analyze
+
+      - name: dart test
+        run: dart test
