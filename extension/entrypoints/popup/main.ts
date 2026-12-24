@@ -18,7 +18,7 @@ import type {
   VaultEntry,
 } from '../../src/session/sessionState';
 import { isExpired } from '../../src/session/sessionState';
-import { storeReceivedEntries } from '../../src/session/receivedEntries';
+import { parseVaultEntries, storeReceivedEntries } from '../../src/session/receivedEntries';
 import {
   clearSession,
   loadSession,
@@ -322,14 +322,14 @@ function showUnreadableAnswer(session: SessionState): void {
 }
 
 async function handleBlobBytes(session: SessionState, blob: Uint8Array): Promise<void> {
-  let entries: VaultEntry[];
+  let entries: VaultEntry[] | null = null;
   try {
     const priv = hexToBytes(session.ephemeralPrivateKeyHex);
-    const plaintext = await decrypt(blob, priv);
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(plaintext));
-    if (!Array.isArray(parsed)) throw new Error('blob plaintext is not a vault entries list');
-    entries = parsed as VaultEntry[];
+    entries = parseVaultEntries(await decrypt(blob, priv));
   } catch {
+    // `decrypt` lança para blob inválido; `parseVaultEntries` devolve null para JSON/lista malformados.
+  }
+  if (!entries) {
     showUnreadableAnswer(session);
     return;
   }
