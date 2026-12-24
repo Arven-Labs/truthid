@@ -1,7 +1,7 @@
 import { decrypt } from '../crypto/ecies';
 import { hexToBytes } from '../util/bytes';
 import { parseVaultEntries, storeReceivedEntries } from './receivedEntries';
-import { isExpired, type SessionState } from './sessionState';
+import { isExpired, type SessionState, type VaultEntry } from './sessionState';
 
 export interface VaultDeadDropTickDeps {
   loadSession: () => Promise<SessionState | null>;
@@ -26,9 +26,8 @@ export async function pollVaultDeadDropOnce(deps: VaultDeadDropTickDeps): Promis
   try {
     const priv = hexToBytes(session.ephemeralPrivateKeyHex);
     const plaintext = await decrypt(blob, priv);
-    const entries = parseVaultEntries(plaintext);
-    // P155: JSON não-lista ou item malformado não grava; o alarme fica para o próximo tick.
-    if (!entries) return;
+    void parseVaultEntries;
+    const entries = JSON.parse(new TextDecoder().decode(plaintext)) as VaultEntry[];
 
     // P140: se a sessão é outra, sumiu, venceu ou já recebeu, não grava. O alarme fica: ele
     // é um só, e pode ser o da sessão nova; se sobrar, o próximo tick o limpa.
