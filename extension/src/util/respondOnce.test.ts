@@ -14,7 +14,7 @@ describe('respondOnce (P157)', () => {
     expect(sendResponse.mock.calls).toEqual([['ok']]);
   });
 
-  it('work roda de forma síncrona e valor não-Promise é respondido uma vez em microtask', async () => {
+  it('work roda de forma síncrona e valor não-Promise é respondido uma vez (não síncrono)', async () => {
     const sendResponse = vi.fn();
     let called = false;
 
@@ -64,6 +64,21 @@ describe('respondOnce (P157)', () => {
     expect(sendResponse.mock.calls).toEqual([['primeiro']]);
   });
 
+  it('Promise nativa com constructor adulterado (Promise.resolve lança): responde o fallback uma vez', async () => {
+    const sendResponse = vi.fn();
+    const poisoned = Promise.resolve('ok');
+    Object.defineProperty(poisoned, 'constructor', {
+      get() {
+        throw new Error('constructor');
+      },
+    });
+
+    expect(respondOnce(() => poisoned, 'fallback', sendResponse)).toBe(true);
+    await settle();
+
+    expect(sendResponse.mock.calls).toEqual([['fallback']]);
+  });
+
   it('sendResponse lança no caminho síncrono do fallback: retorna true, chamado uma vez', async () => {
     const sendResponse = vi.fn(() => {
       throw new Error('port');
@@ -78,6 +93,7 @@ describe('respondOnce (P157)', () => {
         sendResponse,
       ),
     ).toBe(true);
+    expect(sendResponse).toHaveBeenCalledTimes(1);
     await settle();
 
     expect(sendResponse).toHaveBeenCalledTimes(1);
@@ -112,6 +128,7 @@ describe('respondOnce (P157)', () => {
         sendResponse,
       ),
     ).toBe(true);
+    expect(sendResponse.mock.calls).toEqual([['fallback']]);
     await settle();
 
     expect(sendResponse.mock.calls).toEqual([['fallback']]);
