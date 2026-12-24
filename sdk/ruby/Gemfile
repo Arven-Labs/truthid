@@ -1,0 +1,9 @@
+# frozen_string_literal: true
+
+# Dependências de desenvolvimento/CI do SDK Ruby. O gem publicado continua com
+# os ranges do truthid-sdk.gemspec (`spec.files` não inclui estes arquivos);
+# aqui as versões ficam exatas no sdk/ruby/Gemfile.lock, usado pelo workflow
+# `.github/workflows/sdk-ruby-tests.yml`.
+source "https://rubygems.org"
+
+gemspec
