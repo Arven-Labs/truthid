@@ -9,7 +9,7 @@ import 'package:crypto/crypto.dart' as crypto;
 // `project/vetores/lan_put_ack.py`; espelha `extension/src/session/lanPutAck.ts` e
 // `mobile/lib/services/lan_put_ack.dart`.
 const String lanPutAckHeader = 'x-truthid-ack';
-const String _ackLabel = 'TruthID LAN PUT ack v1';
+const String _ackLabel = 'TruthID LAN PUT ack v2';
 
 class _DigestSink implements Sink<crypto.Digest> {
   crypto.Digest? _value;
