@@ -8,7 +8,8 @@ name: SDK Dart tests
 # As dependências ficam soltas (não há pubspec.lock rastreado: o .gitignore do
 # pacote o ignora, como é padrão de biblioteca Dart): uma versão nova de
 # `web3dart`/`cryptography`/`test` pode derrubar o job sem mudança de código.
-# Custo: ainda não medido (1ª rodada nesta PR; atualizar depois).
+# Custo medido (run 51622438165, 2026-12-24; Dart 3.14.5): job 35 s; do push
+# ao fim do run 2 min 19 s, quase todo na fila do runner.
 # Este check NÃO está no ruleset de `main`: não bloqueia merge até o dono incluí-lo.
 on:
   pull_request:
