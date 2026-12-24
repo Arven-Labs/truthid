@@ -9894,6 +9894,18 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Próximo:** o dono mescla o #1500 (CI é só dele) e decide se inclui `dart-test` no ruleset (com a ressalva do `paths`); seguem abertos no P126 lockfile/Gemfile/pubspec.lock e tornar os checks obrigatórios.
 - **Produto da vez:** `anchor`; manutenção de CI do truthid, não aproxima o primeiro pagante.
 
+### Sessão 336 — 2026-12-24: P116, alerta Dependabot #276 (`axios` 1.21.1 → 1.23.0 no lockfile do desktop) — PR #1502 (individual)
+
+- **Decisão do dono (2026-12-24):** "segue a recomendação" (corrigir o alerta #276; sessão individual, ~15 min).
+- **Triagem (só leitura, skill `dependencias`):** 1 alerta aberto (`#276`, `axios` 1.21.1, medium, GHSA-26pv-57r2-4g6r, `desktop/package-lock.json`, runtime/transitivo); cadeia `wagmi@3.7.11 → @wagmi/connectors@8.2.4` (peer opcional) `→ @base-org/account@2.4.0 → @coinbase/cdp-sdk@1.62.0 → axios-retry@4.5.0 → axios@1.21.1`; patch 1.22.0; classificação **não alcançável por leitura** (detalhes e ressalvas no P116).
+- **O que mudou:** `desktop/package-lock.json` só: `axios` 1.21.1 → **1.23.0** (última 1.x, publicada em 2026-12-22; `npm update axios --package-lock-only --legacy-peer-deps`, npm 12.2.3) + remoção de `proxy-from-env` 2.1.0 (a 1.23.0 não declara mais; ninguém no lock depende); `desktop/package.json` intacto. `project/PENDING.md` (P116) e esta entrada.
+- **Verificação:** CI head `2b436f0b` — `Desktop tests` run 51631814015 (jobs `test`: `npm ci --legacy-peer-deps`, `tsc --noEmit`, `vitest run`; `screens`) e `CI Private Files`/`guard` run 51631814076, tudo success. `npm audit --package-lock-only --legacy-peer-deps`: base 16 (15 high + 1 moderate, o `axios`) → head 15 high (14 com `--omit=dev`), 0 moderate, sem `axios`. Sem rodada vermelha/mutações: o diff é só de lockfile (o procedimento `padrao/dependencias.md` não pede mutação; a prova é o CI e o grafo lido).
+- **Revisões:** `security-auditor` (diff `2fb6300a..2b436f0b`): sem achados de segurança (integridade/tarball, arestas do lock, `proxy-from-env`, grafo de imports; observação de redação do 2º import dinâmico aplicada). `adversarial-reviewer`: sem crítico; importantes: faltavam registro/contagem do audit com o flag do CI/menção ao relatório do auditor (aplicados); sugestões S1–S3 aplicadas (ressalva do `basePath` e do `dist` de 12/12; nota da 1.23.0 de 2026-12-22 e diff do tarball não lido; `node_modules` local ainda em 1.21.1 — `npm ci --legacy-peer-deps` antes de verificação manual). Relatórios literais em `/tmp/opencode/truthid-p276-axios/report-{security-auditor,adversarial-reviewer}.md`.
+- **Limites:** classificação por leitura, não exercida em runtime/tráfego; diff completo do tarball 1.21.1 → 1.23.0 não lido; ambiente local da VM (Node 26/npm 12) não é o do CI (Node 20), que é a prova; `@base-org/account@2.4.0 invalid` (peer `^2.5.1`) e `typescript@5.8.3 invalid` (`>=5.9.3`) são pré-existentes; os 15/14 avisos high do `npm audit` (fora do Dependabot) não foram triados; **contagem de alertas depois do merge a reler** (esperado 0); se o conector `baseAccount` for habilitado um dia, reler a cadeia e o `basePath`.
+- **Não verificado:** comportamento em runtime/tráfego do axios 1.23.0 (o CI `screens` corre `npm ci --legacy-peer-deps`, `npx vite build`, `capturas` e `e2e` num Chromium, mas não exercita o conector `baseAccount`); o fechamento do alerta #276 na API (só depois do merge); diff completo do tarball 1.21.1 → 1.23.0 não lido.
+- **Próximo:** o dono mescla o #1502; depois conferir o alerta #276 `fixed` na API (contagem 0) e seguir.
+- **Produto da vez:** `anchor`; triagem/correção de dependência do truthid, não aproxima o primeiro pagante.
+
 ### Sessão 337 — 2026-12-24: P133 (b)(1), sufixo público não casa no autofill (`tldts` como dependência runtime) — PR #1503 (individual, §4)
 
 - **Decisão do dono (2026-12-24):** "segue a recomendação" (fechar o resto do P133; sessão individual, ~30–45 min) e "sim" para a opção A — adotar `tldts` (`^7.4.9`) como dependência runtime da extensão, com `allowPrivateDomains: true`, só na regra 1 de `candidateMatches`; fora do escopo regra 2 (`www.X` ↔ `X`), esquema/porta de `matchesPageOrigin`, `AutofillEntry` e release.
@@ -9942,3 +9954,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** PR de fork.
 - **Abertos:** P144 (release do SDK Dart); P126 (lockfile/Gemfile/pubspec.lock).
 - **Produto da vez:** `anchor`; manutenção de CI do truthid, não aproxima o primeiro pagante.
+
+### Sessão 341 — 2026-12-24: P116 (#1502), conflito com a `main` resolvido e checks do ruleset verdes; pré-merge (individual)
+
+- **Contexto:** o #1502 (Sessão 336) ficou `CONFLICTING` com a `main` (Sessões 337–340 tocaram os mesmos `project/PENDING.md`/`project/SESSIONS.md`) e foi aberto antes dos checks de SDK no ruleset (só `guard`/`test`/`screens` no head `ba574d69`).
+- **O que mudou:** merge de `origin/main` em `deps/axios-1.22` (`720ce6b`), sem force push; conflito só de texto em `project/SESSIONS.md` (Sessão 336 na frente das 337–340, mantidas na ordem); `project/PENDING.md` auto-mergeou. O diff contra a `main` segue só `desktop/package-lock.json` + os 2 registros (`axios` 1.21.1→1.23.0, saída de `proxy-from-env`).
+- **Verificação:** head `720ce6b`, `MERGEABLE`/`CLEAN`, checks verdes: `guard` (run 51664671164), `Desktop tests` `test`/`screens` (51664671123), `dart-test` (51664671209), `python-test` (51664671165), `ruby-test` (51664671090). Sem código novo; mesmas revisões da Sessão 336.
+- **Não verificado:** o alerta #276 na API depois do merge (reler a contagem; esperado 0).
+- **Próximo:** mesclar o #1502 e reler a contagem de alertas.
+- **Produto da vez:** `anchor`; manutenção de dependência do truthid, não aproxima o primeiro pagante.
