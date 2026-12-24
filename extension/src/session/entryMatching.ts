@@ -159,7 +159,7 @@ function hasTwoLabels(host: string): boolean {
  */
 function isPublicSuffix(host: string): boolean {
   const parsed = parse(host, { allowPrivateDomains: true });
-  return parsed.publicSuffix !== null && parsed.domain === null;
+  return parsed.domain === null;
 }
 
 function candidateMatches(candidate: string, target: string): boolean {
