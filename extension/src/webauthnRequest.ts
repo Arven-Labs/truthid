@@ -276,8 +276,7 @@ export async function handleCreatePasskey(
   if (!stored || created === null) return refused;
   return {
     ok: true,
-    credentialIdB64: created.credentialIdB64,
-    clientDataJSON: created.clientDataJSON,
+    ...created,
     attestationObject: Array.from(created.attestationObject),
   };
 }
