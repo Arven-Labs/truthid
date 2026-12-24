@@ -354,7 +354,20 @@ describe('resposta malformada da rede local (P154)', () => {
 
     await tryManualIp();
 
-    expect(stored()).toMatchObject({ status: 'received', entries: [expect.objectContaining(ENTRIES[0])] });
+    expect(stored()).toMatchObject({
+      status: 'received',
+      entries: [
+        expect.objectContaining({
+          id: '1',
+          site: 'bank.com',
+          url: '',
+          username: 'maria',
+          password: 'segredo-da-maria',
+          notes: '',
+          profiles: ['Trabalho'],
+        }),
+      ],
+    });
     expect($('#vault-list').textContent).toContain('maria');
   });
 
