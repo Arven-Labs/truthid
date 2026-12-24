@@ -9930,3 +9930,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** nada em navegador; a decisão é de risco aceito.
 - **Abertos:** P144 (release do SDK Dart) e P126 (checks obrigatórios/lockfiles).
 - **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
+
+### Sessão 340 — 2026-12-24: P126, checks dos SDKs em todo PR com nome único (proposta; PR #1514 em rascunho, aguardando decisão do dono)
+
+- **Contexto e decisão pendente:** o convite da sessão ("bora continuar?") foi respondido com "manda bala"; pelo AGENTS.md §3 A isso não escolhe opção. Recomendação: opção (a) — tirar o `paths` dos três workflows de SDK e dar nome único aos jobs, para que `python-test`, `ruby-test` e `dart-test` possam ser exigidos no ruleset `protect-main` (hoje só `guard` é; medido via API, ruleset id `26167630`). Opção (b) descartada: manter `paths` e um job sempre-rodado que pula os testes quando o path não muda (economiza ~2 min do Ruby em PR fora do SDK, mas duplica a detecção de path em 3 workflows). **PR #1514 aberto em rascunho; não mesclado.**
+- **O que mudou:** `.github/workflows/sdk-python-tests.yml` (`test` → `python-test`, sem `paths`), `.github/workflows/sdk-ruby-tests.yml` (`test` → `ruby-test`, sem `paths`), `.github/workflows/sdk-dart-tests.yml` (`dart-test` mantido, sem `paths`); comentários dos 3 explicam o motivo e o nome do job; `project/PENDING.md` (P126) e esta entrada. YAML dos 3 validado com `ruby -ryaml`.
+- **Verificação:** head `57f6553`, PR sem tocar `sdk/**`: rodaram e passaram `python-test` (run 51655912639), `dart-test` (51655912420), `ruby-test` (51655912475) e `guard` (51655912367); antes, o PR só de docs #1513 rodou só `guard`. Sem código de SDK, testes ou mutações.
+- **Custo:** todo PR (inclusive docs e mutação) roda os 3 testes em paralelo — Python ~20 s, Dart ~35 s, Ruby ~2 min (+ fila; run 51655912475 de 19:48:49 a 19:50:36 UTC); repo público, sem custo de minutos.
+- **Não verificado:** aplicação no ruleset (ação do dono; comando no corpo do PR); PR de fork.
+- **Abertos:** P144 (release do SDK Dart); P126 (ruleset + lockfiles).
+- **Produto da vez:** `anchor`; manutenção de CI do truthid, não aproxima o primeiro pagante.
