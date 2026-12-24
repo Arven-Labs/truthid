@@ -7,7 +7,7 @@ export interface ReceivedEntriesDeps {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null;
 }
 
 function isString(value: unknown): value is string {
@@ -58,7 +58,7 @@ function isVaultEntry(value: unknown): value is VaultEntry {
  * P155: item da lista recebida precisa do shape mínimo de `VaultEntry` antes de gravar;
  * `Array.isArray` sozinho deixa passar `[null]`/`[{}]`/campo de tipo errado, que quebram o
  * render depois da gravação. Campos extras do payload do celular são mantidos como vieram e
- * `passkey: null` conta como ausente.
+ * `passkey: null` é aceita (o valor continua no objeto, como veio).
  */
 export function parseVaultEntries(plaintext: Uint8Array): VaultEntry[] | null {
   let parsed: unknown;
