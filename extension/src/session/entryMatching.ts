@@ -158,7 +158,7 @@ function hasTwoLabels(host: string): boolean {
  * `true`, e a regra 1 já os barra antes.
  */
 function isPublicSuffix(host: string): boolean {
-  const parsed = parse(host, { allowPrivateDomains: true });
+  const parsed = parse(host);
   return parsed.publicSuffix !== null && parsed.domain === null;
 }
 
