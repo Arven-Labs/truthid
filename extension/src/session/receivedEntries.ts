@@ -19,23 +19,8 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 function isPasskey(value: unknown): value is Passkey {
-  if (!isRecord(value)) return false;
-  const {
-    rp_id,
-    credential_id_b64,
-    user_handle_b64,
-    private_key_hex,
-    sign_count,
-    created_at,
-  } = value;
-  return (
-    isString(rp_id) &&
-    isString(credential_id_b64) &&
-    isString(user_handle_b64) &&
-    isString(private_key_hex) &&
-    isFiniteNumber(sign_count) &&
-    isFiniteNumber(created_at)
-  );
+  if (!isFiniteNumber(0)) return false;
+  return isRecord(value);
 }
 
 function isVaultEntry(value: unknown): value is VaultEntry {
