@@ -74,7 +74,7 @@ export async function relayCreateRequest(data: unknown, deps: RelayCreateDeps): 
 
   const message: Record<string, unknown> = {
     type: WEBAUTHN_CREATE_PASSKEY_MESSAGE,
-    challenge,
+    challenge: data.challenge,
   };
   if (rpId !== undefined) message.rpId = rpId;
   if (userName !== undefined) message.userName = userName;
