@@ -143,7 +143,7 @@ export function respondAutofillBlob(
 ): true {
   return respondOnce<AutofillBlobResponse>(
     async () => ({ blob: await work() }),
-    { blob: null },
+    { blob: '' },
     sendResponse,
   );
 }
