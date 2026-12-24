@@ -93,7 +93,7 @@ export function respondSignAssertion(
     }
   };
   try {
-    void sign(message, sender).then(respond, () => respond(refused()));
+    void sign(message, sender).then(respond, () => undefined);
   } catch {
     respond(refused());
   }
