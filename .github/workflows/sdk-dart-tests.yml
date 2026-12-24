@@ -1,25 +1,21 @@
 name: SDK Dart tests
 
-# Roda em PR que toca o SDK Dart (truthid_sdk no pub.dev) ou este workflow, e sob
-# demanda. Não roda em push na main nem em tag. Antes deste workflow, entre os SDKs
-# publicados no sdk/README.md, só TypeScript, Python e Ruby tinham CI
-# (sdk-tests.yml, sdk-python-tests.yml, sdk-ruby-tests.yml); o crate Rust já tinha
-# o dele (sdk-rust.yml). Os testes do SDK Dart e o `dart analyze` só rodavam no
-# contêiner de quem os escrevia (P126).
+# Roda em TODO PR (sem filtro de `paths`, desde a Sessão 340) e sob demanda. Não
+# roda em push na main nem em tag. Antes deste workflow, entre os SDKs publicados
+# no sdk/README.md, só TypeScript, Python e Ruby tinham CI (sdk-tests.yml,
+# sdk-python-tests.yml, sdk-ruby-tests.yml); o crate Rust já tinha o dele
+# (sdk-rust.yml). Os testes do SDK Dart e o `dart analyze` só rodavam no contêiner
+# de quem os escrevia (P126).
+# Sem `paths` porque um check obrigatório (ruleset `protect-main`, P126) cujo
+# workflow tem `paths` fica esperando para sempre em PR que não toca `sdk/dart/**`:
+# o check nem é criado.
 # As dependências ficam soltas (não há pubspec.lock rastreado: o .gitignore do
 # pacote o ignora, como é padrão de biblioteca Dart): uma versão nova de
 # `web3dart`/`cryptography`/`test` pode derrubar o job sem mudança de código.
 # Custo medido (run 51622438165, 2026-12-24; Dart 3.14.5): job 35 s; run 2 min 19 s
 # do evento ao fim, ~1 min 43 s de fila do runner.
-# Este check NÃO está no ruleset de `main` (só `guard`): não bloqueia merge até o
-# dono incluí-lo. Torná-lo obrigatório com este `paths` deixaria todo PR que não
-# toca `sdk/dart/**` esperando o check para sempre; exigiria tirar o filtro do
-# `pull_request` (ou um job sempre-rodado que reporte o nome).
 on:
   pull_request:
-    paths:
-      - 'sdk/dart/**'
-      - '.github/workflows/sdk-dart-tests.yml'
   workflow_dispatch:
 
 # Este workflow só lê o repositório e não usa nenhum segredo.
@@ -27,9 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  # Nome próprio (`dart-test`, não `test`): os checks de Python/Ruby/TS se chamam
-  # `test`, e um `required_status_checks: test` no ruleset seria satisfeito por
-  # qualquer um deles.
+  # Nome próprio (`dart-test`, não `test`): é o nome que o ruleset `protect-main`
+  # pode exigir. Até a Sessão 340 Python e Ruby também se chamavam `test` (hoje
+  # `python-test` e `ruby-test`); `test` segue sendo o do SDK TypeScript
+  # (sdk-tests.yml), e um required check `test` seria satisfeito por qualquer um.
   dart-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
