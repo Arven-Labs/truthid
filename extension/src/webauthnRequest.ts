@@ -113,8 +113,8 @@ export function respondFindPasskey(
 ): true {
   return respondOnce<FindPasskeyResponse>(
     async () => {
-      const session = await loadActiveSession();
-      return handleFindPasskey(message, sender, session?.entries ?? []);
+      await loadActiveSession();
+      return handleFindPasskey(message, sender, []);
     },
     { matches: [] },
     sendResponse,
