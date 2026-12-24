@@ -1,7 +1,7 @@
 // P132 (Sessão 332): relay do bridge isolated world para o `create()` de passkey:
 // ponte `window.postMessage` -> `chrome.runtime.sendMessage` -> background ->
-// resposta só com os campos públicos. Módulo puro (deps injetadas), importado só
-// pelo entrypoint do bridge (o MAIN não carrega o relay).
+// resposta só com os campos públicos. Módulo puro (deps injetadas), importado em
+// produção só pelo entrypoint do bridge (o MAIN não carrega o relay).
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import { isWellFormedString } from './session/passkeyValidation';
 import {

@@ -106,10 +106,10 @@ describe('fronteira do MAIN/bridge: sem gerador de chave nem @noble (P132)', () 
 
   it('o fecho do MAIN não usa `chrome.` (realm sem API de extensão); bridge usa como controle', () => {
     const main = fecho(abs('../entrypoints/webauthn.content.ts'));
-    const usamChrome = [...main.files].filter((p) => /\bchrome\s*\./.test(semComentario(readFileSync(p, 'utf8'))));
+    const usamChrome = [...main.files].filter((p) => /\bchrome\b/.test(semComentario(readFileSync(p, 'utf8'))));
     expect(usamChrome).toEqual([]);
     const bridgeCodigo = semComentario(readFileSync(abs('../entrypoints/webauthn-bridge.content.ts'), 'utf8'));
-    expect(/\bchrome\s*\./.test(bridgeCodigo)).toBe(true);
+    expect(/\bchrome\b/.test(bridgeCodigo)).toBe(true);
   });
 
   it('controles positivos: o walker acha dependências relativas e acusa quem importa o gerador', () => {
@@ -476,6 +476,13 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
         challenge: [1, 2, 3],
       });
     }
+  });
+
+  it('userName no teto exato é aceito e chega ao background (o limite é >, não >=)', async () => {
+    const d = deps(async () => ({ ok: true, ...VALID_CREDENTIAL }));
+    await relayCreateRequest(bufete({ userName: 'a'.repeat(MAX_USERNAME_CHARS) }), d);
+    expect(d.send).toHaveBeenCalledTimes(1);
+    expect((d.send.mock.calls[0][0] as { userName?: string }).userName).toHaveLength(MAX_USERNAME_CHARS);
   });
 
   it('qualquer resposta do background que não seja { ok: true } com campos válidos vira refused', async () => {

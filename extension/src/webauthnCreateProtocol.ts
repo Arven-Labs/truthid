@@ -17,7 +17,11 @@ export const MAX_ATTESTATION_BYTES = 4096;
 export const MAX_CREDENTIAL_ID_B64_CHARS = 512;
 /** `clientDataJSON` gerado tem challenge (≤1366) + origin (~300) + campos; 8 KiB é folga. */
 export const MAX_CLIENT_DATA_JSON_CHARS = 8192;
-/** Teto de chars do `userName` do pedido (o saneado cabe em `MAX_PROPOSAL_BYTES` da fila). */
+/**
+ * Teto de chars do pedido; a fila ainda recusa (depois de gerar) pelo orçamento de
+ * bytes saneados (`MAX_PROPOSAL_BYTES`, `exceedsRawSize`/`utf8Size`), então um
+ * `userName` no teto pode passar aqui e ser descartado na gravação.
+ */
 export const MAX_USERNAME_CHARS = 32 * 1024;
 /** `requestId` é um UUID (36) ou id de teste; acima disso o bridge ignora o pedido. */
 export const MAX_REQUEST_ID_LENGTH = 128;
@@ -43,9 +47,10 @@ function isByte(value: unknown): value is number {
 
 // Entre realms (MAIN -> bridge isolated) `instanceof Uint8Array` pode ser falso para o
 // typed array clonado; `ArrayBuffer.isView` + o `toString` do tipo + `BYTES_PER_ELEMENT`
-// === 1 é independente do protótipo do realm. `Uint16Array`/`DataView` (mesmo com
-// `Symbol.toStringTag` forjado) continuam recusados; sem `Symbol.toStringTag` próprio no
-// caminho legítimo, o que importa é que cada byte lido passa por `isByte`.
+// === 1 é independente do protótipo do realm. `Symbol.toStringTag` e `BYTES_PER_ELEMENT`
+// são sombreáveis (um objeto hostil pode forjar os dois), então esta checagem é ergonomia
+// de tipo; o que fecha é cada byte lido passar por `isByte` (0..255, ≤ `MAX_CHALLENGE_BYTES`)
+// e o background revalidar a mesma regra.
 function isUint8Array(value: unknown): value is Uint8Array {
   return (
     ArrayBuffer.isView(value) &&

@@ -164,6 +164,14 @@ describe('handleCreatePasskey: caminho aceito', () => {
     expect(create.mock.calls[0][0].origin).toBe('https://bank.com');
     expect(add.mock.calls[0][0]).toMatchObject({ site: 'bank.com', url: 'https://bank.com' });
   });
+
+  it('userName no teto do protocolo passa na checagem inicial e a fila recusa depois (create chamado, ok:false)', async () => {
+    const { create, add, rodar } = montar();
+    const r = await rodar(msg({ userName: 'a'.repeat(MAX_USERNAME_CHARS) }));
+    expect(r).toEqual({ ok: false });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(add).not.toHaveBeenCalled();
+  });
 });
 
 describe('handleCreatePasskey: recusas não geram nem gravam', () => {

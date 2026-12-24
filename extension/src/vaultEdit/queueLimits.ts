@@ -1,6 +1,6 @@
 // Tetos da fila de propostas de credencial nova (P128 a, Sessão 298). Módulo
-// puro, sem `chrome`: `contentProposal.ts` e `pendingEdits.ts` (só background e
-// popup) usam estas constantes e o erro.
+// puro, sem `chrome`: `contentProposal.ts`, `pendingEdits.ts`, `background.ts`
+// (gate) e `webauthnRequest.ts` (tipo `InFlightGate`) usam estas constantes e o erro.
 //
 // Valem para a fila de propostas (senha capturada e passkey criada no background);
 // a popup chama `addPendingEdit` sem `limits` e nunca é recusada. Decisões do dono
