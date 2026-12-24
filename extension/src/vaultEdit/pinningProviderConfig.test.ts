@@ -95,7 +95,7 @@ describe('restrictLocalStorageAccess (P141)', () => {
     ]);
   });
 
-  // A fiação: `background.ts` não é importado por nenhum teste; o teste lê o texto dele.
+  // A fiação: `background.ts` só é importado por `backgroundListeners.test.ts`; este teste lê o texto dele.
   it('o background restringe o storage.local logo no início, uma única vez', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),

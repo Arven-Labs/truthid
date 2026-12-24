@@ -1,6 +1,7 @@
-import type { VaultEntry } from './session/sessionState';
+import type { SessionState, VaultEntry } from './session/sessionState';
 import { isValidPasskey } from './session/passkeyValidation';
 import { isSecureContextUrl, rpIdBelongsToHost } from './vaultEdit/contentProposal';
+import { respondOnce } from './util/respondOnce';
 import { signAssertion, type SignedAssertion } from './webauthn';
 
 // Login com passkey (P127, Sessão 296). O corpo das mensagens `WEBAUTHN_*` é da
@@ -27,10 +28,11 @@ import { signAssertion, type SignedAssertion } from './webauthn';
 // `https://bank.com` tem `sender.url` com a origem normal. Hipótese, não
 // medida: a resposta não chega à página, porque o `respond()` do bridge posta
 // com `targetOrigin = location.origin`; o prompt aparece e o `sign_count` em
-// memória sobe. (3) A fiação (`background.ts`, e o prompt com
-// `location.hostname` no bridge) não tem teste.
+// memória sobe. (3) A fiação do listener de FIND do background é exercitada em
+// `backgroundListeners.test.ts`; a do listener de sign é lida no texto em
+// `signAssertionSession.test.ts`; a do prompt com `location.hostname` no bridge não tem teste.
 //
-// ⚠️ Só o `background` importa este módulo, fora dos testes (a fiação do listener fica lá).
+// ⚠️ O `background` e o `signAssertionSession` importam este módulo, fora dos testes.
 export interface PasskeySender {
   url?: string;
 }
@@ -96,6 +98,27 @@ export function handleFindPasskey(
     .filter((entry) => entry.passkey?.rp_id === requested && isValidPasskey(entry.passkey))
     .map((entry) => ({ entryId: entry.id, rpId: entry.passkey!.rp_id, site: entry.site }));
   return { matches };
+}
+
+export interface FindPasskeyResponse {
+  matches: PasskeyMatch[];
+}
+
+/** P157: resposta do canal WEBAUTHN_FIND_PASSKEY; falha de leitura responde lista vazia. */
+export function respondFindPasskey(
+  loadActiveSession: () => Promise<SessionState | null>,
+  message: FindPasskeyMessage | undefined,
+  sender: PasskeySender | undefined,
+  sendResponse: (response: FindPasskeyResponse) => void,
+): true {
+  return respondOnce<FindPasskeyResponse>(
+    async () => {
+      const session = await loadActiveSession();
+      return handleFindPasskey(message, sender, session?.entries ?? []);
+    },
+    { matches: [] },
+    sendResponse,
+  );
 }
 
 /** `updatedEntries` só existe quando a assinatura saiu (o chamador grava a sessão). */

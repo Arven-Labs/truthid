@@ -265,7 +265,8 @@ describe('pollVaultDeadDropOnce', () => {
     });
   });
 
-  // `background.ts` não é importado por nenhum teste: confere o texto da fiação.
+  // `background.ts` só é importado por `backgroundListeners.test.ts`: este teste confere
+  // o texto da fiação.
   it('o background liga o miolo ao storage de sessão, à busca e ao relógio', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),

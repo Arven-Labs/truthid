@@ -32,8 +32,9 @@ describe('handleStartVaultDeadDropPoll (P137)', () => {
     expect(startFrom(`${BASE}popup.html?x=1#pending`)).toEqual(ACCEPTED);
   });
 
-  // A fiação: `background.ts` não é importado por nenhum teste. Como em `matchingEntries.test.ts`,
-  // o teste lê o texto do listener; não prova o que o navegador põe em `sender.url`.
+  // A fiação: `background.ts` só é importado por `backgroundListeners.test.ts`, que não envia
+  // mensagens dos tipos destes listeners nem dispara alarmes; este teste lê o texto do listener
+  // e não prova o que o navegador põe em `sender.url`.
   it('o listener do background passa sender.url e a base da extensão, sem olhar a aba', () => {
     const source = readFileSync(
       fileURLToPath(new URL('../../entrypoints/background.ts', import.meta.url)),

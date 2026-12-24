@@ -95,7 +95,7 @@ describe('handleStartDeadDropPublish (P139)', () => {
     ).toEqual([]);
   });
 
-  // A fiação: `background.ts` não é importado por nenhum teste; o teste lê o texto do listener.
+  // A fiação: `background.ts` só é importado por `backgroundListeners.test.ts`; este teste lê o texto do listener.
   // Não prova o que o navegador põe em `sender.url`.
   it('o listener do background passa sender.url e a base da extensão, sem olhar a aba', () => {
     const source = readFileSync(

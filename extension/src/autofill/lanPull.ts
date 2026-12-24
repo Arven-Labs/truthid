@@ -1,4 +1,5 @@
 import { fetchSessionBlob, getLocalIpsViaChromeApi, subnetHosts } from '../session/lanDiscovery';
+import { respondOnce } from '../util/respondOnce';
 import { MOBILE_CANDIDATE_PORTS } from '../vaultEdit/lanDelivery';
 
 const DEFAULT_CONCURRENCY = 50;
@@ -119,8 +120,9 @@ export function isSessionId(id: unknown): id is string {
 /**
  * P134: miolo do handler de `AUTOFILL_MANUAL_FETCH` (`entrypoints/background.ts`), fora do
  * `chrome` para ser testável. Host ou `sessionId` recusado: não faz GET e devolve `null`
- * (o overlay mostra "No response from that address"). O que continua só na leitura: a linha
- * do `background.ts` que chama esta função e responde `{ blob }`.
+ * (o overlay mostra "No response from that address"). A fiação do listener é exercitada
+ * em `backgroundListeners.test.ts`; o fallback `{ blob: null }` de `respondAutofillBlob`
+ * é coberto em `lanPull.test.ts`.
  */
 export async function handleManualFetch(
   message: { host?: unknown; sessionId?: unknown },
@@ -128,4 +130,20 @@ export async function handleManualFetch(
 ): Promise<string | null> {
   if (!isManualLanHost(message.host) || !isSessionId(message.sessionId)) return null;
   return fetchMobileBlobAt(message.host, message.sessionId, fetchAt);
+}
+
+export interface AutofillBlobResponse {
+  blob: string | null;
+}
+
+/** P157: resposta dos canais AUTOFILL_SWEEP e AUTOFILL_MANUAL_FETCH; falha responde null. */
+export function respondAutofillBlob(
+  work: () => Promise<string | null>,
+  sendResponse: (response: AutofillBlobResponse) => void,
+): true {
+  return respondOnce<AutofillBlobResponse>(
+    async () => ({ blob: await work() }),
+    { blob: null },
+    sendResponse,
+  );
 }

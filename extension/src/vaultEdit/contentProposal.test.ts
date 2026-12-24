@@ -636,6 +636,50 @@ describe('onEnqueueMessage: o listener do background', () => {
     pendentes.forEach((resolve) => resolve());
     await vi.waitFor(() => expect(respostas[3]).toHaveBeenCalledTimes(1));
   });
+
+  it('handleEnqueueMessage rejeitando (gate.tryEnter lança): devolve true e responde { stored: false } uma vez', async () => {
+    const gate = {
+      tryEnter: () => {
+        throw new Error('gate');
+      },
+    } as unknown as InFlightGate;
+    const add = vi.fn(async () => undefined);
+    const sendResponse = vi.fn();
+
+    expect(
+      onEnqueueMessage(
+        { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+        { url: TAB },
+        sendResponse,
+        add,
+        gate,
+      ),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendResponse.mock.calls).toStrictEqual([[{ stored: false }]]);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('sendResponse lançando no sucesso: chamado uma vez só, sem propagar nem chamar de novo', async () => {
+    const add = vi.fn(async () => undefined);
+    const sendResponse = vi.fn(() => {
+      throw new Error('port');
+    });
+
+    expect(
+      onEnqueueMessage(
+        { type: VAULT_EDIT_ENQUEUE_MESSAGE, proposal: valida() },
+        { url: TAB },
+        sendResponse,
+        add,
+        livre(),
+      ),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendResponse).toHaveBeenCalledTimes(1);
+  });
 });
 
 // P128 a (Sessão 298): `stored: false` sem I/O quando o gate recusa; vaga solta

@@ -1,8 +1,8 @@
 import { pollVaultDeadDropOnce as pollVaultDeadDropTick } from '../src/session/vaultDeadDropTick';
 import { isAutofillDeadDropAlarmName } from '../src/session/autofillDeadDropAlarm';
 import {
-  handleGetAutofillCredential,
-  handleGetMatchingEntries,
+  respondAutofillCredential,
+  respondMatchingEntries,
 } from '../src/autofill/matchingEntries';
 import {
   handleStartVaultDeadDropPoll,
@@ -26,13 +26,18 @@ import {
 } from '../src/autofill/messages';
 import { handleStartDeadDropPoll } from '../src/autofill/deadDropStart';
 import { pollAutofillDeadDropOnce as pollAutofillDeadDropTick } from '../src/autofill/deadDropTick';
-import { handleManualFetch, sweepMobileForBlob } from '../src/autofill/lanPull';
 import {
-  handleFindPasskey,
+  handleManualFetch,
+  respondAutofillBlob,
+  sweepMobileForBlob,
+} from '../src/autofill/lanPull';
+import {
+  respondFindPasskey,
   type FindPasskeyMessage,
   type SignAssertionMessage,
 } from '../src/webauthnRequest';
 import { createSignAssertionSession, respondSignAssertion } from '../src/session/signAssertionSession';
+import { respondOnce } from '../src/util/respondOnce';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { onEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { createInFlightGate, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_TAB } from '../src/vaultEdit/queueLimits';
@@ -138,14 +143,10 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: { type?: string } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_MATCHING_ENTRIES_MESSAGE) return;
-      void (async () => {
-        const session = await loadActiveSession();
-        // P130, P133 (b) e P149: a resposta ao content script traz só id, site, url e username
-        // (`AutofillEntry`); senha, passkey, notas e perfis ficam aqui.
-        // P133: o host vem do `sender.url`; o `hostname` do corpo (da página) não vale.
-        sendResponse({ entries: handleGetMatchingEntries(sender, session?.entries ?? []) });
-      })();
-      return true; // mantém o canal aberto pro sendResponse assíncrono
+      // P130, P133 (b) e P149: a resposta ao content script traz só id, site, url e username
+      // (`AutofillEntry`); senha, passkey, notas e perfis ficam no background.
+      // P157: falha da leitura vira `{ entries: [] }` uma vez (respondMatchingEntries).
+      return respondMatchingEntries(loadActiveSession, sender, sendResponse);
     },
   );
 
@@ -155,17 +156,9 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: { type?: string; id?: unknown } | undefined, sender, sendResponse) => {
       if (message?.type !== GET_AUTOFILL_CREDENTIAL_MESSAGE) return;
-      void (async () => {
-        try {
-          const session = await loadActiveSession();
-          sendResponse({
-            credential: handleGetAutofillCredential(sender, message, session?.entries ?? []),
-          });
-        } catch {
-          sendResponse({ credential: null }); // sem isto a página fica sem resposta e sem aviso
-        }
-      })();
-      return true;
+      // P157: falha da leitura vira `{ credential: null }` uma vez, sem responder de novo
+      // se a porta fechou (`respondAutofillCredential`).
+      return respondAutofillCredential(loadActiveSession, sender, message, sendResponse);
     },
   );
 
@@ -176,12 +169,9 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: ({ type?: string } & FindPasskeyMessage) | undefined, sender, sendResponse) => {
       if (message?.type !== WEBAUTHN_FIND_PASSKEY_MESSAGE) return;
-      void (async () => {
-        const session = await loadActiveSession();
-        // P127: a aba vem do `sender.url`; o `hostname` do corpo (da página) só filtra dentro dela.
-        sendResponse(handleFindPasskey(message, sender, session?.entries ?? []));
-      })();
-      return true;
+      // P127: a aba vem do `sender.url`; o `hostname` do corpo (da página) só filtra dentro dela.
+      // P157: falha da leitura vira `{ matches: [] }` uma vez (respondFindPasskey).
+      return respondFindPasskey(loadActiveSession, message, sender, sendResponse);
     },
   );
 
@@ -239,20 +229,17 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (message: { type?: string } | undefined, _sender, sendResponse) => {
       if (message?.type !== AUTOFILL_ENSURE_HOST_PERMISSION_MESSAGE) return;
-      void (async () => {
-        try {
+      // P157: recusa, falha ou porta fechada respondem `{ granted: false }` uma vez só.
+      return respondOnce<{ granted: boolean }>(
+        async () => {
           const alreadyGranted = await chrome.permissions.contains({ origins: ['http://*/*'] });
-          if (alreadyGranted) {
-            sendResponse({ granted: true });
-            return;
-          }
+          if (alreadyGranted) return { granted: true };
           const granted = await chrome.permissions.request({ origins: ['http://*/*'] });
-          sendResponse({ granted });
-        } catch {
-          sendResponse({ granted: false });
-        }
-      })();
-      return true;
+          return { granted };
+        },
+        { granted: false },
+        sendResponse,
+      );
     },
   );
 
@@ -263,9 +250,11 @@ export default defineBackground(() => {
   // IP manual (canal abaixo) é o caminho que realmente funciona.
   chrome.runtime.onMessage.addListener(
     (message: { type?: string; sessionId?: string } | undefined, _sender, sendResponse) => {
-      if (message?.type !== AUTOFILL_SWEEP_MESSAGE || !message.sessionId) return;
-      void sweepMobileForBlob(message.sessionId).then((blob) => sendResponse({ blob }));
-      return true;
+      if (message?.type !== AUTOFILL_SWEEP_MESSAGE) return;
+      const sessionId = message.sessionId;
+      if (!sessionId) return;
+      // P157: falha da varredura vira `{ blob: null }` uma vez (respondAutofillBlob).
+      return respondAutofillBlob(() => sweepMobileForBlob(sessionId), sendResponse);
     },
   );
 
@@ -278,8 +267,8 @@ export default defineBackground(() => {
       if (message?.type !== AUTOFILL_MANUAL_FETCH_MESSAGE) return;
       // P134: `host` e `sessionId` vêm do corpo (da página, com renderer comprometido); só
       // IPv4 de rede local e `sessionId` hex de 32 viram GET. O resto responde `{ blob: null }`.
-      void handleManualFetch(message).then((blob) => sendResponse({ blob }));
-      return true;
+      // P157: falha do fetch manual vira `{ blob: null }` uma vez (respondAutofillBlob).
+      return respondAutofillBlob(() => handleManualFetch(message), sendResponse);
     },
   );
 

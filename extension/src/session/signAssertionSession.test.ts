@@ -265,8 +265,8 @@ describe('createSignAssertionSession: sessão muda entre assinar e gravar (P146)
   });
 });
 
-// `background.ts` não é importado por teste (registra listeners do chrome ao carregar):
-// o teste lê o texto da fiação.
+// `background.ts` só é importado por `backgroundListeners.test.ts` (com stub de
+// `chrome`/`defineBackground`); este teste lê o texto da fiação.
 describe('createSignAssertionSession: fiação do background (P146)', () => {
   it('o listener de assinatura passa pelo módulo, que é quem grava a sessão', () => {
     const source = readFileSync(
