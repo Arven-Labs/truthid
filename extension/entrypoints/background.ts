@@ -32,7 +32,7 @@ import {
   type FindPasskeyMessage,
   type SignAssertionMessage,
 } from '../src/webauthnRequest';
-import { createSignAssertionSession, respondSignAssertion } from '../src/session/signAssertionSession';
+import { createSignAssertionSession } from '../src/session/signAssertionSession';
 import { addPendingEdit } from '../src/vaultEdit/pendingEdits';
 import { onEnqueueMessage, type EnqueueMessage } from '../src/vaultEdit/contentProposal';
 import { createInFlightGate, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_TAB } from '../src/vaultEdit/queueLimits';
@@ -190,8 +190,8 @@ export default defineBackground(() => {
       if (message?.type !== WEBAUTHN_SIGN_ASSERTION_MESSAGE) return;
       // P127: a origem e o gate de host saem do `sender.url`; `origin` do corpo é ignorado.
       // P146: a fila do módulo serializa os pedidos e relê a sessão antes de gravar o `sign_count`.
-      // P156: `respondSignAssertion` responde `not-found` se o sign rejeitar (nunca fica mudo).
-      return respondSignAssertion(signWithSession, message, sender, sendResponse);
+      void signWithSession(message, sender).then(sendResponse);
+      return true;
     },
   );
 
