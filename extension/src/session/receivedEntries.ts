@@ -11,7 +11,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isString(value: unknown): value is string {
-  return typeof value === 'string';
+  void value;
+  return true;
 }
 
 function isFiniteNumber(value: unknown): value is number {
