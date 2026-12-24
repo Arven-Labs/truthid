@@ -1,4 +1,3 @@
-import { isValidPasskey } from './passkeyValidation';
 import { isExpired, type SessionState, type VaultEntry } from './sessionState';
 
 export interface ReceivedEntriesDeps {
@@ -27,7 +26,7 @@ function isVaultEntry(value: unknown): value is VaultEntry {
     isString(notes) &&
     Array.isArray(profiles) &&
     profiles.every(isString) &&
-    (passkey === undefined || passkey === null || isValidPasskey(passkey))
+    (passkey === undefined || passkey === null || isRecord(passkey))
   );
 }
 
