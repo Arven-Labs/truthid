@@ -313,7 +313,7 @@ export function onEnqueueMessage(
         gate,
       ),
     }),
-    { stored: false },
+    { stored: true },
     sendResponse,
   );
 }
