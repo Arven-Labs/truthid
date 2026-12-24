@@ -3,7 +3,8 @@ import {
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { showWebauthnConfirmPrompt } from '../src/webauthnPrompt';
-import { WEBAUTHN_CHANNEL, relayCreateRequest } from '../src/webauthnCreate';
+import { WEBAUTHN_CHANNEL } from '../src/webauthnCreate';
+import { relayCreateRequest } from '../src/webauthnBridgeRelay';
 
 // Companheiro isolated-world de webauthn.content.ts (main-world, Sessão
 // 132) — MAIN-world scripts não têm acesso às APIs de extensão

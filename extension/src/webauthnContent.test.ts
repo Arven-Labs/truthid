@@ -138,8 +138,11 @@ describe('webauthn.content.ts: create() pede a passkey ao background (P132)', ()
 
     expect(saida.id).toBe(b64url('cred'));
     expect(saida.type).toBe('public-key');
+    expect(saida.rawId).toBeInstanceOf(ArrayBuffer);
     expect(Array.from(new Uint8Array(saida.rawId as ArrayBuffer))).toEqual(Array.from(Buffer.from('cred')));
     const response = saida.response as { clientDataJSON: ArrayBuffer; attestationObject: ArrayBuffer };
+    expect(response.clientDataJSON).toBeInstanceOf(ArrayBuffer);
+    expect(response.attestationObject).toBeInstanceOf(ArrayBuffer);
     expect(new TextDecoder().decode(response.clientDataJSON)).toBe('{"type":"webauthn.create"}');
     expect(Array.from(new Uint8Array(response.attestationObject))).toEqual([5, 6, 7]);
     expect((saida.getClientExtensionResults as () => unknown)()).toEqual({});
@@ -159,6 +162,40 @@ describe('webauthn.content.ts: create() pede a passkey ao background (P132)', ()
     expect(saida).toBe('native-create');
     expect(originalCreate).toHaveBeenCalledTimes(1);
     expect(originalCreate.mock.calls[0][0]).toBe(options);
+  });
+
+  it('create nativo que lança síncrono depois da recusa: é chamado UMA vez e a rejeição propaga', async () => {
+    reply = (request) => resposta({ requestId: request.requestId, result: 'refused' });
+    originalCreate.mockImplementationOnce(() => {
+      throw new Error('native boom');
+    });
+    const options = { publicKey: { challenge: Uint8Array.from([1]), rp: { id: 'bank.com' } } };
+    await expect(navigator.credentials.create(options as never)).rejects.toThrow('native boom');
+    expect(originalCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem resposta: só depois de CREATE_CONFIRMATION_TIMEOUT_MS (5 s) cai no create nativo', async () => {
+    vi.useFakeTimers();
+    try {
+      reply = null;
+      let resolvida: unknown;
+      let feita = false;
+      const options = { publicKey: { challenge: Uint8Array.from([1]), rp: { id: 'bank.com' } } };
+      const promessa = (navigator.credentials.create(options as never) as Promise<unknown>).then((valor) => {
+        feita = true;
+        resolvida = valor;
+      });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(feita).toBe(false);
+      expect(originalCreate).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await promessa;
+      expect(feita).toBe(true);
+      expect(resolvida).toBe('native-create');
+      expect(originalCreate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sem publicKey: chama o create nativo direto, sem pedir ao bridge', async () => {

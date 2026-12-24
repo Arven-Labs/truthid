@@ -93,9 +93,11 @@ export default defineContentScript({
       // P132 (Sessão 332): o MAIN world não gera mais a passkey; pede ao bridge,
       // que repassa ao background (chave privada nunca entra neste realm). Só a
       // credencial pública volta; falha, prazo ou resposta recusada caem no
-      // `create` nativo, como antes.
+      // `create` nativo, como antes. `originalCreate` fica FORA dos `try` para o
+      // nativo não ser chamado duas vezes se ele mesmo lançar (achado da revisão).
+      let created: Awaited<ReturnType<typeof requestCreatePasskey>>;
       try {
-        const created = await requestCreatePasskey(
+        created = await requestCreatePasskey(
           window as unknown as WindowLike,
           {
             rpId: publicKey.rp?.id,
@@ -108,8 +110,12 @@ export default defineContentScript({
             timeoutMs: CREATE_CONFIRMATION_TIMEOUT_MS,
           },
         );
-        if (created === null) return originalCreate(options);
+      } catch {
+        return originalCreate(options);
+      }
+      if (created === null) return originalCreate(options);
 
+      try {
         return {
           id: created.credentialIdB64,
           type: 'public-key',

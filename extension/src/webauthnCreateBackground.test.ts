@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import {
   DEFAULT_QUEUE_LIMITS,
   MAX_IN_FLIGHT,
@@ -44,7 +45,7 @@ function fakeCreated(over: Partial<CreatedPasskey> = {}): CreatedPasskey {
 
 function msg(over: Record<string, unknown> = {}): CreatePasskeyMessage {
   return {
-    type: 'truthid-webauthn-create-passkey',
+    type: WEBAUTHN_CREATE_PASSKEY_MESSAGE,
     rpId: 'bank.com',
     userName: 'ana',
     challenge: [1, 2, 3],
@@ -115,6 +116,7 @@ describe('handleCreatePasskey: caminho aceito', () => {
   it('rpId ausente usa o host da aba; userName ausente/nulo vira string vazia', async () => {
     const casos: Array<[string, Record<string, unknown>, string, string]> = [
       ['rpId ausente', { rpId: undefined }, 'bank.com', 'ana'],
+      ['rpId nulo', { rpId: null }, 'bank.com', 'ana'],
       ['userName ausente', { userName: undefined }, 'bank.com', ''],
       ['userName nulo', { userName: null }, 'bank.com', ''],
       ['rpId ausente e userName ausente', { rpId: undefined, userName: undefined }, 'bank.com', ''],
@@ -187,7 +189,6 @@ describe('handleCreatePasskey: recusas não geram nem gravam', () => {
       ['rpId com espaço', SENDER, { rpId: ' bank.com' }],
       ['rpId vazio', SENDER, { rpId: '' }],
       ['rpId número', SENDER, { rpId: 1 }],
-      ['rpId nulo', SENDER, { rpId: null }],
       ['rpId acima de 255', SENDER, { rpId: 'a'.repeat(256) }],
       ['rpId ponto inicial', SENDER, { rpId: '.bank.com' }],
       ['rpId dois pontos finais', SENDER, { rpId: 'bank.com..' }],
@@ -237,6 +238,20 @@ describe('handleCreatePasskey: gate, fila e erro', () => {
     expect(r2.ok).toBe(true);
     expect(create).toHaveBeenCalledTimes(1);
     expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('gate que lança: handleCreatePasskey resolve { ok:false } direto, sem gerar nem gravar', async () => {
+    const { create, add } = montar();
+    const gateQueLanca: InFlightGate = {
+      tryEnter: () => {
+        throw new Error('gate');
+      },
+    };
+    await expect(
+      handleCreatePasskey(msg(), SENDER, add, gateQueLanca, () => NOW, create),
+    ).resolves.toStrictEqual({ ok: false });
+    expect(create).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
   });
 
   it('a vaga é solta depois de create que lança e de recusa na fila', async () => {

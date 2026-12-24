@@ -191,10 +191,11 @@ export default defineBackground(() => {
   // Enfileira uma proposta de credencial nova (Sessão 134/135). Precisa passar
   // pelo background porque `chrome.storage.session` não é acessível direto de um
   // content script no Brave (achado real da Sessão 135); mesmo motivo do canal
-  // GET_MATCHING_ENTRIES_MESSAGE acima. P128 b (Sessão 297): responde
-  // `{ stored }` depois de a gravação terminar (o interceptor de passkey só entrega a
-  // credencial ao site com `stored: true`); só responde a mensagens deste tipo,
-  // para não tomar a vez dos outros handlers (a 1ª resposta ganha).
+  // GET_MATCHING_ENTRIES_MESSAGE acima. P128 b (Sessão 297): responde `{ stored }`
+  // depois de a gravação terminar; só responde a mensagens deste tipo, para não
+  // tomar a vez dos outros handlers (a 1ª resposta ganha). Desde o P132 (Sessão 332)
+  // este canal atende a captura de senha (`newCredentialCapture`, content script);
+  // o `create()` de passkey usa `WEBAUTHN_CREATE_PASSKEY_MESSAGE` abaixo.
   const enqueueGate = createInFlightGate({ max: MAX_IN_FLIGHT, maxPerKey: MAX_IN_FLIGHT_PER_TAB });
   chrome.runtime.onMessage.addListener(
     (message: EnqueueMessage | undefined, sender, sendResponse) =>

@@ -1,19 +1,24 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import {
   CREATE_CONFIRMATION_TIMEOUT_MS,
   WEBAUTHN_CHANNEL,
-  relayCreateRequest,
   requestCreatePasskey,
   type CreateRequestParams,
   type MessageEventLike,
   type WindowLike,
 } from './webauthnCreate';
+import { relayCreateRequest } from './webauthnBridgeRelay';
 import {
   MAX_ATTESTATION_BYTES,
   MAX_CHALLENGE_BYTES,
+  MAX_CLIENT_DATA_JSON_CHARS,
+  MAX_CREDENTIAL_ID_B64_CHARS,
   MAX_REQUEST_ID_LENGTH,
   MAX_RP_ID_LENGTH,
   parseCreateChallenge,
@@ -31,19 +36,59 @@ const VALID_CREDENTIAL = {
 };
 
 describe('fronteira do MAIN/bridge: sem gerador de chave nem @noble (P132)', () => {
-  const ler = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-  const importaGerador = (texto: string) =>
-    /from\s+['"](?:[^'"]*\/)?webauthn(?:\.ts)?['"]|from\s+['"]@noble\//.test(texto);
+  const abs = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+  const resolver = (baseAbs: string, spec: string): string | null => {
+    const base = resolve(dirname(baseAbs), spec);
+    for (const cand of [`${base}.ts`, `${base}/index.ts`, base]) {
+      if (existsSync(cand)) return cand;
+    }
+    return null;
+  };
+  // Segue imports relativos recursivamente (from '...', import '...' e import('...')).
+  function fecho(entryAbs: string): { files: Set<string>; externals: string[] } {
+    const pendentes = [entryAbs];
+    const files = new Set<string>();
+    const externals: string[] = [];
+    while (pendentes.length > 0) {
+      const atual = pendentes.pop()!;
+      if (files.has(atual)) continue;
+      files.add(atual);
+      const texto = readFileSync(atual, 'utf8');
+      for (const m of texto.matchAll(/(?:from\s*|import\s*|import\s*\(\s*)['"]([^'"]+)['"]/g)) {
+        const spec = m[1];
+        if (spec.startsWith('.')) {
+          const alvo = resolver(atual, spec);
+          if (alvo !== null) pendentes.push(alvo);
+        } else {
+          externals.push(spec);
+        }
+      }
+    }
+    return { files, externals };
+  }
+  function proibidos(f: { files: Set<string>; externals: string[] }): string[] {
+    const porArquivo = [...f.files].filter((p) => /(?:^|\/)(?:webauthn|passkeyCreate|pendingEdits)\.ts$/.test(p));
+    const porExterno = f.externals.filter((s) => s.startsWith('@noble/'));
+    return [...porArquivo, ...porExterno];
+  }
 
-  it('webauthn.content, webauthn-bridge.content e webauthnCreate não importam webauthn.ts/passkeyCreate/@noble', () => {
-    const alvos = ['../entrypoints/webauthn.content.ts', '../entrypoints/webauthn-bridge.content.ts', './webauthnCreate.ts'];
-    const errados = alvos.filter((rel) => importaGerador(ler(rel)));
-    expect(errados).toEqual([]);
+  it('o fecho transitivo de MAIN e bridge não alcança webauthn.ts/passkeyCreate.ts/pendingEdits.ts/@noble', () => {
+    const main = fecho(abs('../entrypoints/webauthn.content.ts'));
+    const bridge = fecho(abs('../entrypoints/webauthn-bridge.content.ts'));
+    expect(proibidos(main)).toEqual([]);
+    expect(proibidos(bridge)).toEqual([]);
+    // O relay ficou só no bridge; o MAIN não o carrega.
+    expect([...main.files].some((p) => p.endsWith('webauthnBridgeRelay.ts'))).toBe(false);
+    expect([...bridge.files].some((p) => p.endsWith('webauthnBridgeRelay.ts'))).toBe(true);
   });
 
-  it('controle positivo: o mesmo padrão acusa os arquivos que de fato importam o gerador', () => {
-    expect(importaGerador(ler('./webauthnRequest.ts'))).toBe(true);
-    expect(importaGerador(ler('./webauthn.ts'))).toBe(true);
+  it('controles positivos: o walker acha dependências relativas e acusa quem importa o gerador', () => {
+    const main = fecho(abs('../entrypoints/webauthn.content.ts'));
+    expect([...main.files].some((p) => p.endsWith('webauthnCreateProtocol.ts'))).toBe(true);
+    const req = fecho(abs('./webauthnRequest.ts'));
+    expect(proibidos(req).some((p) => p.endsWith('webauthn.ts'))).toBe(true);
+    expect(proibidos(req).some((p) => p.startsWith('@noble/'))).toBe(true);
+    expect(proibidos(fecho(abs('./webauthn.ts'))).some((p) => p.startsWith('@noble/'))).toBe(true);
   });
 });
 
@@ -55,11 +100,13 @@ describe('parseCreateChallenge (P132)', () => {
       ['vazio', [], []],
       ['teto', new Array(MAX_CHALLENGE_BYTES).fill(200), new Array(MAX_CHALLENGE_BYTES).fill(200)],
       ['Uint8Array no teto', new Uint8Array(MAX_CHALLENGE_BYTES).fill(1), new Array(MAX_CHALLENGE_BYTES).fill(1)],
+      // MAIN -> bridge isolated: o typed array clonado pode não ser `instanceof Uint8Array` do realm.
+      ['Uint8Array de outro realm', runInNewContext('new Uint8Array([4, 5])'), [4, 5]],
     ];
     const errados = casos
       .filter(([, value, esperado]) => {
         const got = parseCreateChallenge(value);
-        return got === null || JSON.stringify(got) !== JSON.stringify(esperado);
+        return got === null || !isDeepStrictEqual(got, esperado);
       })
       .map(([nome, , esperado]) => `${nome} (esperado ${esperado.length} bytes)`);
     expect(errados).toEqual([]);
@@ -80,13 +127,14 @@ describe('parseCreateChallenge (P132)', () => {
       ['Infinity', [Infinity]],
       ['string', ['1']],
       ['null', [null]],
-      ['objeto', [{}]],
+      ['objeto no array', [{}]],
       ['string no lugar de array', 'ABC'],
-      ['objeto', {}],
+      ['objeto solto', {}],
       ['null', null],
       ['undefined', undefined],
       ['ArrayBuffer', new ArrayBuffer(3)],
       ['Uint16Array', new Uint16Array([1])],
+      ['Uint16Array de outro realm', runInNewContext('new Uint16Array([1, 2])')],
       ['DataView', new DataView(new ArrayBuffer(1))],
     ];
     const aceitos = casos.filter(([, value]) => parseCreateChallenge(value) !== null).map(([nome]) => nome);
@@ -111,6 +159,13 @@ describe('publicCredentialFields (P132)', () => {
     expect(Object.keys(out ?? {}).sort()).toEqual(['attestationObject', 'clientDataJSON', 'credentialIdB64']);
     expect(publicCredentialFields({ ...VALID_CREDENTIAL, attestationObject: new Array(MAX_ATTESTATION_BYTES).fill(0) }))
       .not.toBeNull();
+    expect(
+      publicCredentialFields({
+        ...VALID_CREDENTIAL,
+        credentialIdB64: 'a'.repeat(MAX_CREDENTIAL_ID_B64_CHARS),
+        clientDataJSON: 'a'.repeat(MAX_CLIENT_DATA_JSON_CHARS),
+      }),
+    ).not.toBeNull();
   });
 
   it('recusa campos ausentes, de tipo errado, base64url inválido e atestação acima do teto', () => {
@@ -130,8 +185,10 @@ describe('publicCredentialFields (P132)', () => {
       ['credentialIdB64 vazio', { ...VALID_CREDENTIAL, credentialIdB64: '' }],
       ['credentialIdB64 não base64url', { ...VALID_CREDENTIAL, credentialIdB64: '!!!' }],
       ['credentialIdB64 padding inválido', { ...VALID_CREDENTIAL, credentialIdB64: 'AAAA==' }],
+      ['credentialIdB64 acima do teto', { ...VALID_CREDENTIAL, credentialIdB64: 'a'.repeat(MAX_CREDENTIAL_ID_B64_CHARS + 1) }],
       ['clientDataJSON número', { ...VALID_CREDENTIAL, clientDataJSON: 1 }],
       ['clientDataJSON surrogate isolado', { ...VALID_CREDENTIAL, clientDataJSON: 'a\ud800b' }],
+      ['clientDataJSON acima do teto', { ...VALID_CREDENTIAL, clientDataJSON: 'a'.repeat(MAX_CLIENT_DATA_JSON_CHARS + 1) }],
       ['attestationObject Uint8Array', { ...VALID_CREDENTIAL, attestationObject: new Uint8Array([1, 2, 3]) }],
       ['attestationObject string', { ...VALID_CREDENTIAL, attestationObject: 'AQID' }],
       ['attestationObject esparso', { ...VALID_CREDENTIAL, attestationObject: esparsa }],
@@ -297,11 +354,15 @@ describe('requestCreatePasskey (MAIN -> bridge, P132)', () => {
 
   it('param rpId/userName ausentes são enviados como undefined e não quebram o pedido', async () => {
     const w = await iniciar(TIMEOUT, { rpId: undefined, userName: undefined, challenge: new Uint8Array([4]) });
-    expect(Object.keys(w.posted[0].message).sort()).toEqual(
-      ['action', 'challenge', 'channel', 'direction', 'requestId', 'rpId', 'userName'],
-    );
+    expect(w.posted[0].message).toMatchObject({
+      channel: WEBAUTHN_CHANNEL,
+      direction: 'request',
+      action: 'create',
+      requestId: 'r1',
+    });
     expect(w.posted[0].message.rpId).toBeUndefined();
     expect(w.posted[0].message.userName).toBeUndefined();
+    expect(w.posted[0].message.challenge).toBeInstanceOf(Uint8Array);
     w.deliver(resposta());
     await vi.advanceTimersByTimeAsync(0);
     expect(w.estado().feito).toBe(true);
@@ -364,14 +425,19 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
     expect(JSON.stringify(d.post.mock.calls[0][0])).not.toMatch(/SEGREDO|private|user-handle|userHandle/);
   });
 
-  it('rpId/userName ausentes: o background recebe mensagem sem essas chaves', async () => {
-    const d = deps(async () => ({ ok: true, ...VALID_CREDENTIAL }));
-    const sem = bufete({ rpId: undefined, userName: undefined });
-    await relayCreateRequest(sem, d);
-    expect(d.send.mock.calls[0][0]).toStrictEqual({
-      type: WEBAUTHN_CREATE_PASSKEY_MESSAGE,
-      challenge: [1, 2, 3],
-    });
+  it('rpId/userName ausentes ou null (como o ?? antigo): o background recebe mensagem sem essas chaves', async () => {
+    const casos: Array<Record<string, unknown>> = [
+      { rpId: undefined, userName: undefined },
+      { rpId: null, userName: null },
+    ];
+    for (const over of casos) {
+      const d = deps(async () => ({ ok: true, ...VALID_CREDENTIAL }));
+      await relayCreateRequest(bufete(over), d);
+      expect(d.send.mock.calls[0][0]).toStrictEqual({
+        type: WEBAUTHN_CREATE_PASSKEY_MESSAGE,
+        challenge: [1, 2, 3],
+      });
+    }
   });
 
   it('qualquer resposta do background que não seja { ok: true } com campos válidos vira refused', async () => {
@@ -386,10 +452,11 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
       ['attestation não array', { ok: true, ...VALID_CREDENTIAL, attestationObject: new Uint8Array([1]) }],
     ];
     const errados: string[] = [];
+    const esperado = refused();
     for (const [nome, resposta] of respostas) {
       const d = deps(async () => resposta);
       await relayCreateRequest(bufete(), d);
-      if (JSON.stringify(d.post.mock.calls[0]?.[0]) !== JSON.stringify(refused())) errados.push(nome);
+      if (!isDeepStrictEqual(d.post.mock.calls[0]?.[0], esperado)) errados.push(nome);
     }
     expect(errados).toEqual([]);
   });
@@ -448,7 +515,6 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
       ['rpId vazio', bufete({ rpId: '' })],
       ['rpId acima do teto', bufete({ rpId: 'a'.repeat(MAX_RP_ID_LENGTH + 1) })],
       ['userName número', bufete({ userName: 1 })],
-      ['userName nulo', bufete({ userName: null })],
       ['userName surrogate isolado', bufete({ userName: 'a\ud800b' })],
       ['challenge ausente', bufete({ challenge: undefined })],
       ['challenge esparso', bufete({ challenge: [1, , 3] })],
@@ -457,11 +523,12 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
       ['challenge tipo errado', bufete({ challenge: new Uint16Array([1]) })],
     ];
     const errados: string[] = [];
+    const esperado = refused();
     for (const [nome, data] of casos) {
       const d = deps(async () => ({ ok: true, ...VALID_CREDENTIAL }));
       await relayCreateRequest(data, d);
       if (d.send.mock.calls.length !== 0) errados.push(`${nome}: send`);
-      if (JSON.stringify(d.post.mock.calls[0]?.[0]) !== JSON.stringify(refused())) errados.push(`${nome}: post`);
+      if (!isDeepStrictEqual(d.post.mock.calls[0]?.[0], esperado)) errados.push(`${nome}: post`);
     }
     expect(errados).toEqual([]);
   });

@@ -4,6 +4,7 @@
 // (só rpId/userName/challenge, com challenge em array); a resposta é repassada
 // ao MAIN só com os campos públicos. O canal antigo `__truthid_vault_edit__`
 // não é mais atendido.
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import { WEBAUTHN_CHANNEL } from './webauthnCreate';
@@ -141,7 +142,7 @@ describe('webauthn-bridge.content.ts: create (P132)', () => {
         requestId: 'r1',
         result: 'refused',
       };
-      if (JSON.stringify(posted[0]?.message) !== JSON.stringify(esperado)) errados.push(`${nome}: ${JSON.stringify(posted)}`);
+      if (!isDeepStrictEqual(posted[0]?.message, esperado)) errados.push(`${nome}: ${JSON.stringify(posted)}`);
     }
     expect(errados).toEqual([]);
   });

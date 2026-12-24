@@ -19,7 +19,8 @@ export const WEBAUTHN_SIGN_ASSERTION_MESSAGE = 'truthid-webauthn-sign-assertion'
 export const WEBAUTHN_CREATE_PASSKEY_MESSAGE = 'truthid-webauthn-create-passkey';
 
 // Enfileira uma proposta de credencial nova (Sessão 134/135, item 6 do
-// roadmap) — fire-and-forget, igual ao canal acima. Precisa passar pelo
+// roadmap) — responde `{ stored }` (só captura de senha desde o P132; o `create`
+// de passkey usa WEBAUTHN_CREATE_PASSKEY_MESSAGE acima). Precisa passar pelo
 // background porque `chrome.storage.session` não é acessível direto de um
 // content script no Brave ("Access to storage is not allowed from this
 // context", achado real na validação em hardware da Sessão 135) — mesmo

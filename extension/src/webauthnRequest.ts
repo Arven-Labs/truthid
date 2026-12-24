@@ -198,8 +198,9 @@ export function handleSignAssertion(
 // privada é gerada aqui (nunca no MAIN); a resposta leva só a credencial pública.
 // Validações do `sender.url`/`rpId`/`challenge`/`userName` acontecem ANTES de ocupar a
 // vaga do gate; a vaga é adquirida antes de `create` (dentro de `enqueueWithSlot`), para
-// a página não forçar geração P-256/CBOR sem teto. A proposta passa pelo mesmo
-// `acceptContentProposal`/`handleEnqueueMessage` (prazo, tetos, fila).
+// limitar a concorrência de geração P-256/CBOR; o gate não limita taxa sequencial (ver
+// limite no P132). A proposta passa pelo mesmo `acceptContentProposal` e pelo miolo de
+// `handleEnqueueMessage` via `enqueueWithSlot` (prazo, tetos, fila).
 export async function handleCreatePasskey(
   message: CreatePasskeyMessage | undefined,
   sender: EnqueueSender | undefined,
@@ -213,7 +214,7 @@ export async function handleCreatePasskey(
   if (!tab) return refused;
 
   const rawRpId = message?.rpId;
-  const rpId = rawRpId === undefined ? tab.host : rawRpId;
+  const rpId = rawRpId === undefined || rawRpId === null ? tab.host : rawRpId;
   if (
     typeof rpId !== 'string' ||
     rpId.length === 0 ||

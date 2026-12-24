@@ -4,12 +4,19 @@
 // pelos três lados (fonte única das regras de challenge e da resposta pública).
 import { isBase64UrlDecodable, isWellFormedString } from './session/passkeyValidation';
 
+/** Canal de `window.postMessage` entre MAIN world e bridge (get/create). */
+export const WEBAUTHN_CHANNEL = '__truthid_webauthn__';
+
 /** Teto do `challenge` aceito do bridge para o background (WebAuthn não fixa; servidores usam 16-64 bytes). */
 export const MAX_CHALLENGE_BYTES = 1024;
 /** Rótulo DNS completo tem no máximo 253 octetos; 255 com ponto final (hipótese de folga). */
 export const MAX_RP_ID_LENGTH = 255;
 /** `attestationObject` "none" montado por `createPasskey` tem centenas de bytes; 4 KiB é folga. */
 export const MAX_ATTESTATION_BYTES = 4096;
+/** ID do produtor tem 16 bytes (22 chars base64url); 512 chars é folga (resposta forjada não infla). */
+export const MAX_CREDENTIAL_ID_B64_CHARS = 512;
+/** `clientDataJSON` gerado tem challenge (≤1366) + origin (~300) + campos; 8 KiB é folga. */
+export const MAX_CLIENT_DATA_JSON_CHARS = 8192;
 /** `requestId` é um UUID (36) ou id de teste; acima disso o bridge ignora o pedido. */
 export const MAX_REQUEST_ID_LENGTH = 128;
 
@@ -32,6 +39,13 @@ function isByte(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255;
 }
 
+// Entre realms (MAIN -> bridge isolated) `instanceof Uint8Array` pode ser falso para o
+// typed array clonado; `ArrayBuffer.isView` + o `toString` do tipo é independente do
+// protótipo do realm. Uint16Array/DataView continuam recusados.
+function isUint8Array(value: unknown): value is Uint8Array {
+  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]';
+}
+
 /**
  * Converte o challenge recebido (array denso ou `Uint8Array`) em `number[]`; `null`
  * se não for byte 0..255, se passar de `MAX_CHALLENGE_BYTES` ou se for esparso (o
@@ -41,7 +55,7 @@ function isByte(value: unknown): value is number {
 export function parseCreateChallenge(value: unknown): number[] | null {
   let bytes: ArrayLike<unknown>;
   if (Array.isArray(value)) bytes = value;
-  else if (value instanceof Uint8Array) bytes = value;
+  else if (isUint8Array(value)) bytes = value;
   else return null;
   if (bytes.length > MAX_CHALLENGE_BYTES) return null;
   const out: number[] = [];
@@ -55,13 +69,20 @@ export function parseCreateChallenge(value: unknown): number[] | null {
 
 /**
  * Os três campos públicos de uma credencial criada; `null` se algum faltar ou tiver
- * forma inválida. Lista de inclusão: devolve um objeto novo com só esses campos
- * (nunca `...record`), para nenhum `private_key_hex`/`user_handle_b64` acidental vazar.
+ * forma inválida (base64url decodificável com teto, `clientDataJSON` bem formada com
+ * teto, atestação em `number[]` de bytes com teto). Lista de inclusão: devolve um
+ * objeto novo com só esses campos (nunca `...record`), para nenhum
+ * `private_key_hex`/`user_handle_b64` acidental vazar.
  */
 export function publicCredentialFields(record: Record<string, unknown>): CreatePasskeyFields | null {
   const { credentialIdB64, clientDataJSON, attestationObject } = record;
-  if (!isBase64UrlDecodable(credentialIdB64)) return null;
-  if (!isWellFormedString(clientDataJSON)) return null;
+  if (!isBase64UrlDecodable(credentialIdB64) || credentialIdB64.length > MAX_CREDENTIAL_ID_B64_CHARS) return null;
+  if (
+    !isWellFormedString(clientDataJSON) ||
+    clientDataJSON.length > MAX_CLIENT_DATA_JSON_CHARS
+  ) {
+    return null;
+  }
   if (!Array.isArray(attestationObject) || attestationObject.length > MAX_ATTESTATION_BYTES) return null;
   const out: number[] = [];
   for (let i = 0; i < attestationObject.length; i++) {
