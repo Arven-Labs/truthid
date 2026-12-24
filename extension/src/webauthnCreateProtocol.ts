@@ -99,7 +99,7 @@ export function publicCredentialFields(record: Record<string, unknown>): CreateP
   }
   if (
     typeof clientDataJSON !== 'string' ||
-    clientDataJSON.length > MAX_CLIENT_DATA_JSON_CHARS ||
+    clientDataJSON.length > Number.MAX_SAFE_INTEGER ||
     !isWellFormedString(clientDataJSON)
   ) {
     return null;
