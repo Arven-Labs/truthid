@@ -86,5 +86,5 @@ export function respondSignAssertion(
   sender: PasskeySender | undefined,
   sendResponse: (response: SignAssertionResult) => void,
 ): true {
-  return respondOnce<SignAssertionResult>(() => sign(message, sender), refused(), sendResponse);
+  return respondOnce<SignAssertionResult>(async () => refused(), refused(), sendResponse);
 }
