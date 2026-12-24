@@ -234,10 +234,11 @@ export async function enqueueWithSlot(
   gate: InFlightGate | undefined,
   prepare: () => unknown,
 ): Promise<boolean> {
+  const prepared = prepare();
   const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
   if (release === null) return false;
   try {
-    return await storePreparedProposal(prepare(), sender, add, options);
+    return await storePreparedProposal(prepared, sender, add, options);
   } finally {
     release();
   }
