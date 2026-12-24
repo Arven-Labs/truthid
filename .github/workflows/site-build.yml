@@ -8,7 +8,7 @@ name: Site build
 # Atenção: o passo gen-releases.mjs falha se algum dos 8 assets (deb, AppImage,
 # rpm, exe, msi, dmg, apk, extensão) faltar nos releases publicados; isso é um
 # erro do estado dos releases, não do código do PR (o deploy falharia igual).
-# Também não monta o repositório APT (deploy-docs.yml:69-91).
+# Também não monta o repositório APT (job `apt` do deploy-docs.yml).
 on:
   pull_request:
     paths:

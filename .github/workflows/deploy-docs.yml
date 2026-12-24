@@ -11,6 +11,15 @@ name: Deploy Docs
 # OAuth (/signin) e o /dashboard são removidos antes do build, porque essa é
 # uma exportação estática sem o backend Rails por trás (ver
 # project/ROADMAP.md, Sessão 200; project/PENDING.md P57).
+#
+# Jobs: `site` (npm ci + next build, sem segredo), `apt` (monta e assina o
+# repo APT, sem npm nem saída do build do site) e `pages` (junta os dois
+# artifacts e publica) -> `deploy`. A chave GPG fica só no `apt` (decisão do
+# dono, P153): uma dependência npm comprometida no `site` não alcança o
+# ambiente que assina, porque jobs rodam em VMs separadas e o artifact do
+# site não entra no `apt`. As permissões também são por job: só o `deploy`
+# tem `pages: write` e `id-token: write` (achado do `security-auditor` e do
+# `adversarial-reviewer` no #1498); `site` e `apt` ficam com `contents: read`.
 on:
   push:
     branches: [main]
@@ -24,8 +33,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Evita dois deploys simultâneos disputando o mesmo ambiente
 concurrency:
@@ -33,11 +40,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  site:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Node.js
         uses: actions/setup-node@v4
@@ -66,6 +77,25 @@ jobs:
           NEXT_BASE_PATH: /truthid
         run: npm run build
 
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-out
+          path: site/frontend/out
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  apt:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Install apt repo tooling
         run: sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev apt-utils gnupg2
 
@@ -88,7 +118,37 @@ jobs:
           GPG_KEY_ID: ${{ secrets.APT_GPG_KEY_ID }}
         run: |
           DEB_FILE=$(find /tmp/apt-src -name '*_amd64.deb' | head -n1)
-          bash scripts/build-apt-repo.sh "$DEB_FILE" site/frontend/out/apt
+          bash scripts/build-apt-repo.sh "$DEB_FILE" apt-out
+
+      - name: Upload APT artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apt-out
+          path: apt-out
+          if-no-files-found: error
+          retention-days: 1
+
+  pages:
+    needs: [site, apt]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Download site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: site-out
+          path: site/frontend/out
+
+      - name: Remove any APT path from the site output
+        run: rm -rf site/frontend/out/apt
+
+      - name: Download APT artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: apt-out
+          path: site/frontend/out/apt
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -99,8 +159,12 @@ jobs:
           path: site/frontend/out
 
   deploy:
-    needs: build
+    needs: pages
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
