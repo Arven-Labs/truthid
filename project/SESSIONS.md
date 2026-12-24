@@ -9835,3 +9835,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador real (Chrome/Firefox/Brave), `chrome.storage.session` após update/reload, backup/versão antiga com outro formato; `base64UrlDecode` direto no `webauthn.content.ts` sem `try/catch` (protegido pela validação nas escritas e revalidação no find/sign); padding base64url não canônico aceito pelo decoder; `challenge` malformado sem teste próprio.
 - **Abertos:** P157 (novo: outros listeners do `background.ts` sem `try`/`.catch`), P143, P144, P153, P126 (Dart).
 - **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
+
+### Sessão 331 — 2026-12-24: P158 decidido pelo dono (opção a), só registro — PR #1481 (individual)
+
+- **Decisão do dono (2026-12-24):** P158, opção (a) — aceitar e documentar o comportamento atual, sem mudança de código. O fallback `{ entries: [] }` de `respondMatchingEntries` (`extension/src/autofill/matchingEntries.ts:92-104`) em falha de leitura de sessão faz `hasExistingMatch` (`extension/src/autofill/newCredentialCapture.ts:17-27`) devolver `false` e `proposeIfNew` propor a credencial; a proposta só vira entrada após aprovação no Device e respeita os tetos `MAX_PER_SITE`/`MAX_TOTAL`. Não é vazamento nem ampliação do que a página recebe.
+- **Alternativas descartadas:** (b) distinguir erro de lista vazia no protocolo (forma nova em `MatchingEntriesResponse`, exige rever consumidores); (c) `hasExistingMatch` tratar lista vazia como "não sei" (desligaria o "Salvar senha?" legítimo em página sem entradas).
+- **Verificação:** mudança só em `project/PENDING.md` e `project/SESSIONS.md`; sem código, testes ou mutações; CI só roda `guard` (`CI Private Files`).
+- **Não verificado:** nada em navegador; a decisão é de risco aceito.
+- **Abertos:** P143, P144, P153, P126 (Dart).
+- **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
