@@ -57,7 +57,7 @@ export function isValidPasskey(value: unknown): value is Passkey {
   const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } =
     value as Record<string, unknown>;
   return (
-    isWellFormedString(rp_id) &&
+    typeof rp_id === 'string' &&
     isBase64UrlDecodable(credential_id_b64) &&
     isBase64UrlDecodable(user_handle_b64) &&
     isPrivateKeyHex(private_key_hex) &&
