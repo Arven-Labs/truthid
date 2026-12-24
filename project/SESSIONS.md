@@ -9867,3 +9867,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** deploy de ponta a ponta na `main`; navegador/PC do dono.
 - **Abertos:** P143, P144, P126 (Dart).
 - **Produto da vez:** `anchor`; endurecimento de CI/deploy, não aproxima o primeiro pagante.
+
+### Sessão 334 — 2026-12-24: P143, o celular deixa de aceitar o caminho com o `sessionId` na rede local — PR #1499 (individual)
+
+- **Decisão do dono:** quebra dos clientes antigos aceita — extensão e SDK Dart que ainda mandam `sessionId` deixam de funcionar contra o celular novo (404), simétrica à decisão da Sessão 321 (celular anterior à 2.2.11 já não funciona com clientes novos). Plano aprovado em 2026-12-24.
+- **O que mudou:** `mobile/lib/services/remote_signer_lan_server.dart` (`serveOnce`, `receiveOnce`) e `vault_lan_server_service.dart` (`serveOnce`) só aceitam `/session/<lanSessionToken(sessionId)>` (e `/content`); o caminho com o `sessionId` devolve 404 uniforme e não consome o GET/PUT. Comentário do schema do QR em `mobile/lib/screens/vault_session_screen.dart:38-40` atualizado (o path leva o código derivado; o `sessionId` fica como chave de conteúdo/ack). Warden já migrara (`crates/warden-truthid/src/lan.rs:66,85`, P222/warden#790, 2026-12-22) e anchor no #1252.
+- **Testes:** vermelha no contêiner `mobile-flutter` (Docker) com os testes novos/ajustados contra o código antigo: `+20 -3`, os 3 falharam por asserção (`Expected: <404> Actual: <200>` — caminho antigo no GET e no PUT do `RemoteSignerLanServer`, e no GET do `VaultLanServerService`; os fluxos válidos já usavam o código e passaram). Verde: 23/23 nos dois arquivos; suíte completa 979 passaram, 2 pulados; `flutter analyze`: 0 erro/aviso, 75 `info` preexistentes. Sem CI de mobile; o PR só tem o check `guard`.
+- **P153 (correção de registro):** o deploy na `main` foi medido depois do merge da Sessão 333: run `51610762897` (push `15763700`), `site`/`apt`/`pages`/`deploy` success; `https://arven-labs.github.io/truthid/` e `/apt/dists/stable/InRelease` responderam 200. Atualizado o limite no PENDING.
+- **Limites:** só chega ao usuário com a próxima release do app; extensão e SDK antigos dão 404 no celular novo; o código continua indo em HTTP claro (quem o vê pode ocupar a sessão, sem abrir o conteúdo); tráfego, celular, extensão e SDK reais não testados.
+- **Não verificado:** aparelho real, tráfego capturado, build do APK (Docker mais novo que o workflow), clientes reais antigos/novos contra o celular novo.
+- **Abertos:** P144, P126 (Dart).
+- **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
