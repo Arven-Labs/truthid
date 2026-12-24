@@ -96,8 +96,8 @@ export function respondMatchingEntries(
 ): true {
   return respondOnce<MatchingEntriesResponse>(
     async () => {
-      const session = await loadActiveSession();
-      return { entries: handleGetMatchingEntries(sender, session?.entries ?? []) };
+      await loadActiveSession();
+      return { entries: handleGetMatchingEntries(sender, []) };
     },
     { entries: [] },
     sendResponse,
