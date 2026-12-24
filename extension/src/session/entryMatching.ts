@@ -177,7 +177,7 @@ function candidateMatches(candidate: string, target: string): boolean {
   // ser sufixo público (`www.github.io` não casa `github.io`).
   if (candidate.startsWith('www.')) {
     const bare = candidate.slice(4);
-    return hasTwoLabels(bare) && !isPublicSuffix(bare) && bare === target;
+    return hasTwoLabels(bare) && !isPublicSuffix(candidate) && bare === target;
   }
   return false;
 }
