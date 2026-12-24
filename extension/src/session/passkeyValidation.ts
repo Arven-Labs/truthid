@@ -28,9 +28,7 @@ function isU32(value: unknown): value is number {
 function isCreatedAt(value: unknown): value is number {
   return (
     typeof value === 'number' &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= MAX_CREATED_AT
+    Number.isFinite(value)
   );
 }
 
