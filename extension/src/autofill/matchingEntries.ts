@@ -120,7 +120,7 @@ export function respondAutofillCredential(
       const session = await loadActiveSession();
       return { credential: handleGetAutofillCredential(sender, message, session?.entries ?? []) };
     },
-    { credential: null },
+    { credential: { username: '', password: '' } },
     sendResponse,
   );
 }
