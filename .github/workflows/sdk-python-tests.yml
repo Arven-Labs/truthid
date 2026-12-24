@@ -7,8 +7,9 @@ name: SDK Python tests
 # Sem `paths` porque um check obrigatório (ruleset `protect-main`, P126) cujo
 # workflow tem `paths` fica esperando para sempre em PR que não toca o SDK: o
 # check nem é criado. O ruleset exige o NOME DO JOB abaixo (`python-test`, único
-# no repo; até a Sessão 340 Python, Ruby e TS se chamavam todos `test`, e um
-# required check `test` seria satisfeito por qualquer um deles).
+# no repo; até a Sessão 340 este job, o de Ruby e o de TS se chamavam `test`,
+# como outros jobs ainda se chamam — Rust, desktop, extensão, contratos, backend —,
+# e um required check `test` seria satisfeito por qualquer um deles).
 # As dependências ficam soltas (não há lockfile): uma versão nova de `web3` pode
 # derrubar o job sem mudança de código. Custo medido (Sessão 288): ~20 s por rodada.
 on:
@@ -27,6 +28,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # O job executa código do PR e de dependências do PyPI; sem gravar o
+          # token em .git/config (só leitura, repo público — defesa em profundidade).
+          persist-credentials: false
 
       - name: Python
         uses: actions/setup-python@v5

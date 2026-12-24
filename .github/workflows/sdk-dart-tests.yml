@@ -25,8 +25,9 @@ permissions:
 jobs:
   # Nome próprio (`dart-test`, não `test`): é o nome que o ruleset `protect-main`
   # pode exigir. Até a Sessão 340 Python e Ruby também se chamavam `test` (hoje
-  # `python-test` e `ruby-test`); `test` segue sendo o do SDK TypeScript
-  # (sdk-tests.yml), e um required check `test` seria satisfeito por qualquer um.
+  # `python-test` e `ruby-test`); `test` segue sendo o nome de outros jobs (TS,
+  # Rust, desktop, extensão, contratos, backend), e um required check `test`
+  # seria satisfeito por qualquer um deles.
   dart-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

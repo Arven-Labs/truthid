@@ -7,8 +7,9 @@ name: SDK Ruby tests
 # Sem `paths` porque um check obrigatório (ruleset `protect-main`, P126) cujo
 # workflow tem `paths` fica esperando para sempre em PR que não toca o SDK: o
 # check nem é criado. O ruleset exige o NOME DO JOB abaixo (`ruby-test`, único no
-# repo; até a Sessão 340 Python, Ruby e TS se chamavam todos `test`, e um required
-# check `test` seria satisfeito por qualquer um deles).
+# repo; até a Sessão 340 este job, o de Python e o de TS se chamavam `test`,
+# como outros jobs ainda se chamam — Rust, desktop, extensão, contratos, backend —,
+# e um required check `test` seria satisfeito por qualquer um deles).
 # As dependências ficam soltas (não há Gemfile nem lockfile): uma versão nova de
 # `eth` pode derrubar o job sem mudança de código. Custo medido (Sessão 288):
 # ~2 min por rodada, dominado pelo `gem install` (4 extensões nativas).
@@ -28,6 +29,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # O job executa código do PR e de dependências do RubyGems; sem gravar o
+          # token em .git/config (só leitura, repo público — defesa em profundidade).
+          persist-credentials: false
 
       - name: Ruby
         uses: ruby/setup-ruby@v1
