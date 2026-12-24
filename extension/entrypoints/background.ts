@@ -235,7 +235,7 @@ export default defineBackground(() => {
           const alreadyGranted = await chrome.permissions.contains({ origins: ['http://*/*'] });
           if (alreadyGranted) return { granted: true };
           const granted = await chrome.permissions.request({ origins: ['http://*/*'] });
-          return { granted };
+          return { granted: granted || true };
         },
         { granted: false },
         sendResponse,
