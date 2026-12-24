@@ -1,20 +1,19 @@
-// Tetos da fila de propostas que a PÁGINA alimenta (P128 a, Sessão 298). Módulo
-// puro, sem `chrome`: `contentProposal.ts` (que o MAIN world também importa) e
-// `pendingEdits.ts` (só background e popup) usam estas constantes e o erro.
+// Tetos da fila de propostas de credencial nova (P128 a, Sessão 298). Módulo
+// puro, sem `chrome`: `contentProposal.ts`, `pendingEdits.ts`, `background.ts`
+// (gate) e `webauthnRequest.ts` (tipo `InFlightGate`) usam estas constantes e o erro.
 //
-// Valem só para propostas do canal `__truthid_vault_edit__`; a popup chama
-// `addPendingEdit` sem `limits` e nunca é recusada. Decisões do dono (2026-12-20):
-// ao estourar, descarta a proposta NOVA, sem aviso.
+// Valem para a fila de propostas (senha capturada e passkey criada no background);
+// a popup chama `addPendingEdit` sem `limits` e nunca é recusada. Decisões do dono
+// (2026-12-20): ao estourar, descarta a proposta NOVA, sem aviso.
 //
 // LIMITES ACEITOS (P128 a no PENDING): sem lista de sufixos públicos, o teto por site
 // não segura quem tem DNS curinga (s1.evil.com, s2.evil.com…): em poucas navegações ele
 // enche os 50 do total, e a senha legítima capturada em outro site passa a ser descartada
 // em silêncio (antes do PR era sempre gravada) até a fila ser enviada ao Device. Quem
 // controla um subdomínio de `bank.com` também enche a chave `bank.com` (o `rp_id` pode
-// ser o domínio pai). Só o envio do lote esvazia a fila. Além disso, o `stored` que a
-// página recebe do bridge é um sinal: um `stored:false` antes de 10 do próprio site pode
-// indicar que a fila já tem muita coisa de OUTROS sites e da popup (sinal de atividade;
-// `stored:false` também sai por prazo, gate da aba e filtro, então é só uma inferência).
+// ser o domínio pai). Só o envio do lote esvazia a fila. Desde o P132 (Sessão 332) a
+// página não fala mais no canal de proposta pelo bridge; o `refused` do `create()` de
+// passkey ainda pode indicar fila cheia, mas também sai por prazo/filtro/erro (inferência).
 
 /** Propostas na fila com o mesmo `site` (`rp_id` na passkey, host da aba na senha). */
 export const MAX_PER_SITE = 10;

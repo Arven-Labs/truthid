@@ -1,15 +1,15 @@
-import { decideCreate } from '../src/passkeyCreate';
-import { requestStore, STORE_CONFIRMATION_TIMEOUT_MS, type WindowLike } from '../src/vaultEdit/storeRequest';
 import { base64UrlDecode } from '../src/util/bytes';
-import { createPasskey } from '../src/webauthn';
+import { CREATE_CONFIRMATION_TIMEOUT_MS, requestCreatePasskey, type WindowLike } from '../src/webauthnCreate';
+import { WEBAUTHN_CHANNEL } from '../src/webauthnCreateProtocol';
 
-// Canal de enfileiramento de propostas (Sessão 134, item 6 do roadmap), separado do
-// canal de login (CHANNEL abaixo): ver `src/vaultEdit/storeRequest.ts` (o pedido, a
-// espera da confirmação e o prazo, `STORE_CONFIRMATION_TIMEOUT_MS`) e
-// `src/vaultEdit/bridgeRelay.ts` (o lado do bridge). O site espera até esse prazo
-// antes do `create` nativo quando a confirmação não chega: bridge ainda não carregado
-// (`document_idle` contra o `document_start` deste script), background lento ou com a
-// fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
+// P132 (Sessão 332): o `create()` de passkey não gera mais a chave aqui no MAIN
+// world. O pedido `action:'create'` vai pelo canal `__truthid_webauthn__` ao
+// bridge, que repassa ao background (`src/webauthnCreate.ts` tem o pedido e a
+// resposta tipados; `CREATE_CONFIRMATION_TIMEOUT_MS` é o prazo no MAIN). Só a
+// credencial pública volta; o site espera até esse prazo antes do `create` nativo
+// quando o pedido é recusado ou não chega: bridge ainda não carregado
+// (`document_idle` contra o `document_start` deste script), background lento ou
+// com a fila de gravação ocupada, listener da página que engole a resposta, origem opaca.
 
 // Intercepta `navigator.credentials.get()` de verdade na página (Sessão
 // 132) — precisa rodar no main-world (o mesmo contexto JS da página, não o
@@ -19,7 +19,7 @@ import { createPasskey } from '../src/webauthn';
 // aqui (restrição do main-world) — tudo que precisa de uma API de extensão
 // passa por `window.postMessage` até `webauthn-bridge.content.ts` (isolated
 // world, mesma aba), que fala com o background pelos canais normais.
-const CHANNEL = '__truthid_webauthn__';
+const CHANNEL = WEBAUTHN_CHANNEL;
 // Tempo suficiente pro usuário ver o prompt de confirmação e clicar — não
 // trava pra sempre se o bridge nunca responder (ex: service worker morto).
 const RESPONSE_TIMEOUT_MS = 20000;
@@ -86,42 +86,45 @@ export default defineContentScript({
       const publicKey = options?.publicKey;
       if (!publicKey) return originalCreate(options);
 
-      // Gera a passkey localmente — não precisa de aprovação do Device pra
-      // *gerar* (só pra *persistir*): o site não espera o usuário aprovar em outro
-      // dispositivo. P128 b (Sessão 297): mas só recebe a credencial depois de o
-      // background confirmar que a proposta ficou gravada na fila (e de o filtro
-      // do #1059 aceitá-la); senão `decideCreate` devolve `null` e roda o `create`
-      // nativo. A regra e os testes moram em `src/passkeyCreate.ts` (aqui só a
-      // fiação, sem teste).
-      const passkey = await decideCreate(
-        {
-          rpId: publicKey.rp?.id,
-          userName: publicKey.user?.name,
-          challenge: toUint8Array(publicKey.challenge as BufferSource),
-        },
-        {
-          createPasskey,
-          requestStore: (proposal) =>
-            requestStore(window as unknown as WindowLike, proposal, {
-              requestId: crypto.randomUUID(),
-              targetOrigin: location.origin,
-              timeoutMs: STORE_CONFIRMATION_TIMEOUT_MS,
-            }),
-          location: { href: location.href, origin: location.origin, hostname: location.hostname },
-        },
-      );
-      if (passkey === null) return originalCreate(options);
+      // P132 (Sessão 332): o MAIN world não gera mais a passkey; pede ao bridge,
+      // que repassa ao background (chave privada nunca entra neste realm). Só a
+      // credencial pública volta; falha, prazo ou resposta recusada caem no
+      // `create` nativo, como antes. `originalCreate` fica FORA dos `try` para o
+      // nativo não ser chamado duas vezes se ele mesmo lançar (achado da revisão).
+      let created: Awaited<ReturnType<typeof requestCreatePasskey>>;
+      try {
+        created = await requestCreatePasskey(
+          window as unknown as WindowLike,
+          {
+            rpId: publicKey.rp?.id,
+            userName: publicKey.user?.name,
+            challenge: toUint8Array(publicKey.challenge as BufferSource),
+          },
+          {
+            requestId: crypto.randomUUID(),
+            targetOrigin: location.origin,
+            timeoutMs: CREATE_CONFIRMATION_TIMEOUT_MS,
+          },
+        );
+      } catch {
+        return originalCreate(options);
+      }
+      if (created === null) return originalCreate(options);
 
-      return {
-        id: passkey.credentialIdB64,
-        type: 'public-key',
-        rawId: toArrayBuffer(base64UrlDecode(passkey.credentialIdB64)),
-        response: {
-          clientDataJSON: toArrayBuffer(new TextEncoder().encode(passkey.clientDataJSON)),
-          attestationObject: toArrayBuffer(passkey.attestationObject),
-        },
-        getClientExtensionResults: () => ({}),
-      };
+      try {
+        return {
+          id: created.credentialIdB64,
+          type: 'public-key',
+          rawId: toArrayBuffer(base64UrlDecode(created.credentialIdB64)),
+          response: {
+            clientDataJSON: toArrayBuffer(new TextEncoder().encode(created.clientDataJSON)),
+            attestationObject: toArrayBuffer(created.attestationObject),
+          },
+          getClientExtensionResults: () => ({}),
+        };
+      } catch {
+        return originalCreate(options);
+      }
     }) as typeof navigator.credentials.create;
 
     navigator.credentials.get = (async (options?: CredentialRequestOptions) => {

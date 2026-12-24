@@ -13,9 +13,14 @@ export const GET_AUTOFILL_CREDENTIAL_MESSAGE = 'truthid-get-autofill-credential'
 // importam só isso, sem puxar `webauthn.ts` (crypto) nem UI junto.
 export const WEBAUTHN_FIND_PASSKEY_MESSAGE = 'truthid-webauthn-find-passkey';
 export const WEBAUTHN_SIGN_ASSERTION_MESSAGE = 'truthid-webauthn-sign-assertion';
+// P132: o bridge pede ao background para gerar e enfileirar a passkey do
+// `navigator.credentials.create()` interceptado; a chave privada nunca sai do
+// background (só a credencial pública volta ao MAIN world).
+export const WEBAUTHN_CREATE_PASSKEY_MESSAGE = 'truthid-webauthn-create-passkey';
 
 // Enfileira uma proposta de credencial nova (Sessão 134/135, item 6 do
-// roadmap) — fire-and-forget, igual ao canal acima. Precisa passar pelo
+// roadmap) — responde `{ stored }` (só captura de senha desde o P132; o `create`
+// de passkey usa WEBAUTHN_CREATE_PASSKEY_MESSAGE acima). Precisa passar pelo
 // background porque `chrome.storage.session` não é acessível direto de um
 // content script no Brave ("Access to storage is not allowed from this
 // context", achado real na validação em hardware da Sessão 135) — mesmo

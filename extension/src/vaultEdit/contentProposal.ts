@@ -12,23 +12,15 @@ import {
   type QueueLimits,
 } from './queueLimits';
 
-// Proposta de credencial vinda de um content script (página real). O corpo
-// da mensagem é controlado pela página (qualquer script dela pode postar no
-// canal `__truthid_vault_edit__`; `event.source === window` não distingue a
-// página do content script): o `background` é o único contexto que recebe o
-// `sender` autêntico do navegador, e é aqui que a origem e a forma são
-// conferidas (P121, Sessão 294).
-//
-// O interceptor do MAIN world (`src/passkeyCreate.ts`, P128 b) também importa este
-// módulo, só para reaplicar `acceptContentProposal` antes de entregar a passkey ao
-// site: é seguro porque aqui só há imports puros, sem `chrome.*`: constantes
-// (`autofill/messages`), `import type`, `queueLimits.ts`, `util/respondOnce.ts` e
-// `session/passkeyValidation.ts`
-// (o `base64UrlDecode` que ele usa mora em `util/bytes.ts`, sem API de extensão). O que
-// NÃO pode ir ao MAIN é `pendingEdits.ts`.
-//
-// ⚠️ Fora isso, só o `background` importa este módulo (ele chama `addPendingEdit`, que usa
-// `chrome.storage.session`; ver o aviso em `pendingEdits.ts`).
+// Proposta de credencial nova. O background é o único contexto que recebe o
+// `sender` autêntico do navegador, e é aqui que origem e forma são conferidas
+// (P121, Sessão 294): aceita a mensagem direta do content script de autofill
+// (`newCredentialCapture`, senha) e, desde o P132 (Sessão 332), o handler de
+// `create()` de passkey do background monta a proposta e chama `enqueueWithSlot`
+// — o antigo canal `__truthid_vault_edit__` pelo bridge saiu, então a página não
+// enfileira proposta por `window.postMessage`. Módulo puro (sem `chrome.*`):
+// pode ser importado pelo handler de passkey sem puxar `pendingEdits.ts`; o
+// `background` continua sendo o dono de `addPendingEdit` (`chrome.storage`).
 export type ContentProposal = Omit<VaultEditProposal, 'id' | 'createdAtMs'>;
 
 export interface EnqueueMessage {
@@ -186,8 +178,8 @@ export interface EnqueueSender {
 }
 
 // Prazo do background para COMEÇAR a gravar uma proposta de PASSKEY pedida pelo MAIN
-// world, menor que `STORE_CONFIRMATION_TIMEOUT_MS` (`storeRequest.ts`): se a fila de
-// gravação atrasar além disso, o background desiste (`stored: false`) em vez de
+// world, menor que `CREATE_CONFIRMATION_TIMEOUT_MS` (`webauthnCreate.ts`): se a fila de
+// gravação atrasar além disso, o background desiste (`stored`/`ok: false`) em vez de
 // gravar tarde uma proposta cuja passkey o site já não vai receber. HIPÓTESE, não
 // medida. REDUZ a órfã, não a fecha: os 4 s contam a partir de quando o background
 // RECEBE o pedido (depois da ida pelo bridge e de acordar o service worker) e a
@@ -195,25 +187,71 @@ export interface EnqueueSender {
 // quando ida + espera + gravação + volta passam dos 5 s do MAIN (P128, limite 3).
 export const ENQUEUE_DEADLINE_MS = 4000;
 
+// Miolo comum de `handleEnqueueMessage` e `enqueueWithSlot`: valida tamanho, filtro
+// (`acceptContentProposal`), bytes saneados e grava (`add`) com os tetos e o prazo. Devolve
+// `true` só se o `add` terminou (a gravação foi concluída, não só iniciada); filtro que
+// recusa, `add` que falha (inclusive por prazo vencido) viram `false`.
+async function storePreparedProposal(
+  raw: unknown,
+  sender: EnqueueSender | undefined,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  options?: AddOptions,
+): Promise<boolean> {
+  if (exceedsRawSize(raw)) return false;
+  const accepted = acceptContentProposal(raw, sender?.url);
+  if (!accepted) return false;
+  if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
+  // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
+  // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
+  const addOptions: AddOptions =
+    accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options, limits: DEFAULT_QUEUE_LIMITS };
+  try {
+    await add(accepted, addOptions);
+    return true;
+  } catch (error) {
+    // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
+    if (!(error instanceof QueueFullError)) {
+      console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
+    }
+    return false;
+  }
+}
+
 /**
- * Devolve `true` só se a proposta passou no filtro E o `add` terminou (a gravação
- * foi concluída, não só iniciada). Não rejeita pelo filtro nem pelo `add`: filtro que
- * recusa, `add` que falha (inclusive por prazo vencido) ou mensagem de outro tipo
- * viram `false` (P128 b: o interceptor só entrega a passkey ao site com `true`);
- * `gate.tryEnter` e o `release()` no `finally` ficam fora do `try` interno — se um
- * gate injetado lançar ou o `release()` lançar, a promessa rejeita e o listener
- * `onEnqueueMessage` responde `{ stored: false }`
- * (P157). O prazo de
- * `options` vai ao `add` SÓ para proposta com passkey (senha nunca recebe prazo); os
- * tetos da fila (`limits`, P128 a) vão SEMPRE, para senha também.
- *
- * Teto (P128 a), na ordem do mais barato ao mais caro: `gate` (pedidos em voo, em
- * memória, por aba), tamanho CRU dos campos (`exceedsRawSize`, antes de qualquer regex
- * ou cópia feita pelo handler; a desserialização da mensagem pelo navegador vem antes
- * e não é limitada), filtro, tamanho em bytes da proposta SANEADA, e por fim a contagem da fila
- * dentro do `add`. A vaga do `gate` solta no fim de qualquer desfecho.
- * A recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
- * O `add` tem de ser CHAMADO antes de qualquer `await` (os testes confiam nisso).
+ * P132: adquire a vaga do `gate` (se houver) ANTES de chamar `prepare`, que roda só
+ * com a vaga em mãos e devolve a proposta crua (ou `null` para recusar). O `create()`
+ * de passkey do background gera a chave aí dentro, depois do teto da aba. O `finally`
+ * solta a vaga em qualquer desfecho; se `prepare`, `gate.tryEnter` ou `release`
+ * lançarem, a promessa rejeita (o listener responde o fallback via `respondOnce`).
+ * Teto (P128 a) na ordem do mais barato ao mais caro: `gate`, tamanho CRU
+ * (`exceedsRawSize`), filtro, bytes SANEADOS e a contagem da fila dentro do `add`.
+ * Recusa por teto (gate, tamanho, `QueueFullError`) é muda: sem `console.warn`.
+ */
+export async function enqueueWithSlot(
+  sender: EnqueueSender | undefined,
+  add: (proposal: ContentProposal, options?: AddOptions) => Promise<unknown>,
+  options: AddOptions | undefined,
+  gate: InFlightGate | undefined,
+  prepare: () => unknown,
+): Promise<boolean> {
+  const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
+  if (release === null) return false;
+  try {
+    return await storePreparedProposal(prepare(), sender, add, options);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Fila de propostas de senha (`newCredentialCapture` manda direto ao background desde
+ * a Sessão 134/135) e defesa em profundidade para propostas de passkey que cheguem
+ * pelo canal `VAULT_EDIT_ENQUEUE_MESSAGE`. Devolve `true` só se passou no filtro E o
+ * `add` terminou; não rejeita pelo filtro nem pelo `add`. O prazo de `options` vai ao
+ * `add` SÓ para proposta com passkey (senha nunca recebe prazo); os tetos da fila
+ * (`limits`, P128 a) vão SEMPRE, para senha também. O `add` tem de ser CHAMADO antes
+ * de qualquer `await` (os testes confiam nisso) — `storePreparedProposal` chama antes
+ * do primeiro `await`.
  */
 export async function handleEnqueueMessage(
   message: EnqueueMessage | undefined,
@@ -223,30 +261,7 @@ export async function handleEnqueueMessage(
   gate?: InFlightGate,
 ): Promise<boolean> {
   if (message?.type !== VAULT_EDIT_ENQUEUE_MESSAGE || !message.proposal) return false;
-  const release = gate ? gate.tryEnter(senderKey(sender)) : () => undefined;
-  if (release === null) return false;
-  try {
-    if (exceedsRawSize(message.proposal)) return false;
-    const accepted = acceptContentProposal(message.proposal, sender?.url);
-    if (!accepted) return false;
-    if (utf8Size(JSON.stringify(accepted)) > MAX_PROPOSAL_BYTES) return false;
-    // O prazo só vale para passkey: senha capturada é fire-and-forget (ninguém espera
-    // a resposta) e gravar tarde não deixa órfã, então ela nunca é descartada por prazo.
-    const addOptions: AddOptions =
-      accepted.passkey === undefined ? { limits: DEFAULT_QUEUE_LIMITS } : { ...options, limits: DEFAULT_QUEUE_LIMITS };
-    try {
-      await add(accepted, addOptions);
-      return true;
-    } catch (error) {
-      // Texto fixo: a proposta carrega senha e chave privada, nunca vai para o log.
-      if (!(error instanceof QueueFullError)) {
-        console.warn('TruthID: falha ao gravar uma proposta na fila (storage da sessão).');
-      }
-      return false;
-    }
-  } finally {
-    release();
-  }
+  return enqueueWithSlot(sender, add, options, gate, () => message.proposal);
 }
 
 // Pré-teto barato, ANTES do filtro: soma os `.length` (unidades UTF-16) das strings que

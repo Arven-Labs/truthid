@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
-import { STORE_CONFIRMATION_TIMEOUT_MS } from './storeRequest';
+import { CREATE_CONFIRMATION_TIMEOUT_MS } from '../webauthnCreate';
 import {
   ENQUEUE_DEADLINE_MS,
   acceptContentProposal,
@@ -552,7 +552,7 @@ describe('onEnqueueMessage: o listener do background', () => {
     // O background desiste antes de o MAIN world cair no `create` nativo (sem a folga
     // da ida e volta, que não está medida: ver o limite (3) do P128 no PENDING).
     expect(ENQUEUE_DEADLINE_MS).toBeGreaterThan(0);
-    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(STORE_CONFIRMATION_TIMEOUT_MS);
+    expect(ENQUEUE_DEADLINE_MS).toBeLessThan(CREATE_CONFIRMATION_TIMEOUT_MS);
   });
 
   it('proposta de senha (sem passkey): o add é chamado SEM prazo, mas COM os tetos da fila', async () => {

@@ -17,9 +17,10 @@ import { QueueFullError, type QueueLimits } from './queueLimits';
 // silenciosamente, nenhuma proposta era enfileirada). Content scripts devem
 // mandar `chrome.runtime.sendMessage({ type: VAULT_EDIT_ENQUEUE_MESSAGE, ... })`
 // pro background (único contexto com storage liberado) chamar `addPendingEdit`
-// por eles — ver `entrypoints/background.ts` e `entrypoints/webauthn-bridge.
-// content.ts`. `listPendingEdits`/`removePendingEdits` são seguros só em
-// contextos de extensão de verdade (popup, background) — nunca em content
+// por eles — ver `entrypoints/background.ts` (e, na passkey desde o P132, o
+// handler `handleCreatePasskey` em `src/webauthnRequest.ts`). `listPendingEdits`/
+// `removePendingEdits` são seguros só em contextos de extensão de verdade (popup,
+// background) — nunca em content
 // script. O projeto não tem ESLint configurado pra uma regra de
 // import-boundary automática; este comentário é a única barreira.
 const STORAGE_KEY = 'truthid_pending_vault_edits';
@@ -61,8 +62,9 @@ export async function listPendingEdits(): Promise<VaultEditProposal[]> {
 
 // Leitura, alteração e gravação da fila (`loadAll`/`saveAll`) não são atômicas: duas
 // chamadas intercaladas leem a mesma fila e a última gravação apaga a outra, e as
-// duas devolvem sucesso (P128 b, Sessão 297: com a confirmação `stored` ao
-// interceptor, isso faria o site receber a passkey de uma proposta que sumiu).
+// duas devolvem sucesso (P128 b, Sessão 297: um add de passkey respondia `stored`
+// antes de gravar, e o site recebia uma passkey de proposta que sumiu; desde o P132
+// o `create` do background espera o `add` antes de responder `ok`).
 // Cada escrita espera a anterior DESTE contexto (cadeia de promises); uma que falha
 // não trava as seguintes. Limite: a cadeia é por contexto de extensão (o service
 // worker e o popup têm cadeias separadas, e o `removePendingEdits`/`addPendingEdit`
@@ -83,11 +85,12 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
  * o instante já passou, rejeita sem gravar. REDUZ a chance de o background gravar
  * tarde uma proposta cuja passkey o site já não vai receber (o MAIN world desistiu
  * e usou o `create` nativo); não a elimina (P128, limite 3). Sem ele (popup e senha
- * capturada, inclusive a que a própria página posta no canal), nunca vence.
+ * capturada), nunca vence.
  *
  * `options.limits` (P128 a): recusa a proposta nova com `QueueFullError`, sem gravar,
  * se a fila já tem `maxPerSite` do mesmo site ou `maxTotal` no total (a conta inclui as
- * da popup: a fila não marca origem). Só o canal da página passa `limits`; a popup não.
+ * da popup: a fila não marca origem). Só o background (passkey e captura de senha)
+ * passa `limits`; a popup não.
  */
 export function addPendingEdit(
   entry: Omit<VaultEditProposal, 'id' | 'createdAtMs'>,
@@ -112,7 +115,8 @@ export function addPendingEdit(
       (p) => !targetId || p.targetEntryId !== targetId,
     );
     // Teto (P128 a): conta DEPOIS do filtro acima (uma substituição não cresce a fila)
-    // e recusa a proposta NOVA sem gravar. Só quem passa `limits` (o canal da página).
+    // e recusa a proposta NOVA sem gravar. Só o background (passkey e captura de senha)
+    // passa `limits`; a popup não.
     if (options?.limits) {
       const site = siteKey(proposal.site);
       const doSite = proposals.filter((p) => siteKey(p.site) === site).length;
