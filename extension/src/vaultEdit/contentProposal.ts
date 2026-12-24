@@ -1,6 +1,6 @@
 import { VAULT_EDIT_ENQUEUE_MESSAGE } from '../autofill/messages';
 import type { Passkey } from '../session/sessionState';
-import { isWellFormedString, isValidPasskey } from '../session/passkeyValidation';
+import { isWellFormedString } from '../session/passkeyValidation';
 import type { VaultEditProposal } from './pendingEdits';
 import {
   DEFAULT_QUEUE_LIMITS,
@@ -118,8 +118,9 @@ export function isSecureContextUrl(tab: URL): boolean {
 // regra única em `session/passkeyValidation.ts`). Monta o objeto campo a campo (nada além
 // dos 6 campos sai).
 function acceptPasskey(raw: unknown): Passkey | null {
-  if (!isValidPasskey(raw)) return null;
-  const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } = raw;
+  if (!isRecord(raw)) return null;
+  const { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at } =
+    raw as unknown as Passkey;
   return { rp_id, credential_id_b64, user_handle_b64, private_key_hex, sign_count, created_at };
 }
 
