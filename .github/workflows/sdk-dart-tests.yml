@@ -1,16 +1,20 @@
 name: SDK Dart tests
 
 # Roda em PR que toca o SDK Dart (truthid_sdk no pub.dev) ou este workflow, e sob
-# demanda. Não roda em push na main nem em tag. Antes deste workflow só os SDKs
-# TypeScript, Python e Ruby tinham CI (sdk-tests.yml, sdk-python-tests.yml,
-# sdk-ruby-tests.yml); os testes do SDK Dart e o `dart analyze` só rodavam no
+# demanda. Não roda em push na main nem em tag. Antes deste workflow, entre os SDKs
+# publicados no sdk/README.md, só TypeScript, Python e Ruby tinham CI
+# (sdk-tests.yml, sdk-python-tests.yml, sdk-ruby-tests.yml); o crate Rust já tinha
+# o dele (sdk-rust.yml). Os testes do SDK Dart e o `dart analyze` só rodavam no
 # contêiner de quem os escrevia (P126).
 # As dependências ficam soltas (não há pubspec.lock rastreado: o .gitignore do
 # pacote o ignora, como é padrão de biblioteca Dart): uma versão nova de
 # `web3dart`/`cryptography`/`test` pode derrubar o job sem mudança de código.
-# Custo medido (run 51622438165, 2026-12-24; Dart 3.14.5): job 35 s; do push
-# ao fim do run 2 min 19 s, quase todo na fila do runner.
-# Este check NÃO está no ruleset de `main`: não bloqueia merge até o dono incluí-lo.
+# Custo medido (run 51622438165, 2026-12-24; Dart 3.14.5): job 35 s; run 2 min 19 s
+# do evento ao fim, ~1 min 43 s de fila do runner.
+# Este check NÃO está no ruleset de `main` (só `guard`): não bloqueia merge até o
+# dono incluí-lo. Torná-lo obrigatório com este `paths` deixaria todo PR que não
+# toca `sdk/dart/**` esperando o check para sempre; exigiria tirar o filtro do
+# `pull_request` (ou um job sempre-rodado que reporte o nome).
 on:
   pull_request:
     paths:
@@ -37,6 +41,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # O job executa código do PR e de dependências do pub.dev; sem gravar o
+          # token em .git/config (só leitura, repo público — defesa em profundidade).
+          persist-credentials: false
 
       - name: Dart
         uses: dart-lang/setup-dart@v1
@@ -49,6 +57,8 @@ jobs:
       - name: dart pub get
         run: dart pub get
 
+      # Portão de erro do analisador: lints do lints/recommended.yaml saem como
+      # `info` e não derrubam o passo; para isso, `--fatal-infos` (decisão futura).
       - name: dart analyze
         run: dart analyze
 
