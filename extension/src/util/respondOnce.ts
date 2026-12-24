@@ -22,9 +22,8 @@ export function respondOnce<T>(
     try {
       void Promise.resolve(result).then(respond, () => respond(fallback));
     } catch {
-      // Promise nativa com `constructor` adulterado faz `Promise.resolve` lançar;
-      // a resposta ainda sai uma vez com o fallback.
-      respond(fallback);
+      // mutação: sem resposta quando Promise.resolve lança
+      void fallback;
     }
   } catch {
     respond(fallback);
