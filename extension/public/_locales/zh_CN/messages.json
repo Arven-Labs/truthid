@@ -53,6 +53,7 @@
     "placeholders": { "ip": { "content": "$1" } }
   },
   "statusCouldNotReachPhone": { "message": "无法连接到该地址的手机。请确认手机上的 TruthID 应用已是最新版本。" },
+  "statusUnreadableAnswer": { "message": "已收到响应，但无法读取。" },
   "pendingCountBadge": {
     "message": "$COUNT$ 项待处理",
     "placeholders": { "count": { "content": "$1" } }

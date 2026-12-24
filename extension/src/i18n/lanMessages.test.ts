@@ -67,3 +67,23 @@ describe('mensagens de falha da rede local (P143)', () => {
     });
   }
 });
+
+// P154: quando a resposta recebida não pode ser lida (base64, decrypt ou JSON), o popup mostra
+// um texto que vale para todas as causas — não afirma "decrypt" nem manda atualizar o app.
+const EXPECTED_UNREADABLE = {
+  en: "Received an answer, but couldn't read it.",
+  pt: 'Recebemos uma resposta, mas não foi possível lê-la.',
+  es: 'Se recibió una respuesta, pero no se pudo leer.',
+  zh_CN: '已收到响应，但无法读取。',
+};
+
+describe('mensagem de resposta ilegível da rede local (P154)', () => {
+  for (const locale of Object.keys(EXPECTED_UNREADABLE) as Array<keyof typeof EXPECTED_UNREADABLE>) {
+    it(`${locale}: statusUnreadableAnswer tem a redação escolhida`, () => {
+      expect(
+        (LOCALES[locale] as Record<string, { message?: string } | undefined>).statusUnreadableAnswer
+          ?.message,
+      ).toBe(EXPECTED_UNREADABLE[locale]);
+    });
+  }
+});

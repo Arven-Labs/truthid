@@ -9795,3 +9795,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** navegador real (prompt de permissão, popup fechando/aba, ordem real do `chrome.storage.session`), `chrome.permissions` real; nada rodou fora do jsdom/CI.
 - **Abertos:** P143 (warden e remoção do caminho antigo no celular), P144, P153, P126 (Dart), P154 (novo: `handleBlobBytes` sem `try/catch` para blob malformado da própria sessão).
 - **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
+
+### Sessão 327 — 2026-12-23: P154, resposta malformada da rede local vira status no popup — PR #1430 (individual)
+
+- **Correção:** `extension/entrypoints/popup/main.ts` trata em `handleBlob`/`handleBlobBytes` base64 inválido, falha de `decrypt`, JSON inválido e JSON que não é lista, mostrando `statusUnreadableAnswer` (texto escolhido pelo dono: EN "Received an answer, but couldn't read it.", nos 4 locales); o erro só escreve o status se a sessão ainda é a mesma (guarda do P148, inclusive `currentState` nulo durante nova sessão); `storeReceivedEntries` segue fora do `try/catch`.
+- **Testes:** `extension/src/ui/popupMalformedBlob.test.ts` (novo, 8 testes jsdom) e `extension/src/i18n/lanMessages.test.ts` (4 locales). Rodada vermelha `19b567d` (run 51467071239): 9 falharam por asserção (4 locales + 5 de comportamento, status preso em "Trying…"/"Looking for…"), mais rejeições sem tratamento; os 2 testes de guarda de sessão durante o decrypt passaram antes da correção (são guardas do ramo de erro). Verde `ce17d12` (run 51468097685).
+- **Mutações (base `ce17d12`, #1431 a #1437, fechadas):** 7 de 7 caíram em `Vitest` nos nomes previstos: m01 `handleBlobBytes` sem status (4), m02 `handleBlob` sem status (1), m03 sem `Array.isArray` (1), m04 sem guarda de sessão (2), m05 base64 fora do `try` (1), m06 guarda invertida (7), m07 texto pt (1).
+- **Revisões:** `security-auditor` em `76aaf81` (sem crítico/alto/médio; achado de shape dos itens e do `vaultDeadDropTick.ts` fora do escopo virou P155), `adversarial-reviewer` em `76aaf81` (sem crítico/importante; sugestão de asserção exata aplicada em `ce17d12`, sugestão de shape em P155, apontou corpo do PR desatualizado); relatórios literais em `/tmp/opencode/truthid-p154/report-*.md`.
+- **Não verificado:** navegador real e host malicioso real; tudo jsdom/CI.
+- **Abertos:** P155 (novo: shape dos itens da lista e `Array.isArray` no `vaultDeadDropTick.ts`), P143, P144, P153, P126 (Dart).
+- **Produto da vez:** `anchor`; manutenção de segurança do cofre/rede, não aproxima o primeiro pagante.
