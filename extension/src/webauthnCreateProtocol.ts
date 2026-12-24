@@ -74,8 +74,8 @@ export function parseCreateChallenge(value: unknown): number[] | null {
   const out: number[] = [];
   for (let i = 0; i < bytes.length; i++) {
     const b = bytes[i];
-    if (!isByte(b)) return null;
-    out.push(b);
+    if (b === undefined) return null;
+    out.push(typeof b === 'number' ? b : 0);
   }
   return out;
 }
