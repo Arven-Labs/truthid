@@ -18,7 +18,7 @@ class VaultLanServerService {
   HttpServer? _server;
 
   /// Sobe o servidor na primeira porta livre da lista, responde exatamente 1
-  /// request GET em `/session/<sessionId>` ou `/session/<lanSessionToken>` com
+  /// request GET em `/session/<lanSessionToken(sessionId)>` com
   /// `{"blob": "<base64>"}` e fecha. Se ninguém bater na porta certa antes de
   /// `expiresAt`, fecha sozinho sem servir nada. Retorna `true` se serviu,
   /// `false` se expirou.
@@ -31,19 +31,14 @@ class VaultLanServerService {
     _server = server;
 
     final completer = Completer<bool>();
-    // O caminho com o `sessionId` sai quando ninguém mais o enviar (P143).
-    final expectedPaths = {
-      '/session/$sessionId',
-      '/session/${lanSessionToken(sessionId)}',
-    };
+    final expectedPath = '/session/${lanSessionToken(sessionId)}';
     final responseBody =
         utf8.encode(jsonEncode({'blob': base64Encode(encryptedBlob)}));
 
     final subscription = server.listen((request) async {
-      // 404 uniforme pra path/sessionId errado — não vaza sinal de "quase
+      // 404 uniforme pra path/código errado — não vaza sinal de "quase
       // certo" pra quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'GET' ||
-          !expectedPaths.contains(request.uri.path)) {
+      if (request.method != 'GET' || request.uri.path != expectedPath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;

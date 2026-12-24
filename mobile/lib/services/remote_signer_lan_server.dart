@@ -43,7 +43,7 @@ class RemoteSignerLanServer {
   HttpServer? _server;
 
   /// Sobe o servidor na primeira porta livre da lista, responde exatamente 1
-  /// request GET em `/session/<sessionId>` ou `/session/<lanSessionToken>` com
+  /// request GET em `/session/<lanSessionToken(sessionId)>` com
   /// `{"blob": "<base64>"}` e fecha. Se ninguém bater na porta certa antes de
   /// `expiresAt`, fecha sozinho sem servir nada. Retorna `true` se serviu,
   /// `false` se expirou.
@@ -56,19 +56,14 @@ class RemoteSignerLanServer {
     _server = server;
 
     final completer = Completer<bool>();
-    // O caminho com o `sessionId` sai quando ninguém mais o enviar (P143).
-    final expectedPaths = {
-      '/session/$sessionId',
-      '/session/${lanSessionToken(sessionId)}',
-    };
+    final expectedPath = '/session/${lanSessionToken(sessionId)}';
     final responseBody =
         utf8.encode(jsonEncode({'blob': base64Encode(encryptedBlob)}));
 
     final subscription = server.listen((request) async {
-      // 404 uniforme pra path/sessionId errado — não vaza sinal de "quase
+      // 404 uniforme pra path/código errado — não vaza sinal de "quase
       // certo" pra quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'GET' ||
-          !expectedPaths.contains(request.uri.path)) {
+      if (request.method != 'GET' || request.uri.path != expectedPath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
@@ -98,7 +93,7 @@ class RemoteSignerLanServer {
   }
 
   /// Sobe o servidor na primeira porta livre da lista, espera exatamente 1
-  /// request PUT em `/session/<sessionId ou lanSessionToken>/content`, lê o
+  /// request PUT em `/session/<lanSessionToken(sessionId)>/content`, lê o
   /// corpo inteiro (até [maxPutBodyBytes]) e fecha. Irmã de [serveOnce], mas
   /// na direção contrária: aqui o celular RECEBE um blob (o conteúdo cifrado
   /// a pinar, fase 1 do `/pin` cross-device) em vez de servir um já pronto.
@@ -127,16 +122,12 @@ class RemoteSignerLanServer {
     final timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
       if (!completer.isCompleted) completer.complete(null);
     });
-    final expectedPaths = {
-      '/session/$sessionId/content',
-      '/session/${lanSessionToken(sessionId)}/content',
-    };
+    final expectedPath = '/session/${lanSessionToken(sessionId)}/content';
 
     final subscription = server.listen((request) async {
       // Mesmo 404 uniforme do serveOnce: não vaza sinal de "quase certo" pra
       // quem estiver varrendo a rede sem o QR correto.
-      if (request.method != 'PUT' ||
-          !expectedPaths.contains(request.uri.path)) {
+      if (request.method != 'PUT' || request.uri.path != expectedPath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
