@@ -18,9 +18,8 @@ export const MAX_CREDENTIAL_ID_B64_CHARS = 512;
 /** `clientDataJSON` gerado tem challenge (≤1366) + origin (~300) + campos; 8 KiB é folga. */
 export const MAX_CLIENT_DATA_JSON_CHARS = 8192;
 /**
- * Teto de chars do pedido; a fila ainda recusa (depois de gerar) pelo orçamento de
- * bytes saneados (`MAX_PROPOSAL_BYTES`, `exceedsRawSize`/`utf8Size`), então um
- * `userName` no teto pode passar aqui e ser descartado na gravação.
+ * Teto de chars do pedido; a fila revalida por bytes saneados (fora deste módulo) e
+ * pode recusar, depois de gerar a chave, um `userName` que passou aqui.
  */
 export const MAX_USERNAME_CHARS = 32 * 1024;
 /** `requestId` é um UUID (36) ou id de teste; acima disso o bridge ignora o pedido. */

@@ -82,6 +82,8 @@ describe('fronteira do MAIN/bridge: sem gerador de chave nem @noble (P132)', () 
     const porExterno = f.externals.filter((s) => s.startsWith('@noble/'));
     return [...porArquivo, ...porExterno];
   }
+  // Heurística de linha (não é parser de JS): tira comentários de linha inteira; bloco
+  // fechado com código na mesma linha ou comentário inline ficam como limite conhecido.
   const semComentario = (texto: string) =>
     texto
       .split('\n')
