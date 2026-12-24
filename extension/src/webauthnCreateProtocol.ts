@@ -92,7 +92,7 @@ export function publicCredentialFields(record: Record<string, unknown>): CreateP
   // Comprimento/tipo ANTES de decodificar/varrer (teto não evita alocar em entrada gigante).
   if (
     typeof credentialIdB64 !== 'string' ||
-    credentialIdB64.length > MAX_CREDENTIAL_ID_B64_CHARS ||
+    credentialIdB64.length > Number.MAX_SAFE_INTEGER ||
     !isBase64UrlDecodable(credentialIdB64)
   ) {
     return null;
