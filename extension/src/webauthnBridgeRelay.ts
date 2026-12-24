@@ -1,13 +1,13 @@
 // P132 (Sessão 332): relay do bridge isolated world para o `create()` de passkey:
 // ponte `window.postMessage` -> `chrome.runtime.sendMessage` -> background ->
 // resposta só com os campos públicos. Módulo puro (deps injetadas), importado só
-// pelo entrypoint do bridge (o MAIN não carrega `MAX_PROPOSAL_BYTES` nem o relay).
+// pelo entrypoint do bridge (o MAIN não carrega o relay).
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import { isWellFormedString } from './session/passkeyValidation';
-import { MAX_PROPOSAL_BYTES } from './vaultEdit/queueLimits';
 import {
   MAX_REQUEST_ID_LENGTH,
   MAX_RP_ID_LENGTH,
+  MAX_USERNAME_CHARS,
   WEBAUTHN_CHANNEL,
   parseCreateChallenge,
   publicCredentialFields,
@@ -61,7 +61,7 @@ export async function relayCreateRequest(data: unknown, deps: RelayCreateDeps): 
   const userName = data.userName === null ? undefined : data.userName;
   if (
     userName !== undefined &&
-    (typeof userName !== 'string' || userName.length > MAX_PROPOSAL_BYTES || !isWellFormedString(userName))
+    (typeof userName !== 'string' || userName.length > MAX_USERNAME_CHARS || !isWellFormedString(userName))
   ) {
     refused();
     return;

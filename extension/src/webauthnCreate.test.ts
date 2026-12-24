@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
 import {
   CREATE_CONFIRMATION_TIMEOUT_MS,
-  WEBAUTHN_CHANNEL,
   requestCreatePasskey,
   type CreateRequestParams,
   type MessageEventLike,
@@ -21,6 +20,8 @@ import {
   MAX_CREDENTIAL_ID_B64_CHARS,
   MAX_REQUEST_ID_LENGTH,
   MAX_RP_ID_LENGTH,
+  MAX_USERNAME_CHARS,
+  WEBAUTHN_CHANNEL,
   parseCreateChallenge,
   publicCredentialFields,
 } from './webauthnCreateProtocol';
@@ -39,16 +40,25 @@ describe('fronteira do MAIN/bridge: sem gerador de chave nem @noble (P132)', () 
   const abs = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
   const resolver = (baseAbs: string, spec: string): string | null => {
     const base = resolve(dirname(baseAbs), spec);
-    for (const cand of [`${base}.ts`, `${base}/index.ts`, base]) {
+    const candidatos = [base, `${base}.ts`, `${base}/index.ts`];
+    if (base.endsWith('.js')) candidatos.push(base.replace(/\.js$/, '.ts'));
+    for (const cand of candidatos) {
       if (existsSync(cand)) return cand;
     }
     return null;
   };
+  interface Fecho {
+    files: Set<string>;
+    externals: string[];
+    naoResolvidos: string[];
+  }
   // Segue imports relativos recursivamente (from '...', import '...' e import('...')).
-  function fecho(entryAbs: string): { files: Set<string>; externals: string[] } {
+  // Specifier relativo que não resolve NÃO é descartado: vai para `naoResolvidos` (falha fechada).
+  function fecho(entryAbs: string): Fecho {
     const pendentes = [entryAbs];
     const files = new Set<string>();
     const externals: string[] = [];
+    const naoResolvidos: string[] = [];
     while (pendentes.length > 0) {
       const atual = pendentes.pop()!;
       if (files.has(atual)) continue;
@@ -59,27 +69,47 @@ describe('fronteira do MAIN/bridge: sem gerador de chave nem @noble (P132)', () 
         if (spec.startsWith('.')) {
           const alvo = resolver(atual, spec);
           if (alvo !== null) pendentes.push(alvo);
+          else naoResolvidos.push(`${atual} -> ${spec}`);
         } else {
           externals.push(spec);
         }
       }
     }
-    return { files, externals };
+    return { files, externals, naoResolvidos };
   }
-  function proibidos(f: { files: Set<string>; externals: string[] }): string[] {
+  function proibidos(f: Fecho): string[] {
     const porArquivo = [...f.files].filter((p) => /(?:^|\/)(?:webauthn|passkeyCreate|pendingEdits)\.ts$/.test(p));
     const porExterno = f.externals.filter((s) => s.startsWith('@noble/'));
     return [...porArquivo, ...porExterno];
   }
+  const semComentario = (texto: string) =>
+    texto
+      .split('\n')
+      .filter((linha) => !/^\s*(\/\/|\/\*|\*)/.test(linha))
+      .join('\n');
 
   it('o fecho transitivo de MAIN e bridge não alcança webauthn.ts/passkeyCreate.ts/pendingEdits.ts/@noble', () => {
     const main = fecho(abs('../entrypoints/webauthn.content.ts'));
     const bridge = fecho(abs('../entrypoints/webauthn-bridge.content.ts'));
+    expect(main.naoResolvidos).toEqual([]);
+    expect(bridge.naoResolvidos).toEqual([]);
     expect(proibidos(main)).toEqual([]);
     expect(proibidos(bridge)).toEqual([]);
-    // O relay ficou só no bridge; o MAIN não o carrega.
+    // Nenhum dos dois carrega pacote externo (alias ~/@ apareceria aqui como externo).
+    expect(main.externals).toEqual([]);
+    expect(bridge.externals).toEqual([]);
+    // O relay e o cliente MAIN ficaram de lados opostos do grafo.
     expect([...main.files].some((p) => p.endsWith('webauthnBridgeRelay.ts'))).toBe(false);
     expect([...bridge.files].some((p) => p.endsWith('webauthnBridgeRelay.ts'))).toBe(true);
+    expect([...bridge.files].some((p) => p.endsWith('webauthnCreate.ts'))).toBe(false);
+  });
+
+  it('o fecho do MAIN não usa `chrome.` (realm sem API de extensão); bridge usa como controle', () => {
+    const main = fecho(abs('../entrypoints/webauthn.content.ts'));
+    const usamChrome = [...main.files].filter((p) => /\bchrome\s*\./.test(semComentario(readFileSync(p, 'utf8'))));
+    expect(usamChrome).toEqual([]);
+    const bridgeCodigo = semComentario(readFileSync(abs('../entrypoints/webauthn-bridge.content.ts'), 'utf8'));
+    expect(/\bchrome\s*\./.test(bridgeCodigo)).toBe(true);
   });
 
   it('controles positivos: o walker acha dependências relativas e acusa quem importa o gerador', () => {
@@ -116,6 +146,10 @@ describe('parseCreateChallenge (P132)', () => {
     const esparso = new Array(3);
     esparso[0] = 1;
     esparso[2] = 3;
+    const u16Forjado = new Uint16Array([1, 2]);
+    Object.defineProperty(u16Forjado, Symbol.toStringTag, { value: 'Uint8Array' });
+    const dvForjado = new DataView(new ArrayBuffer(2));
+    Object.defineProperty(dvForjado, Symbol.toStringTag, { value: 'Uint8Array' });
     const casos: Array<[string, unknown]> = [
       ['acima do teto', new Array(MAX_CHALLENGE_BYTES + 1).fill(0)],
       ['Uint8Array acima do teto', new Uint8Array(MAX_CHALLENGE_BYTES + 1)],
@@ -135,6 +169,8 @@ describe('parseCreateChallenge (P132)', () => {
       ['ArrayBuffer', new ArrayBuffer(3)],
       ['Uint16Array', new Uint16Array([1])],
       ['Uint16Array de outro realm', runInNewContext('new Uint16Array([1, 2])')],
+      ['Uint16Array com tag forjada', u16Forjado],
+      ['DataView com tag forjada', dvForjado],
       ['DataView', new DataView(new ArrayBuffer(1))],
     ];
     const aceitos = casos.filter(([, value]) => parseCreateChallenge(value) !== null).map(([nome]) => nome);
@@ -185,7 +221,9 @@ describe('publicCredentialFields (P132)', () => {
       ['credentialIdB64 vazio', { ...VALID_CREDENTIAL, credentialIdB64: '' }],
       ['credentialIdB64 não base64url', { ...VALID_CREDENTIAL, credentialIdB64: '!!!' }],
       ['credentialIdB64 padding inválido', { ...VALID_CREDENTIAL, credentialIdB64: 'AAAA==' }],
-      ['credentialIdB64 acima do teto', { ...VALID_CREDENTIAL, credentialIdB64: 'a'.repeat(MAX_CREDENTIAL_ID_B64_CHARS + 1) }],
+      ['credentialIdB64 comprimento inválido (513)', { ...VALID_CREDENTIAL, credentialIdB64: 'a'.repeat(MAX_CREDENTIAL_ID_B64_CHARS + 1) }],
+      // 516 é múltiplo de 4 (decodifica no atob): só o teto pode recusar.
+      ['credentialIdB64 acima do teto (decodificável)', { ...VALID_CREDENTIAL, credentialIdB64: 'a'.repeat(MAX_CREDENTIAL_ID_B64_CHARS + 4) }],
       ['clientDataJSON número', { ...VALID_CREDENTIAL, clientDataJSON: 1 }],
       ['clientDataJSON surrogate isolado', { ...VALID_CREDENTIAL, clientDataJSON: 'a\ud800b' }],
       ['clientDataJSON acima do teto', { ...VALID_CREDENTIAL, clientDataJSON: 'a'.repeat(MAX_CLIENT_DATA_JSON_CHARS + 1) }],
@@ -516,6 +554,7 @@ describe('relayCreateRequest (bridge -> background -> MAIN, P132)', () => {
       ['rpId acima do teto', bufete({ rpId: 'a'.repeat(MAX_RP_ID_LENGTH + 1) })],
       ['userName número', bufete({ userName: 1 })],
       ['userName surrogate isolado', bufete({ userName: 'a\ud800b' })],
+      ['userName acima do teto', bufete({ userName: 'a'.repeat(MAX_USERNAME_CHARS + 1) })],
       ['challenge ausente', bufete({ challenge: undefined })],
       ['challenge esparso', bufete({ challenge: [1, , 3] })],
       ['challenge byte 256', bufete({ challenge: [256] })],

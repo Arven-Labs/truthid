@@ -4,7 +4,6 @@ import {
   DEFAULT_QUEUE_LIMITS,
   MAX_IN_FLIGHT,
   MAX_IN_FLIGHT_PER_TAB,
-  MAX_PROPOSAL_BYTES,
   QueueFullError,
   createInFlightGate,
   type InFlightGate,
@@ -17,7 +16,7 @@ import {
 } from './vaultEdit/contentProposal';
 import { handleCreatePasskey, respondCreatePasskey } from './webauthnRequest';
 import type { CreatedPasskey } from './webauthn';
-import type { CreatePasskeyMessage } from './webauthnCreateProtocol';
+import { MAX_USERNAME_CHARS, type CreatePasskeyMessage } from './webauthnCreateProtocol';
 
 // P132 (Sessão 332): o background gera a passkey do `create()` a partir do
 // pedido do bridge, com origem/rpId/userName/challenge validados pelo `sender.url`,
@@ -196,7 +195,7 @@ describe('handleCreatePasskey: recusas não geram nem gravam', () => {
       ['userName objeto', SENDER, { userName: {} }],
       ['userName booleano', SENDER, { userName: true }],
       ['userName surrogate isolado', SENDER, { userName: 'a\ud800b' }],
-      ['userName acima do teto de bytes', SENDER, { userName: 'a'.repeat(MAX_PROPOSAL_BYTES + 1) }],
+      ['userName acima do teto', SENDER, { userName: 'a'.repeat(MAX_USERNAME_CHARS + 1) }],
       ['challenge ausente', SENDER, { challenge: undefined }],
       ['challenge nulo', SENDER, { challenge: null }],
       ['challenge string', SENDER, { challenge: 'AQID' }],

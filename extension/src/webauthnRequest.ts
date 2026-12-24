@@ -9,11 +9,12 @@ import {
   type ContentProposal,
   type EnqueueSender,
 } from './vaultEdit/contentProposal';
-import { MAX_PROPOSAL_BYTES, type InFlightGate } from './vaultEdit/queueLimits';
+import { type InFlightGate } from './vaultEdit/queueLimits';
 import { respondOnce } from './util/respondOnce';
 import { createPasskey, signAssertion, type CreatedPasskey, type SignedAssertion } from './webauthn';
 import {
   MAX_RP_ID_LENGTH,
+  MAX_USERNAME_CHARS,
   parseCreateChallenge,
   type CreatePasskeyMessage,
   type CreatePasskeyResponse,
@@ -226,7 +227,7 @@ export async function handleCreatePasskey(
 
   const rawUserName = message?.userName;
   const userName = rawUserName === undefined || rawUserName === null ? '' : rawUserName;
-  if (typeof userName !== 'string' || userName.length > MAX_PROPOSAL_BYTES || !isWellFormedString(userName)) {
+  if (typeof userName !== 'string' || userName.length > MAX_USERNAME_CHARS || !isWellFormedString(userName)) {
     return refused;
   }
 

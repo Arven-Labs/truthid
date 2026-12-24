@@ -1,10 +1,6 @@
 import { base64UrlDecode } from '../src/util/bytes';
-import {
-  CREATE_CONFIRMATION_TIMEOUT_MS,
-  WEBAUTHN_CHANNEL,
-  requestCreatePasskey,
-  type WindowLike,
-} from '../src/webauthnCreate';
+import { CREATE_CONFIRMATION_TIMEOUT_MS, requestCreatePasskey, type WindowLike } from '../src/webauthnCreate';
+import { WEBAUTHN_CHANNEL } from '../src/webauthnCreateProtocol';
 
 // P132 (Sessão 332): o `create()` de passkey não gera mais a chave aqui no MAIN
 // world. O pedido `action:'create'` vai pelo canal `__truthid_webauthn__` ao

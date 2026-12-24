@@ -4,7 +4,7 @@
 // devolve a credencial pública; nunca gera chave nem posta `private_key_hex`.
 // Falha, recusa ou entrada estranha cai no `create` nativo, sem rejeitar.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WEBAUTHN_CHANNEL } from './webauthnCreate';
+import { WEBAUTHN_CHANNEL } from './webauthnCreateProtocol';
 
 type Listener = (event: { source: unknown; data: unknown }) => void;
 let messageListeners: Listener[];

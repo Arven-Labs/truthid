@@ -7,7 +7,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WEBAUTHN_CREATE_PASSKEY_MESSAGE } from './autofill/messages';
-import { WEBAUTHN_CHANNEL } from './webauthnCreate';
+import { WEBAUTHN_CHANNEL } from './webauthnCreateProtocol';
 
 let listener: ((event: { source: unknown; data: unknown }) => void) | undefined;
 let sendMessage: ReturnType<typeof vi.fn>;

@@ -115,7 +115,8 @@ export function addPendingEdit(
       (p) => !targetId || p.targetEntryId !== targetId,
     );
     // Teto (P128 a): conta DEPOIS do filtro acima (uma substituição não cresce a fila)
-    // e recusa a proposta NOVA sem gravar. Só quem passa `limits` (o canal da página).
+    // e recusa a proposta NOVA sem gravar. Só o background (passkey e captura de senha)
+    // passa `limits`; a popup não.
     if (options?.limits) {
       const site = siteKey(proposal.site);
       const doSite = proposals.filter((p) => siteKey(p.site) === site).length;

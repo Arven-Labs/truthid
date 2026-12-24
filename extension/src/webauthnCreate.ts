@@ -2,9 +2,7 @@
 // `create()` de passkey, lado MAIN world: pede ao bridge e recebe só a
 // credencial pública. Sem `chrome` e sem crypto de curva (o relay do bridge
 // mora em `webauthnBridgeRelay.ts`, fora do bundle do MAIN).
-import { WEBAUTHN_CHANNEL, publicCredentialFields } from './webauthnCreateProtocol';
-
-export { WEBAUTHN_CHANNEL };
+import { publicCredentialFields, WEBAUTHN_CHANNEL } from './webauthnCreateProtocol';
 
 /** Hipótese, não medida (a gravação leva milissegundos); o background desiste de começar antes (`ENQUEUE_DEADLINE_MS`). */
 export const CREATE_CONFIRMATION_TIMEOUT_MS = 5000;

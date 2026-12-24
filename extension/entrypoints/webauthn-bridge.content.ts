@@ -3,7 +3,7 @@ import {
   WEBAUTHN_SIGN_ASSERTION_MESSAGE,
 } from '../src/autofill/messages';
 import { showWebauthnConfirmPrompt } from '../src/webauthnPrompt';
-import { WEBAUTHN_CHANNEL } from '../src/webauthnCreate';
+import { WEBAUTHN_CHANNEL } from '../src/webauthnCreateProtocol';
 import { relayCreateRequest } from '../src/webauthnBridgeRelay';
 
 // Companheiro isolated-world de webauthn.content.ts (main-world, Sessão
