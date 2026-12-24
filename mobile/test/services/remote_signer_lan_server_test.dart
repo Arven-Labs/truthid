@@ -28,8 +28,8 @@ void main() {
       final port = await _waitForOpenPort();
       final client = HttpClient();
       try {
-        final request = await client
-            .getUrl(Uri.parse('http://127.0.0.1:$port/session/abc123'));
+        final request = await client.getUrl(Uri.parse(
+            'http://127.0.0.1:$port/session/${lanSessionToken('abc123')}'));
         final response = await request.close();
         final body = await response.transform(utf8.decoder).join();
 
@@ -97,7 +97,8 @@ void main() {
       final client = HttpClient();
       try {
         final request = await client.putUrl(
-          Uri.parse('http://127.0.0.1:$port/session/abc123/content'),
+          Uri.parse(
+              'http://127.0.0.1:$port/session/${lanSessionToken('abc123')}/content'),
         );
         request.add(sentBody);
         final response = await request.close();
@@ -150,8 +151,8 @@ void main() {
     });
   });
 
-  // P143: a URL pode levar um código derivado, que não volta ao `sessionId` (do qual sai a
-  // chave do conteúdo). O caminho com o `sessionId` segue coberto pelos testes acima.
+  // P143: a URL leva um código derivado, que não volta ao `sessionId` (do qual sai a
+  // chave do conteúdo). O caminho com o `sessionId` não é mais aceito (P143).
   group('RemoteSignerLanServer com o código derivado (P143)', () {
     const sessionId = '000102030405060708090a0b0c0d0e0f';
 
@@ -204,8 +205,14 @@ void main() {
       );
       var port = await _waitForOpenPort();
 
-      expect(await _send('POST', port, '/session/$sessionId/content', [9]), 404);
-      expect(await _send('PUT', port, '/session/$sessionId/content', [7]), 200);
+      expect(
+          await _send('POST', port,
+              '/session/${lanSessionToken(sessionId)}/content', [9]),
+          404);
+      expect(
+          await _send('PUT', port,
+              '/session/${lanSessionToken(sessionId)}/content', [7]),
+          200);
       expect(await receiveFuture, [7]);
 
       final serveFuture = server.serveOnce(
@@ -215,9 +222,51 @@ void main() {
       );
       port = await _waitForOpenPort();
 
-      expect(await _send('POST', port, '/session/$sessionId'), 404);
-      expect(await _send('GET', port, '/session/$sessionId'), 200);
+      expect(await _send('POST', port, '/session/${lanSessionToken(sessionId)}'),
+          404);
+      expect(await _send('GET', port, '/session/${lanSessionToken(sessionId)}'),
+          200);
       expect(await serveFuture, isTrue);
+    });
+
+    test(
+        'o caminho antigo e o sufixo recebem 404 no GET e não consomem o código',
+        () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final serveFuture = server.serveOnce(
+        encryptedBlob: Uint8List.fromList([1]),
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      final port = await _waitForOpenPort();
+      final code = lanSessionToken(sessionId);
+
+      expect(await _send('GET', port, '/session/$sessionId'), 404);
+      expect(await _send('GET', port, '/session/$code/content'), 404);
+      expect(await _send('GET', port, '/session/$code'), 200);
+      expect(await serveFuture, isTrue);
+    });
+
+    test(
+        'o caminho antigo e os sufixos recebem 404 no PUT e não consomem o código',
+        () async {
+      final server = RemoteSignerLanServer();
+      addTearDown(server.stop);
+      final receiveFuture = server.receiveOnce(
+        sessionId: sessionId,
+        expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      final port = await _waitForOpenPort();
+      final code = lanSessionToken(sessionId);
+
+      expect(
+          await _send('PUT', port, '/session/$sessionId/content', [9]), 404);
+      expect(await _send('PUT', port, '/session/$code', [9]), 404);
+      expect(
+          await _send('PUT', port, '/session/$code/content/extra', [9]), 404);
+      expect(await _send('PUT', port, '/session/$code/content', [7]), 200);
+      expect(await receiveFuture, [7]);
     });
 
     test('o código de outra sessão recebe 404, no PUT', () async {
@@ -232,7 +281,10 @@ void main() {
       final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
 
       expect(await _send('PUT', port, '/session/$other/content', [9]), 404);
-      expect(await _send('PUT', port, '/session/$sessionId/content', [7]), 200);
+      expect(
+          await _send('PUT', port,
+              '/session/${lanSessionToken(sessionId)}/content', [7]),
+          200);
       expect(await receiveFuture, [7]);
     });
 
@@ -248,7 +300,8 @@ void main() {
       final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
 
       expect(await _send('GET', port, '/session/$other'), 404);
-      expect(await _send('GET', port, '/session/$sessionId'), 200);
+      expect(await _send('GET', port, '/session/${lanSessionToken(sessionId)}'),
+          200);
       expect(await serveFuture, isTrue);
     });
   });

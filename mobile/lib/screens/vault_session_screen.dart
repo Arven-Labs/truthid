@@ -36,9 +36,12 @@ enum _Status {
 // Tela de "perfil pra scan da extensão" (13.8) + envio real via LAN (13.9,
 // fatia 1). Schema do QR v1:
 //   { action: 'truthid-vault-session', v: 1, sessionId, ephemeralPubKey, expiresAt }
-// `sessionId` funciona como path HTTP e como bearer token — não há campo
-// separado de "discoveryToken". `expiresAt` é timestamp absoluto (unix ms),
-// evita ambiguidade de clock-skew entre os dois aparelhos.
+// O `sessionId` não vai no path HTTP: o path leva `lanSessionToken(sessionId)`
+// (derivado, P143); não há campo separado de "discoveryToken". Neste fluxo o
+// blob é cifrado com ECIES para `ephemeralPubKey` e o `sessionId` identifica a
+// sessão (entrada do nome IPNS do dead-drop; a chave do conteúdo e o ack
+// pertencem aos fluxos de `/pin`/`vault-edit`). `expiresAt` é timestamp
+// absoluto (unix ms), evita ambiguidade de clock-skew entre os dois aparelhos.
 class VaultSessionScreen extends StatefulWidget {
   final Map<String, dynamic> payload;
   final BlockchainService? blockchainService;

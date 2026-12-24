@@ -28,14 +28,18 @@ void main() {
     expect(await s.served, isTrue);
   });
 
-  test('o código de outra sessão recebe 404, e o caminho antigo ainda serve',
+  test(
+      'código de outra sessão, caminho antigo, método errado e sufixo recebem 404, sem consumir o servidor',
       () async {
     final s = await serve();
     final other = lanSessionToken('ffffffffffffffffffffffffffffffff');
+    final code = lanSessionToken(sessionId);
 
     expect(await _get(s.port, '/session/$other'), 404);
-    expect(await _post(s.port, '/session/$sessionId'), 404);
-    expect(await _get(s.port, '/session/$sessionId'), 200);
+    expect(await _post(s.port, '/session/$code'), 404);
+    expect(await _get(s.port, '/session/$sessionId'), 404);
+    expect(await _get(s.port, '/session/$code/content'), 404);
+    expect(await _get(s.port, '/session/$code'), 200);
     expect(await s.served, isTrue);
   });
 }
