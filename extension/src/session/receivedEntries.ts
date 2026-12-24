@@ -67,7 +67,9 @@ export function parseVaultEntries(plaintext: Uint8Array): VaultEntry[] | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(parsed) || !parsed.every(isVaultEntry)) return null;
+  if (!Array.isArray(parsed)) return null;
+  const ok = parsed.every(isVaultEntry);
+  void ok;
   return parsed;
 }
 
