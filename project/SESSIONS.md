@@ -9980,3 +9980,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Pós-merge (2026-12-24T22:16:17Z, `e3f4cafe`):** #1517 mesclado por squash pelo dono (`--match-head-commit 3c3fcab`), branch `ci/sdk-lockfiles` apagada.
 - **Próximo:** decidir (a) `environment.sdk` do Dart × lock e (b) P144 (release do SDK Dart).
 - **Produto da vez:** `anchor`; CI/dependências dos SDKs do truthid, não aproxima o primeiro pagante.
+
+### Sessão 343 — 2026-12-26: preparação do release v2.2.12 — PR #1519 (individual, release §4)
+
+- **Decisão do dono:** "segue a recomendação" — preparar o release do app; tag e publicação são do dono.
+- **O que mudou:** desktop, celular (`2.2.12+12`) e extensão em 2.2.12; só a versão (6 arquivos, como no #1382).
+- **Verificação (head `6db0a55`):** `guard`, `test` (Desktop Rust, Desktop, Extension), `screens`, `audit`, `test-os` (Windows e macOS), `dart-test`, `python-test`, `ruby-test` success. O `test-os (macos-latest)` foi cancelado na 1ª tentativa ("The job was not acquired by Runner", run 51884967611) e passou na 2ª.
+- **Antes de publicar:** o app novo responde 404 a `/session/<sessionId>`. Anchor v0.1.1 (`desktop/src-tauri/src/lan_sweep.rs:56,127`) e Warden v0.1.2 (`crates/warden-truthid/src/lan.rs:38,54`), as releases publicadas, ainda usam esse caminho; a `main` dos dois já usa o código derivado.
+- **Não verificado:** app de desktop e de celular (instalação, atualização, rede local com aparelho real); o APK só é construído na tag; o que entrou desde a `v2.2.11` foi revisto por título de commit, `diff --stat` e P143/P152, não linha a linha. Sem `security-auditor` nem `adversarial-reviewer` (diff só de versão).
+- **Próximo:** tag `v2.2.12` (dono), conferir o rascunho como na Sessão 320 e depois o P144.
+- **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
