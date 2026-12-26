@@ -14,17 +14,16 @@ description: "truthid_sdk 的完整 API 参考 — 验证方和跨设备请求�
 
 ## 安装 [#installation]
 
-`truthid_sdk` 尚未发布到 pub.dev — 另外三个 SDK 已经在各自的注册表上线（见[简介 → 集成 TruthID](/docs/intro#integrating-truthid)），但 Dart 目前仍然只能从源代码安装。直接指向这个包，可以来自本地克隆，也可以指向 GitHub 上 `sdk/dart` 子目录的路径：
+`truthid_sdk` 已发布到 [pub.dev](https://pub.dev/packages/truthid_sdk)：
 
 ```yaml
 dependencies:
-  truthid_sdk:
-    git:
-      url: https://github.com/masterlxz/truthid.git
-      path: sdk/dart
+  truthid_sdk: ^0.1.2
 ```
 
-或者，如果您本地已经检出了这个仓库：
+`TruthIDRequester` 通过局域网投递时，需要手机上的 TruthID 应用为 2.2.12 或更高版本。
+
+如需使用本地克隆的仓库：
 
 ```yaml
 dependencies:
