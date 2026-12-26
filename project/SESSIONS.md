@@ -9994,8 +9994,9 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 ### Sessão 344 — 2026-12-26: tag v2.2.12 conferida e preparação do SDK Dart 0.1.2 (P144) — individual
 
 - **Release:** #1519 mesclado (`9f5c1e45`) e tag `v2.2.12` criada pela IA a pedido do dono. `Build` (51890247368) e `Build Mobile` (51890247307) success.
-- **Conferido no rascunho:** `latest.json` 2.2.12; assinatura do AppImage válida com a chave do app (1 byte trocado falha); AppImage sem `libwayland*.so`; APK 2.2.12 (código 12) com o mesmo certificado da v2.2.11; `manifest.json` da extensão 2.2.12. Publicar é do dono.
+- **Conferido no rascunho:** `latest.json` 2.2.12; assinatura do AppImage válida com a chave do app (1 byte trocado falha); AppImage sem `libwayland*.so`; APK 2.2.12 (código 12) com o mesmo certificado da v2.2.11; `manifest.json` da extensão 2.2.12. A release foi publicada pela IA a pedido do dono (2026-12-26T13:39:34Z); o `latest.json` público responde 2.2.12.
 - **SDK (decisão do dono: 0.1.2):** versão, CHANGELOG (inclui o #1009), README e docs do site em 4 idiomas (pacote no pub.dev e app 2.2.12 na rede local).
-- **Ordem:** publicar a release do app, `dart pub publish` e só então mesclar este PR, porque o site passa a apontar para a 0.1.2.
-- **Não verificado:** `dart pub publish --dry-run`; instalação e app rodando; assinaturas de `.deb`, `.rpm`, Windows e macOS; traduções por falante nativo.
+- **Publicação:** `--dry-run` com 0 avisos e `dart pub publish` pelo Docker (`dart:stable`), com o login do dono; pub.dev responde 0.1.2 (2026-12-26T14:13:07Z). O site só aponta para ela quando o #1520 for mesclado.
+- **Pendente fora daqui:** releases do anchor e do warden (as publicadas usam o caminho antigo da rede local).
+- **Não verificado:** instalação e app rodando; assinaturas de `.deb`, `.rpm`, Windows e macOS; traduções por falante nativo.
 - **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
