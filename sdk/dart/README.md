@@ -11,7 +11,7 @@ Pure Dart — no `package:flutter` dependency, works in Flutter apps and plain D
 
 ```yaml
 dependencies:
-  truthid_sdk: ^0.1.0
+  truthid_sdk: ^0.1.2
 ```
 
 Full documentation, how it works, and usage examples: [github.com/masterlxz/truthid/tree/main/sdk](https://github.com/masterlxz/truthid/tree/main/sdk#readme)

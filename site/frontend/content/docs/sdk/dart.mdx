@@ -14,17 +14,16 @@ Pure Dart — no `package:flutter` dependency. Works in Flutter apps and plain D
 
 ## Installation
 
-`truthid_sdk` isn't published to pub.dev yet — the other three SDKs are live on their respective registries (see [Introduction → Integrating TruthID](/docs/intro#integrating-truthid)), but Dart is still install-from-source only. Point at the package directly, either from a local clone or from GitHub with a path to the `sdk/dart` subdirectory:
+`truthid_sdk` is on [pub.dev](https://pub.dev/packages/truthid_sdk):
 
 ```yaml
 dependencies:
-  truthid_sdk:
-    git:
-      url: https://github.com/masterlxz/truthid.git
-      path: sdk/dart
+  truthid_sdk: ^0.1.2
 ```
 
-Or, if you already have the repo checked out locally:
+`TruthIDRequester` needs TruthID app 2.2.12 or later on the phone for delivery over the local network.
+
+To use a local clone of the repo instead:
 
 ```yaml
 dependencies:
