@@ -1,6 +1,6 @@
 {
   "name": "truthid-vault-extension",
-  "version": "2.2.11",
+  "version": "2.2.12",
   "private": true,
   "description": "TruthID Vault — browser extension (Phase 13.9: LAN transport + IPFS/IPNS dead-drop)",
   "type": "module",
