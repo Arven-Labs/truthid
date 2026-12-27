@@ -400,6 +400,8 @@ describe("ManageDevices: recibo da rotação", () => {
   });
 
   it("o revogado foi pareado de novo: entra na lista e a rotação não começa", async () => {
+    // O contrato repete o endereço registrado de novo.
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_A], error: null }));
     refetchDeviceDetails.mockImplementation(async () => {
       const again = device(DEVICE_A, "Phone A");
       again.result.addedAt = 2n;
