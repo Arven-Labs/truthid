@@ -1261,7 +1261,7 @@ async fn fetch_limited(client: &reqwest::Client, url: &str, max: usize) -> Resul
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if body.len() + chunk.len() > max {
+        if body.len() + chunk.len() > max + 1 {
             return Err("o documento passa do tamanho máximo".to_string());
         }
         body.extend_from_slice(&chunk);
