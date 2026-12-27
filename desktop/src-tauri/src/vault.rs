@@ -656,7 +656,7 @@ pub(crate) fn missing_documents(
 /// continua apontando para o mesmo conteúdo e não apareceu cópia local. Entre a
 /// lista e a gravação a pessoa pode ter anexado outro arquivo.
 fn still_missing(vault: &Vault, document: &MissingDocument, has_local: bool) -> bool {
-    !has_local
+    (!has_local || !document.cid.is_empty())
         && vault.entries.iter().any(|entry| {
             entry.id == document.entry_id
                 && entry.document.as_ref().is_some_and(|d| {
