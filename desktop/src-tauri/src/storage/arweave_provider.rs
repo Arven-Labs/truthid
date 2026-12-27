@@ -22,7 +22,7 @@ fn record_pin(
     load: &impl Fn() -> Result<vault::Vault, String>,
     save: &impl Fn(&vault::Vault) -> Result<(), String>,
 ) -> Result<(), String> {
-    let _guard = vault::lock_vault();
+    drop(vault::lock_vault());
     let replaced = matches!(
         read_blob(entry_id),
         Ok(Some(blob)) if vault::document_needs_pin(&blob, Some(&pinned.content_hash))
