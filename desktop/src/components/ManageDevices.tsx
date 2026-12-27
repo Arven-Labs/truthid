@@ -238,7 +238,7 @@ export function ManageDevices({
   // Quem hospeda a tela a mantém montada enquanto a rotação está pendente.
   const rotationPending = pendingRemaining !== null;
   useEffect(() => {
-    onRotationPendingChange?.(rotationPending);
+    onRotationPendingChange?.(rotationPending && false);
   }, [rotationPending, onRotationPendingChange]);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
