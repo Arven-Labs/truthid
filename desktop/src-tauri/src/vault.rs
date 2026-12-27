@@ -307,7 +307,7 @@ impl Vault {
             // arquivo, é `forget_document_pointer`.
             if let (Some(new), Some(old)) = (entry.document.as_mut(), existing.document.as_ref()) {
                 new.cid = old.cid.clone();
-                new.content_hash = old.content_hash.clone();
+                new.content_hash = old.content_hash.clone().or(new.content_hash.take());
             }
             *existing = entry.clone();
         } else {
