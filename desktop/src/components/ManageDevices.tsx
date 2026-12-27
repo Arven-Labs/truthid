@@ -262,7 +262,7 @@ export function ManageDevices({
         const stale =
           d.pubKey.toLowerCase() === justRevoked.current.pubKey &&
           d.addedAt === justRevoked.current.addedAt;
-        return d.revoked || stale ? [d.pubKey.toLowerCase()] : [];
+        return d.revoked || (stale && !d.exists) ? [d.pubKey.toLowerCase()] : [];
       }),
     );
     // Um aparelho registrado de novo aparece duas vezes na lista do contrato.
