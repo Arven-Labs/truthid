@@ -1343,6 +1343,29 @@ mod tests {
         assert!(!tmp_path.exists());
     }
 
+    // --- gravação em disco (P115.5) ---
+    // Vigia por texto, não por comportamento: as funções que gravam calculam o
+    // caminho a partir de `$HOME`, que os testes não mudam. O que o gravador
+    // faz (atômico, 0600) é testado em `config.rs`; aqui só se prende que o
+    // código de produção deste arquivo grava por ele.
+
+    #[test]
+    fn production_writes_go_through_the_atomic_secret_writer() {
+        let (production, _) = include_str!("vault.rs")
+            .split_once("\nmod tests {")
+            .expect("o módulo de testes marca o fim do código de produção");
+
+        let direct: Vec<String> = production
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.contains("config::write_file(") || l.contains("fs::write("))
+            .map(|(i, l)| format!("{}: {}", i + 1, l.trim()))
+            .collect();
+        assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
+
+        assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+    }
+
     // --- testes de cifra (13.3) ---
 
     #[test]
