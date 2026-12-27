@@ -2363,32 +2363,42 @@ mod tests {
     use k256::elliptic_curve::sec1::FromSec1Point;
     use k256::PublicKey;
 
-    /// O comando pega a trava de publicação, e a segura, antes de `work`. Os
-    /// comandos mexem no cofre real, então isto lê o texto de `lib.rs`.
-    fn assert_publish_locked_before(signature: &str, work: &str) {
+    /// Corpo de uma função de `lib.rs`, sem comentários, espaços nem vírgula
+    /// final. Os comandos mexem no cofre real, então a fiação é lida no texto.
+    fn lib_function_body(signature: &str) -> String {
         let source = include_str!("lib.rs");
-        let body = &source[source.find(signature).expect("comando em lib.rs")..];
-        let body = body[..body.find("\n}").expect("fim da função")]
+        let body = &source[source.find(signature).expect("função em lib.rs")..];
+        body[..body.find("\n}").expect("fim da função")]
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let lock = body.find("let _guard = vault::lock_publish().await;");
-        let work_at = body.find(work).expect("o trabalho do comando");
+            .flat_map(str::split_whitespace)
+            .collect::<String>()
+            .replace(",)", ")")
+    }
+
+    #[test]
+    fn publish_runs_entirely_under_the_publish_lock() {
+        let body = lib_function_body("fn vault_publish(");
         assert!(
-            lock.is_some_and(|at| at < work_at),
-            "{signature} não segura a trava antes de {work}:\n{body}"
+            body.contains("vault::with_publish_lock(publish_current_vault()).await"),
+            "{body}"
         );
+        assert!(!body.contains("vault::load()"), "{body}");
+        let loader = lib_function_body("fn publish_current_vault(");
+        assert!(loader.contains("vault::load()"), "{loader}");
     }
 
     #[test]
-    fn publish_holds_the_publish_lock_before_loading_the_vault() {
-        assert_publish_locked_before("fn vault_publish(", "vault::load()");
-    }
-
-    #[test]
-    fn rotation_holds_the_publish_lock_before_rotating() {
-        assert_publish_locked_before("fn rotate_vault_key(", "vault::rotate_vault_key(");
+    fn rotation_waits_for_publish_then_runs_on_the_main_thread() {
+        let body = lib_function_body("fn rotate_vault_key(");
+        assert!(
+            body.contains(
+                "vault::with_publish_lock(on_main_thread(app,move||vault::rotate_vault_key(&new_key))).await"
+            ),
+            "{body}"
+        );
+        let helper = lib_function_body("fn on_main_thread<");
+        assert!(helper.contains("app.run_on_main_thread("), "{helper}");
     }
 
     // Round-trip completo: cifra com encrypt_bytes_for_device (lado Desktop) e

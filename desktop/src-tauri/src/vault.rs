@@ -443,6 +443,11 @@ pub(crate) async fn lock_publish() -> tokio::sync::MutexGuard<'static, ()> {
     PUBLISH_MUTEX.lock().await
 }
 
+pub(crate) async fn with_publish_lock<T>(work: impl std::future::Future<Output = T>) -> T {
+    drop(PUBLISH_MUTEX.lock().await);
+    work.await
+}
+
 pub(crate) fn vault_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("vault.enc")
 }
@@ -1402,16 +1407,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_second_publish_lock_waits_for_the_first() {
+    async fn the_publish_lock_is_held_until_the_work_ends() {
         use std::time::Duration;
+        use tokio::sync::oneshot;
 
-        let first = lock_publish().await;
-        let second = tokio::time::timeout(Duration::from_millis(50), lock_publish()).await;
-        assert!(second.is_err(), "a segunda trava saiu com a primeira presa");
+        let (entered, inside) = oneshot::channel();
+        let (release, released) = oneshot::channel::<()>();
+        let first = tokio::spawn(with_publish_lock(async move {
+            entered.send(()).unwrap();
+            released.await.unwrap();
+        }));
+        inside.await.unwrap();
 
-        drop(first);
-        let third = tokio::time::timeout(Duration::from_secs(5), lock_publish()).await;
-        assert!(third.is_ok(), "a trava não voltou depois de solta");
+        let second = tokio::time::timeout(Duration::from_millis(50), with_publish_lock(async {}));
+        assert!(second.await.is_err(), "o segundo trabalho rodou junto com o primeiro");
+
+        release.send(()).unwrap();
+        first.await.unwrap();
+        let third = tokio::time::timeout(Duration::from_secs(5), with_publish_lock(async {}));
+        assert!(third.await.is_ok(), "a trava não voltou depois do trabalho");
     }
 
     // --- rotação: a chave antiga volta se o cofre não for regravado ---
