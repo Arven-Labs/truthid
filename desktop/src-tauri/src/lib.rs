@@ -1229,7 +1229,7 @@ async fn publish_current_vault() -> Result<PublishResult, String> {
         let _guard = vault::lock_vault();
         let v = vault::load()?;
         let cached = |id: &str| matches!(vault::read_document_blob(id), Ok(Some(_)));
-        if vault::unpinned_documents_are_cached(&v, cached) {
+        if !vault::unpinned_documents_are_cached(&v, cached) {
             vault::save(&v)?;
         }
         v
