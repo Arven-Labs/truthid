@@ -441,7 +441,7 @@ static PUBLISH_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(())
 /// para blobs da antiga, e essas entradas nunca são reenviadas. Não aninhar: a
 /// trava não é reentrante.
 pub(crate) async fn with_publish_lock<T>(work: impl std::future::Future<Output = T>) -> T {
-    let _guard = PUBLISH_MUTEX.lock().await;
+    drop(PUBLISH_MUTEX.lock().await);
     work.await
 }
 
