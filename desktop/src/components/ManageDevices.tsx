@@ -266,7 +266,7 @@ export function ManageDevices({
       }),
     );
     // Um aparelho registrado de novo aparece duas vezes na lista do contrato.
-    return [...new Set((keys.data ?? []) as Address[])].filter((k) => !gone.has(k.toLowerCase()));
+    return [...((keys.data ?? []) as Address[])].filter((k) => !gone.has(k.toLowerCase()));
   }
 
   // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
