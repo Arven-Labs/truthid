@@ -51,7 +51,7 @@ export function ManageDevices({
     args: [identityId!],
     // Sem isto o react-query pausa a releitura sem rede em vez de falhar, e a rotação
     // ficaria presa com o Adiar desabilitado (vale para a leitura 2 também).
-    query: { enabled: !!identityId, networkMode: "always" },
+    query: { enabled: !!identityId },
   });
 
   // ── Leitura 2: buscar detalhes de cada device em paralelo ─────────────────
