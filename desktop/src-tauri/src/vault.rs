@@ -729,7 +729,7 @@ fn documents_to_reencrypt(
                     decrypt(&blob).map_err(|_| unavailable_error(document_label(document)))?;
                 documents.push((entry.id.clone(), plaintext));
             }
-            None if document.cid.is_some() => {
+            None if document.cid.is_some() && document.name.is_empty() => {
                 return Err(unavailable_error(document_label(document)));
             }
             None => {}
