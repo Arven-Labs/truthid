@@ -786,7 +786,8 @@ fn commit_rotated_key(
         }
         return Err(write_error);
     }
-    let documents = write_documents();
+    write_documents()?;
+    let documents: Result<(), String> = Ok(());
     let discarded = discard_baseline();
     documents.and(discarded)
 }
