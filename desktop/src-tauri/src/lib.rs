@@ -1184,7 +1184,7 @@ async fn vault_publish() -> Result<PublishResult, String> {
         );
     }
 
-    vault::with_publish_lock(publish_current_vault()).await
+    publish_current_vault().await
 }
 
 /// Carrega o cofre e publica. Só chamar com a trava de publicação: o `load()`
