@@ -308,6 +308,10 @@ facilitado), P15/P16 (monetização/session key com limite de gasto), P14 (polis
 
 **Sessão 345 (2026-12-27, #1521, §4).** Item (5) resolvido: as 10 gravações de `desktop/src-tauri/src/vault.rs` passam por `config::write_secret_file`, inclusive as 7 diretas com `write_file`, que o item não citava; o helper privado saiu. O item (3) está defasado em "o CI só roda no Ubuntu" (`Desktop Rust` roda em Linux, Windows e macOS) e o `rename` sem retry vale agora também para `vault.enc`, documentos e entradas. (1): depois de uma rotação, um `.tmp` órfão pode guardar o cofre sob a chave antiga. (7): vale para os arquivos do vault, e o `rename` também troca o dono do arquivo; 0600 só a partir da próxima gravação de cada arquivo.
 
+### P161 — `zbus` com aviso de segurança ignorado no `cargo audit` do desktop — 🟡 aberto (2026-12-27)
+
+RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o `zbus` parar de ler a conexão. Afeta `zbus` 3.15.2 (via `keyring` 2 e `secret-service` 3) e 5.16.0 (via `tauri-plugin-opener` e outros); a única versão corrigida listada é a 6.9.0. Decisão do dono: ignorar no CI e atualizar depois. Efeito possível aqui (inferido, não medido): o app para de falar com o keyring até reiniciar. Retirar o `--ignore` quando `keyring` e os plugins usarem `zbus` >= 6.9.
+
 ### P160 — Rotação da chave do vault e gravações do cofre: bordas vistas no #1521 (§4) — 🟡 aberto (2026-12-27, Sessão 345; por leitura, nada reproduzido)
 
 O #1521 faz a rotação devolver a chave antiga quando o `vault.enc` não é regravado (se ela ainda abre o arquivo) e só apagar o baseline de publicação depois de gravar o cofre. Fica aberto:
