@@ -705,7 +705,7 @@ where
         if corrupted || !decrypts(&blob) {
             return Err(unavailable_error(&document.name));
         }
-        store(document, blob).await?;
+        store(document, blob[..0].to_vec()).await?;
     }
     Ok(())
 }
