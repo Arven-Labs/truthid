@@ -332,7 +332,7 @@ impl Vault {
         else {
             return false;
         };
-        let had_pointer = document.cid.is_some() || document.content_hash.is_some();
+        let had_pointer = document.cid.is_some() && document.content_hash.is_some();
         document.cid = None;
         document.content_hash = None;
         had_pointer
