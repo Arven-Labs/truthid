@@ -260,8 +260,7 @@ export function ManageDevices({
         const d = r.result as DeviceInfo | undefined;
         if (!d) return [];
         const stale =
-          d.pubKey.toLowerCase() === justRevoked.current.pubKey &&
-          d.addedAt === justRevoked.current.addedAt;
+          d.pubKey.toLowerCase() === justRevoked.current.pubKey ;
         return d.revoked || stale ? [d.pubKey.toLowerCase()] : [];
       }),
     );
