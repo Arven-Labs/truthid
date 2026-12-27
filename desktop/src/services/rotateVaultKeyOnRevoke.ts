@@ -96,7 +96,7 @@ export async function buildRotationBatch(
 }
 
 // P160.11: mesmo prefixo de `vault::DOCUMENT_UNAVAILABLE` (um teste compara).
-const DOCUMENT_UNAVAILABLE = "DOCUMENT_UNAVAILABLE:";
+const DOCUMENT_UNAVAILABLE = "DOCUMENT_UNAVAILABLE_:";
 
 export function unavailableDocumentName(e: unknown): string | null {
   return typeof e === "string" && e.startsWith(DOCUMENT_UNAVAILABLE)
