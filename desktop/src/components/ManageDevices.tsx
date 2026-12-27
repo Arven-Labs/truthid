@@ -242,8 +242,9 @@ export function ManageDevices({
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
   const rotationOutcome = useTxOutcome(rotationTxHash);
 
-  // O recém-revogado, que a leitura da rede pode ainda não mostrar como tal.
-  const justRevoked = useRef("");
+  // O recém-revogado, que a leitura da rede pode ainda não mostrar como tal. O `addedAt`
+  // distingue esse registro de um novo pareamento com o mesmo endereço.
+  const justRevoked = useRef<{ pubKey: string; addedAt?: bigint }>({ pubKey: "" });
 
   // A rotação pendente pode durar (P160.11), então a lista é relida antes de começar.
   // Uma chave que a releitura não mostra como revogada conta como ativa.
@@ -252,15 +253,18 @@ export function ManageDevices({
     const details = await refetchDeviceDetails();
     const failed = keys.error ?? details.error ?? details.data?.find((r) => r.error)?.error;
     if (failed) throw failed;
-    const revoked = new Set(
+    const gone = new Set(
       (details.data ?? []).flatMap((r) => {
         const d = r.result as DeviceInfo | undefined;
-        return d?.revoked ? [d.pubKey.toLowerCase()] : [];
+        if (!d) return [];
+        const stale =
+          d.pubKey.toLowerCase() === justRevoked.current.pubKey &&
+          d.addedAt === justRevoked.current.addedAt;
+        return d.revoked || stale ? [d.pubKey.toLowerCase()] : [];
       }),
     );
-    return ((keys.data ?? []) as Address[]).filter(
-      (k) => k.toLowerCase() !== justRevoked.current && !revoked.has(k.toLowerCase()),
-    );
+    // Um aparelho registrado de novo aparece duas vezes na lista do contrato.
+    return [...new Set((keys.data ?? []) as Address[])].filter((k) => !gone.has(k.toLowerCase()));
   }
 
   // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
@@ -272,7 +276,11 @@ export function ManageDevices({
 
     setRevokeError(null);
     setUnconfirmedRevoke(null);
-    justRevoked.current = revokedPubKey.toLowerCase();
+    const revokedKey = revokedPubKey.toLowerCase();
+    justRevoked.current = {
+      pubKey: revokedKey,
+      addedAt: devices.find((d) => d.pubKey.toLowerCase() === revokedKey)?.addedAt,
+    };
     if (remaining.length > 0) {
       setPendingRemaining(remaining);
       setRawPubkeys({});

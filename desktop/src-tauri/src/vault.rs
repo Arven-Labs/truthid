@@ -3063,7 +3063,8 @@ mod tests {
     // Por texto, como a ligação dos comandos: `load()` e o disco são do usuário real.
     #[test]
     fn caching_a_download_reads_the_vault_and_the_disk_again() {
-        let source = include_str!("vault.rs");
+        // No Windows o checkout vem com CRLF.
+        let source = include_str!("vault.rs").replace("\r\n", "\n");
         let start = source
             .find("pub(crate) fn cache_if_still_missing(")
             .unwrap();

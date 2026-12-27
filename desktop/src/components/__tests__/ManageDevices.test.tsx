@@ -360,6 +360,32 @@ describe("ManageDevices: recibo da rotação", () => {
     expect(buildRotationBatch).not.toHaveBeenCalled();
   });
 
+  it("o revogado foi pareado de novo: entra na lista e a rotação não começa", async () => {
+    refetchDeviceDetails.mockImplementation(async () => {
+      const again = device(DEVICE_A, "Phone A");
+      again.result.addedAt = 2n;
+      return { data: [again, device(DEVICE_B, "Phone B")], error: null };
+    });
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a rede ainda mostra o recém-revogado como ativo: rotaciona sem ele", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A"), device(DEVICE_B, "Phone B")],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
+  });
+
   it("o aparelho que restava foi revogado em outro lugar: fecha o aviso sem rotacionar", async () => {
     refetchDeviceDetails.mockImplementation(async () => ({
       data: [device(DEVICE_A, "Phone A", true), device(DEVICE_B, "Phone B", true)],
