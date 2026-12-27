@@ -583,7 +583,7 @@ pub(crate) fn write_document_blob(entry_id: &str, plaintext: &[u8]) -> Result<Ve
 /// `vault_document_read` em `lib.rs`).
 pub(crate) fn cache_document_blob_raw(entry_id: &str, encrypted: &[u8]) -> Result<(), String> {
     let path = document_path(entry_id)?;
-    crate::config::write_secret_file(&path, encrypted)
+    std::fs::write(&path, encrypted).map_err(|e| e.to_string())
 }
 
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
