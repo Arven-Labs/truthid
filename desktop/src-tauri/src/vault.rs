@@ -672,7 +672,7 @@ pub(crate) fn cache_if_still_missing(
     blob: &[u8],
 ) -> Result<(), String> {
     let has_local = read_document_blob(&document.entry_id)?.is_some();
-    if still_missing(&load()?, document, has_local) {
+    if still_missing(&load()?, document, has_local && document.name.is_empty()) {
         cache_document_blob_raw(&document.entry_id, blob)?;
     }
     Ok(())
