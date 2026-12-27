@@ -754,10 +754,13 @@ fn commit_rotated_key(
     new_key: &[u8; 32],
     previous: Option<[u8; 32]>,
     mut set_key: impl FnMut(&[u8; 32]) -> Result<(), String>,
+    _opens_current_vault: impl FnOnce(&[u8; 32]) -> bool,
     write_vault: impl FnOnce() -> Result<(), String>,
+    write_documents: impl FnOnce() -> Result<(), String>,
+    discard_baseline: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     set_key(new_key)?;
-    let written = write_vault();
+    let written = discard_baseline().and_then(|()| write_vault());
     if written.is_err() {
         if let Some(old_key) = previous {
             if let Err(e) = set_key(&old_key) {
@@ -765,7 +768,13 @@ fn commit_rotated_key(
             }
         }
     }
-    written
+    written?;
+    write_documents()
+}
+
+/// Se o `vault.enc` em `path` ainda abre com `key`.
+fn may_open_with(_path: &std::path::Path, _key: &[u8; 32]) -> bool {
+    true
 }
 
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
@@ -804,17 +813,21 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
     // set_vault_key (keyring indisponível/bloqueado, permissão) sem chave
     // trocada mas com o baseline já sumido — o próximo publish republicaria o
     // vault inteiro à toa, mesmo sem nada ter mudado.
-    commit_rotated_key(new_key, previous, set_vault_key, || {
-        discard_publish_baseline()?;
-        crate::config::write_secret_file(&path, &vault_blob)
-    })?;
-
-    for (entry_id, blob) in new_documents {
-        let doc_path = document_path(&entry_id)?;
-        crate::config::write_secret_file(&doc_path, &blob)?;
-    }
-
-    Ok(())
+    commit_rotated_key(
+        new_key,
+        previous,
+        set_vault_key,
+        |key| may_open_with(&path, key),
+        || crate::config::write_secret_file(&path, &vault_blob),
+        || {
+            for (entry_id, blob) in new_documents {
+                let doc_path = document_path(&entry_id)?;
+                crate::config::write_secret_file(&doc_path, &blob)?;
+            }
+            Ok(())
+        },
+        discard_publish_baseline,
+    )
 }
 
 fn entries_dir() -> Result<PathBuf, String> {
@@ -1363,70 +1376,159 @@ mod tests {
     const NEW_KEY: [u8; 32] = [2u8; 32];
     const OLD_KEY: [u8; 32] = [1u8; 32];
 
-    /// Roda `commit_rotated_key` e devolve o resultado, as chaves gravadas em
-    /// ordem e se a regravação do cofre chegou a rodar. `refused` é a chave
-    /// cuja gravação falha.
-    fn run_commit(
+    /// Uma rotação com o resultado de cada passo escolhido pelo teste.
+    struct Rotation {
         previous: Option<[u8; 32]>,
-        write: Result<(), String>,
+        previous_opens_vault: bool,
         refused: Option<[u8; 32]>,
-    ) -> (Result<(), String>, Vec<[u8; 32]>, bool) {
-        let mut stored = Vec::new();
-        let mut wrote = false;
+        vault: Result<(), String>,
+        documents: Result<(), String>,
+        discard: Result<(), String>,
+    }
+
+    impl Default for Rotation {
+        fn default() -> Self {
+            Rotation {
+                previous: Some(OLD_KEY),
+                previous_opens_vault: true,
+                refused: None,
+                vault: Ok(()),
+                documents: Ok(()),
+                discard: Ok(()),
+            }
+        }
+    }
+
+    /// Devolve o resultado e os passos que rodaram, em ordem.
+    fn run_commit(r: Rotation) -> (Result<(), String>, Vec<&'static str>) {
+        let steps = std::cell::RefCell::new(Vec::new());
+        let step = |name: &'static str| steps.borrow_mut().push(name);
         let result = commit_rotated_key(
             &NEW_KEY,
-            previous,
+            r.previous,
             |key| {
-                if refused == Some(*key) {
+                let old = *key == OLD_KEY;
+                if r.refused == Some(*key) {
+                    step(if old { "refused:old" } else { "refused:new" });
                     return Err("keyring refused".to_string());
                 }
-                stored.push(*key);
+                step(if old { "key:old" } else { "key:new" });
                 Ok(())
             },
+            |_| r.previous_opens_vault,
             || {
-                wrote = true;
-                write
+                step("vault");
+                r.vault
+            },
+            || {
+                step("documents");
+                r.documents
+            },
+            || {
+                step("discard");
+                r.discard
             },
         );
-        (result, stored, wrote)
+        (result, steps.into_inner())
+    }
+
+    fn disk_full() -> Result<(), String> {
+        Err("disk full".to_string())
     }
 
     #[test]
-    fn rotation_keeps_the_new_key_when_the_vault_is_written() {
-        let (result, stored, wrote) = run_commit(Some(OLD_KEY), Ok(()), None);
+    fn rotation_discards_the_baseline_only_after_vault_and_documents() {
+        let (result, steps) = run_commit(Rotation::default());
         assert_eq!(result, Ok(()));
-        assert_eq!(stored, vec![NEW_KEY]);
-        assert!(wrote);
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
     }
 
     #[test]
-    fn rotation_restores_the_old_key_when_the_vault_write_fails() {
-        let (result, stored, _) = run_commit(Some(OLD_KEY), Err("disk full".into()), None);
-        assert_eq!(result, Err("disk full".to_string()));
-        assert_eq!(stored, vec![NEW_KEY, OLD_KEY]);
+    fn rotation_restores_the_old_key_and_keeps_the_baseline_when_the_vault_write_fails() {
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "key:old"]);
+    }
+
+    #[test]
+    fn rotation_keeps_the_new_key_when_the_old_one_no_longer_opens_the_vault() {
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            previous_opens_vault: false,
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault"]);
     }
 
     #[test]
     fn rotation_stores_nothing_back_when_no_key_was_stored() {
-        let (result, stored, _) = run_commit(None, Err("disk full".into()), None);
-        assert_eq!(result, Err("disk full".to_string()));
-        assert_eq!(stored, vec![NEW_KEY]);
+        let (result, steps) = run_commit(Rotation {
+            previous: None,
+            vault: disk_full(),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault"]);
     }
 
     #[test]
-    fn rotation_does_not_write_the_vault_when_the_new_key_is_refused() {
-        let (result, stored, wrote) = run_commit(Some(OLD_KEY), Ok(()), Some(NEW_KEY));
+    fn rotation_touches_nothing_when_the_new_key_is_refused() {
+        let (result, steps) = run_commit(Rotation {
+            refused: Some(NEW_KEY),
+            ..Default::default()
+        });
         assert_eq!(result, Err("keyring refused".to_string()));
-        assert!(stored.is_empty());
-        assert!(!wrote);
+        assert_eq!(steps, ["refused:new"]);
     }
 
     #[test]
     fn rotation_reports_the_write_error_when_the_restore_also_fails() {
-        let (result, stored, _) =
-            run_commit(Some(OLD_KEY), Err("disk full".into()), Some(OLD_KEY));
-        assert_eq!(result, Err("disk full".to_string()));
-        assert_eq!(stored, vec![NEW_KEY]);
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            refused: Some(OLD_KEY),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "refused:old"]);
+    }
+
+    #[test]
+    fn rotation_discards_the_baseline_even_when_a_document_fails() {
+        let (result, steps) = run_commit(Rotation {
+            documents: disk_full(),
+            discard: Err("denied".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
+    }
+
+    #[test]
+    fn rotation_keeps_the_new_key_when_only_the_discard_fails() {
+        let (result, steps) = run_commit(Rotation {
+            discard: Err("denied".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(result, Err("denied".to_string()));
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
+    }
+
+    #[test]
+    fn a_vault_file_is_only_opened_by_its_own_key() {
+        let dir = std::env::temp_dir().join("truthid_vault_may_open_with");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.enc");
+        // Sem arquivo não dá para afirmar que a chave não serve.
+        assert!(may_open_with(&path, &OLD_KEY));
+
+        std::fs::write(&path, encrypt_with_key(b"vault", &OLD_KEY).unwrap()).unwrap();
+        assert!(may_open_with(&path, &OLD_KEY));
+        assert!(!may_open_with(&path, &NEW_KEY));
     }
 
     // --- testes de cifra (13.3) ---
