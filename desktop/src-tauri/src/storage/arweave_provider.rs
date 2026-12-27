@@ -2,8 +2,8 @@
 //! no Arweave e o ponteiro on-chain aponta pra um manifesto pequeno
 //! (`entryId -> {cid, contentHash, updatedAt}`).
 //!
-//! O corpo de `publish` é o que era `vault_publish` em `lib.rs`, movido sem
-//! alteração de comportamento quando a abstração de provider foi criada.
+//! O corpo de `publish` veio de `vault_publish` em `lib.rs` quando a abstração
+//! de provider foi criada.
 
 use super::VaultStorageProvider;
 use crate::{arweave, vault};
@@ -12,7 +12,8 @@ pub(crate) struct ArweaveProvider;
 
 /// Grava só o ponteiro de um documento recém-enviado, sobre o cofre como está
 /// no disco agora: a cópia da publicação é anterior ao upload. Não grava se a
-/// entrada sumiu ou se o arquivo foi trocado nesse meio-tempo.
+/// entrada sumiu ou se o arquivo foi trocado nesse meio-tempo. Sem cópia local,
+/// grava: o ponteiro pago passa a ser o único caminho até o conteúdo.
 fn record_pin(
     entry_id: &str,
     pinned: &crate::PublishResult,
@@ -21,10 +22,9 @@ fn record_pin(
     save: &impl Fn(&vault::Vault) -> Result<(), String>,
 ) -> Result<(), String> {
     let _guard = vault::lock_vault();
-    let Some(blob) = read_blob(entry_id)? else {
-        return Ok(());
-    };
-    if vault::document_needs_pin(&blob, Some(&pinned.content_hash)) {
+    let replaced = read_blob(entry_id)?
+        .is_some_and(|blob| vault::document_needs_pin(&blob, Some(&pinned.content_hash)));
+    if replaced {
         return Ok(());
     }
     let mut current = load()?;
@@ -161,7 +161,10 @@ mod tests {
     struct Disk {
         vault: RefCell<vault::Vault>,
         blobs: RefCell<HashMap<String, Vec<u8>>>,
-        saves_under_lock: RefCell<Vec<bool>>,
+        /// Cada leitura ou gravação do cofre feita durante a publicação, com a
+        /// tomada da trava em que aconteceu.
+        accesses: RefCell<Vec<(&'static str, Option<u32>)>>,
+        uploads: RefCell<Vec<(String, String)>>,
     }
 
     impl Disk {
@@ -176,8 +179,14 @@ mod tests {
             Disk {
                 vault: RefCell::new(vault),
                 blobs: RefCell::new(blobs),
-                saves_under_lock: RefCell::new(Vec::new()),
+                accesses: RefCell::new(Vec::new()),
+                uploads: RefCell::new(Vec::new()),
             }
+        }
+
+        fn record(&self, access: &'static str) {
+            let lock = vault::vault_lock_held_by_this_thread();
+            self.accesses.borrow_mut().push((access, lock));
         }
 
         /// Publica a partir da cópia lida agora. `during` roda no meio do
@@ -190,9 +199,13 @@ mod tests {
             let count = Cell::new(0);
             let outcome = pin_documents(
                 &mut copy,
-                |id| Ok(self.blobs.borrow().get(id).cloned()),
-                |blob, name, _| {
+                |id| {
+                    self.record("blob");
+                    Ok(self.blobs.borrow().get(id).cloned())
+                },
+                |blob, name, mime| {
                     count.set(count.get() + 1);
+                    self.uploads.borrow_mut().push((name.clone(), mime));
                     let result = during(self, count.get()).map(|()| crate::PublishResult {
                         cid: format!("ar://{name}"),
                         content_hash: crate::ipfs::keccak256_hex(&blob),
@@ -201,10 +214,12 @@ mod tests {
                     });
                     async move { result }
                 },
-                || Ok(self.vault.borrow().clone()),
+                || {
+                    self.record("load");
+                    Ok(self.vault.borrow().clone())
+                },
                 |v| {
-                    let locked = vault::vault_locked_by_this_thread();
-                    self.saves_under_lock.borrow_mut().push(locked);
+                    self.record("save");
                     *self.vault.borrow_mut() = v.clone();
                     Ok(())
                 },
@@ -268,9 +283,9 @@ mod tests {
     async fn an_entry_deleted_during_the_upload_stays_deleted() {
         let disk = Disk::with_documents(&["doc"]);
         let (copy, outcome) = disk
+            // Como em `vault_delete_entry`: a cópia local do documento fica.
             .pin(|disk, _| {
                 disk.vault.borrow_mut().entries.clear();
-                disk.blobs.borrow_mut().clear();
                 Ok(())
             })
             .await;
@@ -326,6 +341,69 @@ mod tests {
         let disk = Disk::with_documents(&["doc"]);
         let (_, outcome) = disk.pin(|_, _| Ok(())).await;
         outcome.unwrap();
-        assert_eq!(*disk.saves_under_lock.borrow(), [true]);
+        let accesses = disk.accesses.borrow();
+        let names: Vec<_> = accesses.iter().map(|(name, _)| *name).collect();
+        // A 1ª leitura do arquivo decide o envio; as três seguintes são a
+        // conferência e a gravação, que têm de estar numa só tomada da trava.
+        assert_eq!(names, ["blob", "blob", "load", "save"]);
+        assert_eq!(accesses[0].1, None);
+        assert!(accesses[1].1.is_some(), "{accesses:?}");
+        assert_eq!(accesses[2].1, accesses[1].1, "{accesses:?}");
+        assert_eq!(accesses[3].1, accesses[1].1, "{accesses:?}");
+    }
+
+    #[tokio::test]
+    async fn a_missing_local_copy_does_not_discard_the_paid_pointer() {
+        let disk = Disk::with_documents(&["doc"]);
+        let (_, outcome) = disk
+            .pin(|disk, _| {
+                disk.blobs.borrow_mut().clear();
+                Ok(())
+            })
+            .await;
+        outcome.unwrap();
+        assert_eq!(disk.cid("doc").as_deref(), Some("ar://doc.pdf"));
+    }
+
+    #[tokio::test]
+    async fn publishing_again_uploads_nothing() {
+        let disk = Disk::with_documents(&["doc"]);
+        let (copy, first) = disk.pin(|_, _| Ok(())).await;
+        first.unwrap();
+        let hash = crate::ipfs::keccak256_hex(b"doc");
+        for v in [&copy, &*disk.vault.borrow()] {
+            let document = v.entries[0].document.as_ref().expect("documento");
+            assert_eq!(document.content_hash.as_deref(), Some(hash.as_str()));
+        }
+        let (_, second) = disk.pin(|_, _| Ok(())).await;
+        second.unwrap();
+        assert_eq!(
+            *disk.uploads.borrow(),
+            [("doc.pdf".to_string(), "application/pdf".to_string())]
+        );
+    }
+
+    // `publish` liga as peças de verdade; só o texto prova, porque ela fala com
+    // o disco e com a rede.
+    #[test]
+    fn publish_wires_the_real_disk_and_upload_into_pin_documents() {
+        let source = include_str!("arweave_provider.rs").replace("\r\n", "\n");
+        let start = source.find("async fn publish(&self").expect("publish");
+        let body = &source[start..];
+        let body: String = body[..body.find("let changed").expect("fim do trecho")]
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(str::split_whitespace)
+            .collect();
+        assert!(
+            body.contains(
+                "pin_documents(v,vault::read_document_blob,\
+                 |blob:Vec<u8>,file_name:String,mime_type:String|asyncmove{\
+                 arweave::publish_document(&blob,&file_name,&mime_type).await},\
+                 vault::load,vault::save,).await?;"
+            ),
+            "{body}"
+        );
+        assert!(!body.contains("vault::save("), "{body}");
     }
 }

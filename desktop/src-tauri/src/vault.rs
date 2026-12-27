@@ -430,11 +430,15 @@ pub(crate) fn lock_vault() -> VaultGuard {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     #[cfg(test)]
-    VAULT_HELD.with(|held| held.set(held.get() + 1));
+    {
+        VAULT_HELD.with(|held| held.set(held.get() + 1));
+        VAULT_TAKEN.with(|taken| taken.set(taken.get() + 1));
+    }
     VaultGuard(guard)
 }
 
 /// Prova de que `VAULT_MUTEX` está preso. Solta ao sair de escopo.
+#[must_use]
 pub(crate) struct VaultGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
 // Só em teste, mesmo padrão de `wallet_lock.rs`: a pergunta é "esta thread
@@ -442,6 +446,7 @@ pub(crate) struct VaultGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, 
 #[cfg(test)]
 thread_local! {
     static VAULT_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static VAULT_TAKEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -451,9 +456,13 @@ impl Drop for VaultGuard {
     }
 }
 
+/// Só em teste: o número da tomada da trava que esta thread segura agora, para
+/// conferir que duas operações correram sob a MESMA tomada.
 #[cfg(test)]
-pub(crate) fn vault_locked_by_this_thread() -> bool {
-    VAULT_HELD.with(|held| held.get() > 0)
+pub(crate) fn vault_lock_held_by_this_thread() -> Option<u32> {
+    VAULT_HELD
+        .with(|held| held.get() > 0)
+        .then(|| VAULT_TAKEN.with(|taken| taken.get()))
 }
 
 /// Trava das operações longas que não podem se cruzar: publicar e rotacionar a

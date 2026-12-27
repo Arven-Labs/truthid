@@ -1220,7 +1220,15 @@ async fn vault_publish() -> Result<PublishResult, String> {
 async fn publish_current_vault() -> Result<PublishResult, String> {
     use storage::VaultStorageProvider as _;
 
-    let mut v = vault::load()?;
+    // Grava antes dos uploads o que o `load()` migra: enquanto o `vault.enc`
+    // tiver documento embutido, cada leitura recifra a cópia local, e o
+    // arquivo enviado deixaria de bater com ela (envio pago duas vezes).
+    let mut v = {
+        let _guard = vault::lock_vault();
+        let v = vault::load()?;
+        vault::save(&v)?;
+        v
+    };
     // Único provider por enquanto; a escolha por identidade entra com o Git.
     storage::ArweaveProvider.publish(&mut v).await
 }
@@ -2488,6 +2496,12 @@ mod tests {
         assert!(!body.contains("vault::load()"), "{body}");
         let loader = lib_function_body("fn publish_current_vault(");
         assert!(loader.contains("vault::load()"), "{loader}");
+        assert!(
+            loader.contains(
+                "let_guard=vault::lock_vault();letv=vault::load()?;vault::save(&v)?;v};"
+            ),
+            "{loader}"
+        );
     }
 
     // A publicação grava o ponteiro de um documento fora da thread principal:
