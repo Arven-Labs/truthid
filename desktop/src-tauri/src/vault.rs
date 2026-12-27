@@ -631,7 +631,7 @@ pub(crate) fn save(vault: &Vault) -> Result<(), String> {
     let json = serde_json::to_vec(&for_disk).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = vault_path()?;
-    crate::config::write_secret_file(&path, &blob)
+    crate::config::write_file(&path, &blob)
 }
 
 // ---------------------------------------------------------------------------
