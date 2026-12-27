@@ -213,7 +213,8 @@ export function PairDevice({ onDeviceRegistered }: {
     }
   }, [registerOutcome.status]);
 
-  // Desmontar a tela (troca de aba) durante a cifra também invalida a tentativa em voo.
+  // Desmontar a tela (troca de aba, sem rotação pendente) durante a cifra também invalida
+  // a tentativa em voo.
   useEffect(
     () => () => {
       attemptRef.current++;

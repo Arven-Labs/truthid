@@ -1105,10 +1105,38 @@ async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<
     // rodam nela: assim nenhum cruza com a rotação, e fechar a janela só é
     // atendido depois. Lido no `wry` 0.57.4 para Linux
     // (`webkitgtk/web_context.rs`) e Windows (`webview2/mod.rs`); no macOS não.
-    vault::with_publish_lock(on_main_thread(app, move || {
-        vault::rotate_vault_key(&new_key)
-    }))
+    // Os documentos publicados sem cópia local são baixados antes (P160.11): só
+    // o remoto, na chave antiga, deixaria de abrir depois da troca.
+    vault::with_publish_lock(async move {
+        let missing = on_main_thread(app.clone(), missing_documents).await?;
+        let main = app.clone();
+        vault::prefetch_documents(
+            missing,
+            fetch_document,
+            |blob| vault::decrypt(blob).is_ok(),
+            move |document, blob| cache_on_main_thread(main.clone(), document, blob),
+        )
+        .await?;
+        on_main_thread(app, move || vault::rotate_vault_key(&new_key)).await
+    })
     .await
+}
+
+/// Só na thread principal: `load()` pode gravar.
+fn missing_documents() -> Result<Vec<vault::MissingDocument>, String> {
+    vault::missing_documents(&vault::load()?, |id| {
+        Ok(vault::read_document_blob(id)?.is_some())
+    })
+}
+
+/// O que veio da rede só entra no cache depois de reconferido na thread
+/// principal: durante o download a pessoa pode ter anexado outro arquivo.
+async fn cache_on_main_thread(
+    app: tauri::AppHandle,
+    document: vault::MissingDocument,
+    blob: Vec<u8>,
+) -> Result<(), String> {
+    on_main_thread(app, move || vault::cache_if_still_missing(&document, &blob)).await
 }
 
 /// Roda `work` na thread principal e espera o resultado.
@@ -1209,6 +1237,72 @@ fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), Str
     Ok(())
 }
 
+/// Prazo de conexão e de silêncio no download de um documento. O download segura
+/// a trava de publicação, então há também um teto total e um de tamanho.
+const DOCUMENT_IDLE_TIMEOUT_SECS: u64 = 30;
+const DOCUMENT_TOTAL_TIMEOUT_SECS: u64 = 600;
+/// O app aceita documentos de até 50 MB; sobra para a cifra e para folga.
+const DOCUMENT_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+fn document_client(idle: std::time::Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(idle)
+        .read_timeout(idle)
+        .timeout(std::time::Duration::from_secs(DOCUMENT_TOTAL_TIMEOUT_SECS))
+        .build()
+        .expect("configuração estática de client HTTP nunca falha")
+}
+
+/// GET que desiste se o corpo passar de `max` bytes.
+async fn fetch_limited(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("GET retornou {}", response.status()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > max {
+            return Err("o documento passa do tamanho máximo".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+/// Baixa o blob cifrado de um documento. Quem chama confere o hash.
+async fn fetch_document(cid: String) -> Result<Vec<u8>, String> {
+    let client = document_client(std::time::Duration::from_secs(DOCUMENT_IDLE_TIMEOUT_SECS));
+    match storage::PointerKind::of(&cid) {
+        storage::PointerKind::Arweave => {
+            let txid = cid
+                .strip_prefix(storage::pointer::ARWEAVE_PREFIX)
+                .unwrap_or(&cid);
+            let url = format!("{}/{txid}", arweave::ARWEAVE_DEFAULT_NODE);
+            fetch_limited(&client, &url, DOCUMENT_MAX_BYTES).await
+        }
+        storage::PointerKind::LegacyIpfs => {
+            let mut errors = Vec::new();
+            for gateway in ipfs::GATEWAYS {
+                let url = format!("{gateway}{cid}");
+                match fetch_limited(&client, &url, DOCUMENT_MAX_BYTES).await {
+                    Ok(blob) => return Ok(blob),
+                    Err(e) => errors.push(format!("{gateway}: {e}")),
+                }
+            }
+            Err(format!(
+                "todos os gateways IPFS falharam: {}",
+                errors.join("; ")
+            ))
+        }
+        // Documento de vault Git mora no repo, não num CID remoto.
+        storage::PointerKind::Git => {
+            Err("documento sem conteúdo local e o ponteiro é do tipo Git — \
+             sincronize o repositório antes de abrir"
+                .to_string())
+        }
+    }
+}
+
 /// Lê o conteúdo (em claro, Base64) do documento de uma entrada — cache
 /// local primeiro (rápido, offline); se ausente (documento adicionado em
 /// outro device e nunca buscado aqui), busca pelo `cid` — Arweave se
@@ -1218,53 +1312,39 @@ fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), Str
 /// vez.
 #[tauri::command]
 async fn vault_document_read(
+    app: tauri::AppHandle,
     entry_id: String,
     cid: Option<String>,
     content_hash: Option<String>,
 ) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
 
-    let blob = match vault::read_document_blob(&entry_id)? {
-        Some(blob) => blob,
-        None => {
-            let cid = cid.ok_or_else(|| {
-                "documento sem conteúdo local e sem cid — nunca foi publicado".to_string()
-            })?;
-            let fetched = match storage::PointerKind::of(&cid) {
-                storage::PointerKind::Arweave => {
-                    let txid = cid
-                        .strip_prefix(storage::pointer::ARWEAVE_PREFIX)
-                        .unwrap_or(&cid);
-                    arweave::fetch_data(
-                        &reqwest::Client::new(),
-                        arweave::ARWEAVE_DEFAULT_NODE,
-                        txid,
-                    )
-                    .await?
-                }
-                storage::PointerKind::LegacyIpfs => ipfs::fetch_from_gateway(&cid).await?,
-                // Documento de vault Git mora no repo, não num CID remoto.
-                storage::PointerKind::Git => {
-                    return Err(
-                        "documento sem conteúdo local e o ponteiro é do tipo Git — \
-                         sincronize o repositório antes de abrir"
-                            .to_string(),
-                    )
-                }
-            };
-            if let Some(expected) = &content_hash {
-                let actual = ipfs::keccak256_hex(&fetched);
-                if &actual != expected {
-                    return Err(
-                        "hash do documento não bate — blob corrompido ou adulterado".to_string()
-                    );
-                }
-            }
-            vault::cache_document_blob_raw(&entry_id, &fetched)?;
-            fetched
+    if let Some(blob) = vault::read_document_blob(&entry_id)? {
+        return Ok(STANDARD.encode(vault::decrypt(&blob)?));
+    }
+    let cid = cid.ok_or_else(|| {
+        "documento sem conteúdo local e sem cid — nunca foi publicado".to_string()
+    })?;
+    let fetched = fetch_document(cid.clone()).await?;
+    if let Some(expected) = &content_hash {
+        let actual = ipfs::keccak256_hex(&fetched);
+        if &actual != expected {
+            return Err("hash do documento não bate — blob corrompido ou adulterado".to_string());
         }
+    }
+    // Decifra antes de guardar: uma cópia que não abre travaria a rotação, e a
+    // baixada sob a chave antiga apagaria a que a rotação acabou de recifrar.
+    let plaintext = vault::decrypt(&fetched)?;
+    let document = vault::MissingDocument {
+        entry_id,
+        name: String::new(),
+        cid,
+        content_hash,
     };
-    let plaintext = vault::decrypt(&blob)?;
+    // Guardar é conveniência: o documento já decifrado é devolvido de todo modo.
+    if let Err(e) = cache_on_main_thread(app, document, fetched).await {
+        eprintln!("could not cache a downloaded document: {e}");
+    }
     Ok(STANDARD.encode(plaintext))
 }
 
@@ -2412,10 +2492,9 @@ mod tests {
     #[test]
     fn rotation_waits_for_publish_then_runs_on_the_main_thread() {
         let body = lib_function_body("fn rotate_vault_key(");
+        assert!(body.contains("vault::with_publish_lock(async"), "{body}");
         assert!(
-            body.contains(
-                "vault::with_publish_lock(on_main_thread(app,move||{vault::rotate_vault_key(&new_key)})).await"
-            ),
+            body.contains("on_main_thread(app,move||vault::rotate_vault_key(&new_key)).await"),
             "{body}"
         );
         let helper = lib_function_body("fn on_main_thread<");
@@ -2423,6 +2502,106 @@ mod tests {
         assert!(
             helper.contains("app.run_on_main_thread(move||{let_=done.send(work());})"),
             "{helper}"
+        );
+    }
+
+    // P160.11: os documentos que faltam são listados na thread principal,
+    // baixados fora dela e só então a chave é trocada, tudo sob a mesma trava.
+    #[test]
+    fn rotation_downloads_missing_documents_before_changing_the_key() {
+        let body = lib_function_body("fn rotate_vault_key(");
+        let position = |needle: &str| {
+            body.find(needle)
+                .unwrap_or_else(|| panic!("falta {needle} em {body}"))
+        };
+        let lock = position("vault::with_publish_lock(async");
+        let list = position("on_main_thread(app.clone(),missing_documents).await?");
+        let download = position("vault::prefetch_documents(missing,fetch_document,");
+        let rotate = position("vault::rotate_vault_key(&new_key)");
+        assert!(
+            lock < list && list < download && download < rotate,
+            "{body}"
+        );
+        position("vault::decrypt(blob).is_ok()");
+        position("cache_on_main_thread(main.clone(),document,blob)");
+
+        let lister = lib_function_body("fn missing_documents(");
+        assert!(lister.contains("vault::load()"), "{lister}");
+        assert!(lister.contains("vault::missing_documents("), "{lister}");
+        let store = lib_function_body("fn cache_on_main_thread(");
+        assert!(
+            store.contains(
+                "on_main_thread(app,move||vault::cache_if_still_missing(&document,&blob)).await"
+            ),
+            "{store}"
+        );
+    }
+
+    // Abrir um documento durante a rotação não pode gravar o blob da chave antiga
+    // por cima do recifrado, nem guardar o que não abre.
+    #[test]
+    fn opening_a_document_caches_only_what_decrypts_and_is_still_missing() {
+        let body = lib_function_body("fn vault_document_read(");
+        let position = |needle: &str| {
+            body.find(needle)
+                .unwrap_or_else(|| panic!("falta {needle} em {body}"))
+        };
+        let decrypt = position("vault::decrypt(&fetched)?");
+        let cache = position("cache_on_main_thread(app,document,fetched).await");
+        assert!(decrypt < cache, "{body}");
+        // Nenhum guardar antes de decifrar, com quaisquer argumentos.
+        assert!(decrypt < position("cache_on_main_thread("), "{body}");
+        assert!(!body.contains("cache_document_blob_raw"), "{body}");
+    }
+
+    /// Servidor de um pedido só, que responde `body`.
+    fn serve_once(body: &'static str) -> String {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = socket.read(&mut [0u8; 1024]);
+            let _ = write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_document_download_stops_above_the_size_limit() {
+        let client = document_client(std::time::Duration::from_secs(5));
+
+        let within = fetch_limited(&client, &serve_once("0123456789"), 10).await;
+        assert_eq!(within, Ok(b"0123456789".to_vec()));
+        let above = fetch_limited(&client, &serve_once("0123456789"), 9).await;
+        assert!(above.is_err(), "{above:?}");
+    }
+
+    #[tokio::test]
+    async fn a_stalled_document_download_gives_up() {
+        use std::time::Duration;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            // Aceita e nunca responde.
+            let _socket = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        });
+
+        let client = document_client(Duration::from_millis(200));
+        let fetch = fetch_limited(&client, &url, DOCUMENT_MAX_BYTES);
+        let result = tokio::time::timeout(Duration::from_secs(3), fetch).await;
+        server.abort();
+
+        assert!(
+            matches!(result, Ok(Err(_))),
+            "o download ficou preso ou devolveu dados"
         );
     }
 

@@ -40,9 +40,11 @@ vi.mock("../../utils/buildAccountCalls", () => ({
   buildAccountCalls: vi.fn(() => ({ dest: [], value: [], func: [] })),
 }));
 
+// A escolha do texto de erro é provada no teste do serviço.
 vi.mock("../../services/rotateVaultKeyOnRevoke", () => ({
   buildRotationBatch: vi.fn(),
   rotationFailureKey: vi.fn(() => "rotationFailed"),
+  unavailableDocumentName: vi.fn(() => null),
 }));
 
 vi.mock("../PairDevice", () => ({ PairDevice: () => null }));
@@ -59,7 +61,11 @@ import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
-import { buildRotationBatch } from "../../services/rotateVaultKeyOnRevoke";
+import {
+  buildRotationBatch,
+  rotationFailureKey,
+  unavailableDocumentName,
+} from "../../services/rotateVaultKeyOnRevoke";
 
 const SMART_ACCOUNT = "0x3333333333333333333333333333333333333333" as const;
 const DEVICE_A = "0x00000000000000000000000000000000000000a1";
@@ -125,6 +131,13 @@ function setupMocks() {
   vi.mocked(useQueryClient).mockReturnValue({
     invalidateQueries,
   } as unknown as ReturnType<typeof useQueryClient>);
+
+  // A releitura antes da rotação: por padrão a lista não mudou.
+  refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B], error: null }));
+  refetchDeviceDetails.mockImplementation(async () => ({
+    data: [device(DEVICE_A, "Phone A", true), device(DEVICE_B, "Phone B")],
+    error: null,
+  }));
 
   vi.mocked(useReadContract).mockReturnValue({
     data: [DEVICE_A, DEVICE_B],
@@ -326,6 +339,149 @@ describe("ManageDevices: recibo da rotação", () => {
       SMART_ACCOUNT,
     );
     expect(sendRotation).not.toHaveBeenCalled();
+  });
+
+  // Revoga A, preenche a chave de B e confirma, sem presumir que a rotação começa.
+  async function confirmRotation() {
+    await revokeDeviceA(RECEIPT_OK);
+    await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+  }
+
+  it("aparelho pareado com a rotação pendente: mostra o campo dele e não começa", async () => {
+    const DEVICE_C = "0x00000000000000000000000000000000000000c3";
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_C], error: null }));
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("sem rede a releitura falha em vez de pausar", () => {
+    render(<ManageDevices />);
+
+    const always = expect.objectContaining({
+      query: expect.objectContaining({ networkMode: "always" }),
+    });
+    expect(useReadContract).toHaveBeenCalledWith(always);
+    expect(useReadContracts).toHaveBeenCalledWith(always);
+  });
+
+  it("falha na leitura de um aparelho só: não rotaciona e mostra o erro", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A", true), { status: "failure", error: new Error("falhou o B") }],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    expect(await screen.findByText(/falhou o B/)).toBeInTheDocument();
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a lista mudou: preenchida a chave nova, a segunda confirmação rotaciona", async () => {
+    const DEVICE_C = "0x00000000000000000000000000000000000000c3";
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_C], error: null }));
+
+    await confirmRotation();
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    await userEvent.type(
+      screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)[1],
+      RAW_PUBKEY_B,
+    );
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
+  });
+
+  it("o revogado foi pareado de novo: entra na lista e a rotação não começa", async () => {
+    // O contrato repete o endereço registrado de novo.
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_A], error: null }));
+    refetchDeviceDetails.mockImplementation(async () => {
+      const again = device(DEVICE_A, "Phone A");
+      again.result.addedAt = 2n;
+      return { data: [again, device(DEVICE_B, "Phone B")], error: null };
+    });
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a rede ainda mostra o recém-revogado como ativo: rotaciona sem ele", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A"), device(DEVICE_B, "Phone B")],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
+  });
+
+  it("o aparelho que restava foi revogado em outro lugar: fecha o aviso sem rotacionar", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A", true), device(DEVICE_B, "Phone B", true)],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a releitura da lista falha: não rotaciona, mostra o erro e deixa adiar", async () => {
+    refetchDevices.mockImplementation(async () => ({ data: undefined, error: new Error("sem RPC") }));
+
+    await confirmRotation();
+
+    expect(await screen.findByText(/sem RPC/)).toBeInTheDocument();
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: en.rotationBanner.postponeButton })).toBeEnabled();
+  });
+
+  it("avisa quem hospeda a tela quando a rotação fica pendente e quando deixa de ficar", async () => {
+    const pending = vi.fn();
+    const view = render(<ManageDevices onRotationPendingChange={pending} />);
+    expect(pending).toHaveBeenLastCalledWith(false);
+
+    await userEvent.click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices onRotationPendingChange={pending} />);
+    expect(pending).toHaveBeenLastCalledWith(true);
+
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.postponeButton }));
+    expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
+  it("documento que não deu para obter: diz o nome e que a chave não foi rotacionada", async () => {
+    vi.mocked(buildRotationBatch).mockRejectedValue("DOCUMENT_UNAVAILABLE:Escritura & <casa>");
+    vi.mocked(rotationFailureKey).mockReturnValueOnce("documentUnavailable" as never);
+    vi.mocked(unavailableDocumentName).mockReturnValueOnce("Escritura & <casa>" as never);
+    await revokeDeviceA(RECEIPT_OK);
+    await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+
+    expect(
+      await screen.findByText(
+        en.rotationBanner.documentUnavailable.replace("{{name}}", () => "Escritura & <casa>"),
+      ),
+    ).toBeInTheDocument();
+    expect(sendRotation).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
   });
 });
 

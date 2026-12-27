@@ -112,8 +112,7 @@ impl From<GraphQlNode> for ArweaveTxSummary {
     }
 }
 
-/// Mesmo timeout que `ipfs::fetch_from_gateway` usa pro mesmo motivo — sem
-/// isso, um node/gateway Arweave sem resposta trava qualquer comando
+/// Sem isso, um node/gateway Arweave sem resposta trava qualquer comando
 /// `arweave_*` indefinidamente, sem forma de a UI se recuperar.
 const HTTP_TIMEOUT_SECS: u64 = 15;
 

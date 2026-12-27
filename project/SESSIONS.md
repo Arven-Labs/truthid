@@ -10022,3 +10022,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Revisões:** `security-auditor` e `adversarial-reviewer` em duas rodadas, sobre `871552c1` e `ffceac53`; depois só mudaram um teste e um comentário. O que ficou aberto está no P160 (11 a 16).
 - **Limite dos testes:** a fiação dos comandos é lida no texto de `lib.rs`; nada abre a janela, edita ou fecha durante uma rotação.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+
+### Sessão 347 — 2026-12-27: a rotação da chave do vault baixa os documentos que faltam (P160.11) — PR #1542 (individual, cofre, §4)
+
+- **Mudança:** antes de trocar a chave, a rotação baixa os documentos publicados sem cópia local (teto de 64 MB, 30 s de silêncio, 600 s por requisição) e recusa, com o nome, o que não vier, não conferir ou não decifrar. O que vem da rede só entra no cache depois de reconferido na thread principal. A tela guarda a rotação pendente ao trocar de aba e relê a lista de aparelhos ao confirmar.
+- **Decisões do dono:** download que falha não rotaciona; documento que não decifra também não (o plano previa pulá-lo, e os revisores mostraram que outro aparelho pode abri-lo); guardar a pendência; reler a lista; o texto diz "nesta tentativa" e que apagar a entrada perde o documento.
+- **CI:** rodadas vermelhas `0d3139e8` (12 testes de Rust, como previsto) e `375c6aa6` (3 do front). As correções das revisões entraram junto com os testes, sem rodada vermelha própria; a prova delas são as mutações. Duas quedas minhas no CI: um teste que não passava no Windows por CRLF (`34da4d2e`) e os mocks da primeira rodada do front.
+- **Mutações:** 19 (#1544 a #1562), base `38b1cfe3`; 18 caíram. A m8 (guardar antes de decifrar) sobreviveu; o teste foi reforçado em `193591aa` e a repetição (#1563) caiu nele. Na m6 caiu 1 dos 2 testes previstos. Na m19 caiu também `para de reler a lista depois de 180 s`, que não é deste PR (causa não conhecida). Em `193591aa` o job de macOS não rodou (sem runner no GitHub).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `3aa163cf` e mais três releituras, até `86572098`; depois só mudaram testes. Limites no P160 (17 a 22).
+- **zbus:** o `audit` passou a falhar por RUSTSEC-2026-0724; o dono decidiu ignorar num PR à parte (#1543, P161).
+- **Limite dos testes:** a fiação é lida no texto do código; nada foi exercitado no app.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.

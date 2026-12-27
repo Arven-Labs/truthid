@@ -17,42 +17,11 @@ pub(crate) fn keccak256_hex(content: &[u8]) -> String {
 // Leitura por CID — gateways públicos (Fase 15.7)
 // ---------------------------------------------------------------------------
 
-/// Mesmos 2 gateways públicos e timeout que `IpfsGatewayClient` do Mobile
+/// Mesmos 2 gateways públicos que `IpfsGatewayClient` do Mobile
 /// (`ipfs_gateway_client.dart`) usa pra ler o blob do vault publicado por
-/// outro device — reaproveitado aqui só pra buscar o blob **separado** de um
-/// documento (Fase 15.7) quando o cache local não tem o conteúdo ainda (ex:
-/// documento adicionado em outro device).
-const GATEWAYS: [&str; 2] = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/"];
-const GATEWAY_TIMEOUT_SECS: u64 = 15;
-
-/// Tenta cada gateway em ordem, a primeira resposta 200 vence. Retorna erro
-/// com um resumo do que cada gateway retornou se todos falharem.
-pub(crate) async fn fetch_from_gateway(cid: &str) -> Result<Vec<u8>, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(GATEWAY_TIMEOUT_SECS))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let mut errors = Vec::new();
-    for gateway in GATEWAYS {
-        let url = format!("{gateway}{cid}");
-        match client.get(&url).send().await {
-            Ok(res) if res.status().is_success() => {
-                return res
-                    .bytes()
-                    .await
-                    .map(|b| b.to_vec())
-                    .map_err(|e| e.to_string());
-            }
-            Ok(res) => errors.push(format!("{gateway}: HTTP {}", res.status())),
-            Err(e) => errors.push(format!("{gateway}: {e}")),
-        }
-    }
-    Err(format!(
-        "todos os gateways IPFS falharam pro cid {cid}: {}",
-        errors.join("; ")
-    ))
-}
+/// outro device — aqui só pra buscar o blob **separado** de um documento
+/// (Fase 15.7) quando o cache local não tem o conteúdo (`fetch_document`).
+pub(crate) const GATEWAYS: [&str; 2] = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/"];
 
 // ---------------------------------------------------------------------------
 // Testes

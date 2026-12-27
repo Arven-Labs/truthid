@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Address } from "viem";
 import {
@@ -17,7 +17,12 @@ import { buildAccountCalls } from "../utils/buildAccountCalls";
 import type { DeviceInfo } from "../types";
 import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
-import { buildRotationBatch, rotationFailureKey, type RemainingDevice } from "../services/rotateVaultKeyOnRevoke";
+import {
+  buildRotationBatch,
+  rotationFailureKey,
+  unavailableDocumentName,
+  type RemainingDevice,
+} from "../services/rotateVaultKeyOnRevoke";
 import { DeviceList } from "./DeviceList";
 import { PairDevice } from "./PairDevice";
 import { DesktopDevice } from "./DesktopDevice";
@@ -29,7 +34,9 @@ import { firstLine } from "../utils/firstLine";
 const UNCONFIRMED_REVOKE_POLL_MS = 15_000;
 const UNCONFIRMED_REVOKE_WINDOW_MS = 180_000;
 
-export function ManageDevices() {
+export function ManageDevices({
+  onRotationPendingChange,
+}: { onRotationPendingChange?: (pending: boolean) => void } = {}) {
   const { t } = useTranslation();
   const { username, identityId, smartAccountAddress } = useIdentity();
   const { isConnected } = useAccount();
@@ -42,7 +49,9 @@ export function ManageDevices() {
     abi: DEVICE_REGISTRY_ABI,
     functionName: "getDevicesByIdentity",
     args: [identityId!],
-    query: { enabled: !!identityId },
+    // Sem isto o react-query pausa a releitura sem rede em vez de falhar, e a rotação
+    // ficaria presa com o Adiar desabilitado (vale para a leitura 2 também).
+    query: { enabled: !!identityId, networkMode: "always" },
   });
 
   // ── Leitura 2: buscar detalhes de cada device em paralelo ─────────────────
@@ -53,7 +62,7 @@ export function ManageDevices() {
       functionName: "getDevice" as const,
       args: [pk] as const,
     })),
-    query: { enabled: !!devicePubKeys && devicePubKeys.length > 0 },
+    query: { enabled: !!devicePubKeys && devicePubKeys.length > 0, networkMode: "always" },
   });
 
   const devices = (deviceResults ?? [])
@@ -226,8 +235,39 @@ export function ManageDevices() {
   const [rotationPhase, setRotationPhase] = useState<"idle" | "rotating" | "confirming">("idle");
   const [rotationError, setRotationError] = useState<string | null>(null);
 
+  // Quem hospeda a tela a mantém montada enquanto a rotação está pendente.
+  const rotationPending = pendingRemaining !== null;
+  useEffect(() => {
+    onRotationPendingChange?.(rotationPending);
+  }, [rotationPending, onRotationPendingChange]);
+
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
   const rotationOutcome = useTxOutcome(rotationTxHash);
+
+  // O recém-revogado, que a leitura da rede pode ainda não mostrar como tal. O `addedAt`
+  // distingue esse registro de um novo pareamento com o mesmo endereço.
+  const justRevoked = useRef<{ pubKey: string; addedAt?: bigint }>({ pubKey: "" });
+
+  // A rotação pendente pode durar (P160.11), então a lista é relida antes de começar.
+  // Uma chave que a releitura não mostra como revogada conta como ativa.
+  async function readRemaining(): Promise<Address[]> {
+    const keys = await refetchDevices();
+    const details = await refetchDeviceDetails();
+    const failed = keys.error ?? details.error ?? details.data?.find((r) => r.error)?.error;
+    if (failed) throw failed;
+    const gone = new Set(
+      (details.data ?? []).flatMap((r) => {
+        const d = r.result as DeviceInfo | undefined;
+        if (!d) return [];
+        const stale =
+          d.pubKey.toLowerCase() === justRevoked.current.pubKey &&
+          d.addedAt === justRevoked.current.addedAt;
+        return d.revoked || stale ? [d.pubKey.toLowerCase()] : [];
+      }),
+    );
+    // Um aparelho registrado de novo aparece duas vezes na lista do contrato.
+    return [...new Set((keys.data ?? []) as Address[])].filter((k) => !gone.has(k.toLowerCase()));
+  }
 
   // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
   // a revogação: o device revogado é excluído localmente.
@@ -238,6 +278,11 @@ export function ManageDevices() {
 
     setRevokeError(null);
     setUnconfirmedRevoke(null);
+    const revokedKey = revokedPubKey.toLowerCase();
+    justRevoked.current = {
+      pubKey: revokedKey,
+      addedAt: devices.find((d) => d.pubKey.toLowerCase() === revokedKey)?.addedAt,
+    };
     if (remaining.length > 0) {
       setPendingRemaining(remaining);
       setRawPubkeys({});
@@ -312,8 +357,21 @@ export function ManageDevices() {
 
     setRotationPhase("rotating");
     setRotationError(null);
-    buildRotationBatch(remainingActiveDevices, smartAccountAddress)
-      .then(({ dest, value, func }) => {
+    readRemaining()
+      .then(async (current) => {
+        const unchanged =
+          current.length === pendingRemaining.length &&
+          current.every((k) => pendingRemaining.includes(k));
+        if (!unchanged) {
+          // Mostra a lista nova e espera outra confirmação.
+          setPendingRemaining(current.length > 0 ? current : null);
+          setRotationPhase("idle");
+          return;
+        }
+        const { dest, value, func } = await buildRotationBatch(
+          remainingActiveDevices,
+          smartAccountAddress,
+        );
         setRotationPhase("confirming");
         sendRotation(
           {
@@ -337,7 +395,12 @@ export function ManageDevices() {
         );
       })
       .catch((e) => {
-        setRotationError(t(`manageDevices.rotationBanner.${rotationFailureKey(e)}`, { error: String(e) }));
+        setRotationError(
+          t(`manageDevices.rotationBanner.${rotationFailureKey(e)}`, {
+            error: String(e),
+            name: unavailableDocumentName(e) ?? "",
+          }),
+        );
         setRotationPhase("idle");
       });
   }
