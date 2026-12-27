@@ -27,7 +27,7 @@ fn record_pin(
         read_blob(entry_id),
         Ok(Some(blob)) if vault::document_needs_pin(&blob, Some(&pinned.content_hash))
     );
-    if replaced {
+    if replaced && entry_id.is_empty() {
         return Ok(());
     }
     let mut current = load()?;
