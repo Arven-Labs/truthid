@@ -746,21 +746,28 @@ fn rotate_vault_key_bytes(
 ///
 /// Se o cofre não é regravado, o `vault.enc` antigo está intacto (o `rename` é
 /// o último passo que pode falhar) e o baseline fica. `previous` volta a ser a
-/// chave ativa só se ainda abre o arquivo do disco: uma publicação concorrente
-/// pode tê-lo regravado com a chave nova. `previous = None` (não há chave
-/// guardada, ou o keyring não respondeu): nada é gravado de volta; o JSON do
-/// cofre abre pela chave legada do `load()`, mas os campos de cartão e os
-/// documentos não têm esse caminho.
+/// chave ativa, a não ser que haja prova de que deixou de abrir o arquivo do
+/// disco: uma publicação concorrente pode tê-lo regravado com a chave nova.
+///
+/// `previous = None` quer dizer que a leitura estrita não devolveu chave, e
+/// nada é gravado de volta. Sem chave guardada, o JSON do cofre abre pela chave
+/// legada do `load()`, mas os campos de cartão e os documentos não têm esse
+/// caminho. Com chave guardada e o keyring sem responder, a legada não abre o
+/// cofre.
 ///
 /// Depois de regravado o cofre, a chave nova fica, e o baseline é descartado
 /// mesmo que um documento falhe: ele está cifrado com a chave antiga, e mantê-lo
 /// faria a publicação dar erro.
 ///
-/// Não cobre queda do processo no meio: entre a gravação do cofre e o descarte,
-/// sobra um baseline ilegível. Se a volta da chave falhar, o erro devolvido é o
-/// da gravação, e o da volta só sai no stderr. A volta também pode "dar certo"
-/// sem valer, se cair no arquivo `vault.key` com o keyring ainda respondendo a
-/// chave nova.
+/// Não cobre queda do processo no meio:
+/// - entre a troca da chave e a gravação do cofre, ele fica na chave antiga,
+///   que já foi sobrescrita: ilegível neste computador;
+/// - durante os documentos, parte deles fica na chave antiga;
+/// - antes do descarte, sobra um baseline ilegível.
+///
+/// Se a volta da chave falhar, o erro devolvido é o da gravação, e o da volta só
+/// sai no stderr. A volta também pode "dar certo" sem valer, se cair no arquivo
+/// `vault.key` com o keyring ainda respondendo a chave nova.
 fn commit_rotated_key(
     new_key: &[u8; 32],
     previous: Option<[u8; 32]>,
@@ -1426,7 +1433,10 @@ mod tests {
                 step(if old { "key:old" } else { "key:new" });
                 Ok(())
             },
-            |_| r.previous_opens_vault,
+            |_| {
+                step("opens");
+                r.previous_opens_vault
+            },
             || {
                 step("vault");
                 r.vault
@@ -1461,7 +1471,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(result, disk_full());
-        assert_eq!(steps, ["key:new", "vault", "key:old"]);
+        assert_eq!(steps, ["key:new", "vault", "opens", "key:old"]);
     }
 
     #[test]
@@ -1472,7 +1482,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(result, disk_full());
-        assert_eq!(steps, ["key:new", "vault"]);
+        assert_eq!(steps, ["key:new", "vault", "opens"]);
     }
 
     #[test]
@@ -1504,7 +1514,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(result, disk_full());
-        assert_eq!(steps, ["key:new", "vault", "refused:old"]);
+        assert_eq!(steps, ["key:new", "vault", "opens", "refused:old"]);
     }
 
     #[test]
