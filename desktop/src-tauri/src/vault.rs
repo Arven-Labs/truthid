@@ -302,6 +302,16 @@ impl Vault {
             // Atualização: preserva created_at, renova updated_at
             entry.created_at = existing.created_at;
             entry.updated_at = now;
+            // O formulário pode ser anterior à publicação e vir sem o ponteiro
+            // do documento: mantê-lo evita um envio pago em dobro. Arquivo
+            // trocado continua sendo reenviado, porque o hash deixa de bater
+            // (`document_needs_pin`).
+            if let (Some(new), Some(old)) = (entry.document.as_mut(), existing.document.as_ref()) {
+                if new.cid.is_none() && new.content_hash.is_none() {
+                    new.cid = old.cid.clone();
+                    new.content_hash = old.content_hash.clone();
+                }
+            }
             *existing = entry.clone();
         } else {
             // id fornecido mas não encontrado — trata como nova entrada com esse id
@@ -1994,6 +2004,52 @@ mod tests {
         assert_eq!(saved.site, "gitlab.com");
         assert_eq!(vault.entries.len(), 1);
         assert_eq!(vault.version, 2);
+    }
+
+    fn document_form(id: &str, pointer: Option<(&str, &str)>) -> VaultEntry {
+        let mut entry = make_entry(id, "Contrato");
+        entry.r#type = EntryType::Document;
+        entry.document = Some(
+            serde_json::from_value(serde_json::json!({
+                "name": "Contrato", "file_name": "c.pdf", "file_size_bytes": 3,
+                "mime_type": "application/pdf",
+                "cid": pointer.map(|p| p.0), "content_hash": pointer.map(|p| p.1),
+            }))
+            .expect("documento de teste"),
+        );
+        entry
+    }
+
+    fn pointer_of(vault: &Vault) -> (Option<&str>, Option<&str>) {
+        let document = vault.entries[0].document.as_ref().expect("documento");
+        (document.cid.as_deref(), document.content_hash.as_deref())
+    }
+
+    // P160.10: um formulário aberto antes da publicação não apaga o ponteiro.
+    #[test]
+    fn upsert_without_a_document_pointer_keeps_the_published_one() {
+        let mut vault = Vault::default();
+        let saved = vault
+            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .unwrap();
+        let after = vault.upsert(document_form(&saved.id, None)).unwrap();
+
+        assert_eq!(pointer_of(&vault), (Some("ar://a"), Some("0xaa")));
+        let returned = after.document.expect("documento");
+        assert_eq!(returned.cid.as_deref(), Some("ar://a"));
+    }
+
+    #[test]
+    fn upsert_with_a_document_pointer_replaces_the_old_one() {
+        let mut vault = Vault::default();
+        let saved = vault
+            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .unwrap();
+        vault
+            .upsert(document_form(&saved.id, Some(("ar://b", "0xbb"))))
+            .unwrap();
+
+        assert_eq!(pointer_of(&vault), (Some("ar://b"), Some("0xbb")));
     }
 
     #[test]
