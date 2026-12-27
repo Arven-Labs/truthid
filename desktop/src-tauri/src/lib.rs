@@ -2549,6 +2549,8 @@ mod tests {
         let decrypt = position("vault::decrypt(&fetched)?");
         let cache = position("cache_on_main_thread(app,document,fetched).await");
         assert!(decrypt < cache, "{body}");
+        // Nenhum guardar antes de decifrar, com quaisquer argumentos.
+        assert!(decrypt < position("cache_on_main_thread("), "{body}");
         assert!(!body.contains("cache_document_blob_raw"), "{body}");
     }
 
