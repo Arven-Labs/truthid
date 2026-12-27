@@ -10,7 +10,39 @@ use crate::{arweave, vault};
 
 pub(crate) struct ArweaveProvider;
 
-/// Envia os documentos que mudaram e guarda o ponteiro de cada um.
+/// Grava só o ponteiro de um documento recém-enviado, sobre o cofre como está
+/// no disco agora: a cópia da publicação é anterior ao upload. Não grava se a
+/// entrada sumiu ou se o arquivo foi trocado nesse meio-tempo.
+fn record_pin(
+    entry_id: &str,
+    pinned: &crate::PublishResult,
+    read_blob: &impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+    load: &impl Fn() -> Result<vault::Vault, String>,
+    save: &impl Fn(&vault::Vault) -> Result<(), String>,
+) -> Result<(), String> {
+    let _guard = vault::lock_vault();
+    let Some(blob) = read_blob(entry_id)? else {
+        return Ok(());
+    };
+    if vault::document_needs_pin(&blob, Some(&pinned.content_hash)) {
+        return Ok(());
+    }
+    let mut current = load()?;
+    let Some(doc) = current
+        .entries
+        .iter_mut()
+        .find(|e| e.id == entry_id)
+        .and_then(|e| e.document.as_mut())
+    else {
+        return Ok(());
+    };
+    doc.cid = Some(pinned.cid.clone());
+    doc.content_hash = Some(pinned.content_hash.clone());
+    save(&current)
+}
+
+/// Envia os documentos que mudaram e guarda o ponteiro de cada um, na cópia
+/// `v` (o que esta publicação enviou) e no cofre em disco.
 async fn pin_documents<U, F>(
     v: &mut vault::Vault,
     read_blob: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
@@ -22,7 +54,6 @@ where
     U: Fn(Vec<u8>, String, String) -> F,
     F: std::future::Future<Output = Result<crate::PublishResult, String>>,
 {
-    let _ = &load;
     for i in 0..v.entries.len() {
         let entry_id = v.entries[i].id.clone();
         let Some(doc) = &v.entries[i].document else {
@@ -38,12 +69,12 @@ where
         let mime_type = doc.mime_type.clone();
         let result = upload(local_blob, file_name, mime_type).await?;
         let doc = v.entries[i].document.as_mut().expect("checked above");
-        doc.cid = Some(result.cid);
-        doc.content_hash = Some(result.content_hash);
-        // Salva logo após cada documento pra não perder o CID de um publish
+        doc.cid = Some(result.cid.clone());
+        doc.content_hash = Some(result.content_hash.clone());
+        // Grava logo após cada documento pra não perder o CID de um publish
         // já pago em AR real se um documento seguinte falhar no meio do loop
         // (o AR gasto no anterior já está on-chain de qualquer forma).
-        save(v)?;
+        record_pin(&entry_id, &result, &read_blob, &load, &save)?;
     }
     Ok(())
 }

@@ -1380,6 +1380,7 @@ fn vault_get_device_permissions() -> Result<Vec<vault::DeviceVaultPermission>, S
 /// Persiste em disco.
 #[tauri::command]
 fn vault_set_device_permission(pub_key: String, can_write: bool) -> Result<(), String> {
+    let _guard = vault::lock_vault();
     let mut v = vault::load()?;
     v.set_device_permission(&pub_key, can_write);
     vault::save(&v)
