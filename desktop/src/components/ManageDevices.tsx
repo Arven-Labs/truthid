@@ -34,7 +34,9 @@ import { firstLine } from "../utils/firstLine";
 const UNCONFIRMED_REVOKE_POLL_MS = 15_000;
 const UNCONFIRMED_REVOKE_WINDOW_MS = 180_000;
 
-export function ManageDevices() {
+export function ManageDevices({
+  onRotationPendingChange,
+}: { onRotationPendingChange?: (pending: boolean) => void } = {}) {
   const { t } = useTranslation();
   const { username, identityId, smartAccountAddress } = useIdentity();
   const { isConnected } = useAccount();
@@ -230,6 +232,12 @@ export function ManageDevices() {
   const [rawPubkeys, setRawPubkeys] = useState<Record<string, string>>({});
   const [rotationPhase, setRotationPhase] = useState<"idle" | "rotating" | "confirming">("idle");
   const [rotationError, setRotationError] = useState<string | null>(null);
+
+  // Quem hospeda a tela a mantém montada enquanto a rotação está pendente.
+  const rotationPending = pendingRemaining !== null;
+  useEffect(() => {
+    onRotationPendingChange?.(rotationPending);
+  }, [rotationPending, onRotationPendingChange]);
 
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
   const rotationOutcome = useTxOutcome(rotationTxHash);

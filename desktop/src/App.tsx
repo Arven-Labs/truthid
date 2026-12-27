@@ -6,7 +6,7 @@ import { base } from "wagmi/chains";
 import type { Address } from "viem";
 import { ConnectWallet } from "./components/ConnectWallet";
 import { CreateIdentity } from "./components/CreateIdentity";
-import { ManageDevices } from "./components/ManageDevices";
+import { DevicesTab } from "./components/DevicesTab";
 import { ActiveSessions } from "./components/ActiveSessions";
 import { QuickLogin } from "./components/QuickLogin";
 import { DonateModal } from "./components/DonateModal";
@@ -399,7 +399,7 @@ function App() {
               </nav>
 
               {activeTab === "dashboard" && <DashboardScreen refreshToken={settingsClosedCount} />}
-              {activeTab === "devices" && <ManageDevices />}
+              <DevicesTab key={displayUsername} active={activeTab === "devices"} />
               {activeTab === "sessions" && <ActiveSessions />}
               {activeTab === "vault" && <VaultManagement key={vaultReloadKey} />}
 

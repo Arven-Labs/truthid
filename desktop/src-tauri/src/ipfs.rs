@@ -22,7 +22,7 @@ pub(crate) fn keccak256_hex(content: &[u8]) -> String {
 /// outro device — reaproveitado aqui só pra buscar o blob **separado** de um
 /// documento (Fase 15.7) quando o cache local não tem o conteúdo ainda (ex:
 /// documento adicionado em outro device).
-const GATEWAYS: [&str; 2] = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/"];
+pub(crate) const GATEWAYS: [&str; 2] = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/"];
 const GATEWAY_TIMEOUT_SECS: u64 = 15;
 
 /// Tenta cada gateway em ordem, a primeira resposta 200 vence. Retorna erro

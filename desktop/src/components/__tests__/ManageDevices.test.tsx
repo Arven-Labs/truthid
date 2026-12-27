@@ -334,6 +334,20 @@ describe("ManageDevices: recibo da rotação", () => {
     expect(sendRotation).not.toHaveBeenCalled();
   });
 
+  it("avisa quem hospeda a tela quando a rotação fica pendente e quando deixa de ficar", async () => {
+    const pending = vi.fn();
+    const view = render(<ManageDevices onRotationPendingChange={pending} />);
+    expect(pending).toHaveBeenLastCalledWith(false);
+
+    await userEvent.click(screen.getAllByRole("button", { name: deviceListEn.actions.revoke })[0]);
+    receipts[REVOKE_HASH] = RECEIPT_OK;
+    view.rerender(<ManageDevices onRotationPendingChange={pending} />);
+    expect(pending).toHaveBeenLastCalledWith(true);
+
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.postponeButton }));
+    expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
   it("documento que não deu para obter: diz o nome e que a chave não foi rotacionada", async () => {
     vi.mocked(buildRotationBatch).mockRejectedValue("DOCUMENT_UNAVAILABLE:Escritura & <casa>");
     vi.mocked(rotationFailureKey).mockReturnValueOnce("documentUnavailable" as never);
