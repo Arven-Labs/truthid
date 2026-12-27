@@ -1250,7 +1250,7 @@ fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), Str
     // Lido antes da gravação: a migração do `load()` regravaria o arquivo.
     let mut v = vault::load()?;
     vault::write_document_blob(&entry_id, &plaintext)?;
-    if v.forget_document_pointer(&entry_id) {
+    if v.forget_document_pointer(&entry_id) && entry_id.is_empty() {
         vault::save(&v)?;
     }
     Ok(())
