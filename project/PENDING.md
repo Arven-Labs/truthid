@@ -310,7 +310,7 @@ facilitado), P15/P16 (monetização/session key com limite de gasto), P14 (polis
 
 ### P161 — `zbus` com aviso de segurança ignorado no `cargo audit` do desktop — 🟡 aberto (2026-12-27)
 
-RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o `zbus` parar de ler a conexão. Afeta `zbus` 3.15.2 (via `keyring` 2 e `secret-service` 3) e 5.16.0 (via `tauri-plugin-opener` e outros); a única versão corrigida listada é a 6.9.0. Decisão do dono: ignorar no CI e atualizar depois. Efeito possível aqui (inferido, não medido): o app para de falar com o keyring até reiniciar. Retirar o `--ignore` quando `keyring` e os plugins usarem `zbus` >= 6.9.
+RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o `zbus` parar de ler a conexão. Afeta `zbus` 3.15.2 (via `keyring` 2 e `secret-service` 3) e 5.16.0 (só via `tauri-plugin-opener`); a correção está em `zbus` >= 6.9.0. Decisão do dono: ignorar no CI e atualizar depois. Efeito possível aqui (por leitura, não medido): a operação de keyring em curso falha; a seguinte abre outra conexão. Se for uma gravação, `set_keyring_or_file` guarda o segredo em arquivo 0600. Retirar o `--ignore` quando nenhum `zbus` < 6.9 restar no `Cargo.lock`, por atualização ou troca de dependência; em 2026-12-27 nenhuma versão estável do `opener` chegava lá.
 
 ### P160 — Rotação da chave do vault e gravações do cofre: bordas vistas no #1521 (§4) — 🟡 aberto (2026-12-27, Sessão 345; por leitura, nada reproduzido)
 
