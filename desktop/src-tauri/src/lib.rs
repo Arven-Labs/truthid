@@ -1117,9 +1117,9 @@ async fn on_main_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let (done, result) = tokio::sync::oneshot::channel();
+    let out = work();
     app.run_on_main_thread(move || {
-        // Só falha se quem esperava desistiu.
-        let _ = done.send(work());
+        let _ = done.send(out);
     })
     .map_err(|e| e.to_string())?;
     result.await.map_err(|e| e.to_string())?
