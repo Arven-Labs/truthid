@@ -117,10 +117,14 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
 
-      # Dois advisories sem correção compatível hoje (revisar ao subir o Tauri):
+      # Três advisories sem correção compatível hoje (revisar ao subir o Tauri e o `keyring`):
       # RUSTSEC-2026-0194 e 0195, `quick-xml` 0.39.4: entra pelo `plist` do Tauri; a correção pede 0.41.
+      # RUSTSEC-2026-0724, `zbus` 3.15.2 (`keyring` 2) e 5.16.0 (`tauri-plugin-opener`): a correção
+      # pede 6.9. Negação de serviço local: quem já manda mensagem no D-Bus da sessão faz a conexão
+      # parar de responder; não vaza dado (P161).
       - name: Audit
         run: >-
           cargo audit
           --ignore RUSTSEC-2026-0194
           --ignore RUSTSEC-2026-0195
+          --ignore RUSTSEC-2026-0724
