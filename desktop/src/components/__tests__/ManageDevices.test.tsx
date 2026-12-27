@@ -40,10 +40,11 @@ vi.mock("../../utils/buildAccountCalls", () => ({
   buildAccountCalls: vi.fn(() => ({ dest: [], value: [], func: [] })),
 }));
 
-// Só o lote é falso: a escolha do texto de erro é a de verdade.
-vi.mock("../../services/rotateVaultKeyOnRevoke", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../services/rotateVaultKeyOnRevoke")>()),
+// A escolha do texto de erro é provada no teste do serviço.
+vi.mock("../../services/rotateVaultKeyOnRevoke", () => ({
   buildRotationBatch: vi.fn(),
+  rotationFailureKey: vi.fn(() => "rotationFailed"),
+  unavailableDocumentName: vi.fn(() => null),
 }));
 
 vi.mock("../PairDevice", () => ({ PairDevice: () => null }));
@@ -60,7 +61,11 @@ import { useTxOutcome, type TxOutcome } from "../../hooks/useTxOutcome";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalletModal } from "../../contexts/WalletModalContext";
 import { useIdentity } from "../../contexts/IdentityContext";
-import { buildRotationBatch } from "../../services/rotateVaultKeyOnRevoke";
+import {
+  buildRotationBatch,
+  rotationFailureKey,
+  unavailableDocumentName,
+} from "../../services/rotateVaultKeyOnRevoke";
 
 const SMART_ACCOUNT = "0x3333333333333333333333333333333333333333" as const;
 const DEVICE_A = "0x00000000000000000000000000000000000000a1";
@@ -331,6 +336,8 @@ describe("ManageDevices: recibo da rotação", () => {
 
   it("documento que não deu para obter: diz o nome e que a chave não foi rotacionada", async () => {
     vi.mocked(buildRotationBatch).mockRejectedValue("DOCUMENT_UNAVAILABLE:Escritura & <casa>");
+    vi.mocked(rotationFailureKey).mockReturnValueOnce("documentUnavailable" as never);
+    vi.mocked(unavailableDocumentName).mockReturnValueOnce("Escritura & <casa>" as never);
     await revokeDeviceA(RECEIPT_OK);
     await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
     await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));

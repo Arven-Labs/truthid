@@ -2440,7 +2440,10 @@ mod tests {
         let list = position("on_main_thread(app.clone(),missing_documents).await?");
         let download = position("vault::prefetch_documents(missing,fetch_document,");
         let rotate = position("vault::rotate_vault_key(&new_key,&lost)");
-        assert!(lock < list && list < download && download < rotate, "{body}");
+        assert!(
+            lock < list && list < download && download < rotate,
+            "{body}"
+        );
         position("vault::cache_document_blob_raw");
         position("vault::decrypt(blob).is_ok()");
 

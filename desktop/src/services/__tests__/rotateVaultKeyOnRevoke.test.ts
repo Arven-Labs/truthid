@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("../vaultHistoryCheck", () => ({ ensureVaultHistoryHasRoom: vi.fn() }));
+vi.mock("../vaultHistoryCheck", () => ({
+  ensureVaultHistoryHasRoom: vi.fn(),
+  VaultHistoryFullError: class extends Error {},
+}));
 
 import { invoke } from "@tauri-apps/api/core";
 import { ensureVaultHistoryHasRoom } from "../vaultHistoryCheck";

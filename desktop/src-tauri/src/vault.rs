@@ -2952,8 +2952,12 @@ mod tests {
         let mut vault = Vault::default();
         vault.entries.push(published_document("a", b"a"));
 
-        let result =
-            documents_to_reencrypt(&vault, &Default::default(), |_| Ok(None), |b| Ok(b.to_vec()));
+        let result = documents_to_reencrypt(
+            &vault,
+            &Default::default(),
+            |_| Ok(None),
+            |b| Ok(b.to_vec()),
+        );
 
         assert_eq!(result, Err(UNAVAILABLE_RG.to_string()));
     }
