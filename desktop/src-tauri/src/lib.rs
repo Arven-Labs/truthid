@@ -1222,11 +1222,15 @@ async fn publish_current_vault() -> Result<PublishResult, String> {
 
     // Grava antes dos uploads o que o `load()` migra: enquanto o `vault.enc`
     // tiver documento embutido, cada leitura recifra a cópia local, e o
-    // arquivo enviado deixaria de bater com ela (envio pago duas vezes).
+    // arquivo enviado deixaria de bater com ela (envio pago duas vezes). Sem
+    // cópia local não grava: seria descartar o único conteúdo.
     let mut v = {
         let _guard = vault::lock_vault();
         let v = vault::load()?;
-        vault::save(&v)?;
+        let cached = |id: &str| matches!(vault::read_document_blob(id), Ok(Some(_)));
+        if vault::unpinned_documents_are_cached(&v, cached) {
+            vault::save(&v)?;
+        }
         v
     };
     // Único provider por enquanto; a escolha por identidade entra com o Git.
@@ -2498,10 +2502,13 @@ mod tests {
         assert!(loader.contains("vault::load()"), "{loader}");
         assert!(
             loader.contains(
-                "let_guard=vault::lock_vault();letv=vault::load()?;vault::save(&v)?;v};"
+                "let_guard=vault::lock_vault();letv=vault::load()?;\
+                 letcached=|id:&str|matches!(vault::read_document_blob(id),Ok(Some(_)));\
+                 ifvault::unpinned_documents_are_cached(&v,cached){vault::save(&v)?;}v};"
             ),
             "{loader}"
         );
+        assert_eq!(loader.matches("vault::save(").count(), 1, "{loader}");
     }
 
     // A publicação grava o ponteiro de um documento fora da thread principal:

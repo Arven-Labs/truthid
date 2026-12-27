@@ -786,6 +786,17 @@ fn documents_to_reencrypt(
 /// se nunca foi pinado (`stored_hash` é `None`) ou se o hash do blob local
 /// não bate com o último hash pinado. Evita rechamar `pin_vault` (rede) numa
 /// publicação onde só outra entrada do vault mudou.
+pub(crate) fn unpinned_documents_are_cached(
+    vault: &Vault,
+    cached: impl Fn(&str) -> bool,
+) -> bool {
+    vault
+        .entries
+        .iter()
+        .filter(|e| matches!(&e.document, Some(d) if d.cid.is_none()))
+        .all(|e| cached(&e.id))
+}
+
 pub(crate) fn document_needs_pin(local_blob: &[u8], stored_hash: Option<&str>) -> bool {
     match stored_hash {
         None => true,
@@ -2023,6 +2034,22 @@ mod tests {
     fn pointer_of(vault: &Vault) -> (Option<&str>, Option<&str>) {
         let document = vault.entries[0].document.as_ref().expect("documento");
         (document.cid.as_deref(), document.content_hash.as_deref())
+    }
+
+    // P160.10: publicar só grava a migração se nenhum documento sem envio
+    // depender do que está só na memória.
+    #[test]
+    fn a_document_without_pointer_or_local_copy_is_not_cached() {
+        let mut vault = Vault::default();
+        vault.upsert(make_entry("", "github.com")).unwrap();
+        assert!(unpinned_documents_are_cached(&vault, |_| false));
+        vault
+            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .unwrap();
+        assert!(unpinned_documents_are_cached(&vault, |_| false));
+        let pending = vault.upsert(document_form("", None)).unwrap();
+        assert!(!unpinned_documents_are_cached(&vault, |_| false));
+        assert!(unpinned_documents_are_cached(&vault, |id| id == pending.id));
     }
 
     // P160.10: um formulário aberto antes da publicação não apaga o ponteiro.
