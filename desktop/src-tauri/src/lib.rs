@@ -1334,6 +1334,7 @@ async fn vault_document_read(
     }
     // Decifra antes de guardar: uma cópia que não abre travaria a rotação, e a
     // baixada sob a chave antiga apagaria a que a rotação acabou de recifrar.
+    cache_on_main_thread(app.clone(), vault::MissingDocument { entry_id: entry_id.clone(), name: String::new(), cid: cid.clone(), content_hash: content_hash.clone() }, fetched.clone()).await?;
     let plaintext = vault::decrypt(&fetched)?;
     let document = vault::MissingDocument {
         entry_id,
