@@ -5,7 +5,34 @@ vi.mock("../vaultHistoryCheck", () => ({ ensureVaultHistoryHasRoom: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
 import { ensureVaultHistoryHasRoom } from "../vaultHistoryCheck";
-import { buildRotationBatch } from "../rotateVaultKeyOnRevoke";
+import {
+  buildRotationBatch,
+  rotationFailureKey,
+  unavailableDocumentName,
+} from "../rotateVaultKeyOnRevoke";
+import { readFileSync } from "node:fs";
+
+describe("documento que não deu para obter (P160.11)", () => {
+  // O erro do `invoke` chega como string.
+  it("reconhece o erro do Rust e devolve o nome do documento", () => {
+    expect(unavailableDocumentName("DOCUMENT_UNAVAILABLE:RG")).toBe("RG");
+    expect(rotationFailureKey("DOCUMENT_UNAVAILABLE:RG")).toBe("documentUnavailable");
+  });
+
+  // Caracterização: passa também sobre o esqueleto.
+  it("outro erro segue no texto genérico", () => {
+    expect(unavailableDocumentName("sem rede")).toBeNull();
+    expect(rotationFailureKey("sem rede")).toBe("rotationFailed");
+  });
+
+  it("usa o mesmo prefixo que o Rust", () => {
+    const rust = readFileSync("src-tauri/src/vault.rs", "utf8");
+    const prefix = /const DOCUMENT_UNAVAILABLE: &str = "([^"]+)";/.exec(rust)?.[1];
+
+    expect(prefix).toBeDefined();
+    expect(unavailableDocumentName(`${prefix}Contrato`)).toBe("Contrato");
+  });
+});
 
 const ACCOUNT = "0x3333333333333333333333333333333333333333" as const;
 const DEVICES = [

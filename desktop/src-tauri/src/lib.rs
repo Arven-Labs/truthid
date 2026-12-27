@@ -1209,6 +1209,11 @@ fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), Str
     Ok(())
 }
 
+#[allow(dead_code)]
+fn document_client(_idle: std::time::Duration) -> reqwest::Client {
+    reqwest::Client::new()
+}
+
 /// Lê o conteúdo (em claro, Base64) do documento de uma entrada — cache
 /// local primeiro (rápido, offline); se ausente (documento adicionado em
 /// outro device e nunca buscado aqui), busca pelo `cid` — Arweave se
@@ -2412,17 +2417,58 @@ mod tests {
     #[test]
     fn rotation_waits_for_publish_then_runs_on_the_main_thread() {
         let body = lib_function_body("fn rotate_vault_key(");
-        assert!(
-            body.contains(
-                "vault::with_publish_lock(on_main_thread(app,move||{vault::rotate_vault_key(&new_key)})).await"
-            ),
-            "{body}"
-        );
+        assert!(body.contains("vault::with_publish_lock(async"), "{body}");
+        assert!(body.contains("vault::rotate_vault_key(&new_key"), "{body}");
         let helper = lib_function_body("fn on_main_thread<");
         // O `work()` tem de rodar DENTRO da closure, não só o envio do resultado.
         assert!(
             helper.contains("app.run_on_main_thread(move||{let_=done.send(work());})"),
             "{helper}"
+        );
+    }
+
+    // P160.11: os documentos que faltam são listados na thread principal,
+    // baixados fora dela e só então a chave é trocada, tudo sob a mesma trava.
+    #[test]
+    fn rotation_downloads_missing_documents_before_changing_the_key() {
+        let body = lib_function_body("fn rotate_vault_key(");
+        let position = |needle: &str| {
+            body.find(needle)
+                .unwrap_or_else(|| panic!("falta {needle} em {body}"))
+        };
+        let lock = position("vault::with_publish_lock(async");
+        let list = position("on_main_thread(app.clone(),missing_documents).await?");
+        let download = position("vault::prefetch_documents(missing,fetch_document,");
+        let rotate = position("vault::rotate_vault_key(&new_key,&lost)");
+        assert!(lock < list && list < download && download < rotate, "{body}");
+        position("vault::cache_document_blob_raw");
+        position("vault::decrypt(blob).is_ok()");
+
+        let lister = lib_function_body("fn missing_documents(");
+        assert!(lister.contains("vault::load()"), "{lister}");
+        assert!(lister.contains("vault::missing_documents("), "{lister}");
+    }
+
+    #[tokio::test]
+    async fn a_stalled_document_download_gives_up() {
+        use std::time::Duration;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            // Aceita e nunca responde.
+            let _socket = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        });
+
+        let client = document_client(Duration::from_millis(200));
+        let fetch = arweave::fetch_data(&client, &url, "tx");
+        let result = tokio::time::timeout(Duration::from_secs(3), fetch).await;
+        server.abort();
+
+        assert!(
+            matches!(result, Ok(Err(_))),
+            "o download ficou preso ou devolveu dados"
         );
     }
 

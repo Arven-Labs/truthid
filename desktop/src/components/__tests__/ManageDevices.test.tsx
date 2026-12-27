@@ -40,9 +40,10 @@ vi.mock("../../utils/buildAccountCalls", () => ({
   buildAccountCalls: vi.fn(() => ({ dest: [], value: [], func: [] })),
 }));
 
-vi.mock("../../services/rotateVaultKeyOnRevoke", () => ({
+// Só o lote é falso: a escolha do texto de erro é a de verdade.
+vi.mock("../../services/rotateVaultKeyOnRevoke", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/rotateVaultKeyOnRevoke")>()),
   buildRotationBatch: vi.fn(),
-  rotationFailureKey: vi.fn(() => "rotationFailed"),
 }));
 
 vi.mock("../PairDevice", () => ({ PairDevice: () => null }));
@@ -326,6 +327,21 @@ describe("ManageDevices: recibo da rotação", () => {
       SMART_ACCOUNT,
     );
     expect(sendRotation).not.toHaveBeenCalled();
+  });
+
+  it("documento que não deu para obter: diz o nome e que a chave não foi rotacionada", async () => {
+    vi.mocked(buildRotationBatch).mockRejectedValue("DOCUMENT_UNAVAILABLE:Escritura & <casa>");
+    await revokeDeviceA(RECEIPT_OK);
+    await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+
+    expect(
+      await screen.findByText(
+        en.rotationBanner.documentUnavailable.replace("{{name}}", () => "Escritura & <casa>"),
+      ),
+    ).toBeInTheDocument();
+    expect(sendRotation).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: en.rotationBanner.confirmButton })).toBeEnabled();
   });
 });
 

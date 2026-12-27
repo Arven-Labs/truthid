@@ -600,6 +600,54 @@ pub(crate) fn cache_document_blob_raw(entry_id: &str, encrypted: &[u8]) -> Resul
     crate::config::write_secret_file(&path, encrypted)
 }
 
+/// Prefixo do erro de documento que não deu para obter; o nome dele vem depois.
+/// A tela reconhece o prefixo (`services/rotateVaultKeyOnRevoke.ts`).
+pub(crate) const DOCUMENT_UNAVAILABLE: &str = "DOCUMENT_UNAVAILABLE:";
+
+/// Documento publicado cujo conteúdo não está neste computador.
+pub(crate) struct MissingDocument {
+    pub entry_id: String,
+    pub name: String,
+    pub cid: String,
+    pub content_hash: Option<String>,
+}
+
+pub(crate) fn missing_documents(
+    _vault: &Vault,
+    _has_local: impl Fn(&str) -> Result<bool, String>,
+) -> Result<Vec<MissingDocument>, String> {
+    Ok(Vec::new())
+}
+
+pub(crate) async fn prefetch_documents<Fut>(
+    _missing: Vec<MissingDocument>,
+    _fetch: impl Fn(String) -> Fut,
+    _decrypts: impl Fn(&[u8]) -> bool,
+    _cache: impl FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<std::collections::HashSet<String>, String>
+where
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    Ok(std::collections::HashSet::new())
+}
+
+fn documents_to_reencrypt(
+    vault: &Vault,
+    _lost: &std::collections::HashSet<String>,
+    read: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+    decrypt: impl Fn(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut documents = Vec::new();
+    for entry in &vault.entries {
+        if entry.document.is_some() {
+            if let Some(blob) = read(&entry.id)? {
+                documents.push((entry.id.clone(), decrypt(&blob)?));
+            }
+        }
+    }
+    Ok(documents)
+}
+
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
 /// se nunca foi pinado (`stored_hash` é `None`) ou se o hash do blob local
 /// não bate com o último hash pinado. Evita rechamar `pin_vault` (rede) numa
@@ -825,14 +873,8 @@ fn may_open_with(path: &std::path::Path, key: &[u8; 32]) -> bool {
 pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
     let vault = load()?; // decifra vault + campos de cartão com a chave atual
 
-    let mut documents: Vec<(String, Vec<u8>)> = Vec::new();
-    for entry in &vault.entries {
-        if entry.document.is_some() {
-            if let Some(blob) = read_document_blob(&entry.id)? {
-                documents.push((entry.id.clone(), decrypt(&blob)?));
-            }
-        }
-    }
+    let documents =
+        documents_to_reencrypt(&vault, &Default::default(), read_document_blob, decrypt)?;
 
     let (vault_blob, new_documents) = rotate_vault_key_bytes(&vault, &documents, new_key)?;
 
@@ -2780,5 +2822,160 @@ mod tests {
         decrypt_card_fields_in_place(&mut round_tripped);
 
         assert_eq!(diff_count(&round_tripped, &published), 0);
+    }
+
+    // --- P160.11: documento sem cópia local na rotação da chave ---
+
+    fn published_document(id: &str, content: &[u8]) -> VaultEntry {
+        let mut entry = make_document_entry(id);
+        let doc = entry.document.as_mut().expect("é documento");
+        doc.cid = Some(format!("ar://{id}"));
+        doc.content_hash = Some(crate::ipfs::keccak256_hex(content));
+        entry
+    }
+
+    fn missing(id: &str, content_hash: Option<String>) -> MissingDocument {
+        MissingDocument {
+            entry_id: id.to_string(),
+            name: "RG".to_string(),
+            cid: format!("ar://{id}"),
+            content_hash,
+        }
+    }
+
+    /// Roda o pré-download com um "gateway" que devolve `served` e anota o que
+    /// foi gravado.
+    async fn prefetch(
+        document: MissingDocument,
+        served: Result<&'static [u8], &'static str>,
+        decrypts: bool,
+    ) -> (Result<Vec<String>, String>, Vec<(String, Vec<u8>)>) {
+        let mut cached = Vec::new();
+        let lost = prefetch_documents(
+            vec![document],
+            |_cid| async move { served.map(<[u8]>::to_vec).map_err(str::to_string) },
+            |_| decrypts,
+            |id, blob| {
+                cached.push((id.to_string(), blob.to_vec()));
+                Ok(())
+            },
+        )
+        .await;
+        (lost.map(|l| l.into_iter().collect()), cached)
+    }
+
+    const UNAVAILABLE_RG: &str = "DOCUMENT_UNAVAILABLE:RG";
+
+    #[test]
+    fn missing_documents_lists_only_published_documents_without_a_local_copy() {
+        let mut vault = Vault::default();
+        vault.entries.push(published_document("sem-copia", b"a"));
+        vault.entries.push(published_document("com-copia", b"b"));
+        vault.entries.push(make_document_entry("nunca-publicado"));
+        vault.entries.push(make_entry("senha", "github.com"));
+
+        let found = missing_documents(&vault, |id| Ok(id == "com-copia")).unwrap();
+
+        let found: Vec<_> = found
+            .iter()
+            .map(|d| (d.entry_id.as_str(), d.name.as_str(), d.cid.as_str()))
+            .collect();
+        assert_eq!(found, [("sem-copia", "RG", "ar://sem-copia")]);
+    }
+
+    #[test]
+    fn missing_documents_uses_the_file_name_when_the_name_is_empty() {
+        let mut vault = Vault::default();
+        let mut entry = published_document("a", b"a");
+        entry.document.as_mut().unwrap().name = String::new();
+        vault.entries.push(entry);
+
+        let found = missing_documents(&vault, |_| Ok(false)).unwrap();
+
+        let names: Vec<_> = found.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["rg.pdf"]);
+    }
+
+    #[tokio::test]
+    async fn prefetch_caches_a_downloaded_document() {
+        let hash = crate::ipfs::keccak256_hex(b"cifrado");
+        let (lost, cached) = prefetch(missing("a", Some(hash)), Ok(b"cifrado"), true).await;
+
+        assert_eq!(lost, Ok(Vec::new()));
+        assert_eq!(cached, [("a".to_string(), b"cifrado".to_vec())]);
+    }
+
+    #[tokio::test]
+    async fn prefetch_accepts_a_document_without_a_stored_hash_that_decrypts() {
+        let (lost, cached) = prefetch(missing("a", None), Ok(b"cifrado"), true).await;
+
+        assert_eq!(lost, Ok(Vec::new()));
+        assert_eq!(cached.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn prefetch_fails_with_the_name_when_the_download_fails() {
+        let (lost, cached) = prefetch(missing("a", None), Err("sem rede"), true).await;
+
+        assert_eq!(lost, Err(UNAVAILABLE_RG.to_string()));
+        assert!(cached.is_empty());
+    }
+
+    #[tokio::test]
+    async fn prefetch_rejects_a_blob_whose_hash_does_not_match() {
+        let hash = crate::ipfs::keccak256_hex(b"cifrado");
+        let (lost, cached) = prefetch(missing("a", Some(hash)), Ok(b"outra coisa"), true).await;
+
+        assert_eq!(lost, Err(UNAVAILABLE_RG.to_string()));
+        assert!(cached.is_empty());
+    }
+
+    #[tokio::test]
+    async fn prefetch_marks_as_lost_a_verified_blob_that_does_not_decrypt() {
+        let hash = crate::ipfs::keccak256_hex(b"cifrado");
+        let (lost, cached) = prefetch(missing("a", Some(hash)), Ok(b"cifrado"), false).await;
+
+        assert_eq!(lost, Ok(vec!["a".to_string()]));
+        assert!(cached.is_empty());
+    }
+
+    #[tokio::test]
+    async fn prefetch_does_not_call_a_blob_lost_without_a_hash_to_check() {
+        let (lost, cached) = prefetch(missing("a", None), Ok(b"pagina de erro"), false).await;
+
+        assert_eq!(lost, Err(UNAVAILABLE_RG.to_string()));
+        assert!(cached.is_empty());
+    }
+
+    #[test]
+    fn rotation_refuses_a_published_document_without_a_local_copy() {
+        let mut vault = Vault::default();
+        vault.entries.push(published_document("a", b"a"));
+
+        let result =
+            documents_to_reencrypt(&vault, &Default::default(), |_| Ok(None), |b| Ok(b.to_vec()));
+
+        assert_eq!(result, Err(UNAVAILABLE_RG.to_string()));
+    }
+
+    #[test]
+    fn rotation_skips_lost_and_never_published_documents() {
+        let mut vault = Vault::default();
+        vault.entries.push(published_document("perdido", b"a"));
+        vault.entries.push(published_document("com-copia", b"b"));
+        vault.entries.push(make_document_entry("nunca-publicado"));
+        let lost = std::collections::HashSet::from(["perdido".to_string()]);
+
+        let result = documents_to_reencrypt(
+            &vault,
+            &lost,
+            |id| Ok((id == "com-copia").then(|| b"claro".to_vec())),
+            |b| Ok(b.to_vec()),
+        );
+
+        assert_eq!(
+            result,
+            Ok(vec![("com-copia".to_string(), b"claro".to_vec())])
+        );
     }
 }
