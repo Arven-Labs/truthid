@@ -436,15 +436,12 @@ pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
 /// mesma congelaria a edição durante o upload.
 static PUBLISH_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Adquire a trava de publicação. Sem ela, uma rotação no meio de um publish faz
-/// o manifesto sair sob a chave nova apontando para blobs da antiga, e essas
-/// entradas nunca são reenviadas. Não aninhar: a trava não é reentrante.
-pub(crate) async fn lock_publish() -> tokio::sync::MutexGuard<'static, ()> {
-    PUBLISH_MUTEX.lock().await
-}
-
+/// Roda `work` segurando a trava de publicação até ele terminar. Sem ela, uma
+/// rotação no meio de um publish faz o manifesto sair sob a chave nova apontando
+/// para blobs da antiga, e essas entradas nunca são reenviadas. Não aninhar: a
+/// trava não é reentrante.
 pub(crate) async fn with_publish_lock<T>(work: impl std::future::Future<Output = T>) -> T {
-    drop(PUBLISH_MUTEX.lock().await);
+    let _guard = PUBLISH_MUTEX.lock().await;
     work.await
 }
 
@@ -764,7 +761,7 @@ fn rotate_vault_key_bytes(
 /// Se o cofre não é regravado, o `vault.enc` antigo está intacto (o `rename` é
 /// o último passo que pode falhar) e o baseline fica. `previous` volta a ser a
 /// chave ativa, a não ser que haja prova de que deixou de abrir o arquivo do
-/// disco: uma publicação concorrente pode tê-lo regravado com a chave nova.
+/// disco: restaurar nesse caso o trancaria.
 ///
 /// `previous = None` quer dizer que a leitura estrita não devolveu chave, e
 /// nada é gravado de volta. Sem chave guardada, o JSON do cofre abre pela chave
@@ -1420,7 +1417,10 @@ mod tests {
         inside.await.unwrap();
 
         let second = tokio::time::timeout(Duration::from_millis(50), with_publish_lock(async {}));
-        assert!(second.await.is_err(), "o segundo trabalho rodou junto com o primeiro");
+        assert!(
+            second.await.is_err(),
+            "o segundo trabalho rodou junto com o primeiro"
+        );
 
         release.send(()).unwrap();
         first.await.unwrap();
