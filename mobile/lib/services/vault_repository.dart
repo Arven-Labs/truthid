@@ -966,8 +966,9 @@ class VaultRepository {
   }
 
   // Escreve `data` num arquivo temporário no mesmo diretório e troca pro
-  // destino com `rename` (atômico no mesmo filesystem) — mirror de
-  // `write_file_atomic` (desktop/src-tauri/src/vault.rs). Achado #8 do
+  // destino com `rename` (atômico no mesmo filesystem). No desktop o
+  // equivalente é `write_secret_file` (desktop/src-tauri/src/config.rs), que
+  // além disso usa `.tmp` de nome único, 0600 e fsync. Achado #8 do
   // /code-review (Sessão 140): uma escrita direta interrompida por crash/
   // disco cheio no meio do snapshot deixava `vault.published.enc` truncado/
   // corrompido, o que faz `_loadPublishedSnapshot` lançar na próxima leitura.

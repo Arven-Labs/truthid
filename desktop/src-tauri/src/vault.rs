@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::{derive_vault_key_legacy, get_vault_key, set_vault_key};
+use crate::{derive_vault_key_legacy, get_current_vault_key_strict, get_vault_key, set_vault_key};
 
 // ---------------------------------------------------------------------------
 // Tipos de dados
@@ -475,7 +475,7 @@ pub(crate) fn load() -> Result<Vault, String> {
             let mut new_blob = Vec::with_capacity(12 + new_ciphertext.len());
             new_blob.extend_from_slice(&new_nonce);
             new_blob.extend_from_slice(&new_ciphertext);
-            crate::config::write_file(&path, &new_blob)?;
+            crate::config::write_secret_file(&path, &new_blob)?;
 
             legacy_json
         }
@@ -574,7 +574,7 @@ pub(crate) fn read_document_blob(entry_id: &str) -> Result<Option<Vec<u8>>, Stri
 pub(crate) fn write_document_blob(entry_id: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
     let blob = encrypt(plaintext)?;
     let path = document_path(entry_id)?;
-    crate::config::write_file(&path, &blob)?;
+    crate::config::write_secret_file(&path, &blob)?;
     Ok(blob)
 }
 
@@ -583,7 +583,7 @@ pub(crate) fn write_document_blob(entry_id: &str, plaintext: &[u8]) -> Result<Ve
 /// `vault_document_read` em `lib.rs`).
 pub(crate) fn cache_document_blob_raw(entry_id: &str, encrypted: &[u8]) -> Result<(), String> {
     let path = document_path(entry_id)?;
-    crate::config::write_file(&path, encrypted)
+    crate::config::write_secret_file(&path, encrypted)
 }
 
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
@@ -619,7 +619,7 @@ fn entry_blob_path(entry_id: &str) -> Result<PathBuf, String> {
 pub(crate) fn write_entry_blob(entry_id: &str, entry: &VaultEntry) -> Result<Vec<u8>, String> {
     let blob = encrypt_entry(entry)?;
     let path = entry_blob_path(entry_id)?;
-    crate::config::write_file(&path, &blob)?;
+    crate::config::write_secret_file(&path, &blob)?;
     Ok(blob)
 }
 
@@ -631,7 +631,7 @@ pub(crate) fn save(vault: &Vault) -> Result<(), String> {
     let json = serde_json::to_vec(&for_disk).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = vault_path()?;
-    crate::config::write_file(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 // ---------------------------------------------------------------------------
@@ -741,6 +741,62 @@ fn rotate_vault_key_bytes(
     Ok((vault_blob, new_documents))
 }
 
+/// Troca a chave ativa, regrava o cofre e os documentos sob ela e só então
+/// descarta o baseline de publicação.
+///
+/// Se o cofre não é regravado, o `vault.enc` antigo está intacto (o `rename` é
+/// o último passo que pode falhar) e o baseline fica. `previous` volta a ser a
+/// chave ativa, a não ser que haja prova de que deixou de abrir o arquivo do
+/// disco: uma publicação concorrente pode tê-lo regravado com a chave nova.
+///
+/// `previous = None` quer dizer que a leitura estrita não devolveu chave, e
+/// nada é gravado de volta. Sem chave guardada, o JSON do cofre abre pela chave
+/// legada do `load()`, mas os campos de cartão e os documentos não têm esse
+/// caminho. Com chave guardada e o keyring sem responder, a legada não abre o
+/// cofre.
+///
+/// Depois de regravado o cofre, a chave nova fica, e o baseline é descartado
+/// mesmo que um documento falhe: ele está cifrado com a chave antiga, e mantê-lo
+/// faria a publicação dar erro.
+///
+/// Não cobre queda do processo no meio:
+/// - entre a troca da chave e a gravação do cofre, ele fica na chave antiga,
+///   que já foi sobrescrita: ilegível neste computador;
+/// - durante os documentos, parte deles fica na chave antiga;
+/// - antes do descarte, sobra um baseline ilegível.
+///
+/// Se a volta da chave falhar, o erro devolvido é o da gravação, e o da volta só
+/// sai no stderr. A volta também pode "dar certo" sem valer, se cair no arquivo
+/// `vault.key` com o keyring ainda respondendo a chave nova.
+fn commit_rotated_key(
+    new_key: &[u8; 32],
+    previous: Option<[u8; 32]>,
+    mut set_key: impl FnMut(&[u8; 32]) -> Result<(), String>,
+    opens_current_vault: impl FnOnce(&[u8; 32]) -> bool,
+    write_vault: impl FnOnce() -> Result<(), String>,
+    write_documents: impl FnOnce() -> Result<(), String>,
+    discard_baseline: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    set_key(new_key)?;
+    if let Err(write_error) = write_vault() {
+        if let Some(old_key) = previous.filter(opens_current_vault) {
+            if let Err(e) = set_key(&old_key) {
+                eprintln!("could not restore the previous vault key: {e}");
+            }
+        }
+        return Err(write_error);
+    }
+    let documents = write_documents();
+    let discarded = discard_baseline();
+    documents.and(discarded)
+}
+
+/// Se o `vault.enc` em `path` ainda abre com `key`. Arquivo que não se consegue
+/// ler conta como "abre": não há prova de que a chave não serve.
+fn may_open_with(path: &std::path::Path, key: &[u8; 32]) -> bool {
+    std::fs::read(path).map_or(true, |blob| decrypt_with_key(&blob, key).is_ok())
+}
+
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
 /// o vault principal, campos de cartão e cada blob de documento por
 /// entrada. Não publica nada on-chain nem distribui a chave pra outros
@@ -766,25 +822,30 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
 
     let (vault_blob, new_documents) = rotate_vault_key_bytes(&vault, &documents, new_key)?;
 
-    // set_vault_key primeiro, de propósito (P94): só depois que a chave ativa
-    // realmente trocou é que o baseline (cifrado com a chave antiga) fica de
-    // fato inválido. Descartar antes, como era feito, deixava uma falha em
-    // set_vault_key (keyring indisponível/bloqueado, permissão) sem chave
-    // trocada mas com o baseline já sumido — o próximo publish republicaria o
-    // vault inteiro à toa, mesmo sem nada ter mudado.
-    set_vault_key(new_key)?;
-
-    discard_publish_baseline()?;
-
+    // Lida depois do `load()`, que já deixou o cofre sob a chave guardada, se
+    // houver uma.
+    let previous = get_current_vault_key_strict().ok();
     let path = vault_path()?;
-    crate::config::write_file(&path, &vault_blob)?;
 
-    for (entry_id, blob) in new_documents {
-        let doc_path = document_path(&entry_id)?;
-        crate::config::write_file(&doc_path, &blob)?;
-    }
-
-    Ok(())
+    // O baseline só fica inválido quando o cofre foi de fato regravado sob a
+    // chave nova. Descartar antes (P94) deixava uma falha de set_vault_key ou da
+    // gravação sem rotação e sem baseline: o próximo publish republicaria o
+    // vault inteiro, pago, sem nada ter mudado.
+    commit_rotated_key(
+        new_key,
+        previous,
+        set_vault_key,
+        |key| may_open_with(&path, key),
+        || crate::config::write_secret_file(&path, &vault_blob),
+        || {
+            for (entry_id, blob) in new_documents {
+                let doc_path = document_path(&entry_id)?;
+                crate::config::write_secret_file(&doc_path, &blob)?;
+            }
+            Ok(())
+        },
+        discard_publish_baseline,
+    )
 }
 
 fn entries_dir() -> Result<PathBuf, String> {
@@ -981,34 +1042,11 @@ fn load_published_snapshot() -> Result<Option<Vault>, String> {
     Ok(Some(vault))
 }
 
-// Escreve `data` em `path` de forma atômica: grava num arquivo temporário
-// no mesmo diretório e troca pro destino com `rename` (atômico no mesmo
-// filesystem — a troca acontece inteira ou não acontece, nunca deixa
-// `path` truncado/corrompido no meio de uma escrita interrompida por
-// crash/disco cheio). Achado #8 do /code-review (Sessão 140): `mark_published`
-// usava `write_file`/`write_text` (escrita direta) tanto pro snapshot
-// quanto pro meta.json — um crash entre as duas escritas (ou uma escrita
-// parcial de qualquer uma delas) deixava `pending_changes()` reportando
-// número errado mesmo depois de um publish real bem-sucedido.
-fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let mut tmp_path = path.to_path_buf();
-    let tmp_name = format!(
-        "{}.tmp",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("vault-atomic")
-    );
-    tmp_path.set_file_name(tmp_name);
-    std::fs::write(&tmp_path, data).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp_path, path).map_err(|e| e.to_string())
-}
-
 fn save_published_snapshot(vault: &Vault) -> Result<(), String> {
     let json = serde_json::to_vec(vault).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = published_snapshot_path()?;
-    write_file_atomic(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 /// Conta mudanças reais de conteúdo entre o vault atual e o último snapshot
@@ -1156,7 +1194,7 @@ pub(crate) fn mark_published(version: u64, published_vault: &Vault) -> Result<()
         "last_published_version": version,
         "last_published_content_hash": content_signature(published_vault),
     });
-    write_file_atomic(
+    crate::config::write_secret_file(
         &path,
         serde_json::to_string(&meta).map_err(|e| e.to_string())?.as_bytes(),
     )
@@ -1231,7 +1269,7 @@ pub(crate) fn save_last_manifest(manifest: &VaultManifest) -> Result<(), String>
     let json = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = manifest_cache_path()?;
-    write_file_atomic(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 pub(crate) fn build_manifest(
@@ -1317,30 +1355,201 @@ mod tests {
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
-    // --- write_file_atomic (achado #8 do /code-review, Sessão 140) ---
-    // Usa `std::env::temp_dir()`, nunca `$HOME` — `truthid_dir()`/
-    // `truthid_file_path()` leem `$HOME` de verdade e `cargo test` roda em
-    // paralelo, então mudar `$HOME` nos testes é fonte conhecida de
-    // flakiness cruzada com outros módulos do crate (lição da Sessão 119,
-    // `pin.rs`). Nome de arquivo único por teste evita colisão entre testes
-    // paralelos que compartilham o mesmo diretório temporário.
+    // --- gravação em disco (P115.5) ---
+    // Vigia por texto, não por comportamento: as funções que gravam calculam o
+    // caminho a partir de `$HOME`, que os testes não mudam. O que o gravador
+    // faz (atômico, 0600) é testado em `config.rs`. É rede contra erro
+    // acidental neste arquivo: não vê um apelido por `use` nem gravação feita
+    // em outro módulo.
 
     #[test]
-    fn write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file() {
-        let dir = std::env::temp_dir().join("truthid_vault_write_file_atomic_test");
+    fn production_writes_go_through_the_atomic_secret_writer() {
+        const OTHER_WRITERS: [&str; 7] = [
+            "write_file(",
+            "fs::write(",
+            "fs::copy(",
+            "File::create(",
+            "OpenOptions",
+            "write_file_atomic(",
+            "save_json(",
+        ];
+        let (production, _) = include_str!("vault.rs")
+            .split_once("\nmod tests {")
+            .expect("o módulo de testes marca o fim do código de produção");
+
+        let direct: Vec<String> = production
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| !l.trim_start().starts_with("//"))
+            .filter(|(_, l)| OTHER_WRITERS.iter().any(|w| l.contains(w)))
+            .map(|(i, l)| format!("{}: {}", i + 1, l.trim()))
+            .collect();
+        assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
+
+        assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+    }
+
+    // --- rotação: a chave antiga volta se o cofre não for regravado ---
+
+    const NEW_KEY: [u8; 32] = [2u8; 32];
+    const OLD_KEY: [u8; 32] = [1u8; 32];
+
+    /// Uma rotação com o resultado de cada passo escolhido pelo teste.
+    struct Rotation {
+        previous: Option<[u8; 32]>,
+        previous_opens_vault: bool,
+        refused: Option<[u8; 32]>,
+        vault: Result<(), String>,
+        documents: Result<(), String>,
+        discard: Result<(), String>,
+    }
+
+    impl Default for Rotation {
+        fn default() -> Self {
+            Rotation {
+                previous: Some(OLD_KEY),
+                previous_opens_vault: true,
+                refused: None,
+                vault: Ok(()),
+                documents: Ok(()),
+                discard: Ok(()),
+            }
+        }
+    }
+
+    /// Devolve o resultado e os passos que rodaram, em ordem.
+    fn run_commit(r: Rotation) -> (Result<(), String>, Vec<&'static str>) {
+        let steps = std::cell::RefCell::new(Vec::new());
+        let step = |name: &'static str| steps.borrow_mut().push(name);
+        let result = commit_rotated_key(
+            &NEW_KEY,
+            r.previous,
+            |key| {
+                let old = *key == OLD_KEY;
+                if r.refused == Some(*key) {
+                    step(if old { "refused:old" } else { "refused:new" });
+                    return Err("keyring refused".to_string());
+                }
+                step(if old { "key:old" } else { "key:new" });
+                Ok(())
+            },
+            |_| {
+                step("opens");
+                r.previous_opens_vault
+            },
+            || {
+                step("vault");
+                r.vault
+            },
+            || {
+                step("documents");
+                r.documents
+            },
+            || {
+                step("discard");
+                r.discard
+            },
+        );
+        (result, steps.into_inner())
+    }
+
+    fn disk_full() -> Result<(), String> {
+        Err("disk full".to_string())
+    }
+
+    #[test]
+    fn rotation_discards_the_baseline_only_after_vault_and_documents() {
+        let (result, steps) = run_commit(Rotation::default());
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
+    }
+
+    #[test]
+    fn rotation_restores_the_old_key_and_keeps_the_baseline_when_the_vault_write_fails() {
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "opens", "key:old"]);
+    }
+
+    #[test]
+    fn rotation_keeps_the_new_key_when_the_old_one_no_longer_opens_the_vault() {
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            previous_opens_vault: false,
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "opens"]);
+    }
+
+    #[test]
+    fn rotation_stores_nothing_back_when_no_key_was_stored() {
+        let (result, steps) = run_commit(Rotation {
+            previous: None,
+            vault: disk_full(),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault"]);
+    }
+
+    #[test]
+    fn rotation_touches_nothing_when_the_new_key_is_refused() {
+        let (result, steps) = run_commit(Rotation {
+            refused: Some(NEW_KEY),
+            ..Default::default()
+        });
+        assert_eq!(result, Err("keyring refused".to_string()));
+        assert_eq!(steps, ["refused:new"]);
+    }
+
+    #[test]
+    fn rotation_reports_the_write_error_when_the_restore_also_fails() {
+        let (result, steps) = run_commit(Rotation {
+            vault: disk_full(),
+            refused: Some(OLD_KEY),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "opens", "refused:old"]);
+    }
+
+    #[test]
+    fn rotation_discards_the_baseline_even_when_a_document_fails() {
+        let (result, steps) = run_commit(Rotation {
+            documents: disk_full(),
+            discard: Err("denied".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(result, disk_full());
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
+    }
+
+    #[test]
+    fn rotation_keeps_the_new_key_when_only_the_discard_fails() {
+        let (result, steps) = run_commit(Rotation {
+            discard: Err("denied".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(result, Err("denied".to_string()));
+        assert_eq!(steps, ["key:new", "vault", "documents", "discard"]);
+    }
+
+    #[test]
+    fn a_vault_file_is_only_opened_by_its_own_key() {
+        let dir = std::env::temp_dir().join("truthid_vault_may_open_with");
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path =
-            dir.join("write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file.bin");
+        let path = dir.join("vault.enc");
+        // Sem arquivo não dá para afirmar que a chave não serve.
+        assert!(may_open_with(&path, &OLD_KEY));
 
-        write_file_atomic(&path, b"first").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"first");
-
-        write_file_atomic(&path, b"second").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"second");
-
-        let tmp_path = dir
-            .join("write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file.bin.tmp");
-        assert!(!tmp_path.exists());
+        std::fs::write(&path, encrypt_with_key(b"vault", &OLD_KEY).unwrap()).unwrap();
+        assert!(may_open_with(&path, &OLD_KEY));
+        assert!(!may_open_with(&path, &NEW_KEY));
     }
 
     // --- testes de cifra (13.3) ---
