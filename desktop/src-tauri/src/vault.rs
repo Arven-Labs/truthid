@@ -431,6 +431,20 @@ pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Trava das operações longas que não podem se cruzar: publicar e rotacionar a
+/// chave. Separada de `VAULT_MUTEX` porque atravessa `await`s de rede; usar a
+/// mesma congelaria a edição durante o upload.
+static PUBLISH_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Roda `work` segurando a trava de publicação até ele terminar. Sem ela, uma
+/// rotação no meio de um publish faz o manifesto sair sob a chave nova apontando
+/// para blobs da antiga, e essas entradas nunca são reenviadas. Não aninhar: a
+/// trava não é reentrante.
+pub(crate) async fn with_publish_lock<T>(work: impl std::future::Future<Output = T>) -> T {
+    let _guard = PUBLISH_MUTEX.lock().await;
+    work.await
+}
+
 pub(crate) fn vault_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("vault.enc")
 }
@@ -747,7 +761,7 @@ fn rotate_vault_key_bytes(
 /// Se o cofre não é regravado, o `vault.enc` antigo está intacto (o `rename` é
 /// o último passo que pode falhar) e o baseline fica. `previous` volta a ser a
 /// chave ativa, a não ser que haja prova de que deixou de abrir o arquivo do
-/// disco: uma publicação concorrente pode tê-lo regravado com a chave nova.
+/// disco: restaurar nesse caso o trancaria.
 ///
 /// `previous = None` quer dizer que a leitura estrita não devolveu chave, e
 /// nada é gravado de volta. Sem chave guardada, o JSON do cofre abre pela chave
@@ -1387,6 +1401,31 @@ mod tests {
         assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
 
         assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+    }
+
+    #[tokio::test]
+    async fn the_publish_lock_is_held_until_the_work_ends() {
+        use std::time::Duration;
+        use tokio::sync::oneshot;
+
+        let (entered, inside) = oneshot::channel();
+        let (release, released) = oneshot::channel::<()>();
+        let first = tokio::spawn(with_publish_lock(async move {
+            entered.send(()).unwrap();
+            released.await.unwrap();
+        }));
+        inside.await.unwrap();
+
+        let second = tokio::time::timeout(Duration::from_millis(50), with_publish_lock(async {}));
+        assert!(
+            second.await.is_err(),
+            "o segundo trabalho rodou junto com o primeiro"
+        );
+
+        release.send(()).unwrap();
+        first.await.unwrap();
+        let third = tokio::time::timeout(Duration::from_secs(5), with_publish_lock(async {}));
+        assert!(third.await.is_ok(), "a trava não voltou depois do trabalho");
     }
 
     // --- rotação: a chave antiga volta se o cofre não for regravado ---

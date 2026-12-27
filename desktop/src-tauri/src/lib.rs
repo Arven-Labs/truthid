@@ -1093,14 +1093,36 @@ fn decrypt_and_set_vault_key(blob_b64: String) -> Result<(), String> {
 /// quem chama só invoca isto depois que TODAS as cifras ECIES pros devices
 /// restantes já tiverem sucesso.
 #[tauri::command]
-fn rotate_vault_key(new_key_hex: String) -> Result<(), String> {
+async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<(), String> {
     let bytes = hex::decode(new_key_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
     if bytes.len() != 32 {
         return Err("new key must be 32 bytes".to_string());
     }
     let mut new_key = [0u8; 32];
     new_key.copy_from_slice(&bytes);
-    vault::rotate_vault_key(&new_key)
+    // Espera a publicação em andamento terminar; a troca em si volta para a
+    // thread principal. Os comandos síncronos, inclusive os que gravam o cofre,
+    // rodam nela: assim nenhum cruza com a rotação, e fechar a janela só é
+    // atendido depois. Lido no `wry` 0.57.4 para Linux
+    // (`webkitgtk/web_context.rs`) e Windows (`webview2/mod.rs`); no macOS não.
+    vault::with_publish_lock(on_main_thread(app, move || {
+        vault::rotate_vault_key(&new_key)
+    }))
+    .await
+}
+
+/// Roda `work` na thread principal e espera o resultado.
+async fn on_main_thread<T: Send + 'static>(
+    app: tauri::AppHandle,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (done, result) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        // Só falha se quem esperava desistiu.
+        let _ = done.send(work());
+    })
+    .map_err(|e| e.to_string())?;
+    result.await.map_err(|e| e.to_string())?
 }
 
 /// Cifra dados com AES-256-GCM usando a chave do vault.
@@ -1155,14 +1177,20 @@ pub(crate) struct PublishResult {
 /// `vault_document_read`.
 #[tauri::command]
 async fn vault_publish() -> Result<PublishResult, String> {
-    use storage::VaultStorageProvider as _;
-
     let path = vault::vault_path()?;
     if !path.exists() {
         return Err(
             "vault ainda não existe — adicione ao menos uma entrada antes de publicar".to_string(),
         );
     }
+
+    vault::with_publish_lock(publish_current_vault()).await
+}
+
+/// Carrega o cofre e publica. Só chamar com a trava de publicação: o `load()`
+/// vem depois dela para quem esperou uma rotação ler o cofre novo.
+async fn publish_current_vault() -> Result<PublishResult, String> {
+    use storage::VaultStorageProvider as _;
 
     let mut v = vault::load()?;
     // Único provider por enquanto; a escolha por identidade entra com o Git.
@@ -2355,6 +2383,48 @@ mod tests {
     use k256::elliptic_curve::ecdh::diffie_hellman;
     use k256::elliptic_curve::sec1::FromSec1Point;
     use k256::PublicKey;
+
+    /// Corpo de uma função de `lib.rs`, sem comentários, espaços nem vírgula
+    /// final. Os comandos mexem no cofre real, então a fiação é lida no texto.
+    fn lib_function_body(signature: &str) -> String {
+        let source = include_str!("lib.rs");
+        let body = &source[source.find(signature).expect("função em lib.rs")..];
+        body[..body.find("\n}").expect("fim da função")]
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(str::split_whitespace)
+            .collect::<String>()
+            .replace(",)", ")")
+    }
+
+    #[test]
+    fn publish_runs_entirely_under_the_publish_lock() {
+        let body = lib_function_body("fn vault_publish(");
+        assert!(
+            body.contains("vault::with_publish_lock(publish_current_vault()).await"),
+            "{body}"
+        );
+        assert!(!body.contains("vault::load()"), "{body}");
+        let loader = lib_function_body("fn publish_current_vault(");
+        assert!(loader.contains("vault::load()"), "{loader}");
+    }
+
+    #[test]
+    fn rotation_waits_for_publish_then_runs_on_the_main_thread() {
+        let body = lib_function_body("fn rotate_vault_key(");
+        assert!(
+            body.contains(
+                "vault::with_publish_lock(on_main_thread(app,move||{vault::rotate_vault_key(&new_key)})).await"
+            ),
+            "{body}"
+        );
+        let helper = lib_function_body("fn on_main_thread<");
+        // O `work()` tem de rodar DENTRO da closure, não só o envio do resultado.
+        assert!(
+            helper.contains("app.run_on_main_thread(move||{let_=done.send(work());})"),
+            "{helper}"
+        );
+    }
 
     // Round-trip completo: cifra com encrypt_bytes_for_device (lado Desktop) e
     // decifra reimplementando exatamente o que decryptVaultKeyFromPairing faz
