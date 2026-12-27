@@ -475,7 +475,7 @@ pub(crate) fn load() -> Result<Vault, String> {
             let mut new_blob = Vec::with_capacity(12 + new_ciphertext.len());
             new_blob.extend_from_slice(&new_nonce);
             new_blob.extend_from_slice(&new_ciphertext);
-            crate::config::write_secret_file(&path, &new_blob)?;
+            crate::config::write_file(&path, &new_blob)?;
 
             legacy_json
         }
