@@ -741,40 +741,53 @@ fn rotate_vault_key_bytes(
     Ok((vault_blob, new_documents))
 }
 
-/// Troca a chave ativa e roda `write_vault`, que regrava o cofre sob ela. Se a
-/// regravação devolve erro, o `vault.enc` antigo está intacto (o `rename` é o
-/// último passo que pode falhar), então `previous` volta a ser a chave ativa,
-/// senão ele ficaria ilegível. `previous = None`: não havia chave guardada, o
-/// cofre abre pela chave legada do `load()` e não há o que gravar de volta.
+/// Troca a chave ativa, regrava o cofre e os documentos sob ela e só então
+/// descarta o baseline de publicação.
 ///
-/// Não cobre queda do processo entre os dois passos. Se a volta também falhar,
-/// a chave nova fica ativa: o erro devolvido é o da gravação, e o da volta só
-/// sai no stderr.
+/// Se o cofre não é regravado, o `vault.enc` antigo está intacto (o `rename` é
+/// o último passo que pode falhar) e o baseline fica. `previous` volta a ser a
+/// chave ativa só se ainda abre o arquivo do disco: uma publicação concorrente
+/// pode tê-lo regravado com a chave nova. `previous = None` (não há chave
+/// guardada, ou o keyring não respondeu): nada é gravado de volta; o JSON do
+/// cofre abre pela chave legada do `load()`, mas os campos de cartão e os
+/// documentos não têm esse caminho.
+///
+/// Depois de regravado o cofre, a chave nova fica, e o baseline é descartado
+/// mesmo que um documento falhe: ele está cifrado com a chave antiga, e mantê-lo
+/// faria a publicação dar erro.
+///
+/// Não cobre queda do processo no meio: entre a gravação do cofre e o descarte,
+/// sobra um baseline ilegível. Se a volta da chave falhar, o erro devolvido é o
+/// da gravação, e o da volta só sai no stderr. A volta também pode "dar certo"
+/// sem valer, se cair no arquivo `vault.key` com o keyring ainda respondendo a
+/// chave nova.
 fn commit_rotated_key(
     new_key: &[u8; 32],
     previous: Option<[u8; 32]>,
     mut set_key: impl FnMut(&[u8; 32]) -> Result<(), String>,
-    _opens_current_vault: impl FnOnce(&[u8; 32]) -> bool,
+    opens_current_vault: impl FnOnce(&[u8; 32]) -> bool,
     write_vault: impl FnOnce() -> Result<(), String>,
     write_documents: impl FnOnce() -> Result<(), String>,
     discard_baseline: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     set_key(new_key)?;
-    let written = discard_baseline().and_then(|()| write_vault());
-    if written.is_err() {
-        if let Some(old_key) = previous {
+    if let Err(write_error) = write_vault() {
+        if let Some(old_key) = previous.filter(opens_current_vault) {
             if let Err(e) = set_key(&old_key) {
                 eprintln!("could not restore the previous vault key: {e}");
             }
         }
+        return Err(write_error);
     }
-    written?;
-    write_documents()
+    let documents = write_documents();
+    let discarded = discard_baseline();
+    documents.and(discarded)
 }
 
-/// Se o `vault.enc` em `path` ainda abre com `key`.
-fn may_open_with(_path: &std::path::Path, _key: &[u8; 32]) -> bool {
-    true
+/// Se o `vault.enc` em `path` ainda abre com `key`. Arquivo que não se consegue
+/// ler conta como "abre": não há prova de que a chave não serve.
+fn may_open_with(path: &std::path::Path, key: &[u8; 32]) -> bool {
+    std::fs::read(path).map_or(true, |blob| decrypt_with_key(&blob, key).is_ok())
 }
 
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
@@ -807,12 +820,10 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
     let previous = get_current_vault_key_strict().ok();
     let path = vault_path()?;
 
-    // set_vault_key primeiro, de propósito (P94): só depois que a chave ativa
-    // realmente trocou é que o baseline (cifrado com a chave antiga) fica de
-    // fato inválido. Descartar antes, como era feito, deixava uma falha em
-    // set_vault_key (keyring indisponível/bloqueado, permissão) sem chave
-    // trocada mas com o baseline já sumido — o próximo publish republicaria o
-    // vault inteiro à toa, mesmo sem nada ter mudado.
+    // O baseline só fica inválido quando o cofre foi de fato regravado sob a
+    // chave nova. Descartar antes (P94) deixava uma falha de set_vault_key ou da
+    // gravação sem rotação e sem baseline: o próximo publish republicaria o
+    // vault inteiro, pago, sem nada ter mudado.
     commit_rotated_key(
         new_key,
         previous,

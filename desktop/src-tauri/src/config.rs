@@ -63,7 +63,7 @@ pub(crate) fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
 
 /// Como `write_file`, mas atômico (`write_file_atomic`) e com permissão 0o600
 /// (leitura/escrita só pro dono) no Unix, já na criação do arquivo. Usado
-/// pelos arquivos cifrados do vault (`vault.rs`) e pelos fallbacks de segredo
+/// pelos arquivos do vault (`vault.rs`) e pelos fallbacks de segredo
 /// em texto plano que só existem quando o keyring do SO não está disponível
 /// (`device.key`, `vault.key`, `arweave_wallet.json`). Sem isso, o arquivo sai
 /// com o umask padrão do sistema (tipicamente 0o644, mundo-legível). No
