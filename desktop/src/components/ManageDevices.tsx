@@ -49,7 +49,9 @@ export function ManageDevices({
     abi: DEVICE_REGISTRY_ABI,
     functionName: "getDevicesByIdentity",
     args: [identityId!],
-    query: { enabled: !!identityId },
+    // Sem isto o react-query pausa a releitura sem rede em vez de falhar, e a rotação
+    // ficaria presa com o Adiar desabilitado (vale para a leitura 2 também).
+    query: { enabled: !!identityId, networkMode: "always" },
   });
 
   // ── Leitura 2: buscar detalhes de cada device em paralelo ─────────────────
@@ -60,7 +62,7 @@ export function ManageDevices({
       functionName: "getDevice" as const,
       args: [pk] as const,
     })),
-    query: { enabled: !!devicePubKeys && devicePubKeys.length > 0 },
+    query: { enabled: !!devicePubKeys && devicePubKeys.length > 0, networkMode: "always" },
   });
 
   const devices = (deviceResults ?? [])

@@ -360,6 +360,45 @@ describe("ManageDevices: recibo da rotação", () => {
     expect(buildRotationBatch).not.toHaveBeenCalled();
   });
 
+  it("sem rede a releitura falha em vez de pausar", () => {
+    render(<ManageDevices />);
+
+    const always = expect.objectContaining({
+      query: expect.objectContaining({ networkMode: "always" }),
+    });
+    expect(useReadContract).toHaveBeenCalledWith(always);
+    expect(useReadContracts).toHaveBeenCalledWith(always);
+  });
+
+  it("falha na leitura de um aparelho só: não rotaciona e mostra o erro", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A", true), { status: "failure", error: new Error("falhou o B") }],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    expect(await screen.findByText(/falhou o B/)).toBeInTheDocument();
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a lista mudou: preenchida a chave nova, a segunda confirmação rotaciona", async () => {
+    const DEVICE_C = "0x00000000000000000000000000000000000000c3";
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_C], error: null }));
+
+    await confirmRotation();
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    await userEvent.type(
+      screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)[1],
+      RAW_PUBKEY_B,
+    );
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+
+    await waitFor(() => expect(sendRotation).toHaveBeenCalledTimes(1));
+  });
+
   it("o revogado foi pareado de novo: entra na lista e a rotação não começa", async () => {
     refetchDeviceDetails.mockImplementation(async () => {
       const again = device(DEVICE_A, "Phone A");
