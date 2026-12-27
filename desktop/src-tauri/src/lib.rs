@@ -1093,14 +1093,19 @@ fn decrypt_and_set_vault_key(blob_b64: String) -> Result<(), String> {
 /// quem chama só invoca isto depois que TODAS as cifras ECIES pros devices
 /// restantes já tiverem sucesso.
 #[tauri::command]
-fn rotate_vault_key(new_key_hex: String) -> Result<(), String> {
+async fn rotate_vault_key(new_key_hex: String) -> Result<(), String> {
     let bytes = hex::decode(new_key_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?;
     if bytes.len() != 32 {
         return Err("new key must be 32 bytes".to_string());
     }
     let mut new_key = [0u8; 32];
     new_key.copy_from_slice(&bytes);
-    vault::rotate_vault_key(&new_key)
+    // Espera a publicação em andamento terminar.
+    let _guard = vault::lock_publish().await;
+    // Disco e keyring são bloqueantes: fora das threads do runtime.
+    tauri::async_runtime::spawn_blocking(move || vault::rotate_vault_key(&new_key))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Cifra dados com AES-256-GCM usando a chave do vault.
@@ -1164,6 +1169,8 @@ async fn vault_publish() -> Result<PublishResult, String> {
         );
     }
 
+    // Antes do `load()`: quem esperou uma rotação precisa do cofre novo.
+    let _guard = vault::lock_publish().await;
     let mut v = vault::load()?;
     // Único provider por enquanto; a escolha por identidade entra com o Git.
     storage::ArweaveProvider.publish(&mut v).await

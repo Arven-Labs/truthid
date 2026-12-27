@@ -431,8 +431,16 @@ pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Trava das operações longas que não podem se cruzar: publicar e rotacionar a
+/// chave. Separada de `VAULT_MUTEX` porque atravessa `await`s de rede; usar a
+/// mesma congelaria a edição durante o upload.
+static PUBLISH_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Adquire a trava de publicação. Sem ela, uma rotação no meio de um publish faz
+/// o manifesto sair sob a chave nova apontando para blobs da antiga, e essas
+/// entradas nunca são reenviadas. Não aninhar: a trava não é reentrante.
 pub(crate) async fn lock_publish() -> tokio::sync::MutexGuard<'static, ()> {
-    Box::leak(Box::new(tokio::sync::Mutex::new(()))).lock().await
+    PUBLISH_MUTEX.lock().await
 }
 
 pub(crate) fn vault_path() -> Result<PathBuf, String> {
