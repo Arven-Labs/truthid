@@ -794,7 +794,7 @@ fn commit_rotated_key(
 /// Se o `vault.enc` em `path` ainda abre com `key`. Arquivo que não se consegue
 /// ler conta como "abre": não há prova de que a chave não serve.
 fn may_open_with(path: &std::path::Path, key: &[u8; 32]) -> bool {
-    std::fs::read(path).map_or(true, |blob| decrypt_with_key(&blob, key).is_ok())
+    std::fs::read(path).map_or(false, |blob| decrypt_with_key(&blob, key).is_ok())
 }
 
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
