@@ -25,7 +25,7 @@ fn record_pin(
     let _guard = vault::lock_vault();
     let replaced = matches!(
         read_blob(entry_id),
-        Ok(Some(blob)) if vault::document_needs_pin(&blob, Some(&pinned.content_hash))
+        Ok(None) | Err(_)
     );
     if replaced {
         return Ok(());
