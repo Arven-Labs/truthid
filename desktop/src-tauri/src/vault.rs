@@ -788,7 +788,7 @@ fn commit_rotated_key(
     }
     let documents = write_documents();
     let discarded = discard_baseline();
-    documents.and(discarded)
+    discarded.and(documents)
 }
 
 /// Se o `vault.enc` em `path` ainda abre com `key`. Arquivo que não se consegue
