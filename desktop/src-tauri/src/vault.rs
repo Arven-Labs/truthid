@@ -797,10 +797,8 @@ fn documents_to_reencrypt(
     Ok(documents)
 }
 
-/// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
-/// se nunca foi pinado (`stored_hash` é `None`) ou se o hash do blob local
-/// não bate com o último hash pinado. Evita rechamar `pin_vault` (rede) numa
-/// publicação onde só outra entrada do vault mudou.
+/// Todo documento ainda sem envio tem cópia local? Sem ela, o conteúdo de um
+/// documento do formato antigo pode existir só na memória desta leitura.
 pub(crate) fn unpinned_documents_are_cached(
     vault: &Vault,
     cached: impl Fn(&str) -> bool,
@@ -812,6 +810,10 @@ pub(crate) fn unpinned_documents_are_cached(
         .all(|e| cached(&e.id))
 }
 
+/// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
+/// se nunca foi pinado (`stored_hash` é `None`) ou se o hash do blob local
+/// não bate com o último hash pinado. Evita rechamar `pin_vault` (rede) numa
+/// publicação onde só outra entrada do vault mudou.
 pub(crate) fn document_needs_pin(local_blob: &[u8], stored_hash: Option<&str>) -> bool {
     match stored_hash {
         None => true,
@@ -2109,6 +2111,15 @@ mod tests {
         assert!(!vault.forget_document_pointer("sumiu"));
         assert!(!vault.forget_document_pointer(&login.id));
         assert!(!vault.forget_document_pointer(&unpinned.id));
+        // Um só dos dois campos já é um ponteiro a esquecer.
+        for partial in [(Some("ar://a"), None), (None, Some("0xaa"))] {
+            let document = vault.entries[1].document.as_mut().expect("documento");
+            document.cid = partial.0.map(str::to_string);
+            document.content_hash = partial.1.map(str::to_string);
+            assert!(vault.forget_document_pointer(&unpinned.id));
+            assert_eq!(vault.entries[1].document.as_ref().unwrap().cid, None);
+            assert_eq!(vault.entries[1].document.as_ref().unwrap().content_hash, None);
+        }
     }
 
     #[test]
