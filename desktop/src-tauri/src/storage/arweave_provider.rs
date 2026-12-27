@@ -78,6 +78,7 @@ where
         // já pago em AR real se um documento seguinte falhar no meio do loop
         // (o AR gasto no anterior já está on-chain de qualquer forma).
         record_pin(&entry_id, &result, &read_blob, &load, &save)?;
+        save(v)?;
     }
     Ok(())
 }
