@@ -1105,10 +1105,8 @@ async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<
     // rodam nela: assim nenhum cruza com a rotação, e fechar a janela só é
     // atendido depois. Lido no `wry` 0.57.4 para Linux
     // (`webkitgtk/web_context.rs`) e Windows (`webview2/mod.rs`); no macOS não.
-    vault::with_publish_lock(on_main_thread(app, move || {
-        vault::rotate_vault_key(&new_key)
-    }))
-    .await
+    let _ = app;
+    vault::with_publish_lock(async move { vault::rotate_vault_key(&new_key) }).await
 }
 
 /// Roda `work` na thread principal e espera o resultado.
