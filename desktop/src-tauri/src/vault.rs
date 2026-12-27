@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::{derive_vault_key_legacy, get_vault_key, set_vault_key};
+use crate::{derive_vault_key_legacy, get_current_vault_key_strict, get_vault_key, set_vault_key};
 
 // ---------------------------------------------------------------------------
 // Tipos de dados
@@ -741,16 +741,31 @@ fn rotate_vault_key_bytes(
     Ok((vault_blob, new_documents))
 }
 
-/// Troca a chave ativa e roda `write_vault`, que regrava o cofre sob ela.
+/// Troca a chave ativa e roda `write_vault`, que regrava o cofre sob ela. Se a
+/// regravação devolve erro, o `vault.enc` antigo está intacto (o `rename` é o
+/// último passo que pode falhar), então `previous` volta a ser a chave ativa,
+/// senão ele ficaria ilegível. `previous = None`: não havia chave guardada, o
+/// cofre abre pela chave legada do `load()` e não há o que gravar de volta.
+///
+/// Não cobre queda do processo entre os dois passos. Se a volta também falhar,
+/// a chave nova fica ativa: o erro devolvido é o da gravação, e o da volta só
+/// sai no stderr.
 fn commit_rotated_key(
     new_key: &[u8; 32],
     previous: Option<[u8; 32]>,
     mut set_key: impl FnMut(&[u8; 32]) -> Result<(), String>,
     write_vault: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let _ = previous;
     set_key(new_key)?;
-    write_vault()
+    let written = write_vault();
+    if written.is_err() {
+        if let Some(old_key) = previous {
+            if let Err(e) = set_key(&old_key) {
+                eprintln!("could not restore the previous vault key: {e}");
+            }
+        }
+    }
+    written
 }
 
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
@@ -778,18 +793,21 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
 
     let (vault_blob, new_documents) = rotate_vault_key_bytes(&vault, &documents, new_key)?;
 
+    // Lida depois do `load()`, que já deixou o cofre sob a chave guardada, se
+    // houver uma.
+    let previous = get_current_vault_key_strict().ok();
+    let path = vault_path()?;
+
     // set_vault_key primeiro, de propósito (P94): só depois que a chave ativa
     // realmente trocou é que o baseline (cifrado com a chave antiga) fica de
     // fato inválido. Descartar antes, como era feito, deixava uma falha em
     // set_vault_key (keyring indisponível/bloqueado, permissão) sem chave
     // trocada mas com o baseline já sumido — o próximo publish republicaria o
     // vault inteiro à toa, mesmo sem nada ter mudado.
-    set_vault_key(new_key)?;
-
-    discard_publish_baseline()?;
-
-    let path = vault_path()?;
-    crate::config::write_secret_file(&path, &vault_blob)?;
+    commit_rotated_key(new_key, previous, set_vault_key, || {
+        discard_publish_baseline()?;
+        crate::config::write_secret_file(&path, &vault_blob)
+    })?;
 
     for (entry_id, blob) in new_documents {
         let doc_path = document_path(&entry_id)?;
