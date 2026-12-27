@@ -72,7 +72,7 @@ where
         let mime_type = doc.mime_type.clone();
         let result = upload(local_blob, file_name, mime_type).await?;
         let doc = v.entries[i].document.as_mut().expect("checked above");
-        doc.cid = Some(result.cid.clone());
+        doc.cid = None;
         doc.content_hash = Some(result.content_hash.clone());
         // Grava logo após cada documento pra não perder o CID de um publish
         // já pago em AR real se um documento seguinte falhar no meio do loop
