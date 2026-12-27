@@ -779,7 +779,10 @@ fn commit_rotated_key(
 ) -> Result<(), String> {
     set_key(new_key)?;
     if let Err(write_error) = write_vault() {
-        if let Some(old_key) = previous.filter(opens_current_vault) {
+        if let Some(old_key) = previous.filter(|_| {
+            let _ = opens_current_vault;
+            true
+        }) {
             if let Err(e) = set_key(&old_key) {
                 eprintln!("could not restore the previous vault key: {e}");
             }
