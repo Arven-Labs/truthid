@@ -98,10 +98,18 @@ export async function buildRotationBatch(
 // P119: qual texto a tela mostra quando a rotação falha. No teto, a revogação já
 // valeu e a chave NÃO foi trocada: o texto genérico "falha ao rotacionar: <erro>"
 // não diz isso.
-export function unavailableDocumentName(_e: unknown): string | null {
-  return null;
+// P160.11: mesmo prefixo de `vault::DOCUMENT_UNAVAILABLE` (um teste compara).
+const DOCUMENT_UNAVAILABLE = "DOCUMENT_UNAVAILABLE:";
+
+export function unavailableDocumentName(e: unknown): string | null {
+  return typeof e === "string" && e.startsWith(DOCUMENT_UNAVAILABLE)
+    ? e.slice(DOCUMENT_UNAVAILABLE.length)
+    : null;
 }
 
-export function rotationFailureKey(e: unknown): "rotationFailed" | "historyFull" {
-  return e instanceof VaultHistoryFullError ? "historyFull" : "rotationFailed";
+export function rotationFailureKey(
+  e: unknown
+): "rotationFailed" | "historyFull" | "documentUnavailable" {
+  if (e instanceof VaultHistoryFullError) return "historyFull";
+  return unavailableDocumentName(e) === null ? "rotationFailed" : "documentUnavailable";
 }

@@ -1105,10 +1105,35 @@ async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<
     // rodam nela: assim nenhum cruza com a rotação, e fechar a janela só é
     // atendido depois. Lido no `wry` 0.57.4 para Linux
     // (`webkitgtk/web_context.rs`) e Windows (`webview2/mod.rs`); no macOS não.
-    vault::with_publish_lock(on_main_thread(app, move || {
-        vault::rotate_vault_key(&new_key)
-    }))
+    // Os documentos publicados sem cópia local são baixados antes (P160.11): só
+    // o remoto, na chave antiga, deixaria de abrir depois da troca.
+    vault::with_publish_lock(async move {
+        let (missing, key) = on_main_thread(app.clone(), missing_documents).await?;
+        let lost = vault::prefetch_documents(
+            missing,
+            fetch_document,
+            |blob| key.is_some_and(|key| vault::decrypt_with_key(blob, &key).is_ok()),
+            vault::cache_document_blob_raw,
+        )
+        .await?;
+        on_main_thread(app, move || vault::rotate_vault_key(&new_key, &lost)).await
+    })
     .await
+}
+
+/// Os documentos que faltam e, havendo algum, a chave que abre o cofre. Só na
+/// thread principal: `load()` pode gravar.
+#[allow(clippy::type_complexity)]
+fn missing_documents() -> Result<(Vec<vault::MissingDocument>, Option<[u8; 32]>), String> {
+    let missing = vault::missing_documents(&vault::load()?, |id| {
+        Ok(vault::read_document_blob(id)?.is_some())
+    })?;
+    let key = if missing.is_empty() {
+        None
+    } else {
+        Some(vault::key_that_opens_vault()?)
+    };
+    Ok((missing, key))
 }
 
 /// Roda `work` na thread principal e espera o resultado.
@@ -1209,9 +1234,36 @@ fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), Str
     Ok(())
 }
 
-#[allow(dead_code)]
-fn document_client(_idle: std::time::Duration) -> reqwest::Client {
-    reqwest::Client::new()
+/// Prazo de conexão e de silêncio no download de um documento. Não há teto
+/// total: um documento grande leva o que precisar enquanto chegarem dados.
+const DOCUMENT_IDLE_TIMEOUT_SECS: u64 = 15;
+
+fn document_client(idle: std::time::Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(idle)
+        .read_timeout(idle)
+        .build()
+        .expect("configuração estática de client HTTP nunca falha")
+}
+
+/// Baixa o blob cifrado de um documento. Quem chama confere o hash.
+async fn fetch_document(cid: String) -> Result<Vec<u8>, String> {
+    match storage::PointerKind::of(&cid) {
+        storage::PointerKind::Arweave => {
+            let txid = cid
+                .strip_prefix(storage::pointer::ARWEAVE_PREFIX)
+                .unwrap_or(&cid);
+            let idle = std::time::Duration::from_secs(DOCUMENT_IDLE_TIMEOUT_SECS);
+            arweave::fetch_data(&document_client(idle), arweave::ARWEAVE_DEFAULT_NODE, txid).await
+        }
+        storage::PointerKind::LegacyIpfs => ipfs::fetch_from_gateway(&cid).await,
+        // Documento de vault Git mora no repo, não num CID remoto.
+        storage::PointerKind::Git => {
+            Err("documento sem conteúdo local e o ponteiro é do tipo Git — \
+             sincronize o repositório antes de abrir"
+                .to_string())
+        }
+    }
 }
 
 /// Lê o conteúdo (em claro, Base64) do documento de uma entrada — cache
@@ -1235,28 +1287,7 @@ async fn vault_document_read(
             let cid = cid.ok_or_else(|| {
                 "documento sem conteúdo local e sem cid — nunca foi publicado".to_string()
             })?;
-            let fetched = match storage::PointerKind::of(&cid) {
-                storage::PointerKind::Arweave => {
-                    let txid = cid
-                        .strip_prefix(storage::pointer::ARWEAVE_PREFIX)
-                        .unwrap_or(&cid);
-                    arweave::fetch_data(
-                        &reqwest::Client::new(),
-                        arweave::ARWEAVE_DEFAULT_NODE,
-                        txid,
-                    )
-                    .await?
-                }
-                storage::PointerKind::LegacyIpfs => ipfs::fetch_from_gateway(&cid).await?,
-                // Documento de vault Git mora no repo, não num CID remoto.
-                storage::PointerKind::Git => {
-                    return Err(
-                        "documento sem conteúdo local e o ponteiro é do tipo Git — \
-                         sincronize o repositório antes de abrir"
-                            .to_string(),
-                    )
-                }
-            };
+            let fetched = fetch_document(cid).await?;
             if let Some(expected) = &content_hash {
                 let actual = ipfs::keccak256_hex(&fetched);
                 if &actual != expected {
@@ -2445,11 +2476,17 @@ mod tests {
             "{body}"
         );
         position("vault::cache_document_blob_raw");
-        position("vault::decrypt(blob).is_ok()");
+        // A chave é a que abre o cofre, lida uma vez: sem keyring,
+        // `vault::decrypt` cairia na legada e daria todo documento por perdido.
+        position("vault::decrypt_with_key(blob,&key).is_ok()");
 
         let lister = lib_function_body("fn missing_documents(");
         assert!(lister.contains("vault::load()"), "{lister}");
         assert!(lister.contains("vault::missing_documents("), "{lister}");
+        assert!(
+            lister.contains("Some(vault::key_that_opens_vault()?)"),
+            "{lister}"
+        );
     }
 
     #[tokio::test]

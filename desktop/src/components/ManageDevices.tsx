@@ -17,7 +17,12 @@ import { buildAccountCalls } from "../utils/buildAccountCalls";
 import type { DeviceInfo } from "../types";
 import { useIdentity } from "../contexts/IdentityContext";
 import { useWalletModal } from "../contexts/WalletModalContext";
-import { buildRotationBatch, rotationFailureKey, type RemainingDevice } from "../services/rotateVaultKeyOnRevoke";
+import {
+  buildRotationBatch,
+  rotationFailureKey,
+  unavailableDocumentName,
+  type RemainingDevice,
+} from "../services/rotateVaultKeyOnRevoke";
 import { DeviceList } from "./DeviceList";
 import { PairDevice } from "./PairDevice";
 import { DesktopDevice } from "./DesktopDevice";
@@ -337,7 +342,12 @@ export function ManageDevices() {
         );
       })
       .catch((e) => {
-        setRotationError(t(`manageDevices.rotationBanner.${rotationFailureKey(e)}`, { error: String(e) }));
+        setRotationError(
+          t(`manageDevices.rotationBanner.${rotationFailureKey(e)}`, {
+            error: String(e),
+            name: unavailableDocumentName(e) ?? "",
+          }),
+        );
         setRotationPhase("idle");
       });
   }

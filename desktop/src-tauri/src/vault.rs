@@ -612,37 +612,111 @@ pub(crate) struct MissingDocument {
     pub content_hash: Option<String>,
 }
 
-pub(crate) fn missing_documents(
-    _vault: &Vault,
-    _has_local: impl Fn(&str) -> Result<bool, String>,
-) -> Result<Vec<MissingDocument>, String> {
-    Ok(Vec::new())
+fn unavailable_error(name: &str) -> String {
+    format!("{DOCUMENT_UNAVAILABLE}{name}")
 }
 
+fn document_label(document: &DocumentData) -> &str {
+    if document.name.is_empty() {
+        &document.file_name
+    } else {
+        &document.name
+    }
+}
+
+/// Documentos já publicados (têm `cid`) sem cópia local. Os que nunca foram
+/// publicados não têm de onde ser baixados.
+pub(crate) fn missing_documents(
+    vault: &Vault,
+    has_local: impl Fn(&str) -> Result<bool, String>,
+) -> Result<Vec<MissingDocument>, String> {
+    let mut missing = Vec::new();
+    for entry in &vault.entries {
+        let Some(document) = &entry.document else {
+            continue;
+        };
+        let Some(cid) = &document.cid else {
+            continue;
+        };
+        if has_local(&entry.id)? {
+            continue;
+        }
+        missing.push(MissingDocument {
+            entry_id: entry.id.clone(),
+            name: document_label(document).to_string(),
+            cid: cid.clone(),
+            content_hash: document.content_hash.clone(),
+        });
+    }
+    Ok(missing)
+}
+
+/// A chave que abre o `vault.enc` agora. É o que autoriza chamar um documento de
+/// perdido: `get_vault_key` cai na chave legada, calado, quando o keyring não
+/// responde, e com ela todo documento pareceria perdido.
+pub(crate) fn key_that_opens_vault() -> Result<[u8; 32], String> {
+    let key = get_vault_key()?;
+    let blob = crate::config::read_file(&vault_path()?)?;
+    decrypt_with_key(&blob, &key)?;
+    Ok(key)
+}
+
+/// Baixa e grava no cache os documentos que faltam, antes de a rotação trocar a
+/// chave. Devolve os ids dos já perdidos: o arquivo confere com o hash
+/// publicado e não decifra com a chave atual. Sem o hash não há como saber se o
+/// que veio é o arquivo, então não decifrar é falha, não perda.
 pub(crate) async fn prefetch_documents<Fut>(
-    _missing: Vec<MissingDocument>,
-    _fetch: impl Fn(String) -> Fut,
-    _decrypts: impl Fn(&[u8]) -> bool,
-    _cache: impl FnMut(&str, &[u8]) -> Result<(), String>,
+    missing: Vec<MissingDocument>,
+    fetch: impl Fn(String) -> Fut,
+    decrypts: impl Fn(&[u8]) -> bool,
+    mut cache: impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<std::collections::HashSet<String>, String>
 where
     Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
 {
-    Ok(std::collections::HashSet::new())
+    let mut lost = std::collections::HashSet::new();
+    for document in missing {
+        let blob = fetch(document.cid).await.map_err(|e| {
+            eprintln!("could not download a document before the key rotation: {e}");
+            unavailable_error(&document.name)
+        })?;
+        let verified = match &document.content_hash {
+            Some(expected) if crate::ipfs::keccak256_hex(&blob) != *expected => {
+                return Err(unavailable_error(&document.name));
+            }
+            Some(_) => true,
+            None => false,
+        };
+        if decrypts(&blob) {
+            cache(&document.entry_id, &blob)?;
+        } else if verified {
+            lost.insert(document.entry_id);
+        } else {
+            return Err(unavailable_error(&document.name));
+        }
+    }
+    Ok(lost)
 }
 
+/// Os documentos que a rotação recifra, já decifrados. Recusa se um publicado
+/// estiver sem cópia local e fora de `lost`: trocar a chave o perderia.
 fn documents_to_reencrypt(
     vault: &Vault,
-    _lost: &std::collections::HashSet<String>,
+    lost: &std::collections::HashSet<String>,
     read: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
     decrypt: impl Fn(&[u8]) -> Result<Vec<u8>, String>,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut documents = Vec::new();
     for entry in &vault.entries {
-        if entry.document.is_some() {
-            if let Some(blob) = read(&entry.id)? {
-                documents.push((entry.id.clone(), decrypt(&blob)?));
+        let Some(document) = &entry.document else {
+            continue;
+        };
+        match read(&entry.id)? {
+            Some(blob) => documents.push((entry.id.clone(), decrypt(&blob)?)),
+            None if document.cid.is_some() && !lost.contains(&entry.id) => {
+                return Err(unavailable_error(document_label(document)));
             }
+            None => {}
         }
     }
     Ok(documents)
@@ -718,7 +792,7 @@ fn encrypt_with_key(plaintext: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>, S
     Ok(blob)
 }
 
-fn decrypt_with_key(blob: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>, String> {
+pub(crate) fn decrypt_with_key(blob: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>, String> {
     if blob.len() < 28 {
         return Err("vault blob too short".to_string());
     }
@@ -870,11 +944,13 @@ fn may_open_with(path: &std::path::Path, key: &[u8; 32]) -> bool {
 /// depois que a transformação pura (`rotate_vault_key_bytes`) já calculou os
 /// bytes novos — trocar cedo demais faria qualquer leitura concorrente da
 /// chave tentar decifrar dados antigos com a chave nova.
-pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
+pub(crate) fn rotate_vault_key(
+    new_key: &[u8; 32],
+    lost: &std::collections::HashSet<String>,
+) -> Result<(), String> {
     let vault = load()?; // decifra vault + campos de cartão com a chave atual
 
-    let documents =
-        documents_to_reencrypt(&vault, &Default::default(), read_document_blob, decrypt)?;
+    let documents = documents_to_reencrypt(&vault, lost, read_document_blob, decrypt)?;
 
     let (vault_blob, new_documents) = rotate_vault_key_bytes(&vault, &documents, new_key)?;
 
