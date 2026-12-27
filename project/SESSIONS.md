@@ -10000,3 +10000,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Pendente fora daqui:** releases do anchor e do warden (as publicadas usam o caminho antigo da rede local).
 - **Não verificado:** instalação e app rodando; assinaturas de `.deb`, `.rpm`, Windows e macOS; traduções por falante nativo.
 - **Produto da vez:** `anchor`; manutenção do truthid, não aproxima o primeiro pagante.
+
+### Sessão 345 — 2026-12-27: gravação atômica do vault e bordas da rotação de chave (P115.5) — PR #1521 (individual, cofre, §4)
+
+- **Mudança:** as 10 gravações de `vault.rs` usam `config::write_secret_file` (7 eram `write_file` direto, que o item não citava); saiu o gravador privado. Na rotação, se o `vault.enc` não é regravado, a chave antiga volta, desde que ainda abra o arquivo; o baseline de publicação só é apagado depois de gravar o cofre e os documentos.
+- **Decisões do dono:** tudo do `vault.rs`; restaurar a chave antiga neste PR; "apaga o registro só depois de gravar o cofre e os documentos". Escolha da IA dentro disso: o descarte roda mesmo se um documento falhar.
+- **CI:** rodadas vermelhas `b27566d3` (só o vigia), `85cf1c43` (1 teste de rotação) e `5683116c` (8 de 9); verde em `4a052cca` e `5a6c63ae`, nos três sistemas.
+- **Mutações:** 12 (#1522 a #1533, fechados), base `5a6c63ae`; cada uma derrubou exatamente os testes previstos. Na 12ª o job de macOS terminou `cancelled` (causa não lida); a queda foi vista no Linux e no Windows.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` em três rodadas, sem achado crítico. Depois de `4a052cca` só mudaram testes e comentários. O que ficou aberto está no P160.
+- **Limite dos testes:** a ligação em `rotate_vault_key` não tem teste; o vigia das gravações lê o texto do arquivo, não o comportamento.
+- **Não verificado:** app rodando; queda real no meio de uma gravação; rotação com disco cheio de verdade.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
