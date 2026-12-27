@@ -431,6 +431,10 @@ pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+pub(crate) async fn lock_publish() -> tokio::sync::MutexGuard<'static, ()> {
+    Box::leak(Box::new(tokio::sync::Mutex::new(()))).lock().await
+}
+
 pub(crate) fn vault_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("vault.enc")
 }
@@ -1387,6 +1391,19 @@ mod tests {
         assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
 
         assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+    }
+
+    #[tokio::test]
+    async fn a_second_publish_lock_waits_for_the_first() {
+        use std::time::Duration;
+
+        let first = lock_publish().await;
+        let second = tokio::time::timeout(Duration::from_millis(50), lock_publish()).await;
+        assert!(second.is_err(), "a segunda trava saiu com a primeira presa");
+
+        drop(first);
+        let third = tokio::time::timeout(Duration::from_secs(5), lock_publish()).await;
+        assert!(third.is_ok(), "a trava não voltou depois de solta");
     }
 
     // --- rotação: a chave antiga volta se o cofre não for regravado ---

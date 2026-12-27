@@ -2356,6 +2356,34 @@ mod tests {
     use k256::elliptic_curve::sec1::FromSec1Point;
     use k256::PublicKey;
 
+    /// O comando pega a trava de publicação, e a segura, antes de `work`. Os
+    /// comandos mexem no cofre real, então isto lê o texto de `lib.rs`.
+    fn assert_publish_locked_before(signature: &str, work: &str) {
+        let source = include_str!("lib.rs");
+        let body = &source[source.find(signature).expect("comando em lib.rs")..];
+        let body = body[..body.find("\n}").expect("fim da função")]
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lock = body.find("let _guard = vault::lock_publish().await;");
+        let work_at = body.find(work).expect("o trabalho do comando");
+        assert!(
+            lock.is_some_and(|at| at < work_at),
+            "{signature} não segura a trava antes de {work}:\n{body}"
+        );
+    }
+
+    #[test]
+    fn publish_holds_the_publish_lock_before_loading_the_vault() {
+        assert_publish_locked_before("fn vault_publish(", "vault::load()");
+    }
+
+    #[test]
+    fn rotation_holds_the_publish_lock_before_rotating() {
+        assert_publish_locked_before("fn rotate_vault_key(", "vault::rotate_vault_key(");
+    }
+
     // Round-trip completo: cifra com encrypt_bytes_for_device (lado Desktop) e
     // decifra reimplementando exatamente o que decryptVaultKeyFromPairing faz
     // no mobile (ECDH + SHA-256 + AES-256-GCM). Existe pra pegar exatamente o
