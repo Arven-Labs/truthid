@@ -10011,3 +10011,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Limite dos testes:** a ligação em `rotate_vault_key` não tem teste; o vigia das gravações lê o texto do arquivo, não o comportamento.
 - **Não verificado:** app rodando; queda real no meio de uma gravação; rotação com disco cheio de verdade.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+
+### Sessão 346 — 2026-12-27: a rotação da chave do vault espera a publicação terminar (P160.3) — PR #1534 (individual, cofre, §4)
+
+- **Mudança:** `vault_publish` e `rotate_vault_key` dividem uma trava assíncrona (`with_publish_lock`). A rotação espera por ela e troca a chave na thread principal.
+- **Decisão do dono:** a rotação espera em vez de recusar.
+- **Desvio do plano:** o plano rodava a troca em `spawn_blocking`. Os dois revisores mostraram que assim ela cruzava com as gravações do cofre (uma senha salva no meio poderia sumir) e podia ser cortada por um fechar de janela; a troca voltou para a thread principal, como antes.
+- **CI:** rodadas vermelhas `a08f8cab` e `0d31ada2` (3 testes cada); verde em `94f310a0`, nos três sistemas. O texto esperado do teste da rotação mudou depois da `0d31ada2` (chaves do `rustfmt` e a exigência de `work()` dentro da closure), então a versão final dele não teve rodada vermelha; as mutações M6 e M7 a cobrem.
+- **Mutações:** 7 (#1535 a #1541), base `94f310a0`.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` em duas rodadas, sobre `871552c1` e `ffceac53`; depois só mudaram um teste e um comentário. O que ficou aberto está no P160 (11 a 16).
+- **Limite dos testes:** a fiação dos comandos é lida no texto de `lib.rs`; nada abre a janela, edita ou fecha durante uma rotação.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
