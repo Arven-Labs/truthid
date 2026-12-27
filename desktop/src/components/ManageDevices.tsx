@@ -362,7 +362,7 @@ export function ManageDevices({
         const unchanged =
           current.length === pendingRemaining.length &&
           current.every((k) => pendingRemaining.includes(k));
-        if (!unchanged) {
+        if (!unchanged && !current.length) {
           // Mostra a lista nova e espera outra confirmação.
           setPendingRemaining(current.length > 0 ? current : null);
           setRotationPhase("idle");
