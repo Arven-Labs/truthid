@@ -253,7 +253,7 @@ export function ManageDevices({
   async function readRemaining(): Promise<Address[]> {
     const keys = await refetchDevices();
     const details = await refetchDeviceDetails();
-    const failed = keys.error ?? details.error ?? details.data?.find((r) => r.error)?.error;
+    const failed = keys.error ?? details.error;
     if (failed) throw failed;
     const gone = new Set(
       (details.data ?? []).flatMap((r) => {
