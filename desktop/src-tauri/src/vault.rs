@@ -778,6 +778,7 @@ fn commit_rotated_key(
     discard_baseline: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     set_key(new_key)?;
+    let early = discard_baseline();
     if let Err(write_error) = write_vault() {
         if let Some(old_key) = previous.filter(opens_current_vault) {
             if let Err(e) = set_key(&old_key) {
@@ -787,7 +788,7 @@ fn commit_rotated_key(
         return Err(write_error);
     }
     let documents = write_documents();
-    let discarded = discard_baseline();
+    let discarded = early;
     documents.and(discarded)
 }
 
