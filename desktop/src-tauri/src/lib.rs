@@ -1238,14 +1238,20 @@ async fn publish_current_vault() -> Result<PublishResult, String> {
 }
 
 /// Cifra e grava localmente o conteúdo (em claro, Base64) do documento de
-/// uma entrada — o pin de verdade no IPFS só acontece no próximo
-/// `vault_publish` (Fase 15.7). Chamado pela UI assim que o usuário escolhe
-/// um arquivo, antes mesmo de salvar a entrada.
+/// uma entrada — o envio de verdade só acontece no próximo `vault_publish`
+/// (Fase 15.7). Chamado pela UI depois de salvar a entrada. O ponteiro do
+/// arquivo anterior é apagado na mesma tomada da trava.
 #[tauri::command]
 fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let plaintext = STANDARD.decode(&content_b64).map_err(|e| e.to_string())?;
+    let _guard = vault::lock_vault();
+    // Lido antes da gravação: a migração do `load()` regravaria o arquivo.
+    let mut v = vault::load()?;
     vault::write_document_blob(&entry_id, &plaintext)?;
+    if v.forget_document_pointer(&entry_id) {
+        vault::save(&v)?;
+    }
     Ok(())
 }
 
@@ -2518,6 +2524,20 @@ mod tests {
         let body = lib_function_body("fn vault_set_device_permission(");
         assert!(
             body.contains("let_guard=vault::lock_vault();letmutv=vault::load()?;"),
+            "{body}"
+        );
+    }
+
+    // P160.10: gravar o arquivo novo apaga o ponteiro do antigo, sob a trava.
+    #[test]
+    fn writing_a_document_forgets_the_old_pointer_under_the_vault_lock() {
+        let body = lib_function_body("fn vault_document_write(");
+        assert!(
+            body.contains(
+                "let_guard=vault::lock_vault();letmutv=vault::load()?;\
+                 vault::write_document_blob(&entry_id,&plaintext)?;\
+                 ifv.forget_document_pointer(&entry_id){vault::save(&v)?;}Ok(())"
+            ),
             "{body}"
         );
     }

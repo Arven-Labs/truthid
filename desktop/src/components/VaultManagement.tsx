@@ -211,9 +211,8 @@ function buildEntryPayload(form: FormState): Partial<VaultEntry> {
         document: {
           name: form.document.name, file_name: form.document.file_name,
           file_size_bytes: form.document.file_size_bytes, mime_type: form.document.mime_type,
-          // cid/content_hash só sobrevivem se nenhum arquivo novo foi
-          // escolhido nesta edição — um arquivo novo invalida o pin antigo
-          // (o próximo publish repina o conteúdo novo, ver vault_publish).
+          // Numa edição, o backend mantém o ponteiro do disco e ignora estes
+          // dois; quem os apaga para um arquivo novo é `vault_document_write`.
           cid: form.document.file_data ? undefined : form.document.cid,
           content_hash: form.document.file_data ? undefined : form.document.content_hash,
         },

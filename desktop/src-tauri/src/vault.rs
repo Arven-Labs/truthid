@@ -302,15 +302,12 @@ impl Vault {
             // Atualização: preserva created_at, renova updated_at
             entry.created_at = existing.created_at;
             entry.updated_at = now;
-            // O formulário pode ser anterior à publicação e vir sem o ponteiro
-            // do documento: mantê-lo evita um envio pago em dobro. Arquivo
-            // trocado continua sendo reenviado, porque o hash deixa de bater
-            // (`document_needs_pin`).
+            // O ponteiro do documento é o do disco, nunca o do formulário, que
+            // pode ser anterior à publicação. Quem o apaga, ao trocar o
+            // arquivo, é `forget_document_pointer`.
             if let (Some(new), Some(old)) = (entry.document.as_mut(), existing.document.as_ref()) {
-                if new.cid.is_none() && new.content_hash.is_none() {
-                    new.cid = old.cid.clone();
-                    new.content_hash = old.content_hash.clone();
-                }
+                new.cid = old.cid.clone();
+                new.content_hash = old.content_hash.clone();
             }
             *existing = entry.clone();
         } else {
@@ -321,6 +318,24 @@ impl Vault {
         }
 
         Ok(entry)
+    }
+
+    /// Esquece o ponteiro do documento de uma entrada: o arquivo local acabou de
+    /// ser gravado e o enviado antes já não é ele. `false` se não havia o que
+    /// esquecer.
+    pub(crate) fn forget_document_pointer(&mut self, id: &str) -> bool {
+        let Some(document) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .and_then(|e| e.document.as_mut())
+        else {
+            return false;
+        };
+        let had_pointer = document.cid.is_some() || document.content_hash.is_some();
+        document.cid = None;
+        document.content_hash = None;
+        had_pointer
     }
 
     // Remove entrada pelo id. Retorna true se encontrou e removeu.
@@ -2067,16 +2082,33 @@ mod tests {
     }
 
     #[test]
-    fn upsert_with_a_document_pointer_replaces_the_old_one() {
+    fn upsert_ignores_a_stale_document_pointer_from_the_form() {
         let mut vault = Vault::default();
         let saved = vault
-            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .upsert(document_form("", Some(("ar://b", "0xbb"))))
             .unwrap();
         vault
-            .upsert(document_form(&saved.id, Some(("ar://b", "0xbb"))))
+            .upsert(document_form(&saved.id, Some(("ar://a", "0xaa"))))
             .unwrap();
-
         assert_eq!(pointer_of(&vault), (Some("ar://b"), Some("0xbb")));
+
+        // Arquivo trocado: o disco já não tem ponteiro e o formulário velho
+        // não o devolve.
+        assert!(vault.forget_document_pointer(&saved.id));
+        vault
+            .upsert(document_form(&saved.id, Some(("ar://a", "0xaa"))))
+            .unwrap();
+        assert_eq!(pointer_of(&vault), (None, None));
+    }
+
+    #[test]
+    fn forgetting_a_pointer_reports_whether_there_was_one() {
+        let mut vault = Vault::default();
+        let login = vault.upsert(make_entry("", "github.com")).unwrap();
+        let unpinned = vault.upsert(document_form("", None)).unwrap();
+        assert!(!vault.forget_document_pointer("sumiu"));
+        assert!(!vault.forget_document_pointer(&login.id));
+        assert!(!vault.forget_document_pointer(&unpinned.id));
     }
 
     #[test]
