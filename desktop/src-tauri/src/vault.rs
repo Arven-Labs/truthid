@@ -741,6 +741,18 @@ fn rotate_vault_key_bytes(
     Ok((vault_blob, new_documents))
 }
 
+/// Troca a chave ativa e roda `write_vault`, que regrava o cofre sob ela.
+fn commit_rotated_key(
+    new_key: &[u8; 32],
+    previous: Option<[u8; 32]>,
+    mut set_key: impl FnMut(&[u8; 32]) -> Result<(), String>,
+    write_vault: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let _ = previous;
+    set_key(new_key)?;
+    write_vault()
+}
+
 /// Gera uma DEK nova e re-cifra tudo que hoje usa `get_vault_key()` sob ela:
 /// o vault principal, campos de cartão e cada blob de documento por
 /// entrada. Não publica nada on-chain nem distribui a chave pra outros
@@ -1297,11 +1309,21 @@ mod tests {
     // --- gravação em disco (P115.5) ---
     // Vigia por texto, não por comportamento: as funções que gravam calculam o
     // caminho a partir de `$HOME`, que os testes não mudam. O que o gravador
-    // faz (atômico, 0600) é testado em `config.rs`; aqui só se prende que o
-    // código de produção deste arquivo grava por ele.
+    // faz (atômico, 0600) é testado em `config.rs`. É rede contra erro
+    // acidental neste arquivo: não vê um apelido por `use` nem gravação feita
+    // em outro módulo.
 
     #[test]
     fn production_writes_go_through_the_atomic_secret_writer() {
+        const OTHER_WRITERS: [&str; 7] = [
+            "write_file(",
+            "fs::write(",
+            "fs::copy(",
+            "File::create(",
+            "OpenOptions",
+            "write_file_atomic(",
+            "save_json(",
+        ];
         let (production, _) = include_str!("vault.rs")
             .split_once("\nmod tests {")
             .expect("o módulo de testes marca o fim do código de produção");
@@ -1309,12 +1331,84 @@ mod tests {
         let direct: Vec<String> = production
             .lines()
             .enumerate()
-            .filter(|(_, l)| l.contains("config::write_file(") || l.contains("fs::write("))
+            .filter(|(_, l)| !l.trim_start().starts_with("//"))
+            .filter(|(_, l)| OTHER_WRITERS.iter().any(|w| l.contains(w)))
             .map(|(i, l)| format!("{}: {}", i + 1, l.trim()))
             .collect();
         assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
 
         assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+    }
+
+    // --- rotação: a chave antiga volta se o cofre não for regravado ---
+
+    const NEW_KEY: [u8; 32] = [2u8; 32];
+    const OLD_KEY: [u8; 32] = [1u8; 32];
+
+    /// Roda `commit_rotated_key` e devolve o resultado, as chaves gravadas em
+    /// ordem e se a regravação do cofre chegou a rodar. `refused` é a chave
+    /// cuja gravação falha.
+    fn run_commit(
+        previous: Option<[u8; 32]>,
+        write: Result<(), String>,
+        refused: Option<[u8; 32]>,
+    ) -> (Result<(), String>, Vec<[u8; 32]>, bool) {
+        let mut stored = Vec::new();
+        let mut wrote = false;
+        let result = commit_rotated_key(
+            &NEW_KEY,
+            previous,
+            |key| {
+                if refused == Some(*key) {
+                    return Err("keyring refused".to_string());
+                }
+                stored.push(*key);
+                Ok(())
+            },
+            || {
+                wrote = true;
+                write
+            },
+        );
+        (result, stored, wrote)
+    }
+
+    #[test]
+    fn rotation_keeps_the_new_key_when_the_vault_is_written() {
+        let (result, stored, wrote) = run_commit(Some(OLD_KEY), Ok(()), None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(stored, vec![NEW_KEY]);
+        assert!(wrote);
+    }
+
+    #[test]
+    fn rotation_restores_the_old_key_when_the_vault_write_fails() {
+        let (result, stored, _) = run_commit(Some(OLD_KEY), Err("disk full".into()), None);
+        assert_eq!(result, Err("disk full".to_string()));
+        assert_eq!(stored, vec![NEW_KEY, OLD_KEY]);
+    }
+
+    #[test]
+    fn rotation_stores_nothing_back_when_no_key_was_stored() {
+        let (result, stored, _) = run_commit(None, Err("disk full".into()), None);
+        assert_eq!(result, Err("disk full".to_string()));
+        assert_eq!(stored, vec![NEW_KEY]);
+    }
+
+    #[test]
+    fn rotation_does_not_write_the_vault_when_the_new_key_is_refused() {
+        let (result, stored, wrote) = run_commit(Some(OLD_KEY), Ok(()), Some(NEW_KEY));
+        assert_eq!(result, Err("keyring refused".to_string()));
+        assert!(stored.is_empty());
+        assert!(!wrote);
+    }
+
+    #[test]
+    fn rotation_reports_the_write_error_when_the_restore_also_fails() {
+        let (result, stored, _) =
+            run_commit(Some(OLD_KEY), Err("disk full".into()), Some(OLD_KEY));
+        assert_eq!(result, Err("disk full".to_string()));
+        assert_eq!(stored, vec![NEW_KEY]);
     }
 
     // --- testes de cifra (13.3) ---
