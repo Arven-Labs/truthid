@@ -1247,7 +1247,6 @@ const DOCUMENT_MAX_BYTES: usize = 64 * 1024 * 1024;
 fn document_client(idle: std::time::Duration) -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(idle)
-        .read_timeout(idle)
         .timeout(std::time::Duration::from_secs(DOCUMENT_TOTAL_TIMEOUT_SECS))
         .build()
         .expect("configuração estática de client HTTP nunca falha")
