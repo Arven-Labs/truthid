@@ -90,7 +90,7 @@ impl VaultStorageProvider for ArweaveProvider {
             |blob: Vec<u8>, file_name: String, mime_type: String| async move {
                 arweave::publish_document(&blob, &file_name, &mime_type).await
             },
-            vault::load,
+            || vault::load(),
             vault::save,
         )
         .await?;
