@@ -475,7 +475,7 @@ pub(crate) fn load() -> Result<Vault, String> {
             let mut new_blob = Vec::with_capacity(12 + new_ciphertext.len());
             new_blob.extend_from_slice(&new_nonce);
             new_blob.extend_from_slice(&new_ciphertext);
-            crate::config::write_file(&path, &new_blob)?;
+            crate::config::write_secret_file(&path, &new_blob)?;
 
             legacy_json
         }
@@ -574,7 +574,7 @@ pub(crate) fn read_document_blob(entry_id: &str) -> Result<Option<Vec<u8>>, Stri
 pub(crate) fn write_document_blob(entry_id: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
     let blob = encrypt(plaintext)?;
     let path = document_path(entry_id)?;
-    crate::config::write_file(&path, &blob)?;
+    crate::config::write_secret_file(&path, &blob)?;
     Ok(blob)
 }
 
@@ -583,7 +583,7 @@ pub(crate) fn write_document_blob(entry_id: &str, plaintext: &[u8]) -> Result<Ve
 /// `vault_document_read` em `lib.rs`).
 pub(crate) fn cache_document_blob_raw(entry_id: &str, encrypted: &[u8]) -> Result<(), String> {
     let path = document_path(entry_id)?;
-    crate::config::write_file(&path, encrypted)
+    crate::config::write_secret_file(&path, encrypted)
 }
 
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
@@ -619,7 +619,7 @@ fn entry_blob_path(entry_id: &str) -> Result<PathBuf, String> {
 pub(crate) fn write_entry_blob(entry_id: &str, entry: &VaultEntry) -> Result<Vec<u8>, String> {
     let blob = encrypt_entry(entry)?;
     let path = entry_blob_path(entry_id)?;
-    crate::config::write_file(&path, &blob)?;
+    crate::config::write_secret_file(&path, &blob)?;
     Ok(blob)
 }
 
@@ -631,7 +631,7 @@ pub(crate) fn save(vault: &Vault) -> Result<(), String> {
     let json = serde_json::to_vec(&for_disk).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = vault_path()?;
-    crate::config::write_file(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 // ---------------------------------------------------------------------------
@@ -777,11 +777,11 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
     discard_publish_baseline()?;
 
     let path = vault_path()?;
-    crate::config::write_file(&path, &vault_blob)?;
+    crate::config::write_secret_file(&path, &vault_blob)?;
 
     for (entry_id, blob) in new_documents {
         let doc_path = document_path(&entry_id)?;
-        crate::config::write_file(&doc_path, &blob)?;
+        crate::config::write_secret_file(&doc_path, &blob)?;
     }
 
     Ok(())
@@ -981,34 +981,11 @@ fn load_published_snapshot() -> Result<Option<Vault>, String> {
     Ok(Some(vault))
 }
 
-// Escreve `data` em `path` de forma atômica: grava num arquivo temporário
-// no mesmo diretório e troca pro destino com `rename` (atômico no mesmo
-// filesystem — a troca acontece inteira ou não acontece, nunca deixa
-// `path` truncado/corrompido no meio de uma escrita interrompida por
-// crash/disco cheio). Achado #8 do /code-review (Sessão 140): `mark_published`
-// usava `write_file`/`write_text` (escrita direta) tanto pro snapshot
-// quanto pro meta.json — um crash entre as duas escritas (ou uma escrita
-// parcial de qualquer uma delas) deixava `pending_changes()` reportando
-// número errado mesmo depois de um publish real bem-sucedido.
-fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let mut tmp_path = path.to_path_buf();
-    let tmp_name = format!(
-        "{}.tmp",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("vault-atomic")
-    );
-    tmp_path.set_file_name(tmp_name);
-    std::fs::write(&tmp_path, data).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp_path, path).map_err(|e| e.to_string())
-}
-
 fn save_published_snapshot(vault: &Vault) -> Result<(), String> {
     let json = serde_json::to_vec(vault).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = published_snapshot_path()?;
-    write_file_atomic(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 /// Conta mudanças reais de conteúdo entre o vault atual e o último snapshot
@@ -1156,7 +1133,7 @@ pub(crate) fn mark_published(version: u64, published_vault: &Vault) -> Result<()
         "last_published_version": version,
         "last_published_content_hash": content_signature(published_vault),
     });
-    write_file_atomic(
+    crate::config::write_secret_file(
         &path,
         serde_json::to_string(&meta).map_err(|e| e.to_string())?.as_bytes(),
     )
@@ -1231,7 +1208,7 @@ pub(crate) fn save_last_manifest(manifest: &VaultManifest) -> Result<(), String>
     let json = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
     let blob = encrypt(&json)?;
     let path = manifest_cache_path()?;
-    write_file_atomic(&path, &blob)
+    crate::config::write_secret_file(&path, &blob)
 }
 
 pub(crate) fn build_manifest(
@@ -1315,32 +1292,6 @@ mod tests {
             }
         }
         assert!(errados.is_empty(), "{errados:#?}");
-    }
-
-    // --- write_file_atomic (achado #8 do /code-review, Sessão 140) ---
-    // Usa `std::env::temp_dir()`, nunca `$HOME` — `truthid_dir()`/
-    // `truthid_file_path()` leem `$HOME` de verdade e `cargo test` roda em
-    // paralelo, então mudar `$HOME` nos testes é fonte conhecida de
-    // flakiness cruzada com outros módulos do crate (lição da Sessão 119,
-    // `pin.rs`). Nome de arquivo único por teste evita colisão entre testes
-    // paralelos que compartilham o mesmo diretório temporário.
-
-    #[test]
-    fn write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file() {
-        let dir = std::env::temp_dir().join("truthid_vault_write_file_atomic_test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path =
-            dir.join("write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file.bin");
-
-        write_file_atomic(&path, b"first").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"first");
-
-        write_file_atomic(&path, b"second").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"second");
-
-        let tmp_path = dir
-            .join("write_file_atomic_creates_and_overwrites_without_a_stray_tmp_file.bin.tmp");
-        assert!(!tmp_path.exists());
     }
 
     // --- gravação em disco (P115.5) ---
