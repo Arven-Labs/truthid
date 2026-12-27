@@ -1117,7 +1117,7 @@ async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<
             move |document, blob| cache_on_main_thread(main.clone(), document, blob),
         )
         .await?;
-        on_main_thread(app, move || vault::rotate_vault_key(&new_key)).await
+        vault::rotate_vault_key(&new_key)
     })
     .await
 }
