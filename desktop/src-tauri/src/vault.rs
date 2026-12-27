@@ -302,6 +302,13 @@ impl Vault {
             // Atualização: preserva created_at, renova updated_at
             entry.created_at = existing.created_at;
             entry.updated_at = now;
+            // O ponteiro do documento é o do disco, nunca o do formulário, que
+            // pode ser anterior à publicação. Quem o apaga, ao trocar o
+            // arquivo, é `forget_document_pointer`.
+            if let (Some(new), Some(old)) = (entry.document.as_mut(), existing.document.as_ref()) {
+                new.cid = old.cid.clone();
+                new.content_hash = old.content_hash.clone();
+            }
             *existing = entry.clone();
         } else {
             // id fornecido mas não encontrado — trata como nova entrada com esse id
@@ -311,6 +318,24 @@ impl Vault {
         }
 
         Ok(entry)
+    }
+
+    /// Esquece o ponteiro do documento de uma entrada: o arquivo local acabou de
+    /// ser gravado e o enviado antes já não é ele. `false` se não havia o que
+    /// esquecer.
+    pub(crate) fn forget_document_pointer(&mut self, id: &str) -> bool {
+        let Some(document) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .and_then(|e| e.document.as_mut())
+        else {
+            return false;
+        };
+        let had_pointer = document.cid.is_some() || document.content_hash.is_some();
+        document.cid = None;
+        document.content_hash = None;
+        had_pointer
     }
 
     // Remove entrada pelo id. Retorna true se encontrou e removeu.
@@ -425,10 +450,44 @@ static VAULT_MUTEX: Mutex<()> = Mutex::new(());
 /// Adquire a trava do vault. Comandos de mutação chamam isso no início para
 /// garantir exclusão mútua entre load→mutate→save. Comandos de leitura podem
 /// pular (race de leitura não perde dados).
-pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
-    VAULT_MUTEX
+pub(crate) fn lock_vault() -> VaultGuard {
+    let guard = VAULT_MUTEX
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    {
+        VAULT_HELD.with(|held| held.set(held.get() + 1));
+        VAULT_TAKEN.with(|taken| taken.set(taken.get() + 1));
+    }
+    VaultGuard(guard)
+}
+
+/// Prova de que `VAULT_MUTEX` está preso. Solta ao sair de escopo.
+#[must_use]
+pub(crate) struct VaultGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+// Só em teste, mesmo padrão de `wallet_lock.rs`: a pergunta é "esta thread
+// segura a trava?", que `try_lock` não responde com testes em paralelo.
+#[cfg(test)]
+thread_local! {
+    static VAULT_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static VAULT_TAKEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+impl Drop for VaultGuard {
+    fn drop(&mut self) {
+        VAULT_HELD.with(|held| held.set(held.get() - 1));
+    }
+}
+
+/// Só em teste: o número da tomada da trava que esta thread segura agora, para
+/// conferir que duas operações correram sob a MESMA tomada.
+#[cfg(test)]
+pub(crate) fn vault_lock_held_by_this_thread() -> Option<u32> {
+    VAULT_HELD
+        .with(|held| held.get() > 0)
+        .then(|| VAULT_TAKEN.with(|taken| taken.get()))
 }
 
 /// Trava das operações longas que não podem se cruzar: publicar e rotacionar a
@@ -736,6 +795,19 @@ fn documents_to_reencrypt(
         }
     }
     Ok(documents)
+}
+
+/// Todo documento ainda sem envio tem cópia local? Sem ela, o conteúdo de um
+/// documento do formato antigo pode existir só na memória desta leitura.
+pub(crate) fn unpinned_documents_are_cached(
+    vault: &Vault,
+    cached: impl Fn(&str) -> bool,
+) -> bool {
+    vault
+        .entries
+        .iter()
+        .filter(|e| matches!(&e.document, Some(d) if d.cid.is_none()))
+        .all(|e| cached(&e.id))
 }
 
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
@@ -1960,6 +2032,94 @@ mod tests {
         assert_eq!(saved.site, "gitlab.com");
         assert_eq!(vault.entries.len(), 1);
         assert_eq!(vault.version, 2);
+    }
+
+    fn document_form(id: &str, pointer: Option<(&str, &str)>) -> VaultEntry {
+        let mut entry = make_entry(id, "Contrato");
+        entry.r#type = EntryType::Document;
+        entry.document = Some(
+            serde_json::from_value(serde_json::json!({
+                "name": "Contrato", "file_name": "c.pdf", "file_size_bytes": 3,
+                "mime_type": "application/pdf",
+                "cid": pointer.map(|p| p.0), "content_hash": pointer.map(|p| p.1),
+            }))
+            .expect("documento de teste"),
+        );
+        entry
+    }
+
+    fn pointer_of(vault: &Vault) -> (Option<&str>, Option<&str>) {
+        let document = vault.entries[0].document.as_ref().expect("documento");
+        (document.cid.as_deref(), document.content_hash.as_deref())
+    }
+
+    // P160.10: publicar só grava a migração se nenhum documento sem envio
+    // depender do que está só na memória.
+    #[test]
+    fn a_document_without_pointer_or_local_copy_is_not_cached() {
+        let mut vault = Vault::default();
+        vault.upsert(make_entry("", "github.com")).unwrap();
+        assert!(unpinned_documents_are_cached(&vault, |_| false));
+        vault
+            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .unwrap();
+        assert!(unpinned_documents_are_cached(&vault, |_| false));
+        let pending = vault.upsert(document_form("", None)).unwrap();
+        assert!(!unpinned_documents_are_cached(&vault, |_| false));
+        assert!(unpinned_documents_are_cached(&vault, |id| id == pending.id));
+    }
+
+    // P160.10: um formulário aberto antes da publicação não apaga o ponteiro.
+    #[test]
+    fn upsert_without_a_document_pointer_keeps_the_published_one() {
+        let mut vault = Vault::default();
+        let saved = vault
+            .upsert(document_form("", Some(("ar://a", "0xaa"))))
+            .unwrap();
+        let after = vault.upsert(document_form(&saved.id, None)).unwrap();
+
+        assert_eq!(pointer_of(&vault), (Some("ar://a"), Some("0xaa")));
+        let returned = after.document.expect("documento");
+        assert_eq!(returned.cid.as_deref(), Some("ar://a"));
+    }
+
+    #[test]
+    fn upsert_ignores_a_stale_document_pointer_from_the_form() {
+        let mut vault = Vault::default();
+        let saved = vault
+            .upsert(document_form("", Some(("ar://b", "0xbb"))))
+            .unwrap();
+        vault
+            .upsert(document_form(&saved.id, Some(("ar://a", "0xaa"))))
+            .unwrap();
+        assert_eq!(pointer_of(&vault), (Some("ar://b"), Some("0xbb")));
+
+        // Arquivo trocado: o disco já não tem ponteiro e o formulário velho
+        // não o devolve.
+        assert!(vault.forget_document_pointer(&saved.id));
+        vault
+            .upsert(document_form(&saved.id, Some(("ar://a", "0xaa"))))
+            .unwrap();
+        assert_eq!(pointer_of(&vault), (None, None));
+    }
+
+    #[test]
+    fn forgetting_a_pointer_reports_whether_there_was_one() {
+        let mut vault = Vault::default();
+        let login = vault.upsert(make_entry("", "github.com")).unwrap();
+        let unpinned = vault.upsert(document_form("", None)).unwrap();
+        assert!(!vault.forget_document_pointer("sumiu"));
+        assert!(!vault.forget_document_pointer(&login.id));
+        assert!(!vault.forget_document_pointer(&unpinned.id));
+        // Um só dos dois campos já é um ponteiro a esquecer.
+        for partial in [(Some("ar://a"), None), (None, Some("0xaa"))] {
+            let document = vault.entries[1].document.as_mut().expect("documento");
+            document.cid = partial.0.map(str::to_string);
+            document.content_hash = partial.1.map(str::to_string);
+            assert!(vault.forget_document_pointer(&unpinned.id));
+            assert_eq!(vault.entries[1].document.as_ref().unwrap().cid, None);
+            assert_eq!(vault.entries[1].document.as_ref().unwrap().content_hash, None);
+        }
     }
 
     #[test]

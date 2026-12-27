@@ -10033,3 +10033,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **zbus:** o `audit` passou a falhar por RUSTSEC-2026-0724; o dono decidiu ignorar num PR à parte (#1543, P161).
 - **Limite dos testes:** a fiação é lida no texto do código; nada foi exercitado no app.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+
+### Sessão 348 — 2026-12-27: publicar o cofre não apaga o que foi editado durante o upload (P160.10, 1ª parte) — PR #1564 (individual, cofre, §4)
+
+- **Mudança:** depois de cada documento enviado, a publicação relê o cofre sob a trava e grava só o ponteiro, se a entrada existe e o arquivo não foi trocado. O ponteiro do documento é sempre o do disco (`upsert`), gravar um arquivo novo o apaga, e a permissão de aparelho passou a tomar a trava. A publicação grava a migração do `load()` antes dos envios, salvo se algum documento sem envio estiver sem cópia local.
+- **Decisões do dono:** manter o ponteiro quando o formulário não o traz; depois que os revisores mostraram o efeito disso na troca de arquivo, "o disco vence e gravar o arquivo apaga".
+- **CI:** rodada vermelha `3cbdeeb2` (6 testes caíram, como previsto, 687 passaram). Os testes das correções de revisão entraram junto com o código, **sem rodada vermelha própria**; a prova são as mutações. Em `72437ed9` caiu no Windows `multi_chunk_publish_resumes_after_chunk_failure...` (conexão com o servidor falso; o arquivo não é do PR; passou nos commits seguintes; causa não conhecida). Base `8f893105` verde.
+- **Mutações:** 14 (#1565 a #1578), base `8f893105`; no Linux as 14 caíram exatamente nos testes previstos. Windows e macOS das mutações não foram lidos. Na m6 caiu também o job do front (`a lista continua sem mostrar a revogação...`, `ManageDevices`, de tempo); passou na 2ª tentativa.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` em três passagens, até `680d2413`; depois só um comentário movido, outro reescrito e um caso de teste. Limites no P160 (23 a 28).
+- **Limite dos testes:** a fiação é lida no texto do código; nada foi exercitado no app.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.

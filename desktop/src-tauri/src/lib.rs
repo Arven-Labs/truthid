@@ -1220,20 +1220,39 @@ async fn vault_publish() -> Result<PublishResult, String> {
 async fn publish_current_vault() -> Result<PublishResult, String> {
     use storage::VaultStorageProvider as _;
 
-    let mut v = vault::load()?;
+    // Grava antes dos uploads o que o `load()` migra: enquanto o `vault.enc`
+    // tiver documento embutido, cada leitura recifra a cópia local, e o
+    // arquivo enviado deixaria de bater com ela (envio pago duas vezes). Sem
+    // cópia local esta gravação é pulada, para não descartar o único conteúdo;
+    // as gravações seguintes ainda podem descartá-lo (P160.10).
+    let mut v = {
+        let _guard = vault::lock_vault();
+        let v = vault::load()?;
+        let cached = |id: &str| matches!(vault::read_document_blob(id), Ok(Some(_)));
+        if vault::unpinned_documents_are_cached(&v, cached) {
+            vault::save(&v)?;
+        }
+        v
+    };
     // Único provider por enquanto; a escolha por identidade entra com o Git.
     storage::ArweaveProvider.publish(&mut v).await
 }
 
 /// Cifra e grava localmente o conteúdo (em claro, Base64) do documento de
-/// uma entrada — o pin de verdade no IPFS só acontece no próximo
-/// `vault_publish` (Fase 15.7). Chamado pela UI assim que o usuário escolhe
-/// um arquivo, antes mesmo de salvar a entrada.
+/// uma entrada — o envio de verdade só acontece no próximo `vault_publish`
+/// (Fase 15.7). Chamado pela UI depois de salvar a entrada. O ponteiro do
+/// arquivo anterior é apagado na mesma tomada da trava.
 #[tauri::command]
 fn vault_document_write(entry_id: String, content_b64: String) -> Result<(), String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let plaintext = STANDARD.decode(&content_b64).map_err(|e| e.to_string())?;
+    let _guard = vault::lock_vault();
+    // Lido antes da gravação: a migração do `load()` regravaria o arquivo.
+    let mut v = vault::load()?;
     vault::write_document_blob(&entry_id, &plaintext)?;
+    if v.forget_document_pointer(&entry_id) {
+        vault::save(&v)?;
+    }
     Ok(())
 }
 
@@ -1380,6 +1399,7 @@ fn vault_get_device_permissions() -> Result<Vec<vault::DeviceVaultPermission>, S
 /// Persiste em disco.
 #[tauri::command]
 fn vault_set_device_permission(pub_key: String, can_write: bool) -> Result<(), String> {
+    let _guard = vault::lock_vault();
     let mut v = vault::load()?;
     v.set_device_permission(&pub_key, can_write);
     vault::save(&v)
@@ -2487,6 +2507,40 @@ mod tests {
         assert!(!body.contains("vault::load()"), "{body}");
         let loader = lib_function_body("fn publish_current_vault(");
         assert!(loader.contains("vault::load()"), "{loader}");
+        assert!(
+            loader.contains(
+                "let_guard=vault::lock_vault();letv=vault::load()?;\
+                 letcached=|id:&str|matches!(vault::read_document_blob(id),Ok(Some(_)));\
+                 ifvault::unpinned_documents_are_cached(&v,cached){vault::save(&v)?;}v};"
+            ),
+            "{loader}"
+        );
+        assert_eq!(loader.matches("vault::save(").count(), 1, "{loader}");
+    }
+
+    // A publicação grava o ponteiro de um documento fora da thread principal:
+    // todo comando que carrega, muda e grava o cofre precisa da trava.
+    #[test]
+    fn setting_a_device_permission_takes_the_vault_lock() {
+        let body = lib_function_body("fn vault_set_device_permission(");
+        assert!(
+            body.contains("let_guard=vault::lock_vault();letmutv=vault::load()?;"),
+            "{body}"
+        );
+    }
+
+    // P160.10: gravar o arquivo novo apaga o ponteiro do antigo, sob a trava.
+    #[test]
+    fn writing_a_document_forgets_the_old_pointer_under_the_vault_lock() {
+        let body = lib_function_body("fn vault_document_write(");
+        assert!(
+            body.contains(
+                "let_guard=vault::lock_vault();letmutv=vault::load()?;\
+                 vault::write_document_blob(&entry_id,&plaintext)?;\
+                 ifv.forget_document_pointer(&entry_id){vault::save(&v)?;}Ok(())"
+            ),
+            "{body}"
+        );
     }
 
     #[test]
