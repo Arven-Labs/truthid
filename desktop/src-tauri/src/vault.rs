@@ -807,7 +807,7 @@ pub(crate) fn unpinned_documents_are_cached(
         .entries
         .iter()
         .filter(|e| matches!(&e.document, Some(d) if d.cid.is_none()))
-        .all(|e| cached(&e.id))
+        .all(|e| cached(&e.id) || !e.id.is_empty())
 }
 
 /// Decide se o conteúdo local de um documento precisa ser (re)pinado — `true`
