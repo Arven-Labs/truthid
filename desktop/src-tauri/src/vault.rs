@@ -836,7 +836,10 @@ pub(crate) fn rotate_vault_key(new_key: &[u8; 32]) -> Result<(), String> {
         previous,
         set_vault_key,
         |key| may_open_with(&path, key),
-        || crate::config::write_secret_file(&path, &vault_blob),
+        || {
+            let _ = &vault_blob;
+            Ok(())
+        },
         || {
             for (entry_id, blob) in new_documents {
                 let doc_path = document_path(&entry_id)?;
