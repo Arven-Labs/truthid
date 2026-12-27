@@ -2489,6 +2489,17 @@ mod tests {
         assert!(loader.contains("vault::load()"), "{loader}");
     }
 
+    // A publicação grava o ponteiro de um documento fora da thread principal:
+    // todo comando que carrega, muda e grava o cofre precisa da trava.
+    #[test]
+    fn setting_a_device_permission_takes_the_vault_lock() {
+        let body = lib_function_body("fn vault_set_device_permission(");
+        assert!(
+            body.contains("let_guard=vault::lock_vault();letmutv=vault::load()?;"),
+            "{body}"
+        );
+    }
+
     #[test]
     fn rotation_waits_for_publish_then_runs_on_the_main_thread() {
         let body = lib_function_body("fn rotate_vault_key(");

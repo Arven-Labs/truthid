@@ -425,10 +425,35 @@ static VAULT_MUTEX: Mutex<()> = Mutex::new(());
 /// Adquire a trava do vault. Comandos de mutação chamam isso no início para
 /// garantir exclusão mútua entre load→mutate→save. Comandos de leitura podem
 /// pular (race de leitura não perde dados).
-pub(crate) fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
-    VAULT_MUTEX
+pub(crate) fn lock_vault() -> VaultGuard {
+    let guard = VAULT_MUTEX
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    VAULT_HELD.with(|held| held.set(held.get() + 1));
+    VaultGuard(guard)
+}
+
+/// Prova de que `VAULT_MUTEX` está preso. Solta ao sair de escopo.
+pub(crate) struct VaultGuard(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+// Só em teste, mesmo padrão de `wallet_lock.rs`: a pergunta é "esta thread
+// segura a trava?", que `try_lock` não responde com testes em paralelo.
+#[cfg(test)]
+thread_local! {
+    static VAULT_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+impl Drop for VaultGuard {
+    fn drop(&mut self) {
+        VAULT_HELD.with(|held| held.set(held.get() - 1));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn vault_locked_by_this_thread() -> bool {
+    VAULT_HELD.with(|held| held.get() > 0)
 }
 
 /// Trava das operações longas que não podem se cruzar: publicar e rotacionar a
