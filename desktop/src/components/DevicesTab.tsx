@@ -6,7 +6,7 @@ import { ManageDevices } from "./ManageDevices";
 // aparelhos fica montada, escondida, em vez de perder o aviso.
 export function DevicesTab({ active }: { active: boolean }) {
   const [rotationPending, setRotationPending] = useState(false);
-  if (!active && !rotationPending) return null;
+  if (!active && (!rotationPending || !active)) return null;
   return (
     <div hidden={!active}>
       <ManageDevices onRotationPendingChange={setRotationPending} />
