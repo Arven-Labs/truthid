@@ -702,7 +702,7 @@ where
             .content_hash
             .as_ref()
             .is_some_and(|expected| crate::ipfs::keccak256_hex(&blob) != *expected);
-        if corrupted || !decrypts(&blob) {
+        if corrupted && !decrypts(&blob) {
             return Err(unavailable_error(&document.name));
         }
         store(document, blob).await?;
