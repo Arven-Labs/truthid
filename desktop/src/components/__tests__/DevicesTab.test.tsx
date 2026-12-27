@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 // O dublê guarda um contador em estado: se a aba for desmontada, ele volta a 0.
 vi.mock("../ManageDevices", () => ({
@@ -20,6 +22,14 @@ vi.mock("../ManageDevices", () => ({
 import { DevicesTab } from "../DevicesTab";
 
 describe("DevicesTab (P160.11)", () => {
+  // Se o App voltar a montar a aba só quando ativa, a pendência volta a se perder.
+  it("o App monta o DevicesTab em qualquer aba", () => {
+    const app = readFileSync(resolve(__dirname, "../../App.tsx"), "utf8");
+
+    expect(app).toContain('<DevicesTab key={displayUsername} active={activeTab === "devices"} />');
+    expect(app).not.toContain('activeTab === "devices" && <DevicesTab');
+  });
+
   it("fora da aba e sem rotação pendente, não monta nada", () => {
     render(<DevicesTab active={false} />);
 

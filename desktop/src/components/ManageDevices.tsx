@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Address } from "viem";
 import {
@@ -242,6 +242,27 @@ export function ManageDevices({
   const { writeContract: sendRotation, data: rotationTxHash } = useWriteContract();
   const rotationOutcome = useTxOutcome(rotationTxHash);
 
+  // O recém-revogado, que a leitura da rede pode ainda não mostrar como tal.
+  const justRevoked = useRef("");
+
+  // A rotação pendente pode durar (P160.11), então a lista é relida antes de começar.
+  // Uma chave que a releitura não mostra como revogada conta como ativa.
+  async function readRemaining(): Promise<Address[]> {
+    const keys = await refetchDevices();
+    const details = await refetchDeviceDetails();
+    const failed = keys.error ?? details.error ?? details.data?.find((r) => r.error)?.error;
+    if (failed) throw failed;
+    const revoked = new Set(
+      (details.data ?? []).flatMap((r) => {
+        const d = r.result as DeviceInfo | undefined;
+        return d?.revoked ? [d.pubKey.toLowerCase()] : [];
+      }),
+    );
+    return ((keys.data ?? []) as Address[]).filter(
+      (k) => k.toLowerCase() !== justRevoked.current && !revoked.has(k.toLowerCase()),
+    );
+  }
+
   // Abre o banner de rotação para os devices que restaram. `devices` pode ainda não refletir
   // a revogação: o device revogado é excluído localmente.
   function offerRotationAfterRevoke(revokedPubKey: string) {
@@ -251,6 +272,7 @@ export function ManageDevices({
 
     setRevokeError(null);
     setUnconfirmedRevoke(null);
+    justRevoked.current = revokedPubKey.toLowerCase();
     if (remaining.length > 0) {
       setPendingRemaining(remaining);
       setRawPubkeys({});
@@ -325,8 +347,21 @@ export function ManageDevices({
 
     setRotationPhase("rotating");
     setRotationError(null);
-    buildRotationBatch(remainingActiveDevices, smartAccountAddress)
-      .then(({ dest, value, func }) => {
+    readRemaining()
+      .then(async (current) => {
+        const unchanged =
+          current.length === pendingRemaining.length &&
+          current.every((k) => pendingRemaining.includes(k));
+        if (!unchanged) {
+          // Mostra a lista nova e espera outra confirmação.
+          setPendingRemaining(current.length > 0 ? current : null);
+          setRotationPhase("idle");
+          return;
+        }
+        const { dest, value, func } = await buildRotationBatch(
+          remainingActiveDevices,
+          smartAccountAddress,
+        );
         setRotationPhase("confirming");
         sendRotation(
           {

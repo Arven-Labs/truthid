@@ -681,7 +681,8 @@ pub(crate) fn cache_if_still_missing(
 /// Baixa e guarda os documentos que faltam, antes de a rotação trocar a chave.
 /// Qualquer um que não baixe, não confira com o hash publicado ou não decifre
 /// com a chave atual interrompe: outro aparelho pode ainda abri-lo com a chave
-/// que a rotação lhe tiraria.
+/// que a rotação lhe tiraria. Sem o hash publicado, decifrar só prova que o que
+/// veio é deste cofre, não que é deste documento.
 pub(crate) async fn prefetch_documents<Fetch, Store>(
     missing: Vec<MissingDocument>,
     fetch: impl Fn(String) -> Fetch,
@@ -2943,7 +2944,9 @@ mod tests {
             documents,
             |_cid| async move { served.map(<[u8]>::to_vec).map_err(str::to_string) },
             |_| decrypts,
-            |document, _blob| {
+            |document, blob| {
+                // O que se grava é o que veio da rede.
+                assert_eq!(Ok(blob.as_slice()), served.map_err(|_| ()));
                 stored.borrow_mut().push(document.entry_id);
                 std::future::ready(Ok(()))
             },
@@ -3055,6 +3058,28 @@ mod tests {
         assert!(!still_missing(&vault, &missing("a", None), false));
         vault.entries[0].document.as_mut().unwrap().cid = Some("ar://outro".to_string());
         assert!(!still_missing(&vault, &document, false));
+    }
+
+    // Por texto, como a ligação dos comandos: `load()` e o disco são do usuário real.
+    #[test]
+    fn caching_a_download_reads_the_vault_and_the_disk_again() {
+        let source = include_str!("vault.rs");
+        let start = source
+            .find("pub(crate) fn cache_if_still_missing(")
+            .unwrap();
+        let body = &source[start..];
+        let body: String = body[..body.find("\n}\n").unwrap()]
+            .split_whitespace()
+            .collect();
+
+        assert!(
+            body.contains("has_local=read_document_blob(&document.entry_id)?.is_some()"),
+            "{body}"
+        );
+        assert!(
+            body.contains("still_missing(&load()?,document,has_local)"),
+            "{body}"
+        );
     }
 
     #[test]

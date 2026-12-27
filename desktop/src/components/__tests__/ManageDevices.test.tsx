@@ -132,6 +132,13 @@ function setupMocks() {
     invalidateQueries,
   } as unknown as ReturnType<typeof useQueryClient>);
 
+  // A releitura antes da rotação: por padrão a lista não mudou.
+  refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B], error: null }));
+  refetchDeviceDetails.mockImplementation(async () => ({
+    data: [device(DEVICE_A, "Phone A", true), device(DEVICE_B, "Phone B")],
+    error: null,
+  }));
+
   vi.mocked(useReadContract).mockReturnValue({
     data: [DEVICE_A, DEVICE_B],
     refetch: refetchDevices,
@@ -332,6 +339,51 @@ describe("ManageDevices: recibo da rotação", () => {
       SMART_ACCOUNT,
     );
     expect(sendRotation).not.toHaveBeenCalled();
+  });
+
+  // Revoga A, preenche a chave de B e confirma, sem presumir que a rotação começa.
+  async function confirmRotation() {
+    await revokeDeviceA(RECEIPT_OK);
+    await userEvent.type(screen.getByPlaceholderText(en.rotationBanner.pubkeyPlaceholder), RAW_PUBKEY_B);
+    await userEvent.click(screen.getByRole("button", { name: en.rotationBanner.confirmButton }));
+  }
+
+  it("aparelho pareado com a rotação pendente: mostra o campo dele e não começa", async () => {
+    const DEVICE_C = "0x00000000000000000000000000000000000000c3";
+    refetchDevices.mockImplementation(async () => ({ data: [DEVICE_A, DEVICE_B, DEVICE_C], error: null }));
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText(en.rotationBanner.pubkeyPlaceholder)).toHaveLength(2),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("o aparelho que restava foi revogado em outro lugar: fecha o aviso sem rotacionar", async () => {
+    refetchDeviceDetails.mockImplementation(async () => ({
+      data: [device(DEVICE_A, "Phone A", true), device(DEVICE_B, "Phone B", true)],
+      error: null,
+    }));
+
+    await confirmRotation();
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: en.rotationBanner.confirmButton }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+  });
+
+  it("a releitura da lista falha: não rotaciona, mostra o erro e deixa adiar", async () => {
+    refetchDevices.mockImplementation(async () => ({ data: undefined, error: new Error("sem RPC") }));
+
+    await confirmRotation();
+
+    expect(await screen.findByText(/sem RPC/)).toBeInTheDocument();
+    expect(buildRotationBatch).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: en.rotationBanner.postponeButton })).toBeEnabled();
   });
 
   it("avisa quem hospeda a tela quando a rotação fica pendente e quando deixa de ficar", async () => {

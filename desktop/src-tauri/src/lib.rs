@@ -1341,7 +1341,10 @@ async fn vault_document_read(
         cid,
         content_hash,
     };
-    cache_on_main_thread(app, document, fetched).await?;
+    // Guardar é conveniência: o documento já decifrado é devolvido de todo modo.
+    if let Err(e) = cache_on_main_thread(app, document, fetched).await {
+        eprintln!("could not cache a downloaded document: {e}");
+    }
     Ok(STANDARD.encode(plaintext))
 }
 
@@ -2544,7 +2547,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("falta {needle} em {body}"))
         };
         let decrypt = position("vault::decrypt(&fetched)?");
-        let cache = position("cache_on_main_thread(app,document,fetched).await?");
+        let cache = position("cache_on_main_thread(app,document,fetched).await");
         assert!(decrypt < cache, "{body}");
         assert!(!body.contains("cache_document_blob_raw"), "{body}");
     }
