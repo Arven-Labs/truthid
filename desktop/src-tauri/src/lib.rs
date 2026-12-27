@@ -1184,6 +1184,7 @@ async fn vault_publish() -> Result<PublishResult, String> {
         );
     }
 
+    let _ = vault::load()?;
     vault::with_publish_lock(publish_current_vault()).await
 }
 
