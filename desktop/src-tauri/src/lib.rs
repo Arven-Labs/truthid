@@ -1103,7 +1103,8 @@ async fn rotate_vault_key(app: tauri::AppHandle, new_key_hex: String) -> Result<
     // Espera a publicação em andamento terminar; a troca em si volta para a
     // thread principal. Os comandos síncronos, inclusive os que gravam o cofre,
     // rodam nela: assim nenhum cruza com a rotação, e fechar a janela só é
-    // atendido depois.
+    // atendido depois. Lido no `wry` 0.57.4 para Linux
+    // (`webkitgtk/web_context.rs`) e Windows (`webview2/mod.rs`); no macOS não.
     vault::with_publish_lock(on_main_thread(app, move || {
         vault::rotate_vault_key(&new_key)
     }))
@@ -2418,7 +2419,11 @@ mod tests {
             "{body}"
         );
         let helper = lib_function_body("fn on_main_thread<");
-        assert!(helper.contains("app.run_on_main_thread("), "{helper}");
+        // O `work()` tem de rodar DENTRO da closure, não só o envio do resultado.
+        assert!(
+            helper.contains("app.run_on_main_thread(move||{let_=done.send(work());})"),
+            "{helper}"
+        );
     }
 
     // Round-trip completo: cifra com encrypt_bytes_for_device (lado Desktop) e
