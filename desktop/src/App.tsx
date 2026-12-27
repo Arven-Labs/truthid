@@ -399,7 +399,7 @@ function App() {
               </nav>
 
               {activeTab === "dashboard" && <DashboardScreen refreshToken={settingsClosedCount} />}
-              <DevicesTab key={displayUsername} active={activeTab === "devices"} />
+              {activeTab === "devices" && <DevicesTab key={displayUsername} active />}
               {activeTab === "sessions" && <ActiveSessions />}
               {activeTab === "vault" && <VaultManagement key={vaultReloadKey} />}
 
