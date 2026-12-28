@@ -67,8 +67,12 @@ vi.mock("../components/VaultEditApprovalModal", () => ({
   ),
 }));
 vi.mock("../components/VaultManagement", () => ({
+  // O campo não controlado só guarda o digitado se a aba não for remontada.
   VaultManagement: ({ refreshToken }: { refreshToken?: number }) => (
-    <p>releituras: {refreshToken ?? "sem prop"}</p>
+    <>
+      <p>releituras: {refreshToken ?? "sem prop"}</p>
+      <input aria-label="digitado" />
+    </>
   ),
 }));
 
@@ -77,11 +81,13 @@ describe("App: o aviso de cofre mudado chega à aba Cofre", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Vault" }));
     expect(screen.getByText("releituras: 0")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("digitado"), { target: { value: "rascunho" } });
 
     fireEvent.click(screen.getByText("cofre mudou"));
     expect(screen.getByText("releituras: 1")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("cofre mudou"));
     expect(screen.getByText("releituras: 2")).toBeInTheDocument();
+    expect(screen.getByLabelText("digitado")).toHaveValue("rascunho");
   });
 });

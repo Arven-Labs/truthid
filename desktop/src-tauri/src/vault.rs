@@ -2125,8 +2125,9 @@ mod tests {
         tagged.profiles = vec!["Trabalho".to_string()];
         vault.upsert(tagged).unwrap();
         vault.upsert(make_entry("", "gitlab.com")).unwrap();
+        // Data no futuro: só `later_than` a faz avançar; `now` a faria voltar.
         for entry in &mut vault.entries {
-            entry.updated_at = 100;
+            entry.updated_at = 9_999_999_999;
         }
         vault
     }
@@ -2138,8 +2139,8 @@ mod tests {
         assert!(vault.rename_profile("Trabalho", "Emprego"));
 
         assert_eq!(vault.entries[0].profiles, vec!["Emprego".to_string()]);
-        assert!(vault.entries[0].updated_at > 100, "a alterada");
-        assert_eq!(vault.entries[1].updated_at, 100, "a não alterada");
+        assert_eq!(vault.entries[0].updated_at, 10_000_000_000, "a alterada");
+        assert_eq!(vault.entries[1].updated_at, 9_999_999_999, "a não alterada");
     }
 
     #[test]
@@ -2149,8 +2150,18 @@ mod tests {
         assert!(vault.delete_profile("Trabalho"));
 
         assert!(vault.entries[0].profiles.is_empty());
-        assert!(vault.entries[0].updated_at > 100, "a alterada");
-        assert_eq!(vault.entries[1].updated_at, 100, "a não alterada");
+        assert_eq!(vault.entries[0].updated_at, 10_000_000_000, "a alterada");
+        assert_eq!(vault.entries[1].updated_at, 9_999_999_999, "a não alterada");
+    }
+
+    #[test]
+    fn an_update_of_an_old_entry_is_dated_now() {
+        let (mut vault, edit) = vault_with_entry_dated(100);
+        let before = now_secs();
+
+        let saved = vault.upsert(edit).unwrap();
+
+        assert!(saved.updated_at >= before, "{}", saved.updated_at);
     }
 
     #[test]

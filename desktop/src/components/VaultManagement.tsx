@@ -1025,23 +1025,28 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
     setMutating(true);
     setMutateError(null);
     try {
+      // A estrela não renova o `updated_at`, então a data não a protege: vale a
+      // da lista atual, não a de quando o formulário abriu.
+      const favorite = entries.find((e) => e.id === original.id)?.favorite ?? original.favorite;
       const saved = await invoke<VaultEntry>("vault_upsert_entry", {
-        entry: { ...original, ...buildEntryPayload(form) },
+        entry: { ...original, ...buildEntryPayload(form), favorite },
         expectedUpdatedAt: original.updated_at,
       });
       // Se o documento abaixo falhar, a nova tentativa parte do que já foi salvo.
-      setEditing(saved);
+      // Só mexe no formulário se ele ainda for o desta entrada.
+      setEditing((current) => (current?.id === saved.id ? saved : current));
       await persistDocumentContentIfNeeded(saved.id, form);
       await loadAll();
-      setEditing(null);
+      setEditing((current) => (current?.id === saved.id ? null : current));
     } catch (e) {
       // Texto de `ENTRY_CHANGED` (vault.rs).
-      if (String(e).includes("vault entry changed since it was opened")) {
-        setMutateError(t("vaultManagement.entryChanged"));
-        await loadAll();
-      } else {
-        setMutateError(String(e));
-      }
+      setMutateError(
+        String(e).includes("vault entry changed since it was opened")
+          ? t("vaultManagement.entryChanged")
+          : String(e),
+      );
+      // A entrada pode ter mudado mesmo com erro (salva, e o documento não).
+      await loadAll();
     } finally {
       setMutating(false);
     }
@@ -1441,7 +1446,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
                       </>
                     ) : (
                       <button
-                        onClick={() => { setDeletingId(entry.id); setEditing(null); }}
+                        onClick={() => { setDeletingId(entry.id); setEditing(null); setMutateError(null); }}
                         style={{ padding: "0.3em 0.6em", fontSize: "0.82em", borderColor: "var(--color-danger)", color: "var(--color-danger)" }}
                       >
                         ✕

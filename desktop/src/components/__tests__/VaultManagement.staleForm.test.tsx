@@ -176,6 +176,7 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
 
     expect(await screen.findByText(en.entryChanged)).toBeInTheDocument();
     await waitFor(() => expect(calls("vault_load_all")).toHaveLength(2));
+    await act(async () => {});
     expect(screen.getByDisplayValue("ana-editada")).toBeInTheDocument();
 
     save();
@@ -203,6 +204,55 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
 
     await waitFor(() => expect(upserts()).toHaveLength(2));
     expect(upserts()[1].expectedUpdatedAt).toBe(3000);
+  });
+
+  it("a estrela marcada depois de abrir o formulário não é desfeita ao salvar", async () => {
+    const view = await openEditForm();
+
+    await reloadWith(view, [credential({ favorite: true })]);
+    save();
+
+    await waitFor(() => expect(upserts()).toHaveLength(1));
+    expect(upserts()[0].entry.favorite).toBe(true);
+  });
+
+  it("cancelado com o salvamento em curso, o formulário não reabre", async () => {
+    let respond: (saved: VaultEntry) => void = () => {};
+    const answer = new Promise<VaultEntry>((resolve) => {
+      respond = resolve;
+    });
+    const fake = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string, args?: unknown) =>
+      command === "vault_upsert_entry" ? answer : fake(command, args),
+    );
+    await openEditForm();
+    save();
+    fireEvent.click(screen.getByRole("button", { name: en.entryForm.cancel }));
+    expect(screen.queryByDisplayValue("ana")).not.toBeInTheDocument();
+
+    await act(async () => {
+      respond(credential({ updated_at: 2001 }));
+    });
+
+    expect(screen.queryByDisplayValue("ana")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["✎", "o lápis de outra entrada"],
+    ["✕", "o X de outra entrada"],
+  ])("%s apaga o aviso (%s)", async (button) => {
+    disk = [credential(), credential({ id: "e2", username: "bia" })];
+    render(<VaultManagement refreshToken={0} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "✎" }))[0]);
+    upsertError = "vault entry changed since it was opened";
+    save();
+    expect(await screen.findByText(en.entryChanged)).toBeInTheDocument();
+    await waitFor(() => expect(calls("vault_load_all")).toHaveLength(2));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole("button", { name: button }));
+
+    expect(screen.queryByText(en.entryChanged)).not.toBeInTheDocument();
   });
 
   it("outro erro aparece como veio, sem o aviso de entrada mudada", async () => {
@@ -249,6 +299,43 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
     expect(upserts()[1].expectedUpdatedAt).toBe(2001);
   });
 
+  it("documento falha, Cancelar e abrir de novo: parte da entrada já salva", async () => {
+    disk = [
+      credential({
+        type: "document",
+        site: "",
+        url: "",
+        username: "",
+        password: "",
+        document: {
+          name: "contrato",
+          file_name: "contrato.pdf",
+          file_size_bytes: 3,
+          mime_type: "application/pdf",
+          cid: "ar://a",
+          content_hash: "0xaa",
+        },
+      }),
+    ];
+    vi.mocked(open).mockResolvedValue("/tmp/novo.pdf");
+    vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
+    documentWriteError = "disk full";
+    await openEditForm();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(en.entryForm.changeFile) }));
+    await screen.findByText(/novo\.pdf/);
+    save();
+    expect(await screen.findByText("disk full")).toBeInTheDocument();
+    await waitFor(() => expect(calls("vault_load_all")).toHaveLength(2));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole("button", { name: en.entryForm.cancel }));
+    fireEvent.click(screen.getByRole("button", { name: "✎" }));
+    save();
+
+    await waitFor(() => expect(upserts()).toHaveLength(2));
+    expect(upserts()[1].expectedUpdatedAt).toBe(2001);
+  });
+
   it("quando o cofre muda por fora, a lista mostra o valor novo", async () => {
     const view = render(<VaultManagement refreshToken={0} />);
     expect(await screen.findByText(/^ana\b/)).toBeInTheDocument();
@@ -265,7 +352,9 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
     expect(pendingSeenByPublish).toBe(1);
     pending = 2;
 
-    act(() => published());
+    await act(async () => {
+      published();
+    });
 
     await waitFor(() => expect(pendingSeenByPublish).toBe(2));
     expect(calls("vault_load_all")).toHaveLength(2);
