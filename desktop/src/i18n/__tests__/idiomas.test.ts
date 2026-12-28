@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, vi, afterAll, afterEach } from "vitest";
 import i18n from "../index";
 import ptBR from "../locales/pt-BR/vaultEditApprovalModal.json";
 import en from "../locales/en/vaultEditApprovalModal.json";
@@ -28,5 +28,36 @@ describe("idioma escolhido ou detectado", () => {
 
     expect(i18n.t("vaultEditApprovalModal.approve")).toBe(locale.approve);
     expect(i18n.language).toBe(language);
+  });
+});
+
+describe("idioma detectado na abertura do app", () => {
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await i18n.changeLanguage("en");
+  });
+
+  // `changeLanguage()` sem argumento refaz a detecção da abertura: o valor
+  // gravado primeiro, depois a lista do sistema, na ordem.
+  it.each([
+    [null, ["en-US", "pt-BR"], "en"],
+    [null, ["en-US", "zh-CN", "en"], "en"],
+    ["en-US", ["pt-BR"], "en"],
+    [null, ["es-MX", "en-US", "en"], "es"],
+    [null, ["pt-PT", "pt", "en"], "pt-BR"],
+    [null, ["zh-TW", "zh", "en-US", "en"], "zh-CN"],
+    ["en", ["pt-BR"], "en"],
+    [null, ["fr-FR", "pt-BR"], "pt-BR"],
+    ["pt-BR", ["en-US"], "pt-BR"],
+  ])("gravado %s e sistema %j abre em %s", async (saved, system, language) => {
+    if (saved) localStorage.setItem("truthid:language", saved);
+    else localStorage.removeItem("truthid:language");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(system);
+    vi.spyOn(navigator, "language", "get").mockReturnValue(system[0]);
+
+    await i18n.changeLanguage();
+
+    expect(i18n.language).toBe(language);
+    expect(localStorage.getItem("truthid:language")).toBe(language);
   });
 });
