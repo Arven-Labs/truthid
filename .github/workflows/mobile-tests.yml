@@ -1,0 +1,63 @@
+name: Mobile tests
+
+# Roda em PR que toca o app Flutter (ou este workflow) e sob demanda. Não roda em
+# push na main nem em tag: o APK de release é do build-mobile.yml, que não testa.
+# Só o código Dart: Kotlin, Swift e Gradle não são compilados nem testados aqui,
+# e o verde deste check não vale para eles.
+# Com `paths`, este check não pode entrar como obrigatório no ruleset: em PR que
+# não toca `mobile/**` ele não é criado e ficaria esperando para sempre.
+# Testes com a tag `arlocal` são pulados (mobile/dart_test.yaml).
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  mobile-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # O job executa código do PR e de dependências do pub.dev; sem gravar o
+          # token em .git/config.
+          persist-credentials: false
+
+      # A mesma versão do Flutter do build-mobile.yml. Sem cache de propósito: as
+      # chaves seriam as do build que assina o APK, e um run deste workflow na
+      # main poderia gravar o SDK que o release restaura. A action de terceiro é
+      # fixa por commit.
+      - name: Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.44.4'
+          cache: false
+
+      # Falha se o pubspec.lock não resolver o pubspec.yaml exatamente.
+      - name: pub get
+        run: flutter pub get --enforce-lockfile
+
+      # lib/config/secrets.dart é gitignorado; o exemplo tem a chave vazia.
+      - name: Config placeholder (secrets.dart)
+        run: cp lib/config/secrets.example.dart lib/config/secrets.dart
+
+      # Avisos e erros derrubam o passo; os `info` que já existem não.
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      # Um arquivo de teste por vez, como nas rodadas locais; sem a flag não foi
+      # medido.
+      - name: flutter test
+        run: flutter test --concurrency=1

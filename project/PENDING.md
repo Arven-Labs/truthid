@@ -312,6 +312,19 @@ facilitado), P15/P16 (monetização/session key com limite de gasto), P14 (polis
 
 RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o `zbus` parar de ler a conexão. Afeta `zbus` 3.15.2 (via `keyring` 2 e `secret-service` 3) e 5.16.0 (só via `tauri-plugin-opener`); a correção está em `zbus` >= 6.9.0. Decisão do dono: ignorar no CI e atualizar depois. Efeito possível aqui (por leitura, não medido): a operação de keyring em curso falha; a seguinte abre outra conexão. Se for uma gravação, `set_keyring_or_file` guarda o segredo em arquivo 0600. Retirar o `--ignore` quando nenhum `zbus` < 6.9 restar no `Cargo.lock`, por atualização ou troca de dependência; em 2026-12-27 nenhuma versão estável do `opener` chegava lá.
 
+### P165 — `build-mobile.yml` assina o APK com actions por tag móvel e cache (CI, §4) — 🟡 aberto (2026-12-28; anterior ao #1629, por leitura)
+
+O job do release tem `contents: write` e a keystore no ambiente, usa `subosito/flutter-action@v2` e `softprops/action-gh-release@v2` por tag móvel, `actions/checkout` sem `persist-credentials: false`, `cache: true` e `flutter pub get` sem `--enforce-lockfile`. Achado pelo `security-auditor` no #1629. O workflow de testes do app ficou sem cache para não alimentar esse cache; um workflow futuro com `cache: true` e a mesma versão do Flutter que rode na `main` (push ou dispatch) alimentaria. Para fechar: actions por SHA, `cache: false`, `persist-credentials: false`, `--enforce-lockfile` e os segredos só no passo que assina.
+
+### P166 — O que o CI do app de celular não cobre (#1629) — 🟡 aberto (2026-12-28; por leitura)
+
+- **Não é check obrigatório:** `mobile-test` tem filtro de `paths` e está fora do ruleset; vermelho, o merge continua permitido.
+- **Código nativo:** Kotlin, Swift e Gradle não são compilados nem testados. `AutofillHintClassifierTest.kt` não roda em workflow nenhum; o APK só é compilado em tag.
+- **Extensão:** `extension/src/session/lanUrl.test.ts` lê dois arquivos de `mobile/lib`, e o `extension-tests.yml` só dispara com `extension/**`. Um PR do app pode quebrar esse teste sem nenhum check vermelho nele.
+- **Traduções:** `mobile/scripts/check_arb_parity.py` não roda em workflow nenhum.
+- **Versão do Flutter** escrita em `mobile-tests.yml` e em `build-mobile.yml`, sem nada que as compare.
+- **Sem execução na `main`:** disparar o `Mobile tests` à mão antes de cortar uma tag.
+
 ### P164 — Favoritar um cartão, endereço ou documento no celular apaga os dados dele (cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
 
 `VaultRepository.setFavorite` (`mobile/lib/services/vault_repository.dart`) reconstrói a entrada sem `type`, `document`, `address` e `creditCard`; o construtor assume `credential` e `null`. A estrela aparece em todas as entradas (`mobile/lib/screens/vault_screen.dart`). `setDocumentPinInfo`, logo abaixo, passa os quatro campos. Achado pelos dois revisores do #1628; anterior a ele. Começar por um teste que reproduza, um por tipo.
