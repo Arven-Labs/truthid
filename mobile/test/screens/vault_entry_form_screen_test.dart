@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -12,6 +15,29 @@ import '../utils/l10n_test_app.dart';
 // vault_entry_detail_screen_test.dart, achado na Sessão 98). O CRUD real já
 // é coberto por vault_repository_test.dart.
 class MockVaultRepository extends Mock implements VaultRepository {}
+
+// Devolve sempre o mesmo arquivo, sem abrir o seletor do sistema.
+class _FakeFilePicker extends FilePicker {
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      FilePickerResult([
+        PlatformFile(
+            name: 'novo.pdf', size: 3, bytes: Uint8List.fromList([1, 2, 3])),
+      ]);
+}
 
 void main() {
   final documentEntry = VaultEntry(
@@ -36,7 +62,16 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(documentEntry);
+    registerFallbackValue(Uint8List(0));
   });
+
+  Future<void> tapSave(WidgetTester tester) async {
+    final saveFinder = find.widgetWithText(ElevatedButton, 'Save');
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+  }
 
   setUp(() {
     repo = MockVaultRepository();
@@ -103,6 +138,57 @@ void main() {
     expect(saveButton(tester).onPressed, isNotNull);
     verify(() => repo.updateEntry(any(), expectedUpdatedAt: opened.updatedAt))
         .called(1);
+  });
+
+  Future<void> pickNewFileAndSave(WidgetTester tester) async {
+    FilePicker.platform = _FakeFilePicker();
+    await tester.pumpWidget(buildScreen(entry: documentEntry));
+    await tester.pumpAndSettle();
+    for (final button in ['Choose file', 'Change file']) {
+      final finder = find.text(button);
+      if (finder.evaluate().isEmpty) continue;
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    await tapSave(tester);
+  }
+
+  testWidgets('a recusa não grava o arquivo do documento', (tester) async {
+    when(() => repo.updateEntry(any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt')))
+        .thenThrow(VaultEntryChangedException());
+
+    await pickNewFileAndSave(tester);
+
+    expect(find.textContaining('Nothing was saved'), findsOneWidget);
+    verifyNever(() => repo.writeDocumentBlob(any(), any()));
+  });
+
+  // A entrada foi salva na 1ª tentativa; só o arquivo falhou. A 2ª não pode
+  // ser recusada por causa da própria gravação.
+  testWidgets('se gravar o arquivo falhar, salvar de novo não é recusado',
+      (tester) async {
+    final savedAt = DateTime.utc(2026, 5, 5);
+    when(() => repo.updateEntry(any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt')))
+        .thenAnswer((i) async => (i.positionalArguments.single as VaultEntry)
+            .copyWith(updatedAt: savedAt));
+    var failures = 1;
+    when(() => repo.writeDocumentBlob(any(), any())).thenAnswer((_) async {
+      if (failures-- > 0) throw Exception('disco cheio');
+      return Uint8List(0);
+    });
+
+    await pickNewFileAndSave(tester);
+    expect(find.textContaining('disco cheio'), findsOneWidget);
+    await tapSave(tester);
+
+    final dates = verify(() => repo.updateEntry(any(),
+            expectedUpdatedAt: captureAny(named: 'expectedUpdatedAt')))
+        .captured;
+    expect(dates, [documentEntry.updatedAt, savedAt]);
+    verify(() => repo.writeDocumentBlob('1', any())).called(2);
   });
 
   testWidgets('trocar de chip mostra/esconde o grupo de campo certo', (tester) async {

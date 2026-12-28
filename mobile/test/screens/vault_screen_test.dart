@@ -76,6 +76,7 @@ void main() {
     );
     when(() => repo.canWriteVault(any())).thenAnswer((_) async => false);
     when(() => repo.pendingChanges()).thenAnswer((_) async => 0);
+    when(() => repo.listEntries()).thenAnswer((_) async => <VaultEntry>[]);
   });
 
   Widget buildScreen({VaultPublishService? publishService}) {
@@ -407,6 +408,42 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => mockSyncService.sync(any())).called(2);
+    });
+
+    // Publicar grava o ponteiro do documento sem mudar a data: a lista tem de
+    // ler de novo, senão salvar a cópia antiga apaga o ponteiro.
+    testWidgets('depois de publicar a lista relê o cofre local', (tester) async {
+      final publishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenAnswer((_) async => const VaultPublishResult(
+              cid: 'ar://published', contentHash: '0xhash'));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
+          (_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('sem rede'));
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('relida.example')]);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('relida.example'), findsOneWidget);
+      expect(find.text('example.com'), findsNothing);
     });
 
     testWidgets('favoritar não muda a data da cópia em memória',
