@@ -118,7 +118,7 @@ export function VaultEditApprovalModal({
     }
     setStage("publishing");
     setError(null);
-    const written = new Set(saved?.request === request ? saved.indexes : []);
+    const written = new Set<number>();
     try {
       // Sync em lote (P29): persiste cada proposta localmente primeiro, e só
       // publica UMA vez no fim — reaproveita exatamente o mesmo caminho de
