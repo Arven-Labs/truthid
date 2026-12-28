@@ -1027,7 +1027,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
     try {
       // A estrela não renova o `updated_at`, então a data não a protege: vale a
       // da lista atual, não a de quando o formulário abriu.
-      const favorite = entries.find((e) => e.id === original.id)?.favorite ?? original.favorite;
+      const favorite = original.favorite;
       const saved = await invoke<VaultEntry>("vault_upsert_entry", {
         entry: { ...original, ...buildEntryPayload(form), favorite },
         expectedUpdatedAt: original.updated_at,
