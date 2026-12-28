@@ -233,7 +233,7 @@ export function VaultEditApprovalModal({
     }
     const found = compared.differences[index];
     if (!found || found === "gone") return null;
-    if (found.labels.length > 0) {
+    if (found.labels.length > 0 && !(saved?.request === request && saved.indexes.has(index))) {
       return t("vaultEditApprovalModal.willReplace", {
         fields: found.labels.map((label) => t(label)).join(t("vaultEditApprovalModal.listSeparator")),
       });
