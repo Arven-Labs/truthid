@@ -28,7 +28,7 @@ type Difference =
   | { labels: (typeof PROPOSED_FIELDS)[number][1][]; updatedAt: number };
 
 function difference(proposal: VaultEditEntryProposal, existing: VaultEntry | undefined): Difference {
-  if (!existing) return "gone";
+  if (!existing) return { labels: [], updatedAt: 0 };
   return {
     labels: PROPOSED_FIELDS.filter(([field]) => proposal[field] !== existing[field]).map(
       ([, label]) => label,
