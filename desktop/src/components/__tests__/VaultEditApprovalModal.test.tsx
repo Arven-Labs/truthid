@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import "../../i18n";
+import ptBR from "../../i18n/locales/pt-BR/vaultEditApprovalModal.json";
+import en from "../../i18n/locales/en/vaultEditApprovalModal.json";
+import es from "../../i18n/locales/es/vaultEditApprovalModal.json";
+import zhCN from "../../i18n/locales/zh-CN/vaultEditApprovalModal.json";
 import type { IncomingVaultEditRequest } from "../../hooks/useIncomingVaultEditRequest";
 import type { Passkey, VaultEntry } from "../../types";
 
@@ -211,6 +215,16 @@ function leituras() {
   return invokeMock.mock.calls.filter((c) => c[0] === "vault_load_all");
 }
 
+function approveButton() {
+  return screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+}
+
+// Numa edição, Aprovar espera a leitura que compara com o cofre (P160.29).
+async function approveWhenReady() {
+  await waitFor(() => expect(approveButton().disabled).toBe(false));
+  fireEvent.click(approveButton());
+}
+
 describe("VaultEditApprovalModal — editar uma entrada existente preserva o resto (P121)", () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -226,7 +240,7 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
 
   async function approve() {
     render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
-    fireEvent.click(screen.getByText("Approve"));
+    await approveWhenReady();
     await waitFor(() => expect(clearMock).toHaveBeenCalled());
   }
 
@@ -309,18 +323,22 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
     expect(addr.address).toEqual(address);
   });
 
-  it("lê o cofre uma vez só, mesmo com várias edições no lote", async () => {
+  it("lê o cofre uma vez para mostrar e uma para gravar, mesmo com várias edições no lote", async () => {
     stubVault([storedEntry("e1"), storedEntry("e2")]);
     currentRequest = {
       id: "r",
       expiresAtMs: Date.now() + 600_000,
       entries: [proposal({ targetEntryId: "e1" }), proposal({ targetEntryId: "e2" })],
     };
+    render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+    await waitFor(() => expect(approveButton().disabled).toBe(false));
+    expect(leituras()).toHaveLength(1);
 
-    await approve();
+    fireEvent.click(approveButton());
+    await waitFor(() => expect(clearMock).toHaveBeenCalled());
 
     expect(chamadasAoUpsert()).toHaveLength(2);
-    expect(leituras()).toHaveLength(1);
+    expect(leituras()).toHaveLength(2);
   });
 
   it("alvo que sumiu do cofre: grava como antes (o Rust cria com esse id)", async () => {
@@ -355,12 +373,214 @@ describe("VaultEditApprovalModal — editar uma entrada existente preserva o res
     stubVault(new Error("cofre indisponível"));
     currentRequest = { id: "r", expiresAtMs: Date.now() + 600_000, entries: [proposal({ targetEntryId: "e1" })] };
     render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
-    fireEvent.click(screen.getByText("Approve"));
+    await approveWhenReady();
 
     expect(await screen.findByText(/cofre indisponível/)).toBeTruthy();
     expect(chamadasAoUpsert()).toHaveLength(0);
     expect(publishVaultViaDeviceKey).not.toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalledWith("respond_to_vault_edit_request", expect.anything());
     expect(clearMock).not.toHaveBeenCalled();
+  });
+});
+
+// P160.29: o modal diz o que a aprovação vai substituir na entrada atual.
+describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.29)", () => {
+  const NO_CHANGE = "No field changes.";
+  const GONE = "This entry no longer exists in the vault. Approving creates it again.";
+  const FAILED = "Couldn't compare with the vault.";
+  const UPDATING = "Updating existing entry";
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+    clearMock.mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockResolvedValue(undefined);
+    vi.mocked(publishVaultViaDeviceKey).mockReset();
+    vi.mocked(publishVaultViaDeviceKey).mockResolvedValue({ transactionHash: "0xab" });
+  });
+  afterEach(() => {
+    currentRequest = REQUEST;
+  });
+
+  // Proposta igual à entrada guardada, menos o que o teste trocar.
+  function same(id: string, overrides: Partial<IncomingVaultEditRequest["entries"][number]> = {}) {
+    const { site, url, username, password, notes } = storedEntry(id);
+    return { site, url, username, password, notes, targetEntryId: id, ...overrides };
+  }
+
+  function request(id: string, entries: IncomingVaultEditRequest["entries"]) {
+    return { id, expiresAtMs: Date.now() + 600_000, entries };
+  }
+
+  function show(entries: IncomingVaultEditRequest["entries"]) {
+    currentRequest = request("r", entries);
+    return render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+  }
+
+  function cards(container: HTMLElement) {
+    return Array.from(container.querySelectorAll(".card .card"), (card) => card.textContent ?? "");
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  function loaded(entries: VaultEntry[]) {
+    return { entries, permissions: [], profiles: [], pending_changes: 0 };
+  }
+
+  it.each([
+    ["só a senha", { password: "outra" }, "Password"],
+    ["URL e notas", { url: "https://outra.example", notes: "outras" }, "URL, Notes"],
+    [
+      "os 5 campos",
+      { site: "s", url: "u", username: "n", password: "p", notes: "o" },
+      "Site, URL, Username, Password, Notes",
+    ],
+  ])("lista os campos que diferem: %s", async (_nome, overrides, lista) => {
+    stubVault([storedEntry("e1")]);
+    show([same("e1", overrides)]);
+
+    expect(await screen.findByText(`Will replace in the vault: ${lista}.`)).toBeTruthy();
+    expect(screen.getByText(UPDATING)).toBeTruthy();
+  });
+
+  it("nada difere: diz que nenhum campo muda", async () => {
+    stubVault([storedEntry("e1")]);
+    show([same("e1")]);
+
+    expect(await screen.findByText(NO_CHANGE)).toBeTruthy();
+    expect(screen.queryByText(/Will replace/)).toBeNull();
+  });
+
+  it("nada difere mas vem passkey: não diz que nenhum campo muda", async () => {
+    stubVault([storedEntry("e1"), storedEntry("e2")]);
+    const { container } = show([same("e1", { passkey: NEW_PASSKEY }), same("e2")]);
+
+    // O 2º cartão prova que a comparação terminou.
+    expect(await screen.findByText(NO_CHANGE)).toBeTruthy();
+    expect(cards(container)[0]).not.toContain(NO_CHANGE);
+    expect(cards(container)[1]).toContain(NO_CHANGE);
+  });
+
+  it("entrada apagada: avisa que aprovar cria de novo, sem dizer que atualiza", async () => {
+    stubVault([storedEntry("outra")]);
+    show([proposal({ targetEntryId: "sumiu" })]);
+
+    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(screen.queryByText(UPDATING)).toBeNull();
+    expect(screen.queryByText(/Will replace|No field changes/)).toBeNull();
+  });
+
+  it("lote com entrada nova e edição: só a edição tem comparação", async () => {
+    stubVault([storedEntry("e1")]);
+    const { container } = show([proposal(), same("e1", { password: "outra" })]);
+
+    expect(await screen.findByText("Will replace in the vault: Password.")).toBeTruthy();
+    expect(cards(container)[0]).not.toContain("Will replace");
+    expect(cards(container)[1]).toContain("Will replace");
+  });
+
+  it("lote com 2 edições: cada cartão com a sua lista", async () => {
+    stubVault([storedEntry("e1"), storedEntry("e2")]);
+    const { container } = show([same("e1", { password: "outra" }), same("e2", { notes: "outras" })]);
+
+    await screen.findByText("Will replace in the vault: Password.");
+    expect(cards(container)[0]).toContain("Will replace in the vault: Password.");
+    expect(cards(container)[1]).toContain("Will replace in the vault: Notes.");
+  });
+
+  it("pedido só com entrada nova não lê o cofre e Aprovar fica disponível", () => {
+    stubVault([storedEntry("e1")]);
+    show([proposal()]);
+
+    expect(leituras()).toHaveLength(0);
+    expect(approveButton().disabled).toBe(false);
+  });
+
+  it("enquanto lê o cofre, Aprovar fica desabilitado e Rejeitar não", async () => {
+    const read = deferred<unknown>();
+    invokeMock.mockImplementation(() => read.promise);
+    show([same("e1", { password: "outra" })]);
+
+    expect(approveButton().disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(false);
+
+    read.resolve(loaded([storedEntry("e1")]));
+    await waitFor(() => expect(approveButton().disabled).toBe(false));
+  });
+
+  it("leitura que falha: avisa e deixa Aprovar disponível", async () => {
+    stubVault(new Error("cofre indisponível"));
+    show([same("e1")]);
+
+    expect(await screen.findByText(FAILED)).toBeTruthy();
+    expect(approveButton().disabled).toBe(false);
+  });
+
+  it("outro pedido no lugar: a comparação do anterior some enquanto o novo é lido", async () => {
+    stubVault([storedEntry("e1")]);
+    const { rerender } = show([same("e1", { password: "outra" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+
+    invokeMock.mockImplementation(() => new Promise(() => {}));
+    currentRequest = request("r2", [same("e1", { notes: "outras" })]);
+    rerender(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+
+    expect(screen.queryByText(/Will replace/)).toBeNull();
+    expect(approveButton().disabled).toBe(true);
+  });
+
+  it("leitura de um pedido antigo que volta depois é descartada", async () => {
+    const first = deferred<unknown>();
+    invokeMock.mockReturnValueOnce(first.promise);
+    const { rerender } = show([same("e1", { password: "outra" })]);
+    stubVault([storedEntry("e1")]);
+    currentRequest = request("r2", [same("e1", { notes: "outras" })]);
+    rerender(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} />);
+    await screen.findByText("Will replace in the vault: Notes.");
+
+    await act(async () => { first.resolve(loaded([])); });
+
+    expect(screen.getByText("Will replace in the vault: Notes.")).toBeTruthy();
+    expect(approveButton().disabled).toBe(false);
+  });
+
+  it("aprovação que grava e falha ao publicar: relê e diz que nada mais muda", async () => {
+    let stored = storedEntry("e1");
+    invokeMock.mockImplementation(async (command: string, args?: { entry: VaultEntry }) => {
+      if (command === "vault_load_all") return loaded([stored]);
+      if (command === "vault_upsert_entry") stored = args!.entry;
+      return undefined;
+    });
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue("sem rede");
+    show([same("e1", { password: "outra" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+
+    await approveWhenReady();
+
+    expect(await screen.findByText("sem rede")).toBeTruthy();
+    expect(await screen.findByText(NO_CHANGE)).toBeTruthy();
+  });
+
+  it.each([
+    ["pt-BR", ptBR, "Vai substituir no cofre: {{fields}}.", "Nenhum campo muda.",
+      "Esta entrada não existe mais no cofre. Aprovar cria a entrada de novo.",
+      "Não foi possível comparar com o cofre."],
+    ["en", en, "Will replace in the vault: {{fields}}.", NO_CHANGE, GONE, FAILED],
+    ["es", es, "Va a reemplazar en el Vault: {{fields}}.", "Ningún campo cambia.",
+      "Esta entrada ya no existe en el Vault. Aprobar la crea de nuevo.",
+      "No fue posible comparar con el Vault."],
+    ["zh-CN", zhCN, "将替换密码库中的内容：{{fields}}。", "没有任何字段改变。",
+      "密码库中已没有此条目。批准后会重新创建。", "无法与密码库进行比较。"],
+  ])("textos em %s", (_idioma, locale, willReplace, noChange, entryGone, compareFailed) => {
+    const texts = locale as Record<string, string>;
+    expect([texts.willReplace, texts.noChange, texts.entryGone, texts.compareFailed]).toEqual([
+      willReplace, noChange, entryGone, compareFailed,
+    ]);
+    expect(texts.fieldUrl).toBeTruthy();
+    expect(texts.fieldNotes).toBeTruthy();
   });
 });
