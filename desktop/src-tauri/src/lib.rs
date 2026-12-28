@@ -1610,6 +1610,11 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
+fn blank_cards_requested(arg: Option<bool>) -> bool {
+    arg.unwrap_or(false)
+}
+
 /// Onde uma wallet vive: serviço e conta do keyring e o arquivo de fallback.
 /// Injetável para o miolo do restore ser testável com `Sandbox` (P117, bb).
 struct WalletSlot {
@@ -1798,7 +1803,7 @@ fn import_backup_value(
     // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
     // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
     // de gravar qualquer coisa (as wallets são gravadas logo abaixo).
-    if vault::blank_unreadable_card_fields(&mut imported)? && !blank_unreadable_cards {
+    if vault::open_backup_card_fields(&mut imported, get_vault_key)? && !blank_unreadable_cards {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
     // Fase 15.8: normaliza card_number/cvv pra texto plano antes de save(), que cifraria
@@ -2028,7 +2033,7 @@ fn vault_import_backup(
     let _guard = vault::lock_vault();
     let consent = RestoreConsent {
         wallets_to_file: restore_to_file_requested(restore_wallets_to_file),
-        blank_unreadable_cards: blank_unreadable_cards.unwrap_or(false),
+        blank_unreadable_cards: blank_cards_requested(blank_unreadable_cards),
     };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let blob = STANDARD.decode(&blob_b64).map_err(|e| e.to_string())?;
@@ -3907,6 +3912,59 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     // 28 bytes (nonce + tag) é o menor campo cifrado possível; abaixo disso é texto.
+    fn vault_with_cards(entries: Vec<serde_json::Value>) -> vault::Vault {
+        let mut backup = bb_vault(None, None);
+        backup["entries"] = serde_json::Value::Array(entries);
+        serde_json::from_value(backup).expect("cofre do teste")
+    }
+
+    // A chave é lida uma vez, e os campos já saem abertos com ela: uma 2ª leitura que
+    // falhasse deixaria o texto cifrado no lugar do número.
+    #[test]
+    fn backup_cards_are_opened_with_a_single_read_of_the_vault_key() {
+        let key = device_vault_key();
+        let mut v = vault_with_cards(vec![
+            card_encrypted_with("card1", &key),
+            card_encrypted_with("card2", &key),
+        ]);
+        let reads = Cell::new(0);
+
+        let out = vault::open_backup_card_fields(&mut v, || {
+            reads.set(reads.get() + 1);
+            if reads.get() == 1 {
+                Ok(key)
+            } else {
+                Err("keyring travou".to_string())
+            }
+        });
+
+        assert_eq!(out, Ok(false));
+        assert_eq!(reads.get(), 1);
+        assert_eq!(
+            card_fields(&v),
+            vec![pair("4111111111111111", "123"), pair("4111111111111111", "123")]
+        );
+    }
+
+    #[test]
+    fn a_failure_to_get_the_vault_key_is_an_error_and_blanks_nothing() {
+        let entry = card_encrypted_with("card1", &P168_OTHER_KEY);
+        let mut v = vault_with_cards(vec![entry]);
+        let before = card_fields(&v);
+
+        let out = vault::open_backup_card_fields(&mut v, || Err("keyring travou".to_string()));
+
+        assert_eq!(out, Err("keyring travou".to_string()));
+        assert_eq!(card_fields(&v), before);
+    }
+
+    #[test]
+    fn blanking_the_cards_is_off_unless_the_argument_says_so() {
+        assert!(!blank_cards_requested(None));
+        assert!(!blank_cards_requested(Some(false)));
+        assert!(blank_cards_requested(Some(true)));
+    }
+
     #[test]
     fn restore_treats_a_card_field_as_encrypted_from_28_bytes_on() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};

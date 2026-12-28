@@ -1198,7 +1198,10 @@ const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 /// não decifram com a chave deste device, e devolve `true` se esvaziou algum. Quem chama
 /// decide se aceita. A chave só é lida se houver campo que pareça cifrado; não obtê-la é
 /// erro, e não "não decifrou".
-pub(crate) fn blank_unreadable_card_fields(vault: &mut Vault) -> Result<bool, String> {
+pub(crate) fn open_backup_card_fields(
+    vault: &mut Vault,
+    mut read_key: impl FnMut() -> Result<[u8; 32], String>,
+) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mut key: Option<[u8; 32]> = None;
     let mut blanked = false;
@@ -1212,7 +1215,7 @@ pub(crate) fn blank_unreadable_card_fields(vault: &mut Vault) -> Result<bool, St
             }
             let current = match key {
                 Some(k) => k,
-                None => *key.insert(get_vault_key()?),
+                None => *key.insert(read_key()?),
             };
             if decrypt_with_key(&blob, &current).is_err() {
                 field.clear();
