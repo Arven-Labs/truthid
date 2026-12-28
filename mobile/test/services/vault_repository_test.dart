@@ -553,7 +553,7 @@ void main() {
           neighborhood: 'Centro',
           city: 'São Paulo',
           state: 'SP',
-          postalCode: '01000-000',
+          zipCode: '01000-000',
           country: 'Brasil',
         ),
       ));
