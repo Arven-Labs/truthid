@@ -3712,6 +3712,73 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         Ok(())
     }
 
+    // P168: o backup leva card_number/cvv cifrados com a chave do cofre do momento do
+    // export. O restore é o de produção, sem wallets no backup.
+    fn restore_card_encrypted_with(
+        key: &[u8; 32],
+        sandbox: &str,
+    ) -> (String, String, Result<vault::Vault, String>) {
+        let number = vault::encrypt_card_field_for_test("4111111111111111", key);
+        let cvv = vault::encrypt_card_field_for_test("123", key);
+        let mut backup = bb_vault(None, None);
+        backup["entries"] = serde_json::json!([{
+            "id": "card1",
+            "site": "", "url": "", "username": "", "password": "", "notes": "",
+            "type": "creditCard",
+            "credit_card": {
+                "label": "Nubank",
+                "card_holder_name": "Fabio Junior",
+                "card_number": number,
+                "expiry_month": "12",
+                "expiry_year": "2030",
+                "cvv": cvv,
+                "card_network": "visa",
+            },
+            "created_at": 0,
+            "updated_at": 0,
+        }]);
+        let l = Sandbox::new(&format!("{sandbox}-l"), config::KeyringRead::Unavailable);
+        let a = Sandbox::new(&format!("{sandbox}-a"), config::KeyringRead::Unavailable);
+
+        let out = import_backup_value(
+            &backup,
+            false,
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            ok,
+            || {},
+        );
+        (number, cvv, out)
+    }
+
+    #[test]
+    fn restore_never_returns_the_ciphertext_as_card_number_or_cvv() {
+        let device_key = get_vault_key().expect("premissa: há chave do cofre");
+        let other_key = [0xB2u8; 32];
+        assert_ne!(device_key, other_key, "premissa: as chaves são diferentes");
+
+        let (number, cvv, out) = restore_card_encrypted_with(&other_key, "p168-other");
+
+        // Recusar o restore também atende.
+        let Ok(restored) = out else { return };
+        let card = restored.entries[0].credit_card.as_ref().expect("o cartão sumiu");
+        assert_ne!(card.card_number, number);
+        assert_ne!(card.cvv, cvv);
+    }
+
+    #[test]
+    fn restore_with_the_same_vault_key_returns_the_card_in_clear() {
+        let device_key = get_vault_key().expect("premissa: há chave do cofre");
+
+        let (_, _, out) = restore_card_encrypted_with(&device_key, "p168-same");
+
+        let restored = out.expect("o restore com a mesma chave falhou");
+        let card = restored.entries[0].credit_card.as_ref().expect("o cartão sumiu");
+        assert_eq!(card.card_number, "4111111111111111");
+        assert_eq!(card.cvv, "123");
+    }
+
     #[test]
     fn restore_in_file_writes_each_wallet_to_its_own_slot() {
         let l = Sandbox::new("bb-slots-l", config::KeyringRead::Unavailable);

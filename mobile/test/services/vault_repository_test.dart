@@ -779,6 +779,81 @@ void main() {
     });
   });
 
+  // P168: o backup leva card_number/cvv cifrados com a chave do cofre do
+  // momento do export. Cifra real (AES-GCM), com a chave trocada no storage
+  // mockado, como numa rotação de chave entre o export e o restore.
+  group('P168: restore de cartão com a chave do cofre trocada', () {
+    const number = '4111111111111111';
+    const cvv = '123';
+
+    void useVaultKey(int fill) => fakeSecureStorage['truthid_vault_key'] =
+        base64Encode(List<int>.filled(32, fill));
+
+    VaultRepository realRepo(String name) => VaultRepository(
+          cipherService: VaultCipherService(),
+          arweaveWalletService: _FakeArweaveWalletService(),
+          testPath: '${tempDir.path}/$name.enc',
+        );
+
+    Future<Uint8List> backupWithCard() async {
+      final source = realRepo('source');
+      await source.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.creditCard,
+        creditCard: const CreditCardData(
+          label: 'Nubank',
+          cardHolderName: 'Fabio Junior',
+          cardNumber: number,
+          expiryMonth: '12',
+          expiryYear: '2030',
+          cvv: cvv,
+          cardNetwork: CardNetwork.visa,
+        ),
+      );
+      return source.exportBackup('senha-forte');
+    }
+
+    test('nunca grava o texto cifrado como número ou CVV', () async {
+      useVaultKey(0xA1);
+      final backup = await backupWithCard();
+      final envelope = jsonDecode(utf8.decode(
+              await BackupCipherService().decrypt(backup, 'senha-forte')))
+          as Map<String, dynamic>;
+      final exported = (envelope['entries'] as List).single['credit_card']
+          as Map<String, dynamic>;
+      expect(exported['card_number'], isNot(number),
+          reason: 'premissa: o backup leva o número cifrado');
+      expect(exported['cvv'], isNot(cvv),
+          reason: 'premissa: o backup leva o CVV cifrado');
+
+      useVaultKey(0xB2);
+      final destination = realRepo('destination');
+      try {
+        await destination.importBackup(backup, 'senha-forte');
+      } catch (_) {
+        return; // recusar o restore também atende
+      }
+
+      final card = (await destination.listEntries()).single.creditCard!;
+      expect(card.cardNumber, isNot(exported['card_number']));
+      expect(card.cvv, isNot(exported['cvv']));
+    });
+
+    test('com a mesma chave devolve o número e o CVV (controle)', () async {
+      useVaultKey(0xA1);
+      final backup = await backupWithCard();
+
+      final destination = realRepo('destination');
+      await destination.importBackup(backup, 'senha-forte');
+
+      final card = (await destination.listEntries()).single.creditCard!;
+      expect(card.cardNumber, number);
+      expect(card.cvv, cvv);
+    });
+  });
+
   // Achado real, Sessão 221: a wallet Arweave (JWK) nunca entrava no backup
   // exportável do Vault — reinstalar o app/trocar de device gerava uma
   // wallet nova do zero, órfã de qualquer saldo já enviado pra wallet

@@ -1166,6 +1166,13 @@ fn encrypt_card_field_with_key(value: &str, key: &[u8; 32]) -> Result<String, St
     Ok(STANDARD.encode(encrypt_with_key(value.as_bytes(), key)?))
 }
 
+// Para os testes de restore em `lib.rs` montarem um campo cifrado com uma
+// chave qualquer (P168).
+#[cfg(test)]
+pub(crate) fn encrypt_card_field_for_test(value: &str, key: &[u8; 32]) -> String {
+    encrypt_card_field_with_key(value, key).expect("cifrar o campo de teste")
+}
+
 /// Tenta decifrar um campo individualmente cifrado. Se falhar por qualquer
 /// motivo (base64 inválido, blob curto demais, tag AEAD não bate), assume
 /// que é uma entrada anterior à 15.8 (ainda em texto plano) e devolve o
