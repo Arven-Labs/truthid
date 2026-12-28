@@ -1034,7 +1034,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       });
       // Se o documento abaixo falhar, a nova tentativa parte do que já foi salvo.
       // Só mexe no formulário se ele ainda for o desta entrada.
-      setEditing((current) => (current?.id === saved.id ? saved : current));
+      setEditing(saved);
       await persistDocumentContentIfNeeded(saved.id, form);
       await loadAll();
       setEditing((current) => (current?.id === saved.id ? null : current));
