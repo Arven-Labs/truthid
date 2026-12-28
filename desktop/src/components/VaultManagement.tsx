@@ -1046,7 +1046,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
           : String(e),
       );
       // A entrada pode ter mudado mesmo com erro (salva, e o documento não).
-      await loadAll();
+      if (String(e).includes("vault entry changed")) await loadAll();
     } finally {
       setMutating(false);
     }
