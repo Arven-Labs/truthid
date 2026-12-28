@@ -10043,3 +10043,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Revisões:** `security-auditor` e `adversarial-reviewer` em três passagens, até `680d2413`; depois só um comentário movido, outro reescrito e um caso de teste. Limites no P160 (23 a 28).
 - **Limite dos testes:** a fiação é lida no texto do código; nada foi exercitado no app.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+
+### Sessão 349 — 2026-12-27: um formulário antigo não grava por cima do cofre (P160.23) — PR #1579 (individual, cofre, §4)
+
+- **Mudança:** a edição manda o `updated_at` de quando o formulário abriu, e `upsert_expecting` recusa se a entrada mudou ou sumiu. A data sempre cresce, inclusive ao renomear ou apagar um perfil. A aba relê quando o modal da extensão grava e publica, sem desmontar o formulário. Sem data esperada (modal, importação) grava como antes.
+- **Decisões do dono:** atacar este item; texto "curto" do aviso, em 4 idiomas.
+- **CI:** rodada vermelha `bd94069f` (11 testes do front e 7 do Rust caíram, como previsto). Os testes das correções de revisão entraram junto com o código, **sem rodada vermelha própria**; a prova são as mutações. Em `77a32f1b` um teste caiu por `act` sem `await` (defeito do teste).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `77a32f1b` e o delta até `1e10bc39`, sem crítico ou importante no código de produção; depois só mudou teste (`e43d74e1`). Limites no P160 (29 e 30).
+- **Mutações:** 23 (#1580 a #1602), base `e43d74e1`; todas derrubaram teste, 22 exatamente no previsto. A m18 (religar o "carregando") caiu no teste de salvar com a lista relida e no de salvamento em curso, **não** nos de recusa e de publicação previstos (provável: o mock responde no mesmo ciclo e o formulário não chega a desmontar ali). No Rust, os nomes foram conferidos no log do Linux ou no resumo dos jobs que falharam; o macOS de m2, m3 e m6 foi cancelado.
+- **Limite dos testes:** a ligação do comando é lida no texto do código; o fluxo real (extensão e app) não foi exercitado.
+- **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
