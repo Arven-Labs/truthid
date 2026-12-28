@@ -390,7 +390,7 @@ impl Vault {
             for p in &mut entry.profiles {
                 if p == old {
                     *p = new.to_string();
-                    entry.updated_at = later_than(entry.updated_at, now);
+                    entry.updated_at = now.max(entry.updated_at);
                 }
             }
         }
