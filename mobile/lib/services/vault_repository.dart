@@ -23,6 +23,9 @@ class _Unset {
 
 const _unset = _Unset();
 
+/// A entrada no disco não é mais a que quem vai salvar abriu.
+class VaultEntryChangedException implements Exception {}
+
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave
 /// privada nunca deve ser incluída no payload enviado à extensão — usar
 /// [VaultEntry.toJsonForExtension].
@@ -853,7 +856,10 @@ class VaultRepository {
     return entry;
   }
 
-  Future<VaultEntry> updateEntry(VaultEntry entry) async {
+  Future<VaultEntry> updateEntry(
+    VaultEntry entry, {
+    DateTime? expectedUpdatedAt,
+  }) async {
     entry.validate();
     final data = await _load();
     if (!data.entries.any((e) => e.id == entry.id)) {

@@ -68,6 +68,43 @@ void main() {
     await tester.pump();
   }
 
+  // P167: o formulário manda a data que abriu, e mostra a recusa.
+  testWidgets('salvar uma entrada que mudou mostra o aviso e mantém o formulário',
+      (tester) async {
+    final opened = VaultEntry(
+      id: '2',
+      site: 'github.com',
+      url: '',
+      username: 'fab',
+      password: 'antiga',
+      notes: '',
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 2),
+    );
+    when(() => repo.updateEntry(any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt')))
+        .thenThrow(VaultEntryChangedException());
+
+    await tester.pumpWidget(buildScreen(entry: opened));
+    await tester.pumpAndSettle();
+
+    final saveFinder = find.widgetWithText(ElevatedButton, 'Save');
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('This entry changed after you opened it. Nothing was saved. '
+          'Go back to the list and open it again.'),
+      findsOneWidget,
+    );
+    expect(find.byType(VaultEntryFormScreen), findsOneWidget);
+    expect(saveButton(tester).onPressed, isNotNull);
+    verify(() => repo.updateEntry(any(), expectedUpdatedAt: opened.updatedAt))
+        .called(1);
+  });
+
   testWidgets('trocar de chip mostra/esconde o grupo de campo certo', (tester) async {
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
@@ -100,7 +137,8 @@ void main() {
     'editar um documento e trocar pro tipo endereço zera o grupo document ao salvar '
     '(regressão: mesmo bug achado no Desktop na 15.2)',
     (tester) async {
-      when(() => repo.updateEntry(any()))
+      when(() => repo.updateEntry(any(),
+              expectedUpdatedAt: any(named: 'expectedUpdatedAt')))
           .thenAnswer((invocation) async => invocation.positionalArguments.single as VaultEntry);
 
       await tester.pumpWidget(buildScreen(entry: documentEntry));
@@ -116,7 +154,8 @@ void main() {
       await tester.tap(saveFinder);
       await tester.pumpAndSettle();
 
-      final captured = verify(() => repo.updateEntry(captureAny())).captured;
+      final captured = verify(() => repo.updateEntry(captureAny(),
+          expectedUpdatedAt: any(named: 'expectedUpdatedAt'))).captured;
       expect(captured, hasLength(1));
       final saved = captured.single as VaultEntry;
       expect(saved.type, EntryType.address);

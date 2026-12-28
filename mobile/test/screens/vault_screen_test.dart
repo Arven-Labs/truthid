@@ -367,6 +367,67 @@ void main() {
     expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
   });
 
+  group('P167 — a lista não guarda uma cópia velha', () {
+    void syncReturns(VaultEntry entry) {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced, entries: [entry]));
+    }
+
+    VaultEntry openedDetail(WidgetTester tester) => tester
+        .widget<VaultEntryDetailScreen>(find.byType(VaultEntryDetailScreen))
+        .entry;
+
+    testWidgets('voltar do detalhe relê o cofre local', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('mudou.example')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('mudou.example'), findsOneWidget);
+      expect(find.text('example.com'), findsNothing);
+      verify(() => mockSyncService.sync(any())).called(1);
+    });
+
+    testWidgets('se a releitura falhar, carrega tudo de novo', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries()).thenThrow(Exception('falhou'));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      verify(() => mockSyncService.sync(any())).called(2);
+    });
+
+    testWidgets('favoritar não muda a data da cópia em memória',
+        (tester) async {
+      final entry = buildEntry('example.com');
+      syncReturns(entry);
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.setFavorite(any(), any())).thenAnswer((_) async {});
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.star_border));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(openedDetail(tester).favorite, isTrue);
+      expect(openedDetail(tester).updatedAt, entry.updatedAt);
+    });
+  });
+
   group('P92 — aviso e trava do histórico do VaultRegistry', () {
     setUp(() {
       when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
