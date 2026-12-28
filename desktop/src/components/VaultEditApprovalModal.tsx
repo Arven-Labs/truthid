@@ -317,7 +317,7 @@ export function VaultEditApprovalModal({
           {error && <p className="error-text">{error}</p>}
 
           <div className="actions-row" style={{ marginTop: "0.75rem" }}>
-            <button onClick={handleApprove} disabled={expired || comparing || stage === "publishing"}>
+            <button onClick={handleApprove} disabled={expired || (comparing && expired) || stage === "publishing"}>
               {stage === "publishing"
                 ? t("vaultEditApprovalModal.publishing")
                 : t("vaultEditApprovalModal.approve")}
