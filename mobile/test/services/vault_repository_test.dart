@@ -507,6 +507,75 @@ void main() {
           reason: 'updatedAt não deve mudar só por favoritar');
     });
 
+    // P164: favoritar só muda o favorito. Os grupos de dados de cartão,
+    // endereço e documento ficam.
+    Future<void> favoriteKeepsData(VaultEntry added) async {
+      final before =
+          (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+
+      for (final favorite in [true, false]) {
+        await repo.setFavorite(added.id, favorite);
+        final after =
+            (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+        expect(after.toJson(), {...before.toJson(), 'favorite': favorite});
+      }
+    }
+
+    test('setFavorite mantém os dados de um cartão', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'Nubank',
+        username: '',
+        password: '',
+        type: EntryType.creditCard,
+        creditCard: const CreditCardData(
+          label: 'Nubank',
+          cardHolderName: 'Fab',
+          cardNumber: '4111111111111111',
+          expiryMonth: '12',
+          expiryYear: '2030',
+          cvv: '123',
+          cardNetwork: CardNetwork.visa,
+        ),
+      ));
+    });
+
+    test('setFavorite mantém os dados de um endereço', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'Casa',
+        username: '',
+        password: '',
+        type: EntryType.address,
+        address: const AddressData(
+          label: 'Casa',
+          fullName: 'Fab',
+          street: 'Rua A',
+          number: '10',
+          neighborhood: 'Centro',
+          city: 'São Paulo',
+          state: 'SP',
+          postalCode: '01000-000',
+          country: 'Brasil',
+        ),
+      ));
+    });
+
+    test('setFavorite mantém os dados de um documento', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'RG',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 1234,
+          mimeType: 'application/pdf',
+          cid: 'bafy-test',
+          contentHash: 'abc123',
+        ),
+      ));
+    });
+
     test('setFavorite só afeta a entrada alvo', () async {
       final a = await repo.addEntry(site: 'github.com', username: 'a', password: 'x');
       final b = await repo.addEntry(site: 'gitlab.com', username: 'b', password: 'y');
