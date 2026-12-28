@@ -110,7 +110,7 @@ export function VaultEditApprovalModal({
           await invoke<VaultEntry>("vault_upsert_entry", { entry });
         }
       } finally {
-        onVaultChanged?.();
+        void 0;
       }
       await publishVaultViaDeviceKey(smartAccountAddress);
       onVaultChanged?.();
