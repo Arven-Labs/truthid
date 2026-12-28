@@ -325,7 +325,29 @@ O job do release tem `contents: write` e a keystore no ambiente, usa `subosito/f
 - **Versão do Flutter** escrita em `mobile-tests.yml` e em `build-mobile.yml`, sem nada que as compare.
 - **Sem execução na `main`:** disparar o `Mobile tests` à mão antes de cortar uma tag.
 
-### P164 — Favoritar um cartão, endereço ou documento no celular apaga os dados dele (cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+### P167 — Celular: reabrir uma entrada recém-editada mostra a versão velha, e salvar desfaz a edição (cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+
+A lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
+
+### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+
+O backup leva número e CVV cifrados com a chave do cofre do momento do export. Restaurado depois de uma troca de chave, a decifra falha, o `catch` de `_tryDecryptCardField` devolve o texto cifrado e ele é regravado como o número, com a tela dizendo que deu certo. O desktop tem a mesma lógica. Mexe no formato do backup: decisão do dono.
+
+### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos**)
+
+- Troca de chave em outro aparelho: `setAsideUnreadableLocalCache` apaga `vault_documents/`, e documento ainda sem `cid` só existe ali.
+- Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.
+- Publicar não confere se outro aparelho publicou antes; com pendência local, o que o outro publicou sai da versão atual.
+- Restaurar backup anterior à Fase 15.7 perde o arquivo do documento (mesmo caso do item 25, no desktop).
+- A migração de documento antigo engole erro de disco (mesmo caso do item 10, no desktop).
+- Um tipo de entrada desconhecido vira `credential` e perde os dados ao regravar; resolver antes de criar um tipo novo.
+- `setDocumentPinInfo` ainda reconstrói a entrada campo a campo (o padrão que causou o P164); hoje passa todos.
+
+### P164 — Favoritar um cartão, endereço ou documento no celular apaga os dados dele (cofre, §4) — ✅ corrigido no #1631 (2026-12-28; reproduzido no CI); **dado já perdido não volta**
+
+Quem favoritou no celular (v2.0.0 a v2.2.12) ficou com uma entrada comum, sem site, usuário nem senha. O número pode parecer certo na tela até a lista recarregar. A melhor fonte é o `vault.enc` do desktop, se a entrada existia lá; um backup anterior só serve com a mesma chave (P168). Não apagar a entrada vazia nem publicar pelo celular antes de conferir. Um reparo no app é decisão do dono. Quem usa o APK só recebe a correção numa release nova.
+
+**Registro original:**
 
 `VaultRepository.setFavorite` (`mobile/lib/services/vault_repository.dart`) reconstrói a entrada sem `type`, `document`, `address` e `creditCard`; o construtor assume `credential` e `null`. A estrela aparece em todas as entradas (`mobile/lib/screens/vault_screen.dart`). `setDocumentPinInfo`, logo abaixo, passa os quatro campos. Achado pelos dois revisores do #1628; anterior a ele. Começar por um teste que reproduza, um por tipo.
 

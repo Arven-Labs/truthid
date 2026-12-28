@@ -10095,3 +10095,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Medido no CI:** 999 passaram, 2 pulados, job de cerca de 4 min (run 52327659339, com 13 `info`). Um import sem uso deixou o `analyze` vermelho (run 52327693669, #1630, fechado sem mesclar). Teste falhando derrubar o job não foi medido.
 - **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `9b2069d1`, sem crítico. Depois entraram só comentários e registro. Limites em P165 e P166.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 354 — 2026-12-28: favoritar no celular não apaga mais cartão, endereço nem documento (P164) — PR #1631 (individual, cofre, §4)
+
+- **Mudança:** `setFavorite` usa `copyWith(favorite:, updatedAt:)` no lugar de recriar a entrada campo a campo.
+- **Testes:** no commit `5e081f9e` os 3 testes novos falharam no CI e reproduziram o P164 (run 52335828502; o `2a93f16c` parou no `analyze` e não conta). Depois a auditoria mostrou que nenhum provava o `updatedAt` (o disco guarda segundos): entrou a espera de 1,1 s e um caso de credencial completa, que substitui o teste antigo "preserva os outros campos". Essas versões finais não tiveram rodada vermelha; as mutações as cobrem.
+- **Mutações:** 9 locais no contêiner, base `77fba5f2`, todas derrubaram o teste previsto.
+- **Revisões:** `security-auditor` sobre `15b90cf8` e `adversarial-reviewer` sobre `15b90cf8` e `2e711dcf`, sem crítico. Depois entraram teste, comentário e registro.
+- **Achados anteriores ao PR:** P167 (versão velha na tela desfaz a edição), P168 (backup com outra chave corrompe o cartão), P169.
+- **Não verificado:** aparelho real; publicar e sincronizar depois da correção. Dado já perdido não volta.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

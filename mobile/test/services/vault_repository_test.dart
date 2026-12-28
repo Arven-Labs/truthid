@@ -483,28 +483,95 @@ void main() {
       expect(updated.favorite, isFalse);
     });
 
-    test('setFavorite preserva os outros campos, incluindo updatedAt',
-        () async {
-      await repo.addEntry(
+    // P164: favoritar só muda o favorito. Os grupos de dados de cartão,
+    // endereço e documento ficam.
+    Future<void> favoriteKeepsData(VaultEntry added) async {
+      final before =
+          (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+      // O disco guarda segundos: só outro segundo mostra uma data renovada.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+
+      for (final favorite in [true, false]) {
+        await repo.setFavorite(added.id, favorite);
+        final after =
+            (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+        expect(after.toJson(), {...before.toJson(), 'favorite': favorite});
+      }
+    }
+
+    test('setFavorite mantém os dados de uma credencial completa', () async {
+      await favoriteKeepsData(await repo.addEntry(
         site: 'github.com',
+        url: 'https://github.com/login',
         username: 'fab',
         password: 'x',
         notes: 'nota original',
-      );
-      // Relê depois do round-trip de serialização (que trunca pra precisão
-      // de segundo) — comparar contra o valor em memória do addEntry
-      // acusaria falso positivo por causa da própria truncação, não por
-      // causa de setFavorite.
-      final beforeToggle = (await repo.listEntries()).first;
-      final originalUpdatedAt = beforeToggle.updatedAt;
+        profiles: const ['Trabalho'],
+        totpSecret: 'JBSWY3DPEHPK3PXP',
+        passkey: Passkey(
+          rpId: 'github.com',
+          credentialIdB64: 'Y3JlZA',
+          userHandleB64: 'dXNlcg',
+          privateKeyHex: 'ab12',
+          signCount: 3,
+          createdAt: DateTime.utc(2026, 1, 2),
+        ),
+      ));
+    });
 
-      await repo.setFavorite(beforeToggle.id, true);
+    test('setFavorite mantém os dados de um cartão', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'Nubank',
+        username: '',
+        password: '',
+        type: EntryType.creditCard,
+        creditCard: const CreditCardData(
+          label: 'Nubank',
+          cardHolderName: 'Fab',
+          cardNumber: '4111111111111111',
+          expiryMonth: '12',
+          expiryYear: '2030',
+          cvv: '123',
+          cardNetwork: CardNetwork.visa,
+        ),
+      ));
+    });
 
-      final updated = (await repo.listEntries())
-          .firstWhere((e) => e.id == beforeToggle.id);
-      expect(updated.notes, 'nota original');
-      expect(updated.updatedAt, originalUpdatedAt,
-          reason: 'updatedAt não deve mudar só por favoritar');
+    test('setFavorite mantém os dados de um endereço', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'Casa',
+        username: '',
+        password: '',
+        type: EntryType.address,
+        address: const AddressData(
+          label: 'Casa',
+          fullName: 'Fab',
+          street: 'Rua A',
+          number: '10',
+          neighborhood: 'Centro',
+          city: 'São Paulo',
+          state: 'SP',
+          zipCode: '01000-000',
+          country: 'Brasil',
+        ),
+      ));
+    });
+
+    test('setFavorite mantém os dados de um documento', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'RG',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 1234,
+          mimeType: 'application/pdf',
+          cid: 'bafy-test',
+          contentHash: 'abc123',
+        ),
+      ));
     });
 
     test('setFavorite só afeta a entrada alvo', () async {

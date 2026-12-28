@@ -417,8 +417,8 @@ class VaultEntry {
     Object? document = _unset,
     Object? address = _unset,
     Object? creditCard = _unset,
-    // Só para transformação que não é edição (cifrar e decifrar o cartão):
-    // sem ele, a cópia ganha a data de agora.
+    // Só para transformação que não é edição (cifrar e decifrar o cartão,
+    // favoritar): sem ele, a cópia ganha a data de agora.
     DateTime? updatedAt,
   }) =>
       VaultEntry(
@@ -717,9 +717,8 @@ class VaultRepository {
   }
 
   // Marca/desmarca uma entrada como favorita. Mirror de Vault::set_favorite
-  // (desktop/src-tauri/src/vault.rs) — não usa copyWith de propósito
-  // (copyWith sempre renova updatedAt); reconstrução direta preserva o
-  // updatedAt original, mesmo motivo do lado Rust. Lança se o id não existir.
+  // (desktop/src-tauri/src/vault.rs): só o favorito muda. O updatedAt vai junto
+  // no copyWith, porque favoritar não é edição. Lança se o id não existir.
   Future<void> setFavorite(String id, bool favorite) async {
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == id);
@@ -727,20 +726,8 @@ class VaultRepository {
       throw Exception('Vault entry not found: $id');
     }
     final target = data.entries[index];
-    final updatedEntry = VaultEntry(
-      id: target.id,
-      site: target.site,
-      url: target.url,
-      username: target.username,
-      password: target.password,
-      notes: target.notes,
-      profiles: target.profiles,
-      totpSecret: target.totpSecret,
-      passkey: target.passkey,
-      favorite: favorite,
-      createdAt: target.createdAt,
-      updatedAt: target.updatedAt,
-    );
+    final updatedEntry =
+        target.copyWith(favorite: favorite, updatedAt: target.updatedAt);
     final entries = [...data.entries];
     entries[index] = updatedEntry;
     await _save(_VaultData(
