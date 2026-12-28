@@ -1,0 +1,57 @@
+name: Mobile tests
+
+# Roda em PR que toca o app Flutter (ou este workflow) e sob demanda. Não roda em
+# push na main nem em tag: o APK de release é do build-mobile.yml, que não testa.
+# Com `paths`, este check não pode entrar como obrigatório no ruleset: em PR que
+# não toca `mobile/**` ele não é criado e ficaria esperando para sempre.
+# Testes com a tag `arlocal` são pulados (mobile/dart_test.yaml).
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-tests.yml'
+  workflow_dispatch:
+
+# Este workflow só lê o repositório e não usa nenhum segredo.
+permissions:
+  contents: read
+
+jobs:
+  mobile-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # O job executa código do PR e de dependências do pub.dev; sem gravar o
+          # token em .git/config.
+          persist-credentials: false
+
+      # A mesma versão do build-mobile.yml: testa com o que gera o APK.
+      - name: Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+          cache: true
+
+      # Falha se o pubspec.lock não resolver o pubspec.yaml exatamente.
+      - name: pub get
+        run: flutter pub get --enforce-lockfile
+
+      # lib/config/secrets.dart é gitignorado; o exemplo tem a chave vazia.
+      - name: Config placeholder (secrets.dart)
+        run: cp lib/config/secrets.example.dart lib/config/secrets.dart
+
+      # Avisos e erros derrubam o passo; os `info` que já existem (75 em
+      # 2026-12-28) não.
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: flutter test
+        run: flutter test --concurrency=1
