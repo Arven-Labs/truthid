@@ -862,8 +862,15 @@ class VaultRepository {
   }) async {
     entry.validate();
     final data = await _load();
-    if (!data.entries.any((e) => e.id == entry.id)) {
+    final index = data.entries.indexWhere((e) => e.id == entry.id);
+    if (index < 0) {
       throw Exception('Vault entry not found: ${entry.id}');
+    }
+    // Em segundos, como o arquivo grava.
+    int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+    if (expectedUpdatedAt != null &&
+        seconds(data.entries[index].updatedAt) != seconds(expectedUpdatedAt)) {
+      throw VaultEntryChangedException();
     }
     final updated = entry.copyWith(); // renova updatedAt via copyWith
     final entries = data.entries

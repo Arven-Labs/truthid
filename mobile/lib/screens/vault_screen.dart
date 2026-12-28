@@ -395,6 +395,23 @@ class _VaultScreenState extends State<VaultScreen> {
         .toList();
   }
 
+  // Depois do detalhe, a lista volta a ser o que está no disco: uma cópia velha
+  // aberta e salva de novo desfaria a mudança (P167). Só o cofre local.
+  Future<void> _rereadLocal() async {
+    if (!mounted) return;
+    try {
+      final entries = await _repository.listEntries();
+      final pending = await _repository.pendingChanges();
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _pendingChanges = pending;
+      });
+    } catch (_) {
+      if (mounted) await _load();
+    }
+  }
+
   Future<void> _toggleFavorite(VaultEntry entry) async {
     final newValue = !entry.favorite;
     try {
@@ -403,7 +420,11 @@ class _VaultScreenState extends State<VaultScreen> {
       if (!mounted) return;
       setState(() {
         _entries = _entries
-            .map((e) => e.id == entry.id ? e.copyWith(favorite: newValue) : e)
+            .map((e) => e.id == entry.id
+                // Favoritar não é edição: a data fica, senão salvar essa
+                // cópia depois seria recusado.
+                ? e.copyWith(favorite: newValue, updatedAt: e.updatedAt)
+                : e)
             .toList();
         _pendingChanges = pending;
       });
@@ -627,7 +648,7 @@ class _VaultScreenState extends State<VaultScreen> {
                         repository: _repository,
                       ),
                     ),
-                  ).then((deleted) { if (deleted == true) _load(); }),
+                  ).then((deleted) => deleted == true ? _load() : _rereadLocal()),
                   onToggleFavorite: () => _toggleFavorite(e),
                 ),
               ),

@@ -637,7 +637,7 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
           document: groups.document,
           address: groups.address,
           creditCard: groups.creditCard,
-        ));
+        ), expectedUpdatedAt: widget.entry!.updatedAt);
       } else {
         saved = await _repository.addEntry(
           site: isCredential ? _siteCtrl.text.trim() : '',
@@ -662,6 +662,13 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
         await _repository.writeDocumentBlob(saved.id, base64Decode(_docFileData!));
       }
       if (mounted) Navigator.of(context).pop(true);
+    } on VaultEntryChangedException {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = context.l10n.vaultEntryFormScreenEntryChanged;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() { _saving = false; _error = '$e'; });
     }
