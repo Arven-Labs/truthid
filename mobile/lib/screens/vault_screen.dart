@@ -415,6 +415,43 @@ class _VaultScreenState extends State<VaultScreen> {
     }
   }
 
+  // Um toque de cada vez: a releitura antes de abrir deixa uma espera.
+  bool _openingEntry = false;
+
+  // O detalhe abre o que está no disco, não a cópia da lista: outra tela pode
+  // ter gravado (aprovação da extensão, backup restaurado).
+  Future<void> _openEntry(VaultEntry listed) async {
+    if (_openingEntry) return;
+    _openingEntry = true;
+    try {
+      var entry = listed;
+      try {
+        final found = (await _repository.listEntries())
+            .where((e) => e.id == listed.id);
+        if (found.isEmpty) {
+          await _rereadLocal();
+          return;
+        }
+        entry = found.first;
+      } catch (_) {
+        // Sem releitura, abre a cópia: salvar uma cópia velha é recusado.
+      }
+      if (!mounted) return;
+      final deleted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => VaultEntryDetailScreen(
+            entry: entry,
+            canWrite: _canWrite,
+            repository: _repository,
+          ),
+        ),
+      );
+      await (deleted == true ? _load() : _rereadLocal());
+    } finally {
+      _openingEntry = false;
+    }
+  }
+
   Future<void> _toggleFavorite(VaultEntry entry) async {
     final newValue = !entry.favorite;
     try {
@@ -643,15 +680,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 (e) => _VaultEntryCard(
                   entry: e,
                   canWrite: _canWrite,
-                  onTap: () => Navigator.of(context).push<bool>(
-                    MaterialPageRoute(
-                      builder: (_) => VaultEntryDetailScreen(
-                        entry: e,
-                        canWrite: _canWrite,
-                        repository: _repository,
-                      ),
-                    ),
-                  ).then((deleted) => deleted == true ? _load() : _rereadLocal()),
+                  onTap: () => _openEntry(e),
                   onToggleFavorite: () => _toggleFavorite(e),
                 ),
               ),
