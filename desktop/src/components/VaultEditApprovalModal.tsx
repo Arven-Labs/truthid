@@ -87,7 +87,7 @@ export function VaultEditApprovalModal({
         if (!discarded) setComparison({ request, differences });
       })
       .catch(() => {
-        if (!discarded) setComparison({ request, differences: null });
+        if (!discarded) setComparison({ request, differences: [] });
       });
     return () => { discarded = true; };
   }, [request, rereadCount]);
