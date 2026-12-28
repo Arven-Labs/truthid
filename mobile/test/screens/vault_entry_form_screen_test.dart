@@ -141,6 +141,8 @@ void main() {
   });
 
   Future<void> pickNewFileAndSave(WidgetTester tester) async {
+    // Antes de qualquer set, a leitura de `platform` lança; não há o que
+    // restaurar.
     FilePicker.platform = _FakeFilePicker();
     await tester.pumpWidget(buildScreen(entry: documentEntry));
     await tester.pumpAndSettle();
@@ -151,6 +153,7 @@ void main() {
       await tester.tap(finder);
       await tester.pumpAndSettle();
     }
+    expect(find.textContaining('novo.pdf'), findsWidgets);
     await tapSave(tester);
   }
 

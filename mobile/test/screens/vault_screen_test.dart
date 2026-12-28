@@ -496,6 +496,22 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('depois de voltar dá para abrir de novo', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('example.com')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('example.com'));
+        await tester.pumpAndSettle();
+        expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('favoritar não muda a data da cópia em memória',
         (tester) async {
       final entry = buildEntry('example.com');

@@ -23,7 +23,8 @@ class _Unset {
 
 const _unset = _Unset();
 
-/// A entrada no disco não é mais a que quem vai salvar abriu.
+/// A entrada no disco não é mais a que quem vai salvar abriu. Só a data é
+/// comparada: favorito e ponteiro do documento mudam sem renová-la.
 class VaultEntryChangedException implements Exception {}
 
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave

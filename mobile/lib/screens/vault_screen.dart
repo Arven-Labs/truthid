@@ -434,7 +434,7 @@ class _VaultScreenState extends State<VaultScreen> {
         }
         entry = found.first;
       } catch (_) {
-        // Sem releitura, abre a cópia: salvar uma cópia velha é recusado.
+        // Sem releitura, abre a cópia: salvar com a data velha é recusado.
       }
       if (!mounted) return;
       final deleted = await Navigator.of(context).push<bool>(
