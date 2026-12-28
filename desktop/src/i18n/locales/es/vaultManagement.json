@@ -1,4 +1,5 @@
 {
+  "entryChanged": "Esta entrada cambió después de que abriste el formulario. No se guardó nada. Cancela y ábrela de nuevo para ver el valor actual.",
   "profilePicker": {
     "noProfiles": "Aún no se crearon perfiles — crea uno en \"Administrar perfiles\" abajo."
   },

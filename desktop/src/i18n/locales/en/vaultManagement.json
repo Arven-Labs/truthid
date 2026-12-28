@@ -1,4 +1,5 @@
 {
+  "entryChanged": "This entry changed after you opened the form. Nothing was saved. Cancel and open it again to see the current value.",
   "profilePicker": {
     "noProfiles": "No profiles created yet — create one in \"Manage profiles\" below."
   },

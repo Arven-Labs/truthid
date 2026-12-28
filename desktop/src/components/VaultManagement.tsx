@@ -843,7 +843,7 @@ function EntryForm({
 // Componente principal
 // ---------------------------------------------------------------------------
 
-export function VaultManagement() {
+export function VaultManagement(_props: { refreshToken?: number } = {}) {
   const { t, i18n } = useTranslation();
   const { identityId } = useIdentity();
   const { isConnected } = useAccount();

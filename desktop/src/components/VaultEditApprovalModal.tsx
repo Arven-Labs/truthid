@@ -20,6 +20,7 @@ export function VaultEditApprovalModal({
   smartAccountAddress,
 }: {
   smartAccountAddress?: Address | null;
+  onVaultChanged?: () => void;
 }) {
   const { t } = useTranslation();
   const { request, clear } = useIncomingVaultEditRequest();

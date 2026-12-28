@@ -2529,6 +2529,20 @@ mod tests {
         );
     }
 
+    // P160.23: a data que a tela viu chega até o cofre.
+    #[test]
+    fn upserting_an_entry_passes_the_expected_date_under_the_vault_lock() {
+        let body = lib_function_body("fn vault_upsert_entry(");
+        assert!(body.contains("expected_updated_at:Option<u64>"), "{body}");
+        assert!(
+            body.contains(
+                "let_guard=vault::lock_vault();letmutv=vault::load()?;\
+                 letsaved=v.upsert_expecting(entry,expected_updated_at)?;"
+            ),
+            "{body}"
+        );
+    }
+
     // P160.10: gravar o arquivo novo apaga o ponteiro do antigo, sob a trava.
     #[test]
     fn writing_a_document_forgets_the_old_pointer_under_the_vault_lock() {
