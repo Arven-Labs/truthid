@@ -1037,7 +1037,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       setEditing((current) => (current?.id === saved.id ? saved : current));
       await persistDocumentContentIfNeeded(saved.id, form);
       await loadAll();
-      setEditing((current) => (current?.id === saved.id ? null : current));
+      setEditing(null);
     } catch (e) {
       // Texto de `ENTRY_CHANGED` (vault.rs).
       setMutateError(
