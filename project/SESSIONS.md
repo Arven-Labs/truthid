@@ -10064,3 +10064,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **CI:** três rodadas vermelhas como previsto (`e3dcb45e` 8, `4ee258a0` 6, `7778c0c6` 5). Os casos restantes passaram de primeira e são controle. Sem PRs de mutação: cada parte caiu na própria rodada vermelha.
 - **Não verificado:** telas em português e chinês; o que cada webview devolve em `navigator.languages`.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 351 — 2026-12-28: o modal da extensão mostra o que a aprovação substitui (P160.29, 1ª parte) — PR #1603 (individual, cofre, §4)
+
+- **Mudança (só desktop):** cada edição lista os campos que serão substituídos; Aprovar espera a leitura; se a entrada mudou com o modal aberto, nada é gravado nesta tentativa; depois de falha, o cartão diz o que já foi gravado; título próprio na edição.
+- **Decisões do dono:** informar sem bloquear; textos; recusar e recomparar; "nesta tentativa".
+- **CI:** rodadas vermelhas `f8a1bc1b` (18 falhas) e `6d6c9cc` (10), como previsto. Os dois testes finais (2ª falha e separador) entraram depois do código; o do chinês falhou por o app não mostrar chinês (P162).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `40b0959e` e o delta até `90e515cd`; o `adversarial-reviewer` também até `318ea5b8`. Sem crítico ou importante aberto. Depois entraram só a `main` (#1604) e o registro.
+- **Mutações:** 23 (#1605 a #1627), base `5225851e`. A m15 caiu no typecheck (não conta) e a m23 a refez. As 22 que contam derrubaram todos os testes previstos. Na m8 e na m23 caiu também, fora do previsto, `ManageDevices` "para de reler a lista depois de 180 s", arquivo que o PR não toca (P163).
+- **Não verificado:** o fluxo real (extensão e app).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
