@@ -417,8 +417,8 @@ class VaultEntry {
     Object? document = _unset,
     Object? address = _unset,
     Object? creditCard = _unset,
-    // Só para transformação que não é edição (cifrar e decifrar o cartão):
-    // sem ele, a cópia ganha a data de agora.
+    // Só para transformação que não é edição (cifrar e decifrar o cartão,
+    // favoritar): sem ele, a cópia ganha a data de agora.
     DateTime? updatedAt,
   }) =>
       VaultEntry(

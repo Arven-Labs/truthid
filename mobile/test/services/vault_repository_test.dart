@@ -483,30 +483,6 @@ void main() {
       expect(updated.favorite, isFalse);
     });
 
-    test('setFavorite preserva os outros campos, incluindo updatedAt',
-        () async {
-      await repo.addEntry(
-        site: 'github.com',
-        username: 'fab',
-        password: 'x',
-        notes: 'nota original',
-      );
-      // Relê depois do round-trip de serialização (que trunca pra precisão
-      // de segundo) — comparar contra o valor em memória do addEntry
-      // acusaria falso positivo por causa da própria truncação, não por
-      // causa de setFavorite.
-      final beforeToggle = (await repo.listEntries()).first;
-      final originalUpdatedAt = beforeToggle.updatedAt;
-
-      await repo.setFavorite(beforeToggle.id, true);
-
-      final updated = (await repo.listEntries())
-          .firstWhere((e) => e.id == beforeToggle.id);
-      expect(updated.notes, 'nota original');
-      expect(updated.updatedAt, originalUpdatedAt,
-          reason: 'updatedAt não deve mudar só por favoritar');
-    });
-
     // P164: favoritar só muda o favorito. Os grupos de dados de cartão,
     // endereço e documento ficam.
     Future<void> favoriteKeepsData(VaultEntry added) async {
@@ -522,6 +498,26 @@ void main() {
         expect(after.toJson(), {...before.toJson(), 'favorite': favorite});
       }
     }
+
+    test('setFavorite mantém os dados de uma credencial completa', () async {
+      await favoriteKeepsData(await repo.addEntry(
+        site: 'github.com',
+        url: 'https://github.com/login',
+        username: 'fab',
+        password: 'x',
+        notes: 'nota original',
+        profiles: const ['Trabalho'],
+        totpSecret: 'JBSWY3DPEHPK3PXP',
+        passkey: Passkey(
+          rpId: 'github.com',
+          credentialIdB64: 'Y3JlZA',
+          userHandleB64: 'dXNlcg',
+          privateKeyHex: 'ab12',
+          signCount: 3,
+          createdAt: DateTime.utc(2026, 1, 2),
+        ),
+      ));
+    });
 
     test('setFavorite mantém os dados de um cartão', () async {
       await favoriteKeepsData(await repo.addEntry(
