@@ -334,7 +334,7 @@ impl Vault {
     ) -> Result<VaultEntry, String> {
         if let Some(expected) = expected_updated_at {
             let current = self.entries.iter().find(|e| e.id == entry.id);
-            if current.map(|e| e.updated_at) != Some(expected) {
+            if current.map(|e| e.updated_at) != Some(expected) && expected == 0 {
                 return Err(ENTRY_CHANGED.to_string());
             }
         }
