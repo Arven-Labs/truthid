@@ -216,7 +216,8 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
     expect(upserts()[0].entry.favorite).toBe(true);
   });
 
-  it("cancelado com o salvamento em curso, o formulário não reabre", async () => {
+  it("salvamento em curso de uma entrada não toma nem fecha o formulário de outra", async () => {
+    disk = [credential(), credential({ id: "e2", username: "bia" })];
     let respond: (saved: VaultEntry) => void = () => {};
     const answer = new Promise<VaultEntry>((resolve) => {
       respond = resolve;
@@ -225,15 +226,18 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "vault_upsert_entry" ? answer : fake(command, args),
     );
-    await openEditForm();
+    render(<VaultManagement refreshToken={0} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "✎" }))[0]);
     save();
     fireEvent.click(screen.getByRole("button", { name: en.entryForm.cancel }));
-    expect(screen.queryByDisplayValue("ana")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "✎" })[1]);
+    fireEvent.change(screen.getByDisplayValue("bia"), { target: { value: "bia-editada" } });
 
     await act(async () => {
       respond(credential({ updated_at: 2001 }));
     });
 
+    expect(screen.getByDisplayValue("bia-editada")).toBeInTheDocument();
     expect(screen.queryByDisplayValue("ana")).not.toBeInTheDocument();
   });
 
@@ -292,6 +296,7 @@ describe("VaultManagement: formulário aberto e cofre mudado (P160.23)", () => {
 
     save();
     expect(await screen.findByText("disk full")).toBeInTheDocument();
+    await act(async () => {});
     save();
 
     await waitFor(() => expect(upserts()).toHaveLength(2));
