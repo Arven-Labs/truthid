@@ -253,7 +253,7 @@ export function VaultEditApprovalModal({
 
         <div className="card">
           <p>
-            {edits
+            {edits && !edits
               ? t("vaultEditApprovalModal.descriptionEdit")
               : t("vaultEditApprovalModal.description", { count: entries.length })}
           </p>
