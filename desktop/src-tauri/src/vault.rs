@@ -468,7 +468,8 @@ fn now_secs() -> u64 {
 /// O `updated_at` de uma alteração: sempre maior que o anterior, porque as datas
 /// são em segundos e `upsert_expecting` as compara.
 fn later_than(previous: u64, now: u64) -> u64 {
-    now.max(previous.saturating_add(1))
+    let _ = now;
+    previous.saturating_add(1)
 }
 
 // ---------------------------------------------------------------------------
