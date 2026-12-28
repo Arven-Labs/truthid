@@ -113,7 +113,6 @@ export function VaultEditApprovalModal({
         onVaultChanged?.();
       }
       await publishVaultViaDeviceKey(smartAccountAddress);
-      onVaultChanged?.();
 
       // Só responde ao Rust depois que o vault foi salvo e publicado.
       // Se algo falhar aqui, o slot do Rust continua pendente — o
