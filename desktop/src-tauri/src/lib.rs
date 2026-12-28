@@ -1610,6 +1610,16 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// P168: erro se o keyring não respondeu e não há arquivo, caso em que a chave tentada é
+/// o fallback e "não decifrou" não prova nada sobre o campo.
+fn ensure_vault_key_source(
+    _service: &str,
+    _account: &str,
+    _file: &std::path::Path,
+) -> Result<(), String> {
+    Ok(())
+}
+
 /// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
 fn blank_cards_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
@@ -1803,7 +1813,16 @@ fn import_backup_value(
     // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
     // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
     // de gravar qualquer coisa (as wallets são gravadas logo abaixo).
-    if vault::open_backup_card_fields(&mut imported, get_vault_key)? && !blank_unreadable_cards {
+    let key_source_ok = || {
+        ensure_vault_key_source(
+            SERVICE,
+            VAULT_KEY_ACCOUNT,
+            &config::truthid_file_path("vault.key")?,
+        )
+    };
+    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
+        && !blank_unreadable_cards
+    {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
     // Fase 15.8: normaliza card_number/cvv pra texto plano antes de save(), que cifraria
@@ -3929,14 +3948,19 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         ]);
         let reads = Cell::new(0);
 
-        let out = vault::open_backup_card_fields(&mut v, || {
-            reads.set(reads.get() + 1);
-            if reads.get() == 1 {
-                Ok(key)
-            } else {
-                Err("keyring travou".to_string())
-            }
-        });
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || {
+                reads.set(reads.get() + 1);
+                if reads.get() == 1 {
+                    Ok(key)
+                } else {
+                    Err("keyring travou".to_string())
+                }
+            },
+            // Tudo abriu: a origem da chave nem é consultada.
+            || Err("keyring mudo".to_string()),
+        );
 
         assert_eq!(out, Ok(false));
         assert_eq!(reads.get(), 1);
@@ -3952,10 +3976,46 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let mut v = vault_with_cards(vec![entry]);
         let before = card_fields(&v);
 
-        let out = vault::open_backup_card_fields(&mut v, || Err("keyring travou".to_string()));
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || Err("keyring travou".to_string()),
+            || Ok(()),
+        );
 
         assert_eq!(out, Err("keyring travou".to_string()));
         assert_eq!(card_fields(&v), before);
+    }
+
+    #[test]
+    fn a_card_is_not_called_unreadable_when_the_key_may_be_the_fallback() {
+        let key = device_vault_key();
+        let mut v = vault_with_cards(vec![card_encrypted_with("card1", &P168_OTHER_KEY)]);
+        let before = card_fields(&v);
+
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || Ok(key),
+            || Err("keyring mudo".to_string()),
+        );
+
+        assert_eq!(out, Err("keyring mudo".to_string()));
+        assert_eq!(card_fields(&v), before);
+    }
+
+    #[test]
+    fn a_silent_keyring_without_a_key_file_does_not_vouch_for_the_vault_key() {
+        let silent = Sandbox::new("p168-mudo", config::KeyringRead::Unavailable);
+        let check = |s: &Sandbox| ensure_vault_key_source(&s.service, "vault-key", &s.path());
+
+        assert_eq!(
+            check(&silent),
+            Err(config::KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+        std::fs::write(silent.path(), "ab".repeat(32)).expect("gravar a chave em arquivo");
+        assert_eq!(check(&silent), Ok(()));
+
+        let answered = Sandbox::new("p168-sem-entrada", config::KeyringRead::Absent);
+        assert_eq!(check(&answered), Ok(()));
     }
 
     #[test]

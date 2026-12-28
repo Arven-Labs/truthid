@@ -1201,6 +1201,7 @@ const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 pub(crate) fn open_backup_card_fields(
     vault: &mut Vault,
     mut read_key: impl FnMut() -> Result<[u8; 32], String>,
+    _key_source_ok: impl Fn() -> Result<(), String>,
 ) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mut key: Option<[u8; 32]> = None;
