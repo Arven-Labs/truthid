@@ -15,7 +15,6 @@ import type { VaultEntry } from "../types";
 
 // Os 5 campos que a proposta grava por cima da entrada atual, com o rótulo de cada um.
 const PROPOSED_FIELDS = [
-  ["site", "vaultEditApprovalModal.fieldSite"],
   ["url", "vaultEditApprovalModal.fieldUrl"],
   ["username", "vaultEditApprovalModal.fieldUsername"],
   ["password", "vaultEditApprovalModal.fieldPassword"],
