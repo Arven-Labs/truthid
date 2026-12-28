@@ -229,7 +229,7 @@ export function VaultEditApprovalModal({
   function comparisonText(index: number): string | null {
     if (!compared) return null;
     if (!compared.differences) {
-      return entries[index].targetEntryId ? t("vaultEditApprovalModal.compareFailed") : null;
+      return t("vaultEditApprovalModal.compareFailed");
     }
     const found = compared.differences[index];
     if (!found || found === "gone") return null;
