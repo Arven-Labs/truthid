@@ -241,7 +241,7 @@ export function VaultEditApprovalModal({
     if (saved?.request === request && saved.indexes.has(index)) {
       return t("vaultEditApprovalModal.alreadySaved");
     }
-    return entries[index].passkey ? null : t("vaultEditApprovalModal.noChange");
+    return t("vaultEditApprovalModal.noChange");
   }
 
   return (
