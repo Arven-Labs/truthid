@@ -358,6 +358,8 @@ void main() {
         VaultSyncOutcome(
             status: VaultSyncStatus.synced,
             entries: [buildEntry('example.com')]));
+    when(() => repo.listEntries())
+        .thenAnswer((_) async => [buildEntry('example.com')]);
 
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
@@ -381,8 +383,12 @@ void main() {
 
     testWidgets('voltar do detalhe relê o cofre local', (tester) async {
       syncReturns(buildEntry('example.com'));
-      when(() => repo.listEntries())
-          .thenAnswer((_) async => [buildEntry('mudou.example')]);
+      // 1ª leitura ao abrir, 2ª ao voltar.
+      final reads = [
+        [buildEntry('example.com')],
+        [buildEntry('mudou.example')],
+      ];
+      when(() => repo.listEntries()).thenAnswer((_) async => reads.removeAt(0));
 
       await tester.pumpWidget(buildScreen());
       await tester.pumpAndSettle();
@@ -446,10 +452,56 @@ void main() {
       expect(find.text('example.com'), findsNothing);
     });
 
+    // A lista pode estar velha (aprovação da extensão, backup restaurado): o
+    // detalhe abre o que está no disco.
+    testWidgets('abrir uma entrada relê o disco antes', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      final onDisk =
+          buildEntry('example.com').copyWith(password: 'senha-nova');
+      when(() => repo.listEntries()).thenAnswer((_) async => [onDisk]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(openedDetail(tester).password, 'senha-nova');
+    });
+
+    testWidgets('entrada que sumiu do disco não abre e sai da lista',
+        (tester) async {
+      syncReturns(buildEntry('example.com'));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VaultEntryDetailScreen), findsNothing);
+      expect(find.text('example.com'), findsNothing);
+    });
+
+    testWidgets('dois toques seguidos abrem um detalhe só', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('example.com')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VaultEntryDetailScreen, skipOffstage: false),
+          findsOneWidget);
+    });
+
     testWidgets('favoritar não muda a data da cópia em memória',
         (tester) async {
       final entry = buildEntry('example.com');
       syncReturns(entry);
+      // Só com a releitura falhando é que a cópia em memória é aberta.
+      when(() => repo.listEntries()).thenThrow(Exception('falhou'));
       when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
       when(() => repo.setFavorite(any(), any())).thenAnswer((_) async {});
 
