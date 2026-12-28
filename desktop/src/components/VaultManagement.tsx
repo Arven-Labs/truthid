@@ -1446,7 +1446,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
                       </>
                     ) : (
                       <button
-                        onClick={() => { setDeletingId(entry.id); setEditing(null); setMutateError(null); }}
+                        onClick={() => { setDeletingId(entry.id); setEditing(null); }}
                         style={{ padding: "0.3em 0.6em", fontSize: "0.82em", borderColor: "var(--color-danger)", color: "var(--color-danger)" }}
                       >
                         ✕
