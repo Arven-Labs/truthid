@@ -1030,7 +1030,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       const favorite = entries.find((e) => e.id === original.id)?.favorite ?? original.favorite;
       const saved = await invoke<VaultEntry>("vault_upsert_entry", {
         entry: { ...original, ...buildEntryPayload(form), favorite },
-        expectedUpdatedAt: original.updated_at,
+        expectedUpdatedAt: (entries.find((e) => e.id === original.id) ?? original).updated_at,
       });
       // Se o documento abaixo falhar, a nova tentativa parte do que já foi salvo.
       // Só mexe no formulário se ele ainda for o desta entrada.
