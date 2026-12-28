@@ -389,6 +389,8 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
   const GONE = "This entry no longer exists in the vault. Approving creates it again.";
   const FAILED = "Couldn't compare with the vault.";
   const UPDATING = "Updating existing entry";
+  const SAVED = "Already saved on this computer.";
+  const CHANGED = "An entry changed while this request was open. Nothing was saved. Check and approve again.";
 
   beforeEach(() => {
     invokeMock.mockReset();
@@ -548,7 +550,7 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
     expect(approveButton().disabled).toBe(false);
   });
 
-  it("aprovação que grava e falha ao publicar: relê e diz que nada mais muda", async () => {
+  it("aprovação que grava e falha ao publicar: diz que já está gravado neste computador", async () => {
     let stored = storedEntry("e1");
     invokeMock.mockImplementation(async (command: string, args?: { entry: VaultEntry }) => {
       if (command === "vault_load_all") return loaded([stored]);
@@ -562,7 +564,155 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
     await approveWhenReady();
 
     expect(await screen.findByText("sem rede")).toBeTruthy();
-    expect(await screen.findByText(NO_CHANGE)).toBeTruthy();
+    expect(await screen.findByText(SAVED)).toBeTruthy();
+    expect(screen.queryByText(NO_CHANGE)).toBeNull();
+  });
+
+  it("lote que grava em parte: só o cartão gravado diz que já está gravado", async () => {
+    const stored = new Map([["e1", storedEntry("e1")], ["e2", storedEntry("e2")]]);
+    invokeMock.mockImplementation(async (command: string, args?: { entry: VaultEntry }) => {
+      if (command === "vault_load_all") return loaded([...stored.values()]);
+      if (command === "vault_upsert_entry") {
+        if (args!.entry.id === "e2") throw "disco cheio";
+        stored.set(args!.entry.id, args!.entry);
+      }
+      return undefined;
+    });
+    const { container } = show([
+      same("e1", { password: "outra", passkey: NEW_PASSKEY }),
+      same("e2", { notes: "outras" }),
+    ]);
+    await screen.findByText("Will replace in the vault: Password.");
+
+    await approveWhenReady();
+
+    expect(await screen.findByText(SAVED)).toBeTruthy();
+    expect(cards(container)[0]).toContain(SAVED);
+    expect(cards(container)[1]).toContain("Will replace in the vault: Notes.");
+    expect(cards(container)[1]).not.toContain(SAVED);
+  });
+
+  it("cartão gravado que volta a diferir do cofre lista o campo, não diz que já está gravado", async () => {
+    // O upsert "dá certo" e o cofre continua com o valor antigo.
+    stubVault([storedEntry("e1")]);
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue("sem rede");
+    show([same("e1", { password: "outra" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+
+    await approveWhenReady();
+
+    expect(await screen.findByText("sem rede")).toBeTruthy();
+    expect(await screen.findByText("Will replace in the vault: Password.")).toBeTruthy();
+    expect(screen.queryByText(SAVED)).toBeNull();
+  });
+
+  it("enquanto relê depois de uma falha, a lista antiga some e Aprovar espera", async () => {
+    stubVault([storedEntry("e1")]);
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue("sem rede");
+    show([same("e1", { password: "outra" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+    let reads = 0;
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command !== "vault_load_all") return undefined;
+      reads += 1;
+      // A 1ª é a da gravação; a 2ª, a releitura, fica presa.
+      return reads === 1 ? loaded([storedEntry("e1")]) : new Promise(() => {});
+    });
+
+    await approveWhenReady();
+
+    expect(await screen.findByText("sem rede")).toBeTruthy();
+    expect(screen.queryByText(/Will replace/)).toBeNull();
+    expect(approveButton().disabled).toBe(true);
+  });
+
+  it("leitura que falha num lote misto: só a edição leva o aviso", async () => {
+    stubVault(new Error("cofre indisponível"));
+    const { container } = show([proposal(), same("e1")]);
+
+    expect(await screen.findByText(FAILED)).toBeTruthy();
+    expect(cards(container)[0]).not.toContain(FAILED);
+    expect(cards(container)[1]).toContain(FAILED);
+  });
+
+  it.each([
+    ["a data mudou", [storedEntry("e2")], [storedEntry("e2", { updated_at: 3000 })]],
+    ["a entrada foi apagada", [storedEntry("e2")], []],
+    ["a entrada apareceu", [], [storedEntry("e2")]],
+  ])("com o modal aberto %s: aprovar não grava nada, avisa e compara de novo", async (_nome, before, after) => {
+    let second = before;
+    invokeMock.mockImplementation(async (command: string) =>
+      command === "vault_load_all" ? loaded([storedEntry("e1"), ...second]) : undefined,
+    );
+    show([same("e1", { password: "outra" }), same("e2", { notes: "outras" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+    second = after;
+
+    await approveWhenReady();
+
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect(chamadasAoUpsert()).toHaveLength(0);
+    expect(publishVaultViaDeviceKey).not.toHaveBeenCalled();
+    expect(clearMock).not.toHaveBeenCalled();
+
+    // Comparado de novo, o 2º Aprovar grava.
+    await approveWhenReady();
+    await waitFor(() => expect(clearMock).toHaveBeenCalled());
+    expect(chamadasAoUpsert()).toHaveLength(2);
+  });
+
+  it("comparação que falhou não impede aprovar", async () => {
+    let reads = 0;
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command !== "vault_load_all") return undefined;
+      reads += 1;
+      if (reads === 1) throw new Error("cofre ocupado");
+      return loaded([storedEntry("e1")]);
+    });
+    show([same("e1", { password: "outra" })]);
+    await screen.findByText(FAILED);
+
+    await approveWhenReady();
+
+    await waitFor(() => expect(clearMock).toHaveBeenCalled());
+    expect(chamadasAoUpsert()).toHaveLength(1);
+  });
+
+  it("pedido com edição usa o título e a descrição de alteração", () => {
+    stubVault([storedEntry("e1")]);
+    show([proposal(), same("e1")]);
+
+    expect(screen.getByRole("heading", { name: "Changes from extension" })).toBeTruthy();
+    expect(
+      screen.getByText("The TruthID browser extension wants to save changes to your Vault."),
+    ).toBeTruthy();
+  });
+
+  it("pedido só com entradas novas mantém o título de credencial nova", () => {
+    show([proposal()]);
+
+    expect(screen.getByRole("heading", { name: "New credential from extension" })).toBeTruthy();
+    expect(screen.queryByText("Changes from extension")).toBeNull();
+  });
+
+  it.each([
+    ["pt-BR", ptBR, ", ", "Alterações da extensão",
+      "A extensão TruthID do navegador quer salvar alterações no seu Vault.",
+      "Já gravado neste computador.",
+      "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado. Confira e aprove de novo."],
+    ["en", en, ", ", "Changes from extension",
+      "The TruthID browser extension wants to save changes to your Vault.", SAVED, CHANGED],
+    ["es", es, ", ", "Cambios de la extensión",
+      "La extensión de navegador TruthID quiere guardar cambios en tu Vault.",
+      "Ya guardado en este equipo.",
+      "Una entrada cambió mientras esta solicitud estaba abierta. No se guardó nada. Revisa y aprueba de nuevo."],
+    ["zh-CN", zhCN, "、", "扩展提出的更改", "TruthID 浏览器扩展想要向您的密码库保存更改。",
+      "已保存在此电脑上。", "此请求打开期间，有条目发生了变化。未保存任何内容。请检查后重新批准。"],
+  ])("textos das correções em %s", (_idioma, locale, separator, title, description, saved, changed) => {
+    const texts = locale as Record<string, string>;
+    expect([
+      texts.listSeparator, texts.titleEdit, texts.descriptionEdit, texts.alreadySaved, texts.changedWhileOpen,
+    ]).toEqual([separator, title, description, saved, changed]);
   });
 
   it.each([
