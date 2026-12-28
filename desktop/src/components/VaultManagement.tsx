@@ -1423,7 +1423,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
                   </div>
                   <div style={{ display: "flex", gap: "0.4rem", flexShrink: 0, marginLeft: "0.75rem" }}>
                     <button
-                      onClick={() => { setEditing(entry); setDeletingId(null); setMutateError(null); }}
+                      onClick={() => { setEditing(entry); setDeletingId(null); }}
                       style={{ padding: "0.3em 0.6em", fontSize: "0.82em" }}
                     >
                       ✎
