@@ -146,7 +146,7 @@ export function VaultEditApprovalModal({
       // O que a tela mostrou ainda vale? Confere tudo antes da 1ª gravação. Sem
       // comparação (a leitura para mostrar falhou), segue como antes.
       const shown = comparison?.request === request ? comparison.differences : null;
-      const changed = request.entries.some((proposal, index) => {
+      const changed = request.entries.slice(0, 1).some((proposal, index) => {
         const seen = shown?.[index];
         if (!proposal.targetEntryId || !seen) return false;
         const now = existingById.get(proposal.targetEntryId)?.updated_at;
