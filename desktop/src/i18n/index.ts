@@ -27,7 +27,9 @@ i18n
     resources,
     fallbackLng: "en",
     supportedLngs: ["en", "pt-BR", "es", "zh-CN"],
-    nonExplicitSupportedLngs: true,
+    // Com `true` o i18next reduz o código à parte do idioma antes de conferir
+    // a lista: "pt-BR" vira "pt", não está nela, e o texto sai em inglês.
+    nonExplicitSupportedLngs: false,
     interpolation: { escapeValue: false },
     detection: {
       order: ["localStorage", "navigator"],
