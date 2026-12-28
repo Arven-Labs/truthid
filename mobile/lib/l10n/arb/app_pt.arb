@@ -2680,6 +2680,52 @@
   "@vaultEditApprovalScreenPasswordLabel": {
     "description": "Label for the password field of the proposed credential"
   },
+  "vaultEditApprovalScreenUrlLabel": "URL",
+  "@vaultEditApprovalScreenUrlLabel": {
+    "description": "Name of the URL field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenNotesLabel": "Notas",
+  "@vaultEditApprovalScreenNotesLabel": {
+    "description": "Name of the notes field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenListSeparator": ", ",
+  "@vaultEditApprovalScreenListSeparator": {
+    "description": "Separator between the field names an edit will replace"
+  },
+  "vaultEditApprovalScreenWillReplace": "Vai substituir no cofre: {fields}.",
+  "@vaultEditApprovalScreenWillReplace": {
+    "description": "Fields of an existing entry that approving the edit will overwrite",
+    "placeholders": {
+      "fields": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultEditApprovalScreenNoChange": "Nenhum campo muda.",
+  "@vaultEditApprovalScreenNoChange": {
+    "description": "The proposed edit is equal to the entry in the vault"
+  },
+  "vaultEditApprovalScreenCompareFailed": "Não foi possível comparar com o cofre.",
+  "@vaultEditApprovalScreenCompareFailed": {
+    "description": "The vault could not be read to compare the proposed edit"
+  },
+  "vaultEditApprovalScreenChangedWhileOpen": "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado nesta tentativa. Confira e aprove de novo.",
+  "@vaultEditApprovalScreenChangedWhileOpen": {
+    "description": "Approval refused because an entry changed after it was compared"
+  },
+  "vaultEditApprovalScreenAlreadySaved": "Já gravado neste celular.",
+  "@vaultEditApprovalScreenAlreadySaved": {
+    "description": "This proposal was written by an earlier attempt and will not be written again"
+  },
+  "vaultEditApprovalScreenEditTitle": "{appName} quer salvar alterações no seu cofre",
+  "@vaultEditApprovalScreenEditTitle": {
+    "description": "Title of the approval screen when the request edits an existing entry",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
   "vaultEditApprovalScreenPasskeyChip": "+ passkey",
   "@vaultEditApprovalScreenPasskeyChip": {
     "description": "Chip label indicating the proposal also includes a passkey"

@@ -2680,6 +2680,52 @@
   "@vaultEditApprovalScreenPasswordLabel": {
     "description": "Label for the password field of the proposed credential"
   },
+  "vaultEditApprovalScreenUrlLabel": "URL",
+  "@vaultEditApprovalScreenUrlLabel": {
+    "description": "Name of the URL field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenNotesLabel": "备注",
+  "@vaultEditApprovalScreenNotesLabel": {
+    "description": "Name of the notes field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenListSeparator": "、",
+  "@vaultEditApprovalScreenListSeparator": {
+    "description": "Separator between the field names an edit will replace"
+  },
+  "vaultEditApprovalScreenWillReplace": "将替换密码库中的内容：{fields}。",
+  "@vaultEditApprovalScreenWillReplace": {
+    "description": "Fields of an existing entry that approving the edit will overwrite",
+    "placeholders": {
+      "fields": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultEditApprovalScreenNoChange": "没有任何字段改变。",
+  "@vaultEditApprovalScreenNoChange": {
+    "description": "The proposed edit is equal to the entry in the vault"
+  },
+  "vaultEditApprovalScreenCompareFailed": "无法与密码库进行比较。",
+  "@vaultEditApprovalScreenCompareFailed": {
+    "description": "The vault could not be read to compare the proposed edit"
+  },
+  "vaultEditApprovalScreenChangedWhileOpen": "此请求打开期间，有条目发生了变化。本次未保存任何内容。请检查后重新批准。",
+  "@vaultEditApprovalScreenChangedWhileOpen": {
+    "description": "Approval refused because an entry changed after it was compared"
+  },
+  "vaultEditApprovalScreenAlreadySaved": "已保存在此手机上。",
+  "@vaultEditApprovalScreenAlreadySaved": {
+    "description": "This proposal was written by an earlier attempt and will not be written again"
+  },
+  "vaultEditApprovalScreenEditTitle": "{appName} 想要保存对你密码库的更改",
+  "@vaultEditApprovalScreenEditTitle": {
+    "description": "Title of the approval screen when the request edits an existing entry",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
   "vaultEditApprovalScreenPasskeyChip": "+ 通行密钥",
   "@vaultEditApprovalScreenPasskeyChip": {
     "description": "Chip label indicating the proposal also includes a passkey"

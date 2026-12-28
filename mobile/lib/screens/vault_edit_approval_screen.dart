@@ -111,6 +111,36 @@ class _VaultEditProposal {
   }
 }
 
+/// O que uma edição proposta substitui na entrada atual: só nomes de campo e a
+/// data da entrada comparada. Nenhum valor lido do cofre é guardado (P160.29).
+typedef _Comparison = ({List<_Field> changed, DateTime updatedAt});
+
+enum _Field { site, url, username, password, notes }
+
+/// Compara os 5 campos que o `_approve` grava por cima da entrada, por índice
+/// de proposta. Entrada nova, ou alvo ausente de [entries], fica de fora.
+Map<int, _Comparison> _compare(
+  List<_VaultEditProposal> proposals,
+  Map<String, VaultEntry> entries,
+) {
+  final result = <int, _Comparison>{};
+  for (final (index, proposal) in proposals.indexed) {
+    final existing = entries[proposal.existingEntryId];
+    if (existing == null) continue;
+    result[index] = (
+      changed: [
+        if (proposal.site != existing.site) _Field.site,
+        if (proposal.url != existing.url) _Field.url,
+        if (proposal.username != existing.username) _Field.username,
+        if (proposal.password != existing.password) _Field.password,
+        if (proposal.notes != existing.notes) _Field.notes,
+      ],
+      updatedAt: existing.updatedAt,
+    );
+  }
+  return result;
+}
+
 /// Tela de aprovação de `/truthid/v1/vault-edit` cross-device (Sessão 134,
 /// item 6 do roadmap) — a extensão de navegador propõe 1+ credenciais novas
 /// (senha e/ou passkey — sync em lote desde o P29, Sessão 166) e o celular
@@ -191,6 +221,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   // numa tentativa anterior não são recriados se só publish() falhou depois
   // (criaria entradas duplicadas pro mesmo site).
   final Set<int> _persistedIndices = {};
+  // O que cada edição substitui, comparado ao receber o pedido (P160.29).
+  // `null` = o cofre não pôde ser lido.
+  Map<int, _Comparison>? _comparison;
+  // A aprovação foi recusada porque uma entrada mudou com a tela aberta.
+  bool _changedWhileOpen = false;
   // Guarda transiente contra reentrância (duplo toque) — diferente de
   // _entryPersisted, que só protege contra duplicar a entrada num retry
   // SEQUENCIAL depois de falha. Essa aqui é resetada a cada tentativa
@@ -392,13 +427,15 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       });
       return;
     }
+    Map<int, _Comparison>? comparison;
     if (proposals.any((p) => p.existingEntryId != null)) {
       try {
-        final existingIds =
-            (await _repository.listEntries()).map((e) => e.id).toSet();
+        final existingById = {
+          for (final e in await _repository.listEntries()) e.id: e,
+        };
         final hasMissingTarget = proposals.any((p) {
           final targetId = p.existingEntryId;
-          return targetId != null && !existingIds.contains(targetId);
+          return targetId != null && !existingById.containsKey(targetId);
         });
         if (hasMissingTarget) {
           if (!mounted) return;
@@ -409,6 +446,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           });
           return;
         }
+        comparison = _compare(proposals, existingById);
       } catch (_) {
         // Se a leitura do vault falhar aqui, não prende a tela em
         // receivingContent: o _approve refaz a checagem antes de gravar e o
@@ -418,6 +456,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     if (!mounted) return;
     setState(() {
       _proposals = proposals;
+      _comparison = comparison;
       _status = _Status.awaitingApproval;
     });
   }
@@ -551,7 +590,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   Future<void> _approve() async {
     if (_approving) return;
     _approving = true;
-    setState(() => _status = _Status.publishing);
+    setState(() {
+      _changedWhileOpen = false;
+      _status = _Status.publishing;
+    });
 
     try {
       final resolved = await _resolveSmartAccountAddress();
@@ -585,6 +627,27 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             _status = _Status.error;
             _errorMsg =
                 context.l10n.vaultEditApprovalScreenErrorInvalidProposal;
+          });
+          return;
+        }
+        // O que a tela mostrou ainda vale? Confere antes da 1ª gravação; o que
+        // já foi gravado fica de fora. Sem comparação, segue como antes.
+        final seen = _comparison;
+        final changed = seen != null &&
+            proposals.indexed.any((entry) {
+              final (index, proposal) = entry;
+              if (_persistedIndices.contains(index)) return false;
+              final targetId = proposal.existingEntryId;
+              return targetId != null &&
+                  seen[index]?.updatedAt !=
+                      existingEntriesById[targetId]!.updatedAt;
+            });
+        if (changed) {
+          if (!mounted) return;
+          setState(() {
+            _comparison = _compare(proposals, existingEntriesById);
+            _changedWhileOpen = true;
+            _status = _Status.awaitingApproval;
           });
           return;
         }
@@ -712,6 +775,28 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     );
   }
 
+  String? _comparisonText(int index, _VaultEditProposal proposal) {
+    final l10n = context.l10n;
+    // Uma tentativa anterior já gravou esta proposta, e não regrava.
+    if (_persistedIndices.contains(index)) {
+      return l10n.vaultEditApprovalScreenAlreadySaved;
+    }
+    if (proposal.existingEntryId == null) return null;
+    final changed = _comparison?[index]?.changed;
+    if (changed == null) return l10n.vaultEditApprovalScreenCompareFailed;
+    if (changed.isEmpty) return l10n.vaultEditApprovalScreenNoChange;
+    final fields = changed
+        .map((field) => switch (field) {
+              _Field.site => l10n.vaultEditApprovalScreenSiteLabel,
+              _Field.url => l10n.vaultEditApprovalScreenUrlLabel,
+              _Field.username => l10n.vaultEditApprovalScreenUsernameLabel,
+              _Field.password => l10n.vaultEditApprovalScreenPasswordLabel,
+              _Field.notes => l10n.vaultEditApprovalScreenNotesLabel,
+            })
+        .join(l10n.vaultEditApprovalScreenListSeparator);
+    return l10n.vaultEditApprovalScreenWillReplace(fields);
+  }
+
   Widget _buildProposalCard(int index, _VaultEditProposal proposal) {
     final site = proposal.site;
     final username = proposal.username;
@@ -719,6 +804,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     final hasPasskey = proposal.passkey != null;
     final showPassword = _visiblePasswords.contains(index);
     final isUpdate = proposal.existingEntryId != null;
+    final comparisonText = _comparisonText(index, proposal);
 
     return Card(
       child: Padding(
@@ -736,6 +822,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
                   : context.l10n.vaultEditApprovalScreenNewEntryLabel,
               style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
+            if (comparisonText != null) ...[
+              const SizedBox(height: 4),
+              Text(comparisonText),
+            ],
             const SizedBox(height: 12),
             Text(context.l10n.vaultEditApprovalScreenUsernameLabel,
                 style: const TextStyle(color: AppColors.textMuted)),
@@ -780,10 +870,12 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
 
   Widget _buildApprovalUI() {
     final proposals = _proposals!;
-    final title = context.l10n.vaultEditApprovalScreenApprovalTitle(
-      _appName ?? '',
-      proposals.length,
-    );
+    final title = proposals.any((p) => p.existingEntryId != null)
+        ? context.l10n.vaultEditApprovalScreenEditTitle(_appName ?? '')
+        : context.l10n.vaultEditApprovalScreenApprovalTitle(
+            _appName ?? '',
+            proposals.length,
+          );
 
     return SingleChildScrollView(
       child: Padding(
@@ -805,6 +897,14 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
               _buildProposalCard(i, proposals[i]),
             ],
             const SizedBox(height: 32),
+            if (_changedWhileOpen) ...[
+              Text(
+                context.l10n.vaultEditApprovalScreenChangedWhileOpen,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.danger),
+              ),
+              const SizedBox(height: 12),
+            ],
             ElevatedButton.icon(
               onPressed: _approve,
               icon: const Icon(Icons.check_circle_outline),
