@@ -147,6 +147,20 @@ void main() {
         contentHash: '0xhash',
       ),
     );
+    // Uma nova tentativa confere se o que já gravou continua no cofre: a
+    // entrada criada pelo `addEntry` acima está lá.
+    when(() => mockRepository.listEntries()).thenAnswer((_) async => [
+          VaultEntry(
+            id: 'new-id',
+            site: 'example.com',
+            url: '',
+            username: 'alice',
+            password: 'hunter2',
+            notes: '',
+            createdAt: DateTime.utc(2026, 1, 1),
+            updatedAt: DateTime.utc(2026, 1, 1),
+          ),
+        ]);
     when(() => mockBlockchain.getVault(any())).thenAnswer(
       (_) async => VaultRef(
         cid: 'ar://cid',
@@ -2006,8 +2020,114 @@ void main() {
         edit('id-a', {'password': 'new-pass'}),
         edit('id-b', {'notes': 'new note'}),
       ]);
-      expect(find.text('Will replace in the vault: Password.'), findsOneWidget);
-      expect(find.text('Will replace in the vault: Notes.'), findsOneWidget);
+      Finder inCard(int index, String text) => find.descendant(
+          of: find.byType(Card).at(index), matching: find.text(text));
+      expect(
+          inCard(0, 'Will replace in the vault: Password.'), findsOneWidget);
+      expect(inCard(1, 'Will replace in the vault: Notes.'), findsOneWidget);
+    });
+
+    testWidgets('o aviso da recusa fica acima dos cartões', (tester) async {
+      await open(tester, [
+        edit('id-a', {'notes': 'new note'})
+      ]);
+      vault = [stored('id-a', password: 'rotated', day: 2)];
+      await tapButton(tester, 'Approve');
+
+      expect(tester.getTopLeft(find.text(changedNotice)).dy,
+          lessThan(tester.getTopLeft(find.byType(Card).first).dy));
+    });
+
+    testWidgets('lote parcial sem mudança: tentar de novo grava só o que falta',
+        (tester) async {
+      var attempts = 0;
+      when(() => mockRepository.updateEntry(any()))
+          .thenAnswer((invocation) async {
+        if (++attempts == 2) throw Exception('disk full');
+        return invocation.positionalArguments[0] as VaultEntry;
+      });
+      await open(tester, [
+        edit('id-a', {'password': 'new-a'}),
+        edit('id-b', {'notes': 'new note'}),
+      ]);
+      await tapButton(tester, 'Approve');
+      expect(find.text('Failed to save and publish the changes: '
+          'Exception: disk full'), findsOneWidget);
+
+      vault = [stored('id-a', password: 'new-a', day: 2), stored('id-b')];
+      await tapButton(tester, 'Try again');
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(updatedIds(), ['id-a', 'id-b', 'id-b']);
+    });
+
+    testWidgets(
+        'edição já gravada que o cofre desfez volta a ser comparada, não diz já gravado',
+        (tester) async {
+      var publishes = 0;
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
+        if (++publishes == 1) throw Exception('bundler timeout');
+        return const VaultPublishResult(cid: 'bafy123', contentHash: '0xhash');
+      });
+      await open(tester, [
+        edit('id-a', {'password': 'new-pass'})
+      ]);
+      await tapButton(tester, 'Approve');
+
+      // Uma sincronização trouxe de volta um cofre sem a gravação.
+      vault = [stored('id-a', day: 3)];
+      await tapButton(tester, 'Try again');
+
+      expect(find.text(changedNotice), findsOneWidget);
+      expect(
+          find.text('Will replace in the vault: Password.'), findsOneWidget);
+      expect(find.text('Already saved on this phone.'), findsNothing);
+      expect(publishes, 1);
+
+      await tapButton(tester, 'Approve');
+      expect(find.text('Saved'), findsOneWidget);
+      expect(updatedIds(), ['id-a', 'id-a']);
+    });
+
+    testWidgets('entrada nova já gravada que sumiu é criada de novo',
+        (tester) async {
+      var publishes = 0;
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
+        if (++publishes == 1) throw Exception('bundler timeout');
+        return const VaultPublishResult(cid: 'bafy123', contentHash: '0xhash');
+      });
+      await open(tester, [creation]);
+      await tapButton(tester, 'Approve');
+
+      // O `new-id` devolvido pelo `addEntry` não está neste cofre.
+      await tapButton(tester, 'Try again');
+
+      expect(find.text('Saved'), findsOneWidget);
+      verify(() => mockRepository.addEntry(
+            site: 'new.example',
+            url: '',
+            username: 'bob',
+            password: 'pw',
+            notes: '',
+            passkey: null,
+          )).called(2);
+    });
+
+    testWidgets('aprovar edição confirma alterações, não credencial nova',
+        (tester) async {
+      await open(tester, [
+        edit('id-a', {'password': 'new-pass'})
+      ]);
+      await tapButton(tester, 'Approve');
+
+      expect(find.text('Your changes were saved to your vault and published.'),
+          findsOneWidget);
     });
 
     testWidgets('falha ao ler para comparar avisa e deixa aprovar',
@@ -2128,6 +2248,8 @@ void main() {
         'vaultEditApprovalScreenCompareFailed',
         'vaultEditApprovalScreenChangedWhileOpen',
         'vaultEditApprovalScreenAlreadySaved',
+        'vaultEditApprovalScreenEditDoneMessage',
+        'vaultEditApprovalScreenErrorEditSaveFailed',
       ];
       for (final locale in ['en', 'es', 'pt', 'pt_BR', 'zh', 'zh_CN']) {
         final arb = jsonDecode(
