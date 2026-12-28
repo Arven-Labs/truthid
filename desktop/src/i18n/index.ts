@@ -20,6 +20,20 @@ for (const [path, mod] of Object.entries(modules)) {
   (resources[lang] ??= { translation: {} }).translation[component] = mod.default;
 }
 
+const APP_LANGUAGES: Record<string, string> = {
+  en: "en",
+  pt: "pt-BR",
+  es: "es",
+  zh: "zh-CN",
+};
+
+// Reduz cada código detectado a um dos idiomas do app antes da busca. Sem
+// isso o i18next procura primeiro um código exato na lista inteira, e um
+// idioma secundário ("en-US, pt-BR") passa na frente do principal.
+function toAppLanguage(code: string): string {
+  return APP_LANGUAGES[code.split(/[-_]/)[0].toLowerCase()] ?? code;
+}
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -27,12 +41,15 @@ i18n
     resources,
     fallbackLng: "en",
     supportedLngs: ["en", "pt-BR", "es", "zh-CN"],
-    nonExplicitSupportedLngs: true,
+    // Com `true` o i18next reduz o código à parte do idioma antes de conferir
+    // a lista: "pt-BR" vira "pt", não está nela, e o texto sai em inglês.
+    nonExplicitSupportedLngs: false,
     interpolation: { escapeValue: false },
     detection: {
       order: ["localStorage", "navigator"],
       caches: ["localStorage"],
       lookupLocalStorage: "truthid:language",
+      convertDetectedLanguage: toAppLanguage,
     },
   });
 

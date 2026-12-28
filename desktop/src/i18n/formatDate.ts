@@ -1,5 +1,5 @@
 // Idioma do i18next não bate 1:1 com tag de locale do Intl (ex. nosso "es"
-// genérico vira "es-ES" pro Intl escolher convenções regionais consistentes)
+// genérico vira, por padrão, "es-ES" pro Intl escolher convenções regionais consistentes)
 // — mapeia explicitamente em vez de passar `language` direto pro Intl.
 const LOCALE_MAP: Record<string, string> = {
   en: "en-US",
@@ -8,8 +8,14 @@ const LOCALE_MAP: Record<string, string> = {
   "zh-CN": "zh-CN",
 };
 
+// "en" e "es" não dizem a região: usa a do sistema quando o idioma é o mesmo,
+// para quem está em en-GB continuar vendo dia/mês.
 function resolveLocale(language: string): string {
-  return LOCALE_MAP[language] ?? language;
+  const regional =
+    language.includes("-")
+      ? undefined
+      : navigator.languages.find((code) => code.startsWith(`${language}-`));
+  return regional ?? LOCALE_MAP[language] ?? language;
 }
 
 // `language` sempre vem explícito do `i18n.language` de quem chama (via

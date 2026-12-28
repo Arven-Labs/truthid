@@ -312,6 +312,10 @@ facilitado), P15/P16 (monetização/session key com limite de gasto), P14 (polis
 
 RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o `zbus` parar de ler a conexão. Afeta `zbus` 3.15.2 (via `keyring` 2 e `secret-service` 3) e 5.16.0 (só via `tauri-plugin-opener`); a correção está em `zbus` >= 6.9.0. Decisão do dono: ignorar no CI e atualizar depois. Efeito possível aqui (por leitura, não medido): a operação de keyring em curso falha; a seguinte abre outra conexão. Se for uma gravação, `set_keyring_or_file` guarda o segredo em arquivo 0600. Retirar o `--ignore` quando nenhum `zbus` < 6.9 restar no `Cargo.lock`, por atualização ou troca de dependência; em 2026-12-27 nenhuma versão estável do `opener` chegava lá.
 
+### P162 — Idioma do app desktop — ✅ inglês no lugar de português e chinês corrigido no #1604 (2026-12-28); fica o conferir na tela
+
+`nonExplicitSupportedLngs: true` fazia o i18next 26.3.6 mostrar inglês a quem escolhia `pt-BR` ou `zh-CN`. Ficou em `false`, com cada código detectado reduzido a um dos 4 antes da busca; as datas usam a região do sistema quando o idioma é o mesmo (`en-GB`, `es-MX`). Limites: `pt-PT` e `zh-TW` veem `pt-BR` e `zh-CN`, inclusive nas datas; a região vem da lista de idiomas do sistema, não da configuração regional; **as telas em português e chinês nunca foram conferidas** (o e2e fixa inglês).
+
 ### P160 — Rotação da chave do vault e gravações do cofre: bordas vistas no #1521 (§4) — 🟡 aberto (2026-12-27, Sessão 345; por leitura, nada reproduzido)
 
 O #1521 faz a rotação devolver a chave antiga quando o `vault.enc` não é regravado (se ela ainda abre o arquivo) e só apagar o baseline de publicação depois de gravar o cofre. Fica aberto:

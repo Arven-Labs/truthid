@@ -10053,3 +10053,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Mutações:** 23 (#1580 a #1602), base `e43d74e1`; todas derrubaram teste, 22 exatamente no previsto. A m18 (religar o "carregando") caiu no teste de salvar com a lista relida e no de salvamento em curso, **não** nos de recusa e de publicação previstos (provável: o mock responde no mesmo ciclo e o formulário não chega a desmontar ali). No Rust, os nomes foram conferidos no log do Linux ou no resumo dos jobs que falharam; o macOS de m2, m3 e m6 foi cancelado.
 - **Limite dos testes:** a ligação do comando é lida no texto do código; o fluxo real (extensão e app) não foi exercitado.
 - **Produto da vez:** `anchor`; endurecimento do truthid, não aproxima o primeiro pagante.
+
+### Sessão 350 — 2026-12-28: o app do desktop volta a mostrar português e chinês (P162) — PR #1604 (individual)
+
+- **Como apareceu:** um teste do P160.29 que trocava o idioma para chinês caiu no CI; a tela continuava em inglês.
+- **Causa:** `nonExplicitSupportedLngs: true` reduz `pt-BR` a `pt`, que não está na lista suportada.
+- **Mudança:** flag em `false`; cada código detectado vira um dos 4 antes da busca; a data usa a região do sistema quando o idioma é o mesmo.
+- **O revisor achou:** só trocar a flag faria `en-US, pt-BR` abrir em português. Entrou a conversão, com testes pelo detector.
+- **Decisões do dono:** corrigir antes do modal; manter a região nas datas.
+- **CI:** três rodadas vermelhas como previsto (`e3dcb45e` 8, `4ee258a0` 6, `7778c0c6` 5). Os casos restantes passaram de primeira e são controle. Sem PRs de mutação: cada parte caiu na própria rodada vermelha.
+- **Não verificado:** telas em português e chinês; o que cada webview devolve em `navigator.languages`.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
