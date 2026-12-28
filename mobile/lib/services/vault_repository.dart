@@ -417,6 +417,9 @@ class VaultEntry {
     Object? document = _unset,
     Object? address = _unset,
     Object? creditCard = _unset,
+    // Só para transformação que não é edição (cifrar e decifrar o cartão):
+    // sem ele, a cópia ganha a data de agora.
+    DateTime? updatedAt,
   }) =>
       VaultEntry(
         id: id,
@@ -440,7 +443,7 @@ class VaultEntry {
             ? this.creditCard
             : creditCard as CreditCardData?,
         createdAt: createdAt,
-        updatedAt: DateTime.now().toUtc(),
+        updatedAt: updatedAt ?? DateTime.now().toUtc(),
       );
 
   /// Mirror de `VaultEntry::validate` (desktop/src-tauri/src/vault.rs) — o
@@ -1683,6 +1686,7 @@ class VaultRepository {
           await _tryDecryptCardField(card.cardNumber),
           await _tryDecryptCardField(card.cvv),
         ),
+        updatedAt: entry.updatedAt,
       ));
     }
     return result;
@@ -1705,6 +1709,7 @@ class VaultRepository {
           await _encryptCardField(card.cardNumber),
           await _encryptCardField(card.cvv),
         ),
+        updatedAt: entry.updatedAt,
       ));
     }
     return result;

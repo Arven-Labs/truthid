@@ -10074,3 +10074,17 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Mutações:** 23 (#1605 a #1627), base `5225851e`. A m15 caiu no typecheck (não conta) e a m23 a refez. As 22 que contam derrubaram todos os testes previstos. Na m8 e na m23 caiu também, fora do previsto, `ManageDevices` "para de reler a lista depois de 180 s", arquivo que o PR não toca (P163).
 - **Não verificado:** o fluxo real (extensão e app).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 352 — 2026-12-28: o celular mostra o que a aprovação de uma edição substitui (P160.29, 2ª parte) — PR #1628 (individual, cofre, §4)
+
+- **Mudança (só `mobile/`):** cada edição lista os campos que serão substituídos; se a entrada mudou com a tela aberta, nada é gravado nesta tentativa; uma nova tentativa confere se o que já gravou continua no cofre; título e mensagens próprios para edição. No repositório, cifrar e decifrar o cartão deixou de renovar o `updated_at`.
+- **Decisões do dono:** textos; informar sem bloquear; corrigir o cartão no repositório; conferir no cofre antes de dizer "já gravado"; alvo apagado depois de gravado só registrar.
+- **Mudança minha, fora do plano, reversível:** o plano dizia "sem comparação, segue como hoje". Se a 1ª leitura falhou e uma gravação foi desfeita, a nova tentativa agora recusa e volta aos cartões. Custo: um toque a mais em Aprovar.
+- **Ressalva das mutações:** a m07 previa os dois testes de lote parcial; caíram o "sem mudança" e um teste antigo, e o "entrada pendente que muda" não caiu (ele já recusa pela mudança da outra entrada).
+- **Testes:** não há CI do mobile; tudo no contêiner `mobile-flutter`, sobre cópia do commit. Rodadas vermelhas `739003a2` (10 falhas), `f8a835d7` (7) e `77f5dbb8` (1). `b3189519`: 999 passaram, 2 pulados; `flutter analyze` com 75 `info`, sem erro nem aviso. No PR rodam só `guard` e os SDKs.
+- **Testes antigos ajustados:** dois passaram a rolar até Approve (o cartão ficou mais alto) e um passou a exigir a releitura na nova tentativa, com o mock guardando o que foi gravado.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `2022420f`, `3ab57df2` e `b3189519`. A 1ª leitura achou a recusa permanente de cartão; a 2ª, a senha nova sobrescrita sem a primeira comparação; as duas corrigidas. Sem crítico ou importante aberto.
+- **Mutações:** 18 locais no contêiner, base `b3189519`. 17 derrubaram o teste previsto. A m18 (cartão de entrada apagada volta a dizer "já gravado") sobreviveu, como previsto: não há teste desse ramo.
+- **Achado fora do PR:** P164 (`setFavorite` apaga dados de cartão, endereço e documento), por leitura.
+- **Não verificado:** aparelho real, aparência, build do APK (o workflow usa Flutter 3.44.4; o contêiner é outro), fluxo extensão e app.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

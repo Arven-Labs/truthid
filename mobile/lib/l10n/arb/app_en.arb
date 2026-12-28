@@ -2680,6 +2680,65 @@
   "@vaultEditApprovalScreenPasswordLabel": {
     "description": "Label for the password field of the proposed credential"
   },
+  "vaultEditApprovalScreenUrlLabel": "URL",
+  "@vaultEditApprovalScreenUrlLabel": {
+    "description": "Name of the URL field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenNotesLabel": "Notes",
+  "@vaultEditApprovalScreenNotesLabel": {
+    "description": "Name of the notes field in the list of fields an edit will replace"
+  },
+  "vaultEditApprovalScreenListSeparator": ", ",
+  "@vaultEditApprovalScreenListSeparator": {
+    "description": "Separator between the field names an edit will replace"
+  },
+  "vaultEditApprovalScreenWillReplace": "Will replace in the vault: {fields}.",
+  "@vaultEditApprovalScreenWillReplace": {
+    "description": "Fields of an existing entry that approving the edit will overwrite",
+    "placeholders": {
+      "fields": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultEditApprovalScreenNoChange": "No field changes.",
+  "@vaultEditApprovalScreenNoChange": {
+    "description": "The proposed edit is equal to the entry in the vault"
+  },
+  "vaultEditApprovalScreenCompareFailed": "Couldn't compare with the vault.",
+  "@vaultEditApprovalScreenCompareFailed": {
+    "description": "The vault could not be read to compare the proposed edit"
+  },
+  "vaultEditApprovalScreenChangedWhileOpen": "An entry changed while this request was open. Nothing was saved in this attempt. Check and approve again.",
+  "@vaultEditApprovalScreenChangedWhileOpen": {
+    "description": "Approval refused because an entry changed after it was compared"
+  },
+  "vaultEditApprovalScreenAlreadySaved": "Already saved on this phone.",
+  "@vaultEditApprovalScreenAlreadySaved": {
+    "description": "This proposal was written by an earlier attempt and will not be written again"
+  },
+  "vaultEditApprovalScreenEditTitle": "{appName} wants to save changes to your vault",
+  "@vaultEditApprovalScreenEditTitle": {
+    "description": "Title of the approval screen when the request edits an existing entry",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultEditApprovalScreenEditDoneMessage": "Your changes were saved to your vault and published.",
+  "@vaultEditApprovalScreenEditDoneMessage": {
+    "description": "Confirmation after a request that edits existing entries was saved and published"
+  },
+  "vaultEditApprovalScreenErrorEditSaveFailed": "Failed to save and publish the changes: {error}",
+  "@vaultEditApprovalScreenErrorEditSaveFailed": {
+    "description": "Error shown when saving/publishing edits fails",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "vaultEditApprovalScreenPasskeyChip": "+ passkey",
   "@vaultEditApprovalScreenPasskeyChip": {
     "description": "Chip label indicating the proposal also includes a passkey"

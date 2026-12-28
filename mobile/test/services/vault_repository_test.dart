@@ -439,6 +439,36 @@ void main() {
       expect(updated.favorite, isTrue);
     });
 
+    // P160.29: decifrar e cifrar o cartão não é uma edição, então não mexe na
+    // data. A aprovação de uma edição compara essa data.
+    test('ler e regravar o cofre não muda o updatedAt de um cartão', () async {
+      await repo.addEntry(
+        site: 'Nubank',
+        username: '',
+        password: '',
+        type: EntryType.creditCard,
+        creditCard: const CreditCardData(
+          label: 'Nubank',
+          cardHolderName: 'Fab',
+          cardNumber: '4111111111111111',
+          expiryMonth: '12',
+          expiryYear: '2030',
+          cvv: '123',
+          cardNetwork: CardNetwork.visa,
+        ),
+      );
+      Future<DateTime> cardDate() async => (await repo.listEntries())
+          .firstWhere((e) => e.creditCard != null)
+          .updatedAt;
+      final first = await cardDate();
+      // O disco guarda segundos: só outro segundo mostra uma data renovada.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(await cardDate(), first, reason: 'leitura não renova a data');
+
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      expect(await cardDate(), first, reason: 'gravar outra entrada também não');
+    });
+
     test('setFavorite desmarca uma entrada já favoritada', () async {
       final entry = await repo.addEntry(
         site: 'github.com',
