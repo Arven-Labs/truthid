@@ -2,6 +2,8 @@ name: Mobile tests
 
 # Roda em PR que toca o app Flutter (ou este workflow) e sob demanda. Não roda em
 # push na main nem em tag: o APK de release é do build-mobile.yml, que não testa.
+# Só o código Dart: Kotlin, Swift e Gradle não são compilados nem testados aqui,
+# e o verde deste check não vale para eles.
 # Com `paths`, este check não pode entrar como obrigatório no ruleset: em PR que
 # não toca `mobile/**` ele não é criado e ficaria esperando para sempre.
 # Testes com a tag `arlocal` são pulados (mobile/dart_test.yaml).
@@ -35,9 +37,10 @@ jobs:
 
       # A mesma versão do Flutter do build-mobile.yml. Sem cache de propósito: as
       # chaves seriam as do build que assina o APK, e um run deste workflow na
-      # main poderia gravar o SDK que o release restaura. Action fixa por commit.
+      # main poderia gravar o SDK que o release restaura. A action de terceiro é
+      # fixa por commit.
       - name: Flutter
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.4'
           cache: false
@@ -54,5 +57,7 @@ jobs:
       - name: flutter analyze
         run: flutter analyze --no-fatal-infos
 
+      # Um arquivo de teste por vez, como nas rodadas locais; sem a flag não foi
+      # medido.
       - name: flutter test
         run: flutter test --concurrency=1

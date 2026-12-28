@@ -314,7 +314,16 @@ RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o
 
 ### P165 — `build-mobile.yml` assina o APK com actions por tag móvel e cache (CI, §4) — 🟡 aberto (2026-12-28; anterior ao #1629, por leitura)
 
-O job do release tem `contents: write` e a keystore no ambiente, usa `subosito/flutter-action@v2` e `softprops/action-gh-release@v2` por tag móvel, `actions/checkout` sem `persist-credentials: false`, `cache: true` e `flutter pub get` sem `--enforce-lockfile`. Achado pelo `security-auditor` no #1629. O workflow de testes do app ficou sem cache para não alimentar esse cache; um workflow futuro com `cache: true` e a mesma versão do Flutter alimentaria.
+O job do release tem `contents: write` e a keystore no ambiente, usa `subosito/flutter-action@v2` e `softprops/action-gh-release@v2` por tag móvel, `actions/checkout` sem `persist-credentials: false`, `cache: true` e `flutter pub get` sem `--enforce-lockfile`. Achado pelo `security-auditor` no #1629. O workflow de testes do app ficou sem cache para não alimentar esse cache; um workflow futuro com `cache: true` e a mesma versão do Flutter que rode na `main` (push ou dispatch) alimentaria. Para fechar: actions por SHA, `cache: false`, `persist-credentials: false`, `--enforce-lockfile` e os segredos só no passo que assina.
+
+### P166 — O que o CI do app de celular não cobre (#1629) — 🟡 aberto (2026-12-28; por leitura)
+
+- **Não é check obrigatório:** `mobile-test` tem filtro de `paths` e está fora do ruleset; vermelho, o merge continua permitido.
+- **Código nativo:** Kotlin, Swift e Gradle não são compilados nem testados. `AutofillHintClassifierTest.kt` não roda em workflow nenhum; o APK só é compilado em tag.
+- **Extensão:** `extension/src/session/lanUrl.test.ts` lê dois arquivos de `mobile/lib`, e o `extension-tests.yml` só dispara com `extension/**`. Um PR do app pode quebrar esse teste sem nenhum check vermelho nele.
+- **Traduções:** `mobile/scripts/check_arb_parity.py` não roda em workflow nenhum.
+- **Versão do Flutter** escrita em `mobile-tests.yml` e em `build-mobile.yml`, sem nada que as compare.
+- **Sem execução na `main`:** disparar o `Mobile tests` à mão antes de cortar uma tag.
 
 ### P164 — Favoritar um cartão, endereço ou documento no celular apaga os dados dele (cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
 
