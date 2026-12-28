@@ -958,6 +958,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
   // Só a primeira leitura mostra "carregando": numa releitura isso desmontaria o
   // formulário aberto e apagaria o que foi digitado.
   async function loadAll() {
+    setLoadingEntries(true);
     try {
       const result = await invoke<VaultLoadAllResult>("vault_load_all");
       setEntries(result.entries);
