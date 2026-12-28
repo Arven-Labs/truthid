@@ -8,8 +8,14 @@ const LOCALE_MAP: Record<string, string> = {
   "zh-CN": "zh-CN",
 };
 
+// "en" e "es" não dizem a região: usa a do sistema quando o idioma é o mesmo,
+// para quem está em en-GB continuar vendo dia/mês.
 function resolveLocale(language: string): string {
-  return LOCALE_MAP[language] ?? language;
+  const regional =
+    language.includes("-")
+      ? undefined
+      : navigator.languages.find((code) => code.startsWith(`${language}-`));
+  return regional ?? LOCALE_MAP[language] ?? language;
 }
 
 // `language` sempre vem explícito do `i18n.language` de quem chama (via
