@@ -285,7 +285,6 @@ pub(crate) struct Vault {
 
 /// Recusa de `upsert_expecting`. A tela procura este texto para mostrar o aviso
 /// traduzido.
-#[allow(dead_code)]
 pub(crate) const ENTRY_CHANGED: &str = "vault entry changed since it was opened";
 
 impl Vault {
@@ -306,7 +305,7 @@ impl Vault {
         } else if let Some(existing) = self.entries.iter_mut().find(|e| e.id == entry.id) {
             // Atualização: preserva created_at, renova updated_at
             entry.created_at = existing.created_at;
-            entry.updated_at = now;
+            entry.updated_at = later_than(existing.updated_at, now);
             // O ponteiro do documento é o do disco, nunca o do formulário, que
             // pode ser anterior à publicação. Quem o apaga, ao trocar o
             // arquivo, é `forget_document_pointer`.
@@ -325,13 +324,20 @@ impl Vault {
         Ok(entry)
     }
 
-    // Esqueleto da rodada vermelha: ignora `expected_updated_at`.
-    #[allow(dead_code)]
+    /// `upsert` que recusa (`ENTRY_CHANGED`) se a entrada no cofre não tem mais
+    /// o `updated_at` que quem edita viu, ou não existe mais. Sem data esperada
+    /// (`None`), sobrescreve sem checar.
     pub(crate) fn upsert_expecting(
         &mut self,
         entry: VaultEntry,
-        _expected_updated_at: Option<u64>,
+        expected_updated_at: Option<u64>,
     ) -> Result<VaultEntry, String> {
+        if let Some(expected) = expected_updated_at {
+            let current = self.entries.iter().find(|e| e.id == entry.id);
+            if current.map(|e| e.updated_at) != Some(expected) {
+                return Err(ENTRY_CHANGED.to_string());
+            }
+        }
         self.upsert(entry)
     }
 
@@ -379,10 +385,12 @@ impl Vault {
             return false;
         };
         *slot = new.to_string();
+        let now = now_secs();
         for entry in &mut self.entries {
             for p in &mut entry.profiles {
                 if p == old {
                     *p = new.to_string();
+                    entry.updated_at = later_than(entry.updated_at, now);
                 }
             }
         }
@@ -398,8 +406,13 @@ impl Vault {
         if self.profile_names.len() == before {
             return false;
         }
+        let now = now_secs();
         for entry in &mut self.entries {
+            let tags = entry.profiles.len();
             entry.profiles.retain(|p| p != name);
+            if entry.profiles.len() != tags {
+                entry.updated_at = later_than(entry.updated_at, now);
+            }
         }
         self.version += 1;
         true
@@ -450,6 +463,12 @@ fn now_secs() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+/// O `updated_at` de uma alteração: sempre maior que o anterior, porque as datas
+/// são em segundos e `upsert_expecting` as compara.
+fn later_than(previous: u64, now: u64) -> u64 {
+    now.max(previous.saturating_add(1))
 }
 
 // ---------------------------------------------------------------------------

@@ -843,7 +843,7 @@ function EntryForm({
 // Componente principal
 // ---------------------------------------------------------------------------
 
-export function VaultManagement(_props: { refreshToken?: number } = {}) {
+export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } = {}) {
   const { t, i18n } = useTranslation();
   const { identityId } = useIdentity();
   const { isConnected } = useAccount();
@@ -911,7 +911,9 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
 
   // ── Add / edit / delete ──────────────────────────────────────────────────
   const [addOpen, setAddOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // A entrada como estava quando o formulário abriu (e, depois de salva, como o
+  // backend a devolveu): é dela que saem a mescla e a data esperada.
+  const [editing, setEditing] = useState<VaultEntry | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [mutating, setMutating] = useState(false);
   const [mutateError, setMutateError] = useState<string | null>(null);
@@ -953,8 +955,9 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
   const [newProfileName, setNewProfileName] = useState("");
 
   // ── Carregamento inicial ──────────────────────────────────────────────────
+  // Só a primeira leitura mostra "carregando": numa releitura isso desmontaria o
+  // formulário aberto e apagaria o que foi digitado.
   async function loadAll() {
-    setLoadingEntries(true);
     try {
       const result = await invoke<VaultLoadAllResult>("vault_load_all");
       setEntries(result.entries);
@@ -968,7 +971,7 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
     }
   }
 
-  useEffect(() => { loadAll(); }, []);
+  useEffect(() => { loadAll(); }, [refreshToken]);
 
   // ── Publicação (vault_publish + on-chain updateVault) — débito #43 ───────
   const {
@@ -986,7 +989,7 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
     historyStatus,
     historyRemaining,
     handleEnviarViaDeviceKey,
-  } = useVaultPublish(pendingCount, () => setPendingCount(0));
+  } = useVaultPublish(pendingCount, () => loadAll());
 
   // ── CRUD de entradas ──────────────────────────────────────────────────────
   // Grava o conteúdo do documento no cache local cifrado — só depois que a
@@ -1018,19 +1021,27 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
     }
   }
 
-  async function handleEdit(id: string, form: FormState) {
-    const original = entries.find((e) => e.id === id)!;
+  async function handleEdit(original: VaultEntry, form: FormState) {
     setMutating(true);
     setMutateError(null);
     try {
       const saved = await invoke<VaultEntry>("vault_upsert_entry", {
         entry: { ...original, ...buildEntryPayload(form) },
+        expectedUpdatedAt: original.updated_at,
       });
+      // Se o documento abaixo falhar, a nova tentativa parte do que já foi salvo.
+      setEditing(saved);
       await persistDocumentContentIfNeeded(saved.id, form);
       await loadAll();
-      setEditingId(null);
+      setEditing(null);
     } catch (e) {
-      setMutateError(String(e));
+      // Texto de `ENTRY_CHANGED` (vault.rs).
+      if (String(e).includes("vault entry changed since it was opened")) {
+        setMutateError(t("vaultManagement.entryChanged"));
+        await loadAll();
+      } else {
+        setMutateError(String(e));
+      }
     } finally {
       setMutating(false);
     }
@@ -1308,13 +1319,13 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginBottom: "0.75rem" }}>
           {filtered.map((entry) => {
-            if (editingId === entry.id) {
+            if (editing?.id === entry.id) {
               return (
                 <div key={entry.id} className="card">
                   <EntryForm
-                    initial={formStateFromEntry(entry)}
-                    onSave={(f) => handleEdit(entry.id, f)}
-                    onCancel={() => setEditingId(null)}
+                    initial={formStateFromEntry(editing)}
+                    onSave={(f) => handleEdit(editing, f)}
+                    onCancel={() => { setEditing(null); setMutateError(null); }}
                     saving={mutating}
                     profileOptions={profiles}
                   />
@@ -1407,7 +1418,7 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
                   </div>
                   <div style={{ display: "flex", gap: "0.4rem", flexShrink: 0, marginLeft: "0.75rem" }}>
                     <button
-                      onClick={() => { setEditingId(entry.id); setDeletingId(null); }}
+                      onClick={() => { setEditing(entry); setDeletingId(null); setMutateError(null); }}
                       style={{ padding: "0.3em 0.6em", fontSize: "0.82em" }}
                     >
                       ✎
@@ -1430,7 +1441,7 @@ export function VaultManagement(_props: { refreshToken?: number } = {}) {
                       </>
                     ) : (
                       <button
-                        onClick={() => { setDeletingId(entry.id); setEditingId(null); }}
+                        onClick={() => { setDeletingId(entry.id); setEditing(null); }}
                         style={{ padding: "0.3em 0.6em", fontSize: "0.82em", borderColor: "var(--color-danger)", color: "var(--color-danger)" }}
                       >
                         ✕

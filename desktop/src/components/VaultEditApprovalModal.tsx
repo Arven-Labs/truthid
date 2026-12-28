@@ -18,6 +18,7 @@ import type { VaultEntry } from "../types";
  */
 export function VaultEditApprovalModal({
   smartAccountAddress,
+  onVaultChanged,
 }: {
   smartAccountAddress?: Address | null;
   onVaultChanged?: () => void;
@@ -80,32 +81,39 @@ export function VaultEditApprovalModal({
         for (const existing of loaded.entries) existingById.set(existing.id, existing);
       }
 
-      for (const proposal of request.entries) {
-        const existing = proposal.targetEntryId
-          ? existingById.get(proposal.targetEntryId)
-          : undefined;
-        const edited = {
-          site: proposal.site,
-          url: proposal.url,
-          username: proposal.username,
-          password: proposal.password,
-          notes: proposal.notes,
-        };
-        const entry: VaultEntry = existing
-          ? { ...existing, ...edited, passkey: proposal.passkey ?? existing.passkey }
-          : {
-              id: proposal.targetEntryId ?? "",
-              ...edited,
-              profiles: [],
-              passkey: proposal.passkey,
-              favorite: false,
-              type: "credential",
-              created_at: 0,
-              updated_at: 0,
-            };
-        await invoke<VaultEntry>("vault_upsert_entry", { entry });
+      // A aba Cofre fica fora deste modal: avisa que o cofre mudou, mesmo que o
+      // lote falhe no meio, e de novo depois de publicar (zera os pendentes).
+      try {
+        for (const proposal of request.entries) {
+          const existing = proposal.targetEntryId
+            ? existingById.get(proposal.targetEntryId)
+            : undefined;
+          const edited = {
+            site: proposal.site,
+            url: proposal.url,
+            username: proposal.username,
+            password: proposal.password,
+            notes: proposal.notes,
+          };
+          const entry: VaultEntry = existing
+            ? { ...existing, ...edited, passkey: proposal.passkey ?? existing.passkey }
+            : {
+                id: proposal.targetEntryId ?? "",
+                ...edited,
+                profiles: [],
+                passkey: proposal.passkey,
+                favorite: false,
+                type: "credential",
+                created_at: 0,
+                updated_at: 0,
+              };
+          await invoke<VaultEntry>("vault_upsert_entry", { entry });
+        }
+      } finally {
+        onVaultChanged?.();
       }
       await publishVaultViaDeviceKey(smartAccountAddress);
+      onVaultChanged?.();
 
       // Só responde ao Rust depois que o vault foi salvo e publicado.
       // Se algo falhar aqui, o slot do Rust continua pendente — o

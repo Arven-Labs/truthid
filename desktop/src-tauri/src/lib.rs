@@ -860,11 +860,16 @@ fn vault_list_entries() -> Result<Vec<vault::VaultEntry>, String> {
 
 /// Cria ou atualiza uma entrada do vault.
 /// Se `entry.id` estiver vazio, gera um novo id. Persiste em disco.
+/// `expected_updated_at` é o `updated_at` que a tela viu ao abrir o formulário:
+/// se a entrada mudou desde então, nada é gravado.
 #[tauri::command]
-fn vault_upsert_entry(entry: vault::VaultEntry) -> Result<vault::VaultEntry, String> {
+fn vault_upsert_entry(
+    entry: vault::VaultEntry,
+    expected_updated_at: Option<u64>,
+) -> Result<vault::VaultEntry, String> {
     let _guard = vault::lock_vault();
     let mut v = vault::load()?;
-    let saved = v.upsert(entry)?;
+    let saved = v.upsert_expecting(entry, expected_updated_at)?;
     vault::save(&v)?;
     Ok(saved)
 }
