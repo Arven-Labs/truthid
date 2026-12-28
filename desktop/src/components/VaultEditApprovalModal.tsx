@@ -209,7 +209,6 @@ export function VaultEditApprovalModal({
       setStage("error");
       // O lote pode ter gravado em parte: compara de novo.
       setSaved({ request, indexes: written });
-      reread();
     }
   }
 
