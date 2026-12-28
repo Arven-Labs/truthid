@@ -2717,11 +2717,24 @@
   "@vaultEditApprovalScreenAlreadySaved": {
     "description": "This proposal was written by an earlier attempt and will not be written again"
   },
-  "vaultEditApprovalScreenEditTitle": "{appName} 想要保存对你密码库的更改",
+  "vaultEditApprovalScreenEditTitle": "{appName} 想要保存对您密码库的更改",
   "@vaultEditApprovalScreenEditTitle": {
     "description": "Title of the approval screen when the request edits an existing entry",
     "placeholders": {
       "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultEditApprovalScreenEditDoneMessage": "更改已保存到您的密码库并发布。",
+  "@vaultEditApprovalScreenEditDoneMessage": {
+    "description": "Confirmation after a request that edits existing entries was saved and published"
+  },
+  "vaultEditApprovalScreenErrorEditSaveFailed": "保存并发布更改失败：{error}",
+  "@vaultEditApprovalScreenErrorEditSaveFailed": {
+    "description": "Error shown when saving/publishing edits fails",
+    "placeholders": {
+      "error": {
         "type": "String"
       }
     }

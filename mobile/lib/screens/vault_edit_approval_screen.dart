@@ -217,10 +217,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   List<String> _localIps = [];
   final Set<int> _visiblePasswords = {};
   // Guarda "Try again" (achado real, Sessão 135) de recriar entradas no
-  // vault a cada retry — índices de _proposals já persistidos via addEntry
-  // numa tentativa anterior não são recriados se só publish() falhou depois
-  // (criaria entradas duplicadas pro mesmo site).
-  final Set<int> _persistedIndices = {};
+  // vault a cada retry — o que uma tentativa anterior já gravou não é
+  // regravado se só publish() falhou depois (criaria entradas duplicadas pro
+  // mesmo site). Índice de _proposals → id da entrada gravada, para conferir
+  // se ela continua no cofre (uma sincronização pode trocá-lo).
+  final Map<int, String> _persisted = {};
   // O que cada edição substitui, comparado ao receber o pedido (P160.29).
   // `null` = o cofre não pôde ser lido.
   Map<int, _Comparison>? _comparison;
@@ -608,15 +609,25 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
 
       final proposals = _proposals!;
       final existingEntriesById = <String, VaultEntry>{};
-      final hasPendingUpdates = proposals.asMap().entries.any((entry) =>
-          !_persistedIndices.contains(entry.key) &&
-          entry.value.existingEntryId != null);
-      if (hasPendingUpdates) {
+      if (_persisted.isNotEmpty ||
+          proposals.any((p) => p.existingEntryId != null)) {
         for (final entry in await _repository.listEntries()) {
           existingEntriesById[entry.id] = entry;
         }
+      }
+      // O que uma tentativa anterior gravou ainda está lá? Entrada nova que
+      // sumiu é criada de novo; edição desfeita volta a valer. Alvo de edição
+      // apagado continua de fora: apagar não se desfaz aqui.
+      final now = _compare(proposals, existingEntriesById);
+      _persisted.removeWhere((index, id) =>
+          proposals[index].existingEntryId == null
+              ? !existingEntriesById.containsKey(id)
+              : now[index]?.changed.isNotEmpty ?? false);
+      final hasPendingUpdates = proposals.indexed.any((entry) =>
+          !_persisted.containsKey(entry.$1) && entry.$2.existingEntryId != null);
+      if (hasPendingUpdates) {
         final hasMissingTarget = proposals.asMap().entries.any((entry) {
-          if (_persistedIndices.contains(entry.key)) return false;
+          if (_persisted.containsKey(entry.key)) return false;
           final targetId = entry.value.existingEntryId;
           return targetId != null && !existingEntriesById.containsKey(targetId);
         });
@@ -636,7 +647,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
         final changed = seen != null &&
             proposals.indexed.any((entry) {
               final (index, proposal) = entry;
-              if (_persistedIndices.contains(index)) return false;
+              if (_persisted.containsKey(index)) return false;
               final targetId = proposal.existingEntryId;
               return targetId != null &&
                   seen[index]?.updatedAt !=
@@ -653,7 +664,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
         }
       }
       for (var i = 0; i < proposals.length; i++) {
-        if (_persistedIndices.contains(i)) continue;
+        if (_persisted.containsKey(i)) continue;
         final proposal = proposals[i];
         final targetEntryId = proposal.existingEntryId;
         if (targetEntryId != null) {
@@ -670,8 +681,9 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             password: proposal.password,
             notes: proposal.notes,
           ));
+          _persisted[i] = targetEntryId;
         } else {
-          await _repository.addEntry(
+          final added = await _repository.addEntry(
             site: proposal.site,
             url: proposal.url,
             username: proposal.username,
@@ -679,8 +691,8 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             notes: proposal.notes,
             passkey: proposal.passkey,
           );
+          _persisted[i] = added.id;
         }
-        _persistedIndices.add(i);
       }
 
       final publishService = await _ensurePublishService();
@@ -697,7 +709,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
         _status = _Status.error;
         _errorMsg = e is VaultHistoryFullError
             ? context.l10n.vaultHistoryFullError
-            : context.l10n.vaultEditApprovalScreenErrorSaveFailed(e.toString());
+            : _editsExisting
+                ? context.l10n
+                    .vaultEditApprovalScreenErrorEditSaveFailed(e.toString())
+                : context.l10n
+                    .vaultEditApprovalScreenErrorSaveFailed(e.toString());
       });
     } finally {
       _approving = false;
@@ -775,11 +791,18 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     );
   }
 
+  /// O pedido altera alguma entrada: título e mensagens falam em alterações.
+  bool get _editsExisting =>
+      _proposals?.any((p) => p.existingEntryId != null) ?? false;
+
   String? _comparisonText(int index, _VaultEditProposal proposal) {
     final l10n = context.l10n;
-    // Uma tentativa anterior já gravou esta proposta, e não regrava.
-    if (_persistedIndices.contains(index)) {
-      return l10n.vaultEditApprovalScreenAlreadySaved;
+    // Uma tentativa anterior já gravou esta proposta, e não regrava. Edição de
+    // uma entrada que depois foi apagada não diz nada.
+    if (_persisted.containsKey(index)) {
+      final gone = proposal.existingEntryId != null &&
+          _comparison?[index] == null;
+      return gone ? null : l10n.vaultEditApprovalScreenAlreadySaved;
     }
     if (proposal.existingEntryId == null) return null;
     final changed = _comparison?[index]?.changed;
@@ -870,7 +893,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
 
   Widget _buildApprovalUI() {
     final proposals = _proposals!;
-    final title = proposals.any((p) => p.existingEntryId != null)
+    final title = _editsExisting
         ? context.l10n.vaultEditApprovalScreenEditTitle(_appName ?? '')
         : context.l10n.vaultEditApprovalScreenApprovalTitle(
             _appName ?? '',
@@ -892,11 +915,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 24),
-            for (var i = 0; i < proposals.length; i++) ...[
-              if (i > 0) const SizedBox(height: 12),
-              _buildProposalCard(i, proposals[i]),
-            ],
-            const SizedBox(height: 32),
+            // Acima dos cartões: a tela volta ao topo depois da recusa.
             if (_changedWhileOpen) ...[
               Text(
                 context.l10n.vaultEditApprovalScreenChangedWhileOpen,
@@ -905,6 +924,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            for (var i = 0; i < proposals.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _buildProposalCard(i, proposals[i]),
+            ],
+            const SizedBox(height: 32),
             ElevatedButton.icon(
               onPressed: _approve,
               icon: const Icon(Icons.check_circle_outline),
@@ -940,7 +964,9 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
 
   Widget _buildDoneUI() {
     final count = _proposals?.length ?? 1;
-    final message = context.l10n.vaultEditApprovalScreenDoneMessage(count);
+    final message = _editsExisting
+        ? context.l10n.vaultEditApprovalScreenEditDoneMessage
+        : context.l10n.vaultEditApprovalScreenDoneMessage(count);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

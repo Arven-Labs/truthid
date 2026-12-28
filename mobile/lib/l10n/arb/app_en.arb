@@ -2726,6 +2726,19 @@
       }
     }
   },
+  "vaultEditApprovalScreenEditDoneMessage": "Your changes were saved to your vault and published.",
+  "@vaultEditApprovalScreenEditDoneMessage": {
+    "description": "Confirmation after a request that edits existing entries was saved and published"
+  },
+  "vaultEditApprovalScreenErrorEditSaveFailed": "Failed to save and publish the changes: {error}",
+  "@vaultEditApprovalScreenErrorEditSaveFailed": {
+    "description": "Error shown when saving/publishing edits fails",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "vaultEditApprovalScreenPasskeyChip": "+ passkey",
   "@vaultEditApprovalScreenPasskeyChip": {
     "description": "Chip label indicating the proposal also includes a passkey"
