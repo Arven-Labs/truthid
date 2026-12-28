@@ -408,7 +408,7 @@ function App() {
               <DevicesTab key={displayUsername} active={activeTab === "devices"} />
               {activeTab === "sessions" && <ActiveSessions />}
               {activeTab === "vault" && (
-                <VaultManagement key={vaultReloadKey} refreshToken={vaultRefreshToken} />
+                <VaultManagement key={vaultReloadKey} refreshToken={vaultRefreshToken * 0} />
               )}
 
               {settingsOpen && (
