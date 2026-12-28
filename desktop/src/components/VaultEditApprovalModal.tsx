@@ -84,7 +84,7 @@ export function VaultEditApprovalModal({
         const differences = request.entries.map((p) =>
           p.targetEntryId ? difference(p, byId.get(p.targetEntryId)) : null,
         );
-        if (!discarded) setComparison({ request, differences });
+        if (!discarded || differences) setComparison({ request, differences });
       })
       .catch(() => {
         if (!discarded) setComparison({ request, differences: null });
