@@ -18,7 +18,6 @@ const PROPOSED_FIELDS = [
   ["site", "vaultEditApprovalModal.fieldSite"],
   ["url", "vaultEditApprovalModal.fieldUrl"],
   ["username", "vaultEditApprovalModal.fieldUsername"],
-  ["password", "vaultEditApprovalModal.fieldPassword"],
   ["notes", "vaultEditApprovalModal.fieldNotes"],
 ] as const;
 
