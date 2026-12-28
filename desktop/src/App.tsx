@@ -222,7 +222,7 @@ function App() {
       <PinApprovalModal />
       <VaultEditApprovalModal
         smartAccountAddress={smartAccountAddress}
-        onVaultChanged={() => setVaultRefreshToken((n) => n + 1)}
+        onVaultChanged={() => { setVaultRefreshToken((n) => n + 1); setVaultReloadKey((k) => k + 1); }}
       />
       <AutofillAddressApprovalModal />
       <AutofillCreditCardApprovalModal />
