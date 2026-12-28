@@ -19,7 +19,7 @@
   "titleEdit": "扩展提出的更改",
   "descriptionEdit": "TruthID 浏览器扩展想要向您的密码库保存更改。",
   "alreadySaved": "已保存在此电脑上。",
-  "changedWhileOpen": "此请求打开期间，有条目发生了变化。未保存任何内容。请检查后重新批准。",
+  "changedWhileOpen": "此请求打开期间，有条目发生了变化。本次未保存任何内容。请检查后重新批准。",
   "hide": "隐藏",
   "show": "显示",
   "newPasskeyFor": "🔑 + 为 {{rpId}} 新建通行密钥",

@@ -19,7 +19,7 @@
   "titleEdit": "Alterações da extensão",
   "descriptionEdit": "A extensão TruthID do navegador quer salvar alterações no seu Vault.",
   "alreadySaved": "Já gravado neste computador.",
-  "changedWhileOpen": "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado. Confira e aprove de novo.",
+  "changedWhileOpen": "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado nesta tentativa. Confira e aprove de novo.",
   "hide": "Ocultar",
   "show": "Mostrar",
   "newPasskeyFor": "🔑 + nova passkey para {{rpId}}",

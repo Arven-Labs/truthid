@@ -19,7 +19,7 @@
   "titleEdit": "Changes from extension",
   "descriptionEdit": "The TruthID browser extension wants to save changes to your Vault.",
   "alreadySaved": "Already saved on this computer.",
-  "changedWhileOpen": "An entry changed while this request was open. Nothing was saved. Check and approve again.",
+  "changedWhileOpen": "An entry changed while this request was open. Nothing was saved in this attempt. Check and approve again.",
   "hide": "Hide",
   "show": "Show",
   "newPasskeyFor": "🔑 + new passkey for {{rpId}}",

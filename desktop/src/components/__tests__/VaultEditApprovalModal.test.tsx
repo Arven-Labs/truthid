@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
-import "../../i18n";
+import i18n from "../../i18n";
 import ptBR from "../../i18n/locales/pt-BR/vaultEditApprovalModal.json";
 import en from "../../i18n/locales/en/vaultEditApprovalModal.json";
 import es from "../../i18n/locales/es/vaultEditApprovalModal.json";
@@ -390,7 +390,8 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
   const FAILED = "Couldn't compare with the vault.";
   const UPDATING = "Updating existing entry";
   const SAVED = "Already saved on this computer.";
-  const CHANGED = "An entry changed while this request was open. Nothing was saved. Check and approve again.";
+  const CHANGED =
+    "An entry changed while this request was open. Nothing was saved in this attempt. Check and approve again.";
 
   beforeEach(() => {
     invokeMock.mockReset();
@@ -568,6 +569,39 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
     expect(screen.queryByText(NO_CHANGE)).toBeNull();
   });
 
+  it("continua dizendo que já está gravado depois de uma 2ª tentativa que falha antes de gravar", async () => {
+    let stored = storedEntry("e1");
+    invokeMock.mockImplementation(async (command: string, args?: { entry: VaultEntry }) => {
+      if (command === "vault_load_all") return loaded([stored]);
+      if (command === "vault_upsert_entry") stored = args!.entry;
+      return undefined;
+    });
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue("sem rede");
+    show([same("e1", { password: "outra" })]);
+    await screen.findByText("Will replace in the vault: Password.");
+    await approveWhenReady();
+    await screen.findByText(SAVED);
+
+    vi.mocked(ensureVaultHistoryHasRoom).mockRejectedValue("histórico cheio");
+    await approveWhenReady();
+
+    expect(await screen.findByText("histórico cheio")).toBeTruthy();
+    expect(await screen.findByText(SAVED)).toBeTruthy();
+    expect(screen.queryByText(NO_CHANGE)).toBeNull();
+  });
+
+  it("monta a lista com o separador do idioma", async () => {
+    await i18n.changeLanguage("zh-CN");
+    try {
+      stubVault([storedEntry("e1")]);
+      show([same("e1", { url: "https://outra.example", notes: "outras" })]);
+
+      expect(await screen.findByText("将替换密码库中的内容：URL、备注。")).toBeTruthy();
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+
   it("lote que grava em parte: só o cartão gravado diz que já está gravado", async () => {
     const stored = new Map([["e1", storedEntry("e1")], ["e2", storedEntry("e2")]]);
     invokeMock.mockImplementation(async (command: string, args?: { entry: VaultEntry }) => {
@@ -699,15 +733,15 @@ describe("VaultEditApprovalModal — mostra o que a aprovação substitui (P160.
     ["pt-BR", ptBR, ", ", "Alterações da extensão",
       "A extensão TruthID do navegador quer salvar alterações no seu Vault.",
       "Já gravado neste computador.",
-      "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado. Confira e aprove de novo."],
+      "Uma entrada mudou enquanto este pedido estava aberto. Nada foi gravado nesta tentativa. Confira e aprove de novo."],
     ["en", en, ", ", "Changes from extension",
       "The TruthID browser extension wants to save changes to your Vault.", SAVED, CHANGED],
     ["es", es, ", ", "Cambios de la extensión",
       "La extensión de navegador TruthID quiere guardar cambios en tu Vault.",
       "Ya guardado en este equipo.",
-      "Una entrada cambió mientras esta solicitud estaba abierta. No se guardó nada. Revisa y aprueba de nuevo."],
+      "Una entrada cambió mientras esta solicitud estaba abierta. No se guardó nada en este intento. Revisa y aprueba de nuevo."],
     ["zh-CN", zhCN, "、", "扩展提出的更改", "TruthID 浏览器扩展想要向您的密码库保存更改。",
-      "已保存在此电脑上。", "此请求打开期间，有条目发生了变化。未保存任何内容。请检查后重新批准。"],
+      "已保存在此电脑上。", "此请求打开期间，有条目发生了变化。本次未保存任何内容。请检查后重新批准。"],
   ])("textos das correções em %s", (_idioma, locale, separator, title, description, saved, changed) => {
     const texts = locale as Record<string, string>;
     expect([
