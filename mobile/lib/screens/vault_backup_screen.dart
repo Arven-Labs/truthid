@@ -133,7 +133,10 @@ class _VaultBackupScreenState extends State<VaultBackupScreen> {
       _importDone = false;
     });
     try {
-      await _repository.importBackup(_pickedFileBytes!, _importPasswordCtrl.text);
+      if (!await _restore()) {
+        setState(() => _importing = false);
+        return;
+      }
       _importPasswordCtrl.clear();
       setState(() {
         _importing = false;
@@ -146,6 +149,43 @@ class _VaultBackupScreenState extends State<VaultBackupScreen> {
         _importError = '$e';
         _importing = false;
       });
+    }
+  }
+
+  /// Restaura o arquivo escolhido. Se há cartão que não decifra, pergunta antes
+  /// de restaurar com número e CVV vazios (P168). `false` = a pessoa desistiu e
+  /// nada foi gravado.
+  Future<bool> _restore() async {
+    final bytes = _pickedFileBytes!;
+    final password = _importPasswordCtrl.text;
+    try {
+      await _repository.importBackup(bytes, password,
+          blankUnreadableCards: false);
+      return true;
+    } on UnreadableBackupCardsException {
+      if (!mounted) return false;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(context.l10n.vaultBackupScreenBlankCardsTitle),
+          content: SingleChildScrollView(
+              child: Text(context.l10n.vaultBackupScreenBlankCardsBody)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(context.l10n.vaultBackupScreenCancelButton)),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(context.l10n.vaultBackupScreenBlankCardsConfirmButton,
+                  style: const TextStyle(color: AppColors.danger)),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return false;
+      await _repository.importBackup(bytes, password,
+          blankUnreadableCards: true);
+      return true;
     }
   }
 

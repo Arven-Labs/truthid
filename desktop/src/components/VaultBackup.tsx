@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVaultBackup } from "../hooks/useVaultBackup";
 import { PartialBackupConfirm } from "./PartialBackupConfirm";
+import { RestoreCardsConfirm } from "./RestoreCardsConfirm";
 import { RestoreWalletsConfirm } from "./RestoreWalletsConfirm";
 
 // `importOnly` esconde o título e o export, e deixa só o import: a tela da wallet local com
@@ -25,6 +26,9 @@ export function VaultBackup({
     restorePending,
     confirmRestoreToFile,
     cancelRestoreToFile,
+    cardsPending,
+    confirmRestoreBlankCards,
+    cancelRestoreBlankCards,
   } = useVaultBackup(onImported);
 
   const [exportPassword, setExportPassword] = useState("");
@@ -67,12 +71,23 @@ export function VaultBackup({
   }
 
   async function handleConfirmRestore() {
-    await confirmRestoreToFile(importPassword);
-    setImportPassword("");
+    const result = await confirmRestoreToFile(importPassword);
+    if (result !== "pending") setImportPassword("");
   }
 
   function handleCancelRestore() {
     cancelRestoreToFile();
+    setImportPassword("");
+  }
+
+  async function handleConfirmBlankCards() {
+    const result = await confirmRestoreBlankCards(importPassword);
+    // As wallets ainda podem pedir confirmação, e ela precisa da senha.
+    if (result !== "pending") setImportPassword("");
+  }
+
+  function handleCancelBlankCards() {
+    cancelRestoreBlankCards();
     setImportPassword("");
   }
 
@@ -141,10 +156,17 @@ export function VaultBackup({
             type="password"
             value={importPassword}
             onChange={(e) => setImportPassword(e.target.value)}
-            disabled={restorePending}
+            disabled={restorePending || cardsPending}
           />
         </div>
         {importError && <p className="error-text">{importError}</p>}
+        {cardsPending && (
+          <RestoreCardsConfirm
+            onConfirm={handleConfirmBlankCards}
+            onCancel={handleCancelBlankCards}
+            busy={importState === "importing"}
+          />
+        )}
         {restorePending && (
           <RestoreWalletsConfirm
             onConfirm={handleConfirmRestore}

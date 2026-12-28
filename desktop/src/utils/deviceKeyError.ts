@@ -49,6 +49,14 @@ export function isRestoreWalletUnreadableError(message: string): boolean {
   return RESTORE_WALLET_UNREADABLE.test(message);
 }
 
+// P168: cartão do backup que não decifra com a chave do cofre deste device (Rust,
+// lib.rs, `IMPORT_CARDS_UNREADABLE`).
+const RESTORE_CARDS_UNREADABLE = /a card in this backup could not be read/;
+
+export function isRestoreCardsUnreadableError(message: string): boolean {
+  return RESTORE_CARDS_UNREADABLE.test(message);
+}
+
 // As duas recusas fixas de "criar a chave em arquivo" (Rust, config.rs,
 // `CREATE_IN_FILE_REFUSED_*`) que o restore também devolve: "o keyring
 // respondeu" (voltou entre a confirmação e a gravação) e "já existe um arquivo".

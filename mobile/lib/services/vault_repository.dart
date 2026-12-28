@@ -4,6 +4,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart'
+    show SecretBoxAuthenticationError;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:web3dart/crypto.dart' show keccak256, bytesToHex;
@@ -228,8 +230,8 @@ class AddressData {
 class CreditCardData {
   final String label;
   final String cardHolderName;
-  /// Cifrado individualmente (Fase 15.8) na representação em disco/export
-  /// (`VaultRepository._save`/`exportBackup`) — em memória, sempre em claro
+  /// Cifrado individualmente (Fase 15.8) na representação em disco
+  /// (`VaultRepository._save`; o backup o leva em claro, P168) — em memória, sempre em claro
   /// (pós `_load()`), igual ao resto do app já espera.
   final String cardNumber;
   final String expiryMonth;
@@ -1382,16 +1384,10 @@ class VaultRepository {
   // de reinstalar, saldo perdido por não ter backup nenhum).
   Future<Uint8List> exportBackup(String password) async {
     final data = await _load();
-    // Fase 15.8: backup exportado sai de circulação (USB, nuvem, etc.) —
-    // card_number/cvv ganham a mesma cifra individual extra que vault.enc
-    // já tem, além da cifra por senha do backup em si.
-    final forExport = _VaultData(
-      version: data.version,
-      entries: await _encryptCardFieldsInEntries(data.entries),
-      profileNames: data.profileNames,
-      devicePermissions: data.devicePermissions,
-    );
-    final map = _vaultDataToJsonMap(forExport);
+    // P168 (ADR 0003): número e CVV vão em claro dentro do envelope, que é
+    // cifrado pela senha do backup. Cifrados com a chave do cofre, não
+    // voltariam depois de ela mudar.
+    final map = _vaultDataToJsonMap(data);
     final walletJson = await _arweaveWalletService.exportJwkJson();
     if (walletJson != null) {
       map['arweave_wallet_jwk'] = walletJson;
@@ -1420,21 +1416,66 @@ class VaultRepository {
     final map = jsonDecode(utf8.decode(json)) as Map<String, dynamic>;
     final parsed = _vaultDataFromJsonMap(map);
 
+    // P168: abre os campos de cartão antes de gravar qualquer coisa, inclusive
+    // a wallet. Devolve texto plano, que é o que _save() espera.
+    final entries = await _openBackupCards(parsed.entries,
+        blankUnreadable: blankUnreadableCards);
+
     final walletJson = map['arweave_wallet_jwk'] as String?;
     if (walletJson != null && !(await _arweaveWalletService.exists())) {
       await _arweaveWalletService.import(walletJson);
     }
 
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // _save() — o backup carrega os campos já cifrados (ver
-    // exportBackup); sem isso, _save() cifraria de novo em cima de um
-    // valor já cifrado.
     await _save(_VaultData(
       version: parsed.version,
-      entries: await _decryptCardFieldsInEntries(parsed.entries),
+      entries: entries,
       profileNames: parsed.profileNames,
       devicePermissions: parsed.devicePermissions,
     ));
+  }
+
+  /// Entradas de um backup com número e CVV em texto plano. Backup antigo os
+  /// traz cifrados com a chave do cofre do export; se não abrem com a deste
+  /// device, lança [UnreadableBackupCardsException], ou os deixa vazios quando
+  /// a pessoa já aceitou.
+  Future<List<VaultEntry>> _openBackupCards(List<VaultEntry> entries,
+      {required bool blankUnreadable}) async {
+    final result = <VaultEntry>[];
+    var unreadable = false;
+    for (final entry in entries) {
+      final card = entry.creditCard;
+      if (card == null) {
+        result.add(entry);
+        continue;
+      }
+      final number = await _openBackupCardField(card.cardNumber);
+      final cvv = await _openBackupCardField(card.cvv);
+      unreadable = unreadable || number == null || cvv == null;
+      result.add(entry.copyWith(
+        creditCard: _withCardFields(card, number ?? '', cvv ?? ''),
+        updatedAt: entry.updatedAt,
+      ));
+    }
+    if (unreadable && !blankUnreadable) throw UnreadableBackupCardsException();
+    return result;
+  }
+
+  /// `null` = parece cifrado (base64 com nonce e tag, 28 bytes ou mais) e a
+  /// autenticação falha com a chave deste device. Outro erro, como não obter a
+  /// chave, sobe como está.
+  Future<String?> _openBackupCardField(String value) async {
+    final Uint8List blob;
+    try {
+      blob = base64Decode(value);
+    } on FormatException {
+      return value;
+    }
+    if (blob.length < 28) return value;
+    try {
+      return utf8.decode(await _cipherService.decrypt(blob));
+    } on SecretBoxAuthenticationError {
+      return null;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1630,10 +1671,11 @@ class VaultRepository {
   //
   // Princípio único: card_number/cvv são SEMPRE texto plano na representação
   // em memória (o resto do app nunca muda) e SEMPRE cifrados individualmente
-  // na representação em disco/export. A fronteira entre as duas é só nos
-  // pontos de parse/serialize bruto — ver _decryptCardFieldsInEntries (usado
-  // em _load()/markPublished()/importBackup()) e _encryptCardFieldsInEntries
-  // (usado em _save()/exportBackup()). Reusa a mesma vault key/cifra de
+  // na representação em disco. O backup exportado os leva em claro dentro do
+  // envelope cifrado por senha (P168, ADR 0003). A fronteira entre as duas é só
+  // nos pontos de parse/serialize bruto — ver _decryptCardFieldsInEntries
+  // (usado em _load()/markPublished()) e _encryptCardFieldsInEntries (usado em
+  // _save()). Reusa a mesma vault key/cifra de
   // _cipherService (mesmo precedente da 15.7 com documentos) — sem sub-chave
   // derivada, ver justificativa em project/PHASE.md, 15.8.
 
@@ -1670,8 +1712,8 @@ class VaultRepository {
       );
 
   /// Decifra card_number/cvv de toda entrada tipo cartão, devolvendo uma
-  /// nova lista (VaultEntry é imutável). Chamado por `_load()`,
-  /// `markPublished()` e `importBackup()` — os 3 pontos que fazem
+  /// nova lista (VaultEntry é imutável). Chamado, entre outros, por `_load()` e
+  /// `markPublished()`, que fazem
   /// parse bruto de um Vault vindo de fora da representação em memória já
   /// normalizada por `_load()`. Crítico pra corretude em `markPublished()`,
   /// não só consistência: sem essa normalização ali, o snapshot local
@@ -1699,8 +1741,8 @@ class VaultRepository {
   }
 
   /// Cifra card_number/cvv individualmente numa nova lista, pra
-  /// serialização em disco/export — nunca muta as entradas do caller.
-  /// Chamado por `_save()` e `exportBackup()`.
+  /// serialização em disco — nunca muta as entradas do caller.
+  /// Chamado por `_save()`.
   Future<List<VaultEntry>> _encryptCardFieldsInEntries(List<VaultEntry> entries) async {
     final result = <VaultEntry>[];
     for (final entry in entries) {

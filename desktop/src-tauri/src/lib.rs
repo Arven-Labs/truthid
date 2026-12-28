@@ -1747,11 +1747,9 @@ const IMPORT_CARDS_UNREADABLE: &str = "backup restore refused: a card in this ba
 
 /// O cofre como ele vai dentro do envelope do backup.
 fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
-    // Fase 15.8: backup exportado sai de circulação (USB, nuvem, etc.) —
-    // card_number/cvv ganham a mesma cifra individual extra que vault.enc
-    // já tem, além da cifra por senha do backup em si.
-    let for_export = vault::vault_with_encrypted_card_fields(v)?;
-    serde_json::to_value(&for_export).map_err(|e| e.to_string())
+    // P168 (ADR 0003): número e CVV vão em claro dentro do envelope, que é cifrado pela
+    // senha do backup. Cifrados com a chave do cofre, não voltariam depois de ela mudar.
+    serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
 /// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
@@ -1790,17 +1788,21 @@ fn import_backup_value(
 ) -> Result<vault::Vault, String> {
     let RestoreConsent {
         wallets_to_file: to_file,
-        blank_unreadable_cards: _,
+        blank_unreadable_cards,
     } = consent.into();
     if to_file {
         vault_ready()?;
     }
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
+    // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
+    // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
+    // de gravar qualquer coisa (as wallets são gravadas logo abaixo).
+    if vault::blank_unreadable_card_fields(&mut imported)? && !blank_unreadable_cards {
+        return Err(IMPORT_CARDS_UNREADABLE.to_string());
+    }
+    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de save(), que cifraria
+    // de novo um valor já cifrado. Backup novo já vem em claro e passa como está.
     vault::decrypt_card_fields_in_place(&mut imported);
     match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
     {
