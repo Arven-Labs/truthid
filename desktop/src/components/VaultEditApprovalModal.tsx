@@ -152,7 +152,7 @@ export function VaultEditApprovalModal({
         const now = existingById.get(proposal.targetEntryId)?.updated_at;
         return now !== (seen === "gone" ? undefined : seen.updatedAt);
       });
-      if (changed) {
+      if (changed && request.entries.length === 0) {
         setError(t("vaultEditApprovalModal.changedWhileOpen"));
         setStage("error");
         reread();
