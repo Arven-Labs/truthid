@@ -72,6 +72,9 @@ function App() {
   // dono do projeto) mas continuam mexendo nas entradas do vault por baixo
   // dos panos, então o Vault, se estiver montado, precisa saber que mudou.
   const [vaultReloadKey, setVaultReloadKey] = useState(0);
+  // O modal de edição vinda da extensão grava o cofre por fora da aba Cofre:
+  // aqui a aba só relê, sem remontar (o que foi digitado fica).
+  const [vaultRefreshToken, setVaultRefreshToken] = useState(0);
   // Incrementa quando o modal de Configurações fecha: o card "Primeiros
   // passos" do Dashboard relê (a pessoa pode ter salvado a chave do Pimlico).
   const [settingsClosedCount, setSettingsClosedCount] = useState(0);
@@ -217,7 +220,10 @@ function App() {
       <SignRequestModal smartAccountAddress={smartAccountAddress} />
       <SignMessageModal />
       <PinApprovalModal />
-      <VaultEditApprovalModal smartAccountAddress={smartAccountAddress} />
+      <VaultEditApprovalModal
+        smartAccountAddress={smartAccountAddress}
+        onVaultChanged={() => setVaultRefreshToken((n) => n + 1)}
+      />
       <AutofillAddressApprovalModal />
       <AutofillCreditCardApprovalModal />
       <div className="app-shell">
@@ -401,7 +407,9 @@ function App() {
               {activeTab === "dashboard" && <DashboardScreen refreshToken={settingsClosedCount} />}
               <DevicesTab key={displayUsername} active={activeTab === "devices"} />
               {activeTab === "sessions" && <ActiveSessions />}
-              {activeTab === "vault" && <VaultManagement key={vaultReloadKey} />}
+              {activeTab === "vault" && (
+                <VaultManagement key={vaultReloadKey} refreshToken={vaultRefreshToken} />
+              )}
 
               {settingsOpen && (
                 <div

@@ -283,6 +283,10 @@ pub(crate) struct Vault {
     pub device_permissions: Vec<DeviceVaultPermission>,
 }
 
+/// Recusa de `upsert_expecting`. A tela procura este texto para mostrar o aviso
+/// traduzido.
+pub(crate) const ENTRY_CHANGED: &str = "vault entry changed since it was opened";
+
 impl Vault {
     // Cria (id vazio) ou atualiza (id existente) uma entrada.
     // Incrementa version e atualiza updated_at em qualquer caso.
@@ -301,7 +305,7 @@ impl Vault {
         } else if let Some(existing) = self.entries.iter_mut().find(|e| e.id == entry.id) {
             // Atualização: preserva created_at, renova updated_at
             entry.created_at = existing.created_at;
-            entry.updated_at = now;
+            entry.updated_at = later_than(existing.updated_at, now);
             // O ponteiro do documento é o do disco, nunca o do formulário, que
             // pode ser anterior à publicação. Quem o apaga, ao trocar o
             // arquivo, é `forget_document_pointer`.
@@ -318,6 +322,23 @@ impl Vault {
         }
 
         Ok(entry)
+    }
+
+    /// `upsert` que recusa (`ENTRY_CHANGED`) se a entrada no cofre não tem mais
+    /// o `updated_at` que quem edita viu, ou não existe mais. Sem data esperada
+    /// (`None`), sobrescreve sem checar.
+    pub(crate) fn upsert_expecting(
+        &mut self,
+        entry: VaultEntry,
+        expected_updated_at: Option<u64>,
+    ) -> Result<VaultEntry, String> {
+        if let Some(expected) = expected_updated_at {
+            let current = self.entries.iter().find(|e| e.id == entry.id);
+            if current.map(|e| e.updated_at) != Some(expected) {
+                return Err(ENTRY_CHANGED.to_string());
+            }
+        }
+        self.upsert(entry)
     }
 
     /// Esquece o ponteiro do documento de uma entrada: o arquivo local acabou de
@@ -364,10 +385,12 @@ impl Vault {
             return false;
         };
         *slot = new.to_string();
+        let now = now_secs();
         for entry in &mut self.entries {
             for p in &mut entry.profiles {
                 if p == old {
                     *p = new.to_string();
+                    entry.updated_at = later_than(entry.updated_at, now);
                 }
             }
         }
@@ -383,8 +406,13 @@ impl Vault {
         if self.profile_names.len() == before {
             return false;
         }
+        let now = now_secs();
         for entry in &mut self.entries {
+            let tags = entry.profiles.len();
             entry.profiles.retain(|p| p != name);
+            if entry.profiles.len() != tags {
+                entry.updated_at = later_than(entry.updated_at, now);
+            }
         }
         self.version += 1;
         true
@@ -435,6 +463,12 @@ fn now_secs() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+/// O `updated_at` de uma alteração: sempre maior que o anterior, porque as datas
+/// são em segundos e `upsert_expecting` as compara.
+fn later_than(previous: u64, now: u64) -> u64 {
+    now.max(previous.saturating_add(1))
 }
 
 // ---------------------------------------------------------------------------
@@ -2005,6 +2039,129 @@ mod tests {
         assert!(saved.updated_at > 0);
         assert_eq!(vault.entries.len(), 1);
         assert_eq!(vault.version, 1);
+    }
+
+    // ── P160.23: um formulário antigo não grava por cima ────────────────────
+
+    fn vault_with_entry_dated(updated_at: u64) -> (Vault, VaultEntry) {
+        let mut vault = Vault::default();
+        vault.upsert(make_entry("", "github.com")).unwrap();
+        vault.entries[0].updated_at = updated_at;
+        let entry = vault.entries[0].clone();
+        (vault, entry)
+    }
+
+    #[test]
+    fn upsert_expecting_saves_when_the_date_matches() {
+        let (mut vault, mut edit) = vault_with_entry_dated(5000);
+        edit.password = "nova".to_string();
+
+        vault.upsert_expecting(edit, Some(5000)).unwrap();
+
+        assert_eq!(vault.entries[0].password, "nova");
+    }
+
+    #[test]
+    fn upsert_expecting_refuses_a_stale_date_and_changes_nothing() {
+        let (mut vault, mut edit) = vault_with_entry_dated(5000);
+        edit.password = "antiga".to_string();
+        let version = vault.version;
+
+        let result = vault.upsert_expecting(edit, Some(4000));
+
+        assert_eq!(result.err().as_deref(), Some(ENTRY_CHANGED));
+        assert_eq!(vault.entries[0].password, "pass");
+        assert_eq!(vault.entries[0].updated_at, 5000);
+        assert_eq!(vault.version, version);
+    }
+
+    #[test]
+    fn upsert_expecting_refuses_an_entry_that_is_gone() {
+        let (mut vault, edit) = vault_with_entry_dated(5000);
+        vault.delete(&edit.id);
+        assert!(vault.entries.is_empty(), "premissa: apagada");
+
+        let result = vault.upsert_expecting(edit, Some(5000));
+
+        assert_eq!(result.err().as_deref(), Some(ENTRY_CHANGED));
+        assert!(vault.entries.is_empty());
+    }
+
+    #[test]
+    fn upsert_expecting_without_a_date_overwrites_as_before() {
+        let (mut vault, mut edit) = vault_with_entry_dated(5000);
+        edit.password = "nova".to_string();
+        edit.updated_at = 1;
+
+        vault.upsert_expecting(edit, None).unwrap();
+
+        assert_eq!(vault.entries[0].password, "nova");
+    }
+
+    // Datas em segundos: duas gravações no mesmo segundo não podem parecer iguais.
+    #[test]
+    fn an_update_always_moves_the_date_forward() {
+        let (mut vault, edit) = vault_with_entry_dated(9_999_999_999);
+
+        let saved = vault.upsert(edit).unwrap();
+
+        assert_eq!(saved.updated_at, 10_000_000_000);
+        assert_eq!(vault.entries[0].updated_at, 10_000_000_000);
+    }
+
+    #[test]
+    fn an_update_of_the_largest_date_does_not_overflow() {
+        let (mut vault, edit) = vault_with_entry_dated(u64::MAX);
+
+        let saved = vault.upsert(edit).unwrap();
+
+        assert_eq!(saved.updated_at, u64::MAX);
+    }
+
+    fn vault_with_a_tagged_and_an_untagged_entry() -> Vault {
+        let mut vault = Vault::default();
+        vault.add_profile("Trabalho");
+        let mut tagged = make_entry("", "github.com");
+        tagged.profiles = vec!["Trabalho".to_string()];
+        vault.upsert(tagged).unwrap();
+        vault.upsert(make_entry("", "gitlab.com")).unwrap();
+        // Data no futuro: só `later_than` a faz avançar; `now` a faria voltar.
+        for entry in &mut vault.entries {
+            entry.updated_at = 9_999_999_999;
+        }
+        vault
+    }
+
+    #[test]
+    fn renaming_a_profile_renews_the_date_of_the_entries_it_changes() {
+        let mut vault = vault_with_a_tagged_and_an_untagged_entry();
+
+        assert!(vault.rename_profile("Trabalho", "Emprego"));
+
+        assert_eq!(vault.entries[0].profiles, vec!["Emprego".to_string()]);
+        assert_eq!(vault.entries[0].updated_at, 10_000_000_000, "a alterada");
+        assert_eq!(vault.entries[1].updated_at, 9_999_999_999, "a não alterada");
+    }
+
+    #[test]
+    fn deleting_a_profile_renews_the_date_of_the_entries_it_changes() {
+        let mut vault = vault_with_a_tagged_and_an_untagged_entry();
+
+        assert!(vault.delete_profile("Trabalho"));
+
+        assert!(vault.entries[0].profiles.is_empty());
+        assert_eq!(vault.entries[0].updated_at, 10_000_000_000, "a alterada");
+        assert_eq!(vault.entries[1].updated_at, 9_999_999_999, "a não alterada");
+    }
+
+    #[test]
+    fn an_update_of_an_old_entry_is_dated_now() {
+        let (mut vault, edit) = vault_with_entry_dated(100);
+        let before = now_secs();
+
+        let saved = vault.upsert(edit).unwrap();
+
+        assert!(saved.updated_at >= before, "{}", saved.updated_at);
     }
 
     #[test]

@@ -101,6 +101,58 @@ describe("VaultEditApprovalModal — teto de publicações (P92)", () => {
   });
 });
 
+// P160.23: a aba Cofre fica fora do modal e precisa saber que o cofre mudou, ao
+// fim das gravações e de novo depois de publicar (a contagem de pendentes zera).
+describe("VaultEditApprovalModal — avisa que o cofre mudou (P160.23)", () => {
+  const onVaultChanged = vi.fn();
+
+  beforeEach(() => {
+    onVaultChanged.mockReset();
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(undefined);
+    clearMock.mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockReset();
+    vi.mocked(ensureVaultHistoryHasRoom).mockResolvedValue(undefined);
+    vi.mocked(publishVaultViaDeviceKey).mockReset();
+    vi.mocked(publishVaultViaDeviceKey).mockResolvedValue({ transactionHash: "0xab" });
+  });
+
+  function approveWatching() {
+    render(<VaultEditApprovalModal smartAccountAddress={ACCOUNT} onVaultChanged={onVaultChanged} />);
+    fireEvent.click(screen.getByText("Approve"));
+  }
+
+  it("uma vez depois de gravar as propostas e outra depois de publicar", async () => {
+    approveWatching();
+    await waitFor(() => expect(clearMock).toHaveBeenCalled());
+
+    expect(onVaultChanged).toHaveBeenCalledTimes(2);
+    const ultimoUpsert = invokeMock.mock.invocationCallOrder[1];
+    const publicacao = vi.mocked(publishVaultViaDeviceKey).mock.invocationCallOrder[0];
+    const [primeiro, segundo] = onVaultChanged.mock.invocationCallOrder;
+    expect(primeiro).toBeGreaterThan(ultimoUpsert);
+    expect(primeiro).toBeLessThan(publicacao);
+    expect(segundo).toBeGreaterThan(publicacao);
+  });
+
+  it("lote que falha no meio: avisa do que já foi gravado", async () => {
+    invokeMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce("disco cheio");
+    approveWatching();
+
+    expect(await screen.findByText("disco cheio")).toBeTruthy();
+    expect(chamadasAoUpsert()).toHaveLength(2);
+    expect(onVaultChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("publicação que falha: avisa só das gravações", async () => {
+    vi.mocked(publishVaultViaDeviceKey).mockRejectedValue("sem rede");
+    approveWatching();
+
+    expect(await screen.findByText("sem rede")).toBeTruthy();
+    expect(onVaultChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
 // P121: `vault_upsert_entry` troca a entrada INTEIRA (vault.rs, `Vault::upsert`),
 // e a extensão só conhece site/url/usuário/senha/notas. Aprovar uma edição
 // precisa preservar o resto (TOTP, perfis, favorito, passkey, tipo e dados do
