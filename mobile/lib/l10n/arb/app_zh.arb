@@ -2305,6 +2305,10 @@
   "@vaultEntryFormScreenNoProfilesMessage": {
     "description": "Message shown when there are no profiles to choose from on the vault entry form screen."
   },
+  "vaultEntryFormScreenEntryChanged": "此条目在您打开后已发生变化。未保存任何内容。请返回列表并重新打开。",
+  "@vaultEntryFormScreenEntryChanged": {
+    "description": "Error when the entry was modified elsewhere after the edit form was opened."
+  },
   "vaultEntryFormScreenSaveButton": "保存",
   "@vaultEntryFormScreenSaveButton": {
     "description": "Button label to save the vault entry form."

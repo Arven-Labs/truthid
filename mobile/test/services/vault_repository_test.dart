@@ -599,6 +599,67 @@ void main() {
     });
   });
 
+  // P167: salvar uma cópia aberta antes de outra gravação não desfaz a outra.
+  group('VaultRepository updateEntry com a data esperada', () {
+    Future<VaultEntry> addAndRead() async {
+      final added = await repo.addEntry(
+        site: 'github.com',
+        username: 'fab',
+        password: 'antiga',
+      );
+      return (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+    }
+
+    Future<VaultEntry> onDisk(String id) async =>
+        (await repo.listEntries()).firstWhere((e) => e.id == id);
+
+    test('entrada que mudou depois de aberta não é gravada', () async {
+      final opened = await addAndRead();
+      // O disco guarda segundos: a outra gravação precisa cair em outro.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await repo.updateEntry(opened.copyWith(password: 'nova'));
+
+      await expectLater(
+        repo.updateEntry(opened.copyWith(notes: 'n'),
+            expectedUpdatedAt: opened.updatedAt),
+        throwsA(isA<VaultEntryChangedException>()),
+      );
+
+      final current = await onDisk(opened.id);
+      expect(current.password, 'nova');
+      expect(current.notes, '');
+    });
+
+    test('com a data que foi aberta, grava', () async {
+      final opened = await addAndRead();
+
+      await repo.updateEntry(opened.copyWith(password: 'nova'),
+          expectedUpdatedAt: opened.updatedAt);
+
+      expect((await onDisk(opened.id)).password, 'nova');
+    });
+
+    test('data do mesmo segundo, com milissegundos, grava', () async {
+      final opened = await addAndRead();
+
+      await repo.updateEntry(opened.copyWith(password: 'nova'),
+          expectedUpdatedAt:
+              opened.updatedAt.add(const Duration(milliseconds: 400)));
+
+      expect((await onDisk(opened.id)).password, 'nova');
+    });
+
+    test('sem data esperada, grava como antes', () async {
+      final opened = await addAndRead();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await repo.updateEntry(opened.copyWith(password: 'nova'));
+
+      await repo.updateEntry(opened.copyWith(password: 'outra'));
+
+      expect((await onDisk(opened.id)).password, 'outra');
+    });
+  });
+
   group('VaultRepository device permissions', () {
     test('listDevicePermissions em vault vazio retorna lista vazia', () async {
       expect(await repo.listDevicePermissions(), isEmpty);

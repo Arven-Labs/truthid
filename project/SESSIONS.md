@@ -10105,3 +10105,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Achados anteriores ao PR:** P167 (versão velha na tela desfaz a edição), P168 (backup com outra chave corrompe o cartão), P169.
 - **Não verificado:** aparelho real; publicar e sincronizar depois da correção. Dado já perdido não volta.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 355 — 2026-12-28: salvar no celular não desfaz mais uma edição (P167) — PR #1632 (individual, cofre, §4)
+
+- **Mudança:** a lista relê o cofre ao voltar do detalhe e depois de publicar; o formulário recusa salvar se a data no disco mudou ("Esta entrada mudou depois que você a abriu..."). Fora do plano: abrir uma entrada relê o disco (decisão do dono, porque a lista velha mostrava a senha antiga); depois de um arquivo de documento falhar, salvar de novo usa a data da própria gravação.
+- **Testes:** rodada vermelha no CI em `e7d0eec2` (5 falhas). Os testes das correções da revisão falharam só no contêiner: 2 em `ded99da8` e 3 no commit seguinte. Três testes passaram sem a correção e não contam: a recusa não grava o arquivo, o toque duplo e abrir de novo.
+- **Mutações:** 12 locais no contêiner, base `dc8e3304`. 11 derrubaram o teste previsto. A trava do toque duplo sobreviveu (a releitura respondia antes do 2º toque); o teste passou a segurar a releitura e então caiu.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `2dc22779` e `9a1e989f`, sem crítico ou importante aberto. A 1ª leitura achou a regressão do documento. Depois entraram teste, comentário e registro.
+- **Não verificado:** aparelho real; demora do toque em cofre grande (cada toque lê e decifra o cofre). Limites no P167. A versão final do teste "favoritar não muda a data" não teve rodada vermelha; a mutação do favorito a derruba.
+- **Próximo:** P168 (backup restaurado com outra chave troca número do cartão e CVV por texto cifrado; `PENDING.md`, por leitura, não reproduzido). Começa por reproduzir num teste e pede decisão do dono, porque mexe no formato do backup.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

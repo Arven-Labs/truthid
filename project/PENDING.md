@@ -325,9 +325,18 @@ O job do release tem `contents: write` e a keystore no ambiente, usa `subosito/f
 - **Versão do Flutter** escrita em `mobile-tests.yml` e em `build-mobile.yml`, sem nada que as compare.
 - **Sem execução na `main`:** disparar o `Mobile tests` à mão antes de cortar uma tag.
 
-### P167 — Celular: reabrir uma entrada recém-editada mostra a versão velha, e salvar desfaz a edição (cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+### P167 — Celular: reabrir uma entrada recém-editada mostra a versão velha, e salvar desfaz a edição (cofre, §4) — ✅ **CORRIGIDO em 2026-12-28 (#1632)**
 
-A lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
+A lista relê o cofre ao voltar do detalhe, ao abrir uma entrada e depois de publicar; o formulário recusa salvar se a data no disco mudou. **O que continua aberto:**
+- A recusa só compara a data, em segundos. Favorito e ponteiro do documento (`cid`) mudam sem renová-la: um formulário aberto durante a publicação ainda devolve o ponteiro antigo (o documento é enviado de novo), e a estrela tocada durante a releitura pode se perder.
+- Duas gravações no mesmo segundo não são distinguidas (o desktop força a data a crescer).
+- Salvar entrada apagada em outra tela mostra o erro cru, em inglês.
+- O autofill do iOS segue com a cópia antiga até a próxima carga completa.
+- Se a releitura falhar, `_load()` roda (rede e cache); com o armazenamento seguro falhando, a tela pode ficar em "carregando".
+- Nova entrada de documento cujo arquivo falha ao gravar: tentar de novo cria uma duplicada.
+- Edição de documento cujo arquivo falha ao gravar e a pessoa volta sem tentar de novo: a entrada fica com o nome novo e o conteúdo antigo (ou truncado), e a próxima publicação envia isso. A gravação do arquivo não é atômica e o erro não diz que os dados já foram salvos.
+
+Registro original (por leitura): a lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
 
 ### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
 

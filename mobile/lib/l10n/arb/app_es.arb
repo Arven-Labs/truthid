@@ -2305,6 +2305,10 @@
   "@vaultEntryFormScreenNoProfilesMessage": {
     "description": "Message shown when there are no profiles to choose from on the vault entry form screen."
   },
+  "vaultEntryFormScreenEntryChanged": "Esta entrada cambió después de que la abriste. No se guardó nada. Vuelve a la lista y ábrela de nuevo.",
+  "@vaultEntryFormScreenEntryChanged": {
+    "description": "Error when the entry was modified elsewhere after the edit form was opened."
+  },
   "vaultEntryFormScreenSaveButton": "Guardar",
   "@vaultEntryFormScreenSaveButton": {
     "description": "Button label to save the vault entry form."

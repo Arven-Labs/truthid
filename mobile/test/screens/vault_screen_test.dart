@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -76,6 +78,7 @@ void main() {
     );
     when(() => repo.canWriteVault(any())).thenAnswer((_) async => false);
     when(() => repo.pendingChanges()).thenAnswer((_) async => 0);
+    when(() => repo.listEntries()).thenAnswer((_) async => <VaultEntry>[]);
   });
 
   Widget buildScreen({VaultPublishService? publishService}) {
@@ -357,6 +360,8 @@ void main() {
         VaultSyncOutcome(
             status: VaultSyncStatus.synced,
             entries: [buildEntry('example.com')]));
+    when(() => repo.listEntries())
+        .thenAnswer((_) async => [buildEntry('example.com')]);
 
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
@@ -365,6 +370,171 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
+  });
+
+  group('P167 — a lista não guarda uma cópia velha', () {
+    void syncReturns(VaultEntry entry) {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced, entries: [entry]));
+    }
+
+    VaultEntry openedDetail(WidgetTester tester) => tester
+        .widget<VaultEntryDetailScreen>(find.byType(VaultEntryDetailScreen))
+        .entry;
+
+    testWidgets('voltar do detalhe relê o cofre local', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      // 1ª leitura ao abrir, 2ª ao voltar.
+      final reads = [
+        [buildEntry('example.com')],
+        [buildEntry('mudou.example')],
+      ];
+      when(() => repo.listEntries()).thenAnswer((_) async => reads.removeAt(0));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('mudou.example'), findsOneWidget);
+      expect(find.text('example.com'), findsNothing);
+      verify(() => mockSyncService.sync(any())).called(1);
+    });
+
+    testWidgets('se a releitura falhar, carrega tudo de novo', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries()).thenThrow(Exception('falhou'));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      verify(() => mockSyncService.sync(any())).called(2);
+    });
+
+    // Publicar grava o ponteiro do documento sem mudar a data: a lista tem de
+    // ler de novo, senão salvar a cópia antiga apaga o ponteiro.
+    testWidgets('depois de publicar a lista relê o cofre local', (tester) async {
+      final publishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenAnswer((_) async => const VaultPublishResult(
+              cid: 'ar://published', contentHash: '0xhash'));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
+          (_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('sem rede'));
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('relida.example')]);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('relida.example'), findsOneWidget);
+      expect(find.text('example.com'), findsNothing);
+    });
+
+    // A lista pode estar velha (aprovação da extensão, backup restaurado): o
+    // detalhe abre o que está no disco.
+    testWidgets('abrir uma entrada relê o disco antes', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      final onDisk =
+          buildEntry('example.com').copyWith(password: 'senha-nova');
+      when(() => repo.listEntries()).thenAnswer((_) async => [onDisk]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(openedDetail(tester).password, 'senha-nova');
+    });
+
+    testWidgets('entrada que sumiu do disco não abre e sai da lista',
+        (tester) async {
+      syncReturns(buildEntry('example.com'));
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VaultEntryDetailScreen), findsNothing);
+      expect(find.text('example.com'), findsNothing);
+    });
+
+    testWidgets('dois toques seguidos abrem um detalhe só', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      // A releitura fica presa até os dois toques terem chegado.
+      final read = Completer<List<VaultEntry>>();
+      when(() => repo.listEntries()).thenAnswer((_) => read.future);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.tap(find.text('example.com'));
+      read.complete([buildEntry('example.com')]);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VaultEntryDetailScreen, skipOffstage: false),
+          findsOneWidget);
+    });
+
+    testWidgets('depois de voltar dá para abrir de novo', (tester) async {
+      syncReturns(buildEntry('example.com'));
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('example.com')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('example.com'));
+        await tester.pumpAndSettle();
+        expect(find.byType(VaultEntryDetailScreen), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('favoritar não muda a data da cópia em memória',
+        (tester) async {
+      final entry = buildEntry('example.com');
+      syncReturns(entry);
+      // Só com a releitura falhando é que a cópia em memória é aberta.
+      when(() => repo.listEntries()).thenThrow(Exception('falhou'));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.setFavorite(any(), any())).thenAnswer((_) async {});
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.star_border));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('example.com'));
+      await tester.pumpAndSettle();
+
+      expect(openedDetail(tester).favorite, isTrue);
+      expect(openedDetail(tester).updatedAt, entry.updatedAt);
+    });
   });
 
   group('P92 — aviso e trava do histórico do VaultRegistry', () {

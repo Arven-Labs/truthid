@@ -23,6 +23,10 @@ class _Unset {
 
 const _unset = _Unset();
 
+/// A entrada no disco não é mais a que quem vai salvar abriu. Só a data é
+/// comparada: favorito e ponteiro do documento mudam sem renová-la.
+class VaultEntryChangedException implements Exception {}
+
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave
 /// privada nunca deve ser incluída no payload enviado à extensão — usar
 /// [VaultEntry.toJsonForExtension].
@@ -853,11 +857,21 @@ class VaultRepository {
     return entry;
   }
 
-  Future<VaultEntry> updateEntry(VaultEntry entry) async {
+  Future<VaultEntry> updateEntry(
+    VaultEntry entry, {
+    DateTime? expectedUpdatedAt,
+  }) async {
     entry.validate();
     final data = await _load();
-    if (!data.entries.any((e) => e.id == entry.id)) {
+    final index = data.entries.indexWhere((e) => e.id == entry.id);
+    if (index < 0) {
       throw Exception('Vault entry not found: ${entry.id}');
+    }
+    // Em segundos, como o arquivo grava.
+    int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+    if (expectedUpdatedAt != null &&
+        seconds(data.entries[index].updatedAt) != seconds(expectedUpdatedAt)) {
+      throw VaultEntryChangedException();
     }
     final updated = entry.copyWith(); // renova updatedAt via copyWith
     final entries = data.entries

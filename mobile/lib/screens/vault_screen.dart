@@ -337,6 +337,9 @@ class _VaultScreenState extends State<VaultScreen> {
         refreshedVersion = nextLocal;
       }
       final pending = await _repository.pendingChanges();
+      // Publicar grava o ponteiro dos documentos sem mudar a data: a lista tem
+      // de ler de novo, senão salvar a cópia antiga o apaga.
+      await _rereadLocal();
       if (mounted) {
         setState(() {
           _publishing = false;
@@ -395,6 +398,60 @@ class _VaultScreenState extends State<VaultScreen> {
         .toList();
   }
 
+  // Depois do detalhe, a lista volta a ser o que está no disco: uma cópia velha
+  // aberta e salva de novo desfaria a mudança (P167). Só o cofre local.
+  Future<void> _rereadLocal() async {
+    if (!mounted) return;
+    try {
+      final entries = await _repository.listEntries();
+      final pending = await _repository.pendingChanges();
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _pendingChanges = pending;
+      });
+    } catch (_) {
+      if (mounted) await _load();
+    }
+  }
+
+  // Um toque de cada vez: a releitura antes de abrir deixa uma espera.
+  bool _openingEntry = false;
+
+  // O detalhe abre o que está no disco, não a cópia da lista: outra tela pode
+  // ter gravado (aprovação da extensão, backup restaurado).
+  Future<void> _openEntry(VaultEntry listed) async {
+    if (_openingEntry) return;
+    _openingEntry = true;
+    try {
+      var entry = listed;
+      try {
+        final found = (await _repository.listEntries())
+            .where((e) => e.id == listed.id);
+        if (found.isEmpty) {
+          await _rereadLocal();
+          return;
+        }
+        entry = found.first;
+      } catch (_) {
+        // Sem releitura, abre a cópia: salvar com a data velha é recusado.
+      }
+      if (!mounted) return;
+      final deleted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => VaultEntryDetailScreen(
+            entry: entry,
+            canWrite: _canWrite,
+            repository: _repository,
+          ),
+        ),
+      );
+      await (deleted == true ? _load() : _rereadLocal());
+    } finally {
+      _openingEntry = false;
+    }
+  }
+
   Future<void> _toggleFavorite(VaultEntry entry) async {
     final newValue = !entry.favorite;
     try {
@@ -403,7 +460,11 @@ class _VaultScreenState extends State<VaultScreen> {
       if (!mounted) return;
       setState(() {
         _entries = _entries
-            .map((e) => e.id == entry.id ? e.copyWith(favorite: newValue) : e)
+            .map((e) => e.id == entry.id
+                // Favoritar não é edição: a data fica, senão salvar essa
+                // cópia depois seria recusado.
+                ? e.copyWith(favorite: newValue, updatedAt: e.updatedAt)
+                : e)
             .toList();
         _pendingChanges = pending;
       });
@@ -619,15 +680,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 (e) => _VaultEntryCard(
                   entry: e,
                   canWrite: _canWrite,
-                  onTap: () => Navigator.of(context).push<bool>(
-                    MaterialPageRoute(
-                      builder: (_) => VaultEntryDetailScreen(
-                        entry: e,
-                        canWrite: _canWrite,
-                        repository: _repository,
-                      ),
-                    ),
-                  ).then((deleted) { if (deleted == true) _load(); }),
+                  onTap: () => _openEntry(e),
                   onToggleFavorite: () => _toggleFavorite(e),
                 ),
               ),
