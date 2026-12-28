@@ -22,8 +22,10 @@ const PROPOSED_FIELDS = [
   ["notes", "vaultEditApprovalModal.fieldNotes"],
 ] as const;
 
-// Só nomes de campo: o estado da tela não guarda nenhum valor lido do cofre.
-type Difference = "gone" | { labels: (typeof PROPOSED_FIELDS)[number][1][] };
+// Nomes de campo e a data: o estado da tela não guarda nenhum valor lido do cofre.
+type Difference =
+  | "gone"
+  | { labels: (typeof PROPOSED_FIELDS)[number][1][]; updatedAt: number };
 
 function difference(proposal: VaultEditEntryProposal, existing: VaultEntry | undefined): Difference {
   if (!existing) return "gone";
@@ -31,6 +33,7 @@ function difference(proposal: VaultEditEntryProposal, existing: VaultEntry | und
     labels: PROPOSED_FIELDS.filter(([field]) => proposal[field] !== existing[field]).map(
       ([, label]) => label,
     ),
+    updatedAt: existing.updated_at,
   };
 }
 
@@ -62,10 +65,12 @@ export function VaultEditApprovalModal({
     differences: (Difference | null)[] | null;
   } | null>(null);
   const [rereadCount, setRereadCount] = useState(0);
+  // Propostas deste pedido que já foram gravadas no cofre.
+  const [saved, setSaved] = useState<{ request: IncomingVaultEditRequest; indexes: Set<number> } | null>(null);
 
   // Quando o pedido muda (novo ou cancelado), reseta o estado do modal.
   useEffect(() => {
-    if (!request) { setVisiblePasswords(new Set()); setStage("idle"); setError(null); setComparison(null); }
+    if (!request) { setVisiblePasswords(new Set()); setStage("idle"); setError(null); setComparison(null); setSaved(null); }
   }, [request]);
 
   // A extensão manda os 5 campos como os conhecia: antes de aprovar, a pessoa
@@ -98,6 +103,12 @@ export function VaultEditApprovalModal({
 
   if (!request) return null;
 
+  // Compara de novo com o cofre; Aprovar espera.
+  function reread() {
+    setComparison(null);
+    setRereadCount((n) => n + 1);
+  }
+
   async function handleApprove() {
     if (!request) return;
     if (!smartAccountAddress) {
@@ -107,6 +118,7 @@ export function VaultEditApprovalModal({
     }
     setStage("publishing");
     setError(null);
+    const written = new Set(saved?.request === request ? saved.indexes : []);
     try {
       // Sync em lote (P29): persiste cada proposta localmente primeiro, e só
       // publica UMA vez no fim — reaproveita exatamente o mesmo caminho de
@@ -131,10 +143,26 @@ export function VaultEditApprovalModal({
         for (const existing of loaded.entries) existingById.set(existing.id, existing);
       }
 
+      // O que a tela mostrou ainda vale? Confere tudo antes da 1ª gravação. Sem
+      // comparação (a leitura para mostrar falhou), segue como antes.
+      const shown = comparison?.request === request ? comparison.differences : null;
+      const changed = request.entries.some((proposal, index) => {
+        const seen = shown?.[index];
+        if (!proposal.targetEntryId || !seen) return false;
+        const now = existingById.get(proposal.targetEntryId)?.updated_at;
+        return now !== (seen === "gone" ? undefined : seen.updatedAt);
+      });
+      if (changed) {
+        setError(t("vaultEditApprovalModal.changedWhileOpen"));
+        setStage("error");
+        reread();
+        return;
+      }
+
       // A aba Cofre fica fora deste modal: avisa que o cofre mudou, mesmo que o
       // lote falhe no meio, e de novo depois de publicar (zera os pendentes).
       try {
-        for (const proposal of request.entries) {
+        for (const [index, proposal] of request.entries.entries()) {
           const existing = proposal.targetEntryId
             ? existingById.get(proposal.targetEntryId)
             : undefined;
@@ -158,6 +186,7 @@ export function VaultEditApprovalModal({
                 updated_at: 0,
               };
           await invoke<VaultEntry>("vault_upsert_entry", { entry });
+          written.add(index);
         }
       } finally {
         onVaultChanged?.();
@@ -179,8 +208,8 @@ export function VaultEditApprovalModal({
       setError(String(e));
       setStage("error");
       // O lote pode ter gravado em parte: compara de novo.
-      setComparison(null);
-      setRereadCount((n) => n + 1);
+      setSaved({ request, indexes: written });
+      reread();
     }
   }
 
@@ -190,9 +219,12 @@ export function VaultEditApprovalModal({
   }
 
   const { entries } = request;
-  const title = t("vaultEditApprovalModal.title", { count: entries.length });
+  const edits = entries.some((p) => p.targetEntryId);
+  const title = edits
+    ? t("vaultEditApprovalModal.titleEdit")
+    : t("vaultEditApprovalModal.title", { count: entries.length });
   const compared = comparison?.request === request ? comparison : null;
-  const comparing = !compared && entries.some((p) => p.targetEntryId);
+  const comparing = !compared && edits;
 
   function comparisonText(index: number): string | null {
     if (!compared) return null;
@@ -203,8 +235,11 @@ export function VaultEditApprovalModal({
     if (!found || found === "gone") return null;
     if (found.labels.length > 0) {
       return t("vaultEditApprovalModal.willReplace", {
-        fields: found.labels.map((label) => t(label)).join(", "),
+        fields: found.labels.map((label) => t(label)).join(t("vaultEditApprovalModal.listSeparator")),
       });
+    }
+    if (saved?.request === request && saved.indexes.has(index)) {
+      return t("vaultEditApprovalModal.alreadySaved");
     }
     return entries[index].passkey ? null : t("vaultEditApprovalModal.noChange");
   }
@@ -217,7 +252,11 @@ export function VaultEditApprovalModal({
         </div>
 
         <div className="card">
-          <p>{t("vaultEditApprovalModal.description", { count: entries.length })}</p>
+          <p>
+            {edits
+              ? t("vaultEditApprovalModal.descriptionEdit")
+              : t("vaultEditApprovalModal.description", { count: entries.length })}
+          </p>
 
           {entries.map((entry, index) => (
             <div
@@ -229,7 +268,10 @@ export function VaultEditApprovalModal({
                 <label>{t("vaultEditApprovalModal.fieldSite")}</label>
                 <input value={entry.site} readOnly />
               </div>
-              <p className="muted" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
+              <p
+                className={compared?.differences?.[index] === "gone" ? undefined : "muted"}
+                style={{ marginTop: "0.35rem", marginBottom: 0 }}
+              >
                 {!entry.targetEntryId
                   ? t("vaultEditApprovalModal.newEntry")
                   : compared?.differences?.[index] === "gone"
