@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -483,13 +485,15 @@ void main() {
 
     testWidgets('dois toques seguidos abrem um detalhe só', (tester) async {
       syncReturns(buildEntry('example.com'));
-      when(() => repo.listEntries())
-          .thenAnswer((_) async => [buildEntry('example.com')]);
+      // A releitura fica presa até os dois toques terem chegado.
+      final read = Completer<List<VaultEntry>>();
+      when(() => repo.listEntries()).thenAnswer((_) => read.future);
 
       await tester.pumpWidget(buildScreen());
       await tester.pumpAndSettle();
       await tester.tap(find.text('example.com'));
       await tester.tap(find.text('example.com'));
+      read.complete([buildEntry('example.com')]);
       await tester.pumpAndSettle();
 
       expect(find.byType(VaultEntryDetailScreen, skipOffstage: false),
