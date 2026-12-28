@@ -19,7 +19,6 @@ const PROPOSED_FIELDS = [
   ["url", "vaultEditApprovalModal.fieldUrl"],
   ["username", "vaultEditApprovalModal.fieldUsername"],
   ["password", "vaultEditApprovalModal.fieldPassword"],
-  ["notes", "vaultEditApprovalModal.fieldNotes"],
 ] as const;
 
 // Nomes de campo e a data: o estado da tela não guarda nenhum valor lido do cofre.
