@@ -411,7 +411,7 @@ impl Vault {
             let tags = entry.profiles.len();
             entry.profiles.retain(|p| p != name);
             if entry.profiles.len() != tags {
-                entry.updated_at = later_than(entry.updated_at, now);
+                entry.updated_at = now.max(entry.updated_at);
             }
         }
         self.version += 1;
