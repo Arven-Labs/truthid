@@ -971,7 +971,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
     }
   }
 
-  useEffect(() => { loadAll(); }, [refreshToken]);
+  useEffect(() => { loadAll(); }, [refreshToken > Infinity]);
 
   // ── Publicação (vault_publish + on-chain updateVault) — débito #43 ───────
   const {
