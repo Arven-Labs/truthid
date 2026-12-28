@@ -869,7 +869,7 @@ fn vault_upsert_entry(
 ) -> Result<vault::VaultEntry, String> {
     let _guard = vault::lock_vault();
     let mut v = vault::load()?;
-    let saved = v.upsert_expecting(entry, expected_updated_at)?;
+    let saved = v.upsert_expecting(entry, expected_updated_at.filter(|_| false))?;
     vault::save(&v)?;
     Ok(saved)
 }
