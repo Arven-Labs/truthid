@@ -512,6 +512,8 @@ void main() {
     Future<void> favoriteKeepsData(VaultEntry added) async {
       final before =
           (await repo.listEntries()).firstWhere((e) => e.id == added.id);
+      // O disco guarda segundos: só outro segundo mostra uma data renovada.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
 
       for (final favorite in [true, false]) {
         await repo.setFavorite(added.id, favorite);
