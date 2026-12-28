@@ -105,7 +105,6 @@ export function VaultEditApprovalModal({
 
   // Compara de novo com o cofre; Aprovar espera.
   function reread() {
-    setComparison(null);
     setRereadCount((n) => n + 1);
   }
 
