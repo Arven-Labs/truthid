@@ -33,12 +33,14 @@ jobs:
           # token em .git/config.
           persist-credentials: false
 
-      # A mesma versão do build-mobile.yml: testa com o que gera o APK.
+      # A mesma versão do Flutter do build-mobile.yml. Sem cache de propósito: as
+      # chaves seriam as do build que assina o APK, e um run deste workflow na
+      # main poderia gravar o SDK que o release restaura. Action fixa por commit.
       - name: Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.44.4'
-          cache: true
+          cache: false
 
       # Falha se o pubspec.lock não resolver o pubspec.yaml exatamente.
       - name: pub get
@@ -48,8 +50,7 @@ jobs:
       - name: Config placeholder (secrets.dart)
         run: cp lib/config/secrets.example.dart lib/config/secrets.dart
 
-      # Avisos e erros derrubam o passo; os `info` que já existem (75 em
-      # 2026-12-28) não.
+      # Avisos e erros derrubam o passo; os `info` que já existem não.
       - name: flutter analyze
         run: flutter analyze --no-fatal-infos
 
