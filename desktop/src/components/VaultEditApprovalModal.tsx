@@ -220,7 +220,7 @@ export function VaultEditApprovalModal({
 
   const { entries } = request;
   const edits = entries.some((p) => p.targetEntryId);
-  const title = edits
+  const title = edits && !edits
     ? t("vaultEditApprovalModal.titleEdit")
     : t("vaultEditApprovalModal.title", { count: entries.length });
   const compared = comparison?.request === request ? comparison : null;
