@@ -644,6 +644,7 @@ void main() {
 
       await pumpAndOpen(tester, validPayload());
 
+      await tester.ensureVisible(find.text('Approve'));
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
@@ -712,6 +713,7 @@ void main() {
 
       await pumpAndOpen(tester, validPayload());
 
+      await tester.ensureVisible(find.text('Approve'));
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
