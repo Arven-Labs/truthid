@@ -274,7 +274,7 @@ export function VaultEditApprovalModal({
               >
                 {!entry.targetEntryId
                   ? t("vaultEditApprovalModal.newEntry")
-                  : compared?.differences?.[index] === "gone"
+                  : compared?.differences?.[index] === "gone" && expired
                     ? t("vaultEditApprovalModal.entryGone")
                     : t("vaultEditApprovalModal.updatingExistingEntry")}
               </p>
