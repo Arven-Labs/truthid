@@ -2,12 +2,37 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import type { Address } from "viem";
-import { useIncomingVaultEditRequest } from "../hooks/useIncomingVaultEditRequest";
+import {
+  useIncomingVaultEditRequest,
+  type IncomingVaultEditRequest,
+  type VaultEditEntryProposal,
+} from "../hooks/useIncomingVaultEditRequest";
 import { useRequestExpiry } from "../hooks/useRequestExpiry";
 import { publishVaultViaDeviceKey } from "../services/vaultPublishViaDeviceKey";
 import { ensureVaultHistoryHasRoom } from "../services/vaultHistoryCheck";
 import { respondToRequest } from "../services/respondToRequest";
 import type { VaultEntry } from "../types";
+
+// Os 5 campos que a proposta grava por cima da entrada atual, com o rótulo de cada um.
+const PROPOSED_FIELDS = [
+  ["site", "vaultEditApprovalModal.fieldSite"],
+  ["url", "vaultEditApprovalModal.fieldUrl"],
+  ["username", "vaultEditApprovalModal.fieldUsername"],
+  ["password", "vaultEditApprovalModal.fieldPassword"],
+  ["notes", "vaultEditApprovalModal.fieldNotes"],
+] as const;
+
+// Só nomes de campo: o estado da tela não guarda nenhum valor lido do cofre.
+type Difference = "gone" | { labels: (typeof PROPOSED_FIELDS)[number][1][] };
+
+function difference(proposal: VaultEditEntryProposal, existing: VaultEntry | undefined): Difference {
+  if (!existing) return "gone";
+  return {
+    labels: PROPOSED_FIELDS.filter(([field]) => proposal[field] !== existing[field]).map(
+      ([, label]) => label,
+    ),
+  };
+}
 
 /**
  * Aprovação de /truthid/v1/vault-edit — propostas de credencial nova vindas
@@ -31,11 +56,36 @@ export function VaultEditApprovalModal({
   const [stage, setStage] = useState<"idle" | "publishing" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const expired = useRequestExpiry(request?.expiresAtMs ?? null);
+  // Comparação das edições com o cofre; `differences: null` = não deu para ler.
+  const [comparison, setComparison] = useState<{
+    request: IncomingVaultEditRequest;
+    differences: (Difference | null)[] | null;
+  } | null>(null);
+  const [rereadCount, setRereadCount] = useState(0);
 
   // Quando o pedido muda (novo ou cancelado), reseta o estado do modal.
   useEffect(() => {
-    if (!request) { setVisiblePasswords(new Set()); setStage("idle"); setError(null); }
+    if (!request) { setVisiblePasswords(new Set()); setStage("idle"); setError(null); setComparison(null); }
   }, [request]);
+
+  // A extensão manda os 5 campos como os conhecia: antes de aprovar, a pessoa
+  // vê quais vão substituir os do cofre. A gravação relê o cofre por conta própria.
+  useEffect(() => {
+    if (!request?.entries.some((p) => p.targetEntryId)) return;
+    let discarded = false;
+    invoke<{ entries: VaultEntry[] }>("vault_load_all")
+      .then((loaded) => {
+        const byId = new Map(loaded.entries.map((e) => [e.id, e]));
+        const differences = request.entries.map((p) =>
+          p.targetEntryId ? difference(p, byId.get(p.targetEntryId)) : null,
+        );
+        if (!discarded) setComparison({ request, differences });
+      })
+      .catch(() => {
+        if (!discarded) setComparison({ request, differences: null });
+      });
+    return () => { discarded = true; };
+  }, [request, rereadCount]);
 
   function togglePasswordVisible(index: number) {
     setVisiblePasswords((prev) => {
@@ -128,6 +178,9 @@ export function VaultEditApprovalModal({
     } catch (e) {
       setError(String(e));
       setStage("error");
+      // O lote pode ter gravado em parte: compara de novo.
+      setComparison(null);
+      setRereadCount((n) => n + 1);
     }
   }
 
@@ -138,6 +191,23 @@ export function VaultEditApprovalModal({
 
   const { entries } = request;
   const title = t("vaultEditApprovalModal.title", { count: entries.length });
+  const compared = comparison?.request === request ? comparison : null;
+  const comparing = !compared && entries.some((p) => p.targetEntryId);
+
+  function comparisonText(index: number): string | null {
+    if (!compared) return null;
+    if (!compared.differences) {
+      return entries[index].targetEntryId ? t("vaultEditApprovalModal.compareFailed") : null;
+    }
+    const found = compared.differences[index];
+    if (!found || found === "gone") return null;
+    if (found.labels.length > 0) {
+      return t("vaultEditApprovalModal.willReplace", {
+        fields: found.labels.map((label) => t(label)).join(", "),
+      });
+    }
+    return entries[index].passkey ? null : t("vaultEditApprovalModal.noChange");
+  }
 
   return (
     <div className="modal-overlay">
@@ -160,10 +230,15 @@ export function VaultEditApprovalModal({
                 <input value={entry.site} readOnly />
               </div>
               <p className="muted" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
-                {entry.targetEntryId
-                  ? t("vaultEditApprovalModal.updatingExistingEntry")
-                  : t("vaultEditApprovalModal.newEntry")}
+                {!entry.targetEntryId
+                  ? t("vaultEditApprovalModal.newEntry")
+                  : compared?.differences?.[index] === "gone"
+                    ? t("vaultEditApprovalModal.entryGone")
+                    : t("vaultEditApprovalModal.updatingExistingEntry")}
               </p>
+              {comparisonText(index) && (
+                <p style={{ marginTop: "0.35rem", marginBottom: 0 }}>{comparisonText(index)}</p>
+              )}
               {entry.username && (
                 <div className="field" style={{ marginTop: "0.5rem" }}>
                   <label>{t("vaultEditApprovalModal.fieldUsername")}</label>
@@ -200,7 +275,7 @@ export function VaultEditApprovalModal({
           {error && <p className="error-text">{error}</p>}
 
           <div className="actions-row" style={{ marginTop: "0.75rem" }}>
-            <button onClick={handleApprove} disabled={expired || stage === "publishing"}>
+            <button onClick={handleApprove} disabled={expired || comparing || stage === "publishing"}>
               {stage === "publishing"
                 ? t("vaultEditApprovalModal.publishing")
                 : t("vaultEditApprovalModal.approve")}
