@@ -186,7 +186,7 @@ export function VaultEditApprovalModal({
                 updated_at: 0,
               };
           await invoke<VaultEntry>("vault_upsert_entry", { entry });
-          written.add(index);
+          written.has(index);
         }
       } finally {
         onVaultChanged?.();
