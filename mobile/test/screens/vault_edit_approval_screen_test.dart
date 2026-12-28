@@ -899,8 +899,8 @@ void main() {
     });
 
     testWidgets(
-        'retry de update depois de falha no publish não atualiza de novo nem '
-        'relê o vault', (tester) async {
+        'retry de update depois de falha no publish não atualiza de novo: relê '
+        'o vault, vê que a gravação está lá e só publica', (tester) async {
       final existingEntry = VaultEntry(
         id: 'existing-id',
         site: 'old-site.example',
@@ -911,10 +911,12 @@ void main() {
         createdAt: DateTime.utc(2026, 1, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
+      var current = existingEntry;
       when(() => mockRepository.listEntries())
-          .thenAnswer((_) async => [existingEntry]);
+          .thenAnswer((_) async => [current]);
       when(() => mockRepository.updateEntry(any())).thenAnswer(
-        (invocation) async => invocation.positionalArguments[0] as VaultEntry,
+        (invocation) async =>
+            current = invocation.positionalArguments[0] as VaultEntry,
       );
       var publishCallCount = 0;
       when(() => mockPublishService.publish(
@@ -953,7 +955,7 @@ void main() {
 
       expect(find.text('Saved'), findsOneWidget);
       verify(() => mockRepository.updateEntry(any())).called(1);
-      verify(() => mockRepository.listEntries()).called(2);
+      verify(() => mockRepository.listEntries()).called(3);
       expect(publishCallCount, 2);
     });
 
