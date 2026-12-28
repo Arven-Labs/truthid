@@ -1042,7 +1042,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       // Texto de `ENTRY_CHANGED` (vault.rs).
       setMutateError(
         String(e).includes("vault entry changed since it was opened")
-          ? t("vaultManagement.entryChanged")
+          ? String(e)
           : String(e),
       );
       // A entrada pode ter mudado mesmo com erro (salva, e o documento não).
