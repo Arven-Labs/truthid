@@ -27,6 +27,10 @@ const _unset = _Unset();
 /// comparada: favorito e ponteiro do documento mudam sem renová-la.
 class VaultEntryChangedException implements Exception {}
 
+/// O backup tem cartão cujo número ou CVV não decifra com a chave do cofre deste
+/// device (P168). Nada foi gravado; restaurar sem esses campos pede o aceite.
+class UnreadableBackupCardsException implements Exception {}
+
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave
 /// privada nunca deve ser incluída no payload enviado à extensão — usar
 /// [VaultEntry.toJsonForExtension].
@@ -1410,7 +1414,8 @@ class VaultRepository {
   // local já existente (poderia estar fundada; é a mesma classe do bug real
   // que motivou isso, só que no sentido import→overwrite em vez de
   // generate→overwrite).
-  Future<void> importBackup(Uint8List blob, String password) async {
+  Future<void> importBackup(Uint8List blob, String password,
+      {bool blankUnreadableCards = false}) async {
     final json = await _backupCipherService.decrypt(blob, password);
     final map = jsonDecode(utf8.decode(json)) as Map<String, dynamic>;
     final parsed = _vaultDataFromJsonMap(map);

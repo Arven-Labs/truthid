@@ -24,6 +24,13 @@
     "cancel": "Cancel",
     "exporting": "Exporting..."
   },
+  "restoreBlankCards": {
+    "title": "Restore without the card number and CVV?",
+    "body": "This device could not read the card number and CVV of one or more cards in this backup with the vault key it has today. If your vault or keyring is locked, unlock it and try again. If you continue, those fields are left empty and everything else is restored. The current vault is replaced, and if you publish, the empty fields go to your other devices.",
+    "confirm": "Restore without them",
+    "cancel": "Cancel",
+    "restoring": "Restoring..."
+  },
   "restoreInFile": {
     "title": "Restore the wallets into files?",
     "body": "The system keyring did not respond, so TruthID cannot save the wallets from this backup there. If your keyring is only locked, unlock it and restore again instead. Otherwise the wallet keys will be written to plain text files in your TruthID folder, protected only by your user account's file permissions (on Windows, not even that is guaranteed): the local wallet key owns your account, and the Arweave wallet pays for your Arweave publications. Anyone who can read those files can use them. TruthID cannot look inside a locked keyring: if it already holds a different local wallet, once it is unlocked the app signs with that one, and the restored identity stops signing here. Deleting a file later is up to you.",

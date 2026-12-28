@@ -2570,6 +2570,18 @@
   "@vaultBackupScreenImportingButton": {
     "description": "Import button label while the import is in progress"
   },
+  "vaultBackupScreenBlankCardsTitle": "¿Restaurar sin el número ni el CVV?",
+  "@vaultBackupScreenBlankCardsTitle": {
+    "description": "Title of the dialog shown when a card in the backup cannot be decrypted"
+  },
+  "vaultBackupScreenBlankCardsBody": "Este dispositivo no pudo leer el número y el CVV de una o más tarjetas de este respaldo con la clave del baúl que tiene hoy. Si el baúl o el llavero están bloqueados, desbloquéalos e inténtalo de nuevo. Si continúas, esos campos quedan vacíos y todo lo demás se restaura. El baúl actual se reemplaza y, si publicas, los campos vacíos llegan a tus otros dispositivos.",
+  "@vaultBackupScreenBlankCardsBody": {
+    "description": "Explains what is lost when restoring without the unreadable card fields"
+  },
+  "vaultBackupScreenBlankCardsConfirmButton": "Restaurar sin ellos",
+  "@vaultBackupScreenBlankCardsConfirmButton": {
+    "description": "Confirms restoring with the card number and CVV left empty"
+  },
   "vaultBackupScreenImportButton": "Importar",
   "@vaultBackupScreenImportButton": {
     "description": "Import button label in idle state"

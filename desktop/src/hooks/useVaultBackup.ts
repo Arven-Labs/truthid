@@ -186,7 +186,17 @@ export function useVaultBackup(onImported?: () => void) {
     setRestorePending(false);
   }
 
+  // P168: esqueleto, sem comportamento ainda.
+  const cardsPending: boolean = false;
+  async function confirmRestoreBlankCards(_password: string): Promise<ImportResult> {
+    return "error";
+  }
+  function cancelRestoreBlankCards() {}
+
   return {
+    cardsPending,
+    confirmRestoreBlankCards,
+    cancelRestoreBlankCards,
     exportState,
     exportError,
     exportBackup,

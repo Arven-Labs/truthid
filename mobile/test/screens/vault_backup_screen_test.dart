@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -105,4 +106,89 @@ void main() {
     expect(button.onPressed, isNull);
     verifyNever(() => repo.importBackup(any(), any()));
   });
+
+  // P168: cartão do backup que não decifra. O repositório recusa sem gravar; a
+  // tela pergunta antes de restaurar com número e CVV vazios.
+  group('restore sem os cartões ilegíveis', () {
+    const title = 'Restore without the card number and CVV?';
+
+    setUp(() {
+      when(() => repo.importBackup(any(), any(), blankUnreadableCards: false))
+          .thenThrow(UnreadableBackupCardsException());
+      when(() => repo.importBackup(any(), any(), blankUnreadableCards: true))
+          .thenAnswer((_) async {});
+    });
+
+    Future<void> startImport(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Import'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Import'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickAndImport(WidgetTester tester) async {
+      FilePicker.platform = _FakeFilePicker();
+      await pumpScreen(tester);
+      await tester.tap(find.text('Choose .truthid-backup file'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(2), 'senha-123');
+      await tester.pumpAndSettle();
+      await startImport(tester);
+    }
+
+    testWidgets('com o aceite, restaura e mostra sucesso', (tester) async {
+      await pickAndImport(tester);
+      expect(find.text(title), findsOneWidget);
+
+      await tester
+          .tap(find.widgetWithText(TextButton, 'Restore without them'));
+      await tester.pumpAndSettle();
+
+      verify(() => repo.importBackup(any(), 'senha-123',
+          blankUnreadableCards: true)).called(1);
+      expect(find.text('Backup imported ✓'), findsOneWidget);
+    });
+
+    testWidgets('cancelar não restaura, e a tentativa seguinte vai sem o aceite',
+        (tester) async {
+      await pickAndImport(tester);
+      expect(find.text(title), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(title), findsNothing);
+      expect(find.text('Backup imported ✓'), findsNothing);
+      expect(find.textContaining('UnreadableBackupCards'), findsNothing);
+
+      await startImport(tester);
+      expect(find.text(title), findsOneWidget);
+      verifyNever(() => repo.importBackup(any(), any(),
+          blankUnreadableCards: true));
+    });
+  });
+}
+
+class _FakeFilePicker extends FilePicker {
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      FilePickerResult([
+        PlatformFile(
+            name: 'vault.truthid-backup',
+            size: 3,
+            bytes: Uint8List.fromList([1, 2, 3])),
+      ]);
 }
