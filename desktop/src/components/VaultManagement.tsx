@@ -989,7 +989,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
     historyStatus,
     historyRemaining,
     handleEnviarViaDeviceKey,
-  } = useVaultPublish(pendingCount, () => loadAll());
+  } = useVaultPublish(pendingCount, () => setPendingCount(0));
 
   // ── CRUD de entradas ──────────────────────────────────────────────────────
   // Grava o conteúdo do documento no cache local cifrado — só depois que a
