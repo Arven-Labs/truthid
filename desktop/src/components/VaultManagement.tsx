@@ -1330,7 +1330,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
                   <EntryForm
                     initial={formStateFromEntry(editing)}
                     onSave={(f) => handleEdit(editing, f)}
-                    onCancel={() => { setEditing(null); setMutateError(null); }}
+                    onCancel={() => { setEditing(null); }}
                     saving={mutating}
                     profileOptions={profiles}
                   />
