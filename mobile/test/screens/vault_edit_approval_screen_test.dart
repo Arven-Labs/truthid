@@ -1815,7 +1815,7 @@ void main() {
       // Mesma ideia do teste equivalente de item único (ver grupo "fase 2 —
       // Approve"): a 1ª tentativa persiste as duas entradas (addEntry roda
       // pras duas, sem erro) mas falha depois, no publish() — um retry deve
-      // pular o loop de addEntry inteiro (_persistedIndices já cobre os 2
+      // pular o loop de addEntry inteiro (_persisted já cobre os 2
       // índices) e só tentar publish() de novo.
       final encrypted = await encryptBatch([proposalA, proposalB]);
       when(() => mockLanServer.receiveOnce(
@@ -2090,6 +2090,59 @@ void main() {
       expect(publishes, 1);
 
       await tapButton(tester, 'Approve');
+      expect(find.text('Saved'), findsOneWidget);
+      expect(updatedIds(), ['id-a', 'id-a']);
+    });
+
+    testWidgets(
+        'sem a primeira comparação, gravação desfeita não é regravada sem mostrar',
+        (tester) async {
+      var reads = 0;
+      when(() => mockRepository.listEntries()).thenAnswer((_) async {
+        if (reads++ == 0) throw Exception('locked');
+        return vault;
+      });
+      var publishes = 0;
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
+        if (++publishes == 1) throw Exception('bundler timeout');
+        return const VaultPublishResult(cid: 'bafy123', contentHash: '0xhash');
+      });
+      await open(tester, [
+        edit('id-a', {'password': 'new-pass'})
+      ]);
+      await tapButton(tester, 'Approve');
+
+      vault = [stored('id-a', password: 'rotated', day: 3)];
+      await tapButton(tester, 'Try again');
+
+      expect(find.text(changedNotice), findsOneWidget);
+      expect(
+          find.text('Will replace in the vault: Password.'), findsOneWidget);
+      expect(updatedIds(), ['id-a']);
+      expect(publishes, 1);
+    });
+
+    testWidgets(
+        'gravação desfeita para a versão que a tela mostrou é regravada direto',
+        (tester) async {
+      var publishes = 0;
+      when(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          )).thenAnswer((_) async {
+        if (++publishes == 1) throw Exception('bundler timeout');
+        return const VaultPublishResult(cid: 'bafy123', contentHash: '0xhash');
+      });
+      await open(tester, [
+        edit('id-a', {'password': 'new-pass'})
+      ]);
+      await tapButton(tester, 'Approve');
+      // A sincronização trouxe de volta exatamente o que a pessoa viu.
+      await tapButton(tester, 'Try again');
+
       expect(find.text('Saved'), findsOneWidget);
       expect(updatedIds(), ['id-a', 'id-a']);
     });
