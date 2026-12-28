@@ -10088,3 +10088,10 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Achado fora do PR:** P164 (`setFavorite` apaga dados de cartão, endereço e documento), por leitura.
 - **Não verificado:** aparelho real, aparência, build do APK (o workflow usa Flutter 3.44.4; o contêiner é outro), fluxo extensão e app.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 353 — 2026-12-28: CI roda os testes do app de celular em PR — PR #1629 (individual, CI, §4)
+
+- **Mudança:** `.github/workflows/mobile-tests.yml` roda `flutter analyze --no-fatal-infos` e `flutter test` em PR que toca `mobile/**`. Sem cache e com a `flutter-action` fixa por commit, para não alimentar o cache do build que assina o APK (achado do `security-auditor`).
+- **Medido no CI:** 999 passaram, 2 pulados, job de cerca de 4 min (run 52327659339, com 13 `info`). Um import sem uso deixou o `analyze` vermelho (run 52327693669, #1630, fechado sem mesclar). Teste falhando derrubar o job não foi medido.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` sobre `9b2069d1`, sem crítico. Depois entraram só comentários e registro. Limites em P165 e P166.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
