@@ -90,6 +90,11 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
 
   bool get _isEditing => widget.entry != null;
 
+  // A data que o disco tem de ter para salvar: a da entrada aberta e, depois,
+  // a da própria gravação deste formulário (o arquivo do documento pode falhar
+  // e a pessoa tentar de novo).
+  late DateTime? _expectedUpdatedAt = widget.entry?.updatedAt;
+
   @override
   void initState() {
     super.initState();
@@ -637,7 +642,8 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
           document: groups.document,
           address: groups.address,
           creditCard: groups.creditCard,
-        ), expectedUpdatedAt: widget.entry!.updatedAt);
+        ), expectedUpdatedAt: _expectedUpdatedAt);
+        _expectedUpdatedAt = saved.updatedAt;
       } else {
         saved = await _repository.addEntry(
           site: isCredential ? _siteCtrl.text.trim() : '',

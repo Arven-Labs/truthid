@@ -337,6 +337,9 @@ class _VaultScreenState extends State<VaultScreen> {
         refreshedVersion = nextLocal;
       }
       final pending = await _repository.pendingChanges();
+      // Publicar grava o ponteiro dos documentos sem mudar a data: a lista tem
+      // de ler de novo, senão salvar a cópia antiga o apaga.
+      await _rereadLocal();
       if (mounted) {
         setState(() {
           _publishing = false;
