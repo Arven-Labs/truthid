@@ -616,13 +616,18 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
         }
       }
       // O que uma tentativa anterior gravou ainda está lá? Entrada nova que
-      // sumiu é criada de novo; edição desfeita volta a valer. Alvo de edição
-      // apagado continua de fora: apagar não se desfaz aqui.
+      // não está mais (perdida ou apagada) é criada de novo; edição desfeita
+      // volta a valer. Alvo de edição apagado continua de fora.
       final now = _compare(proposals, existingEntriesById);
-      _persisted.removeWhere((index, id) =>
-          proposals[index].existingEntryId == null
-              ? !existingEntriesById.containsKey(id)
-              : now[index]?.changed.isNotEmpty ?? false);
+      var undone = false;
+      _persisted.removeWhere((index, id) {
+        if (proposals[index].existingEntryId == null) {
+          return !existingEntriesById.containsKey(id);
+        }
+        final differs = now[index]?.changed.isNotEmpty ?? false;
+        undone = undone || differs;
+        return differs;
+      });
       final hasPendingUpdates = proposals.indexed.any((entry) =>
           !_persisted.containsKey(entry.$1) && entry.$2.existingEntryId != null);
       if (hasPendingUpdates) {
@@ -642,17 +647,19 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           return;
         }
         // O que a tela mostrou ainda vale? Confere antes da 1ª gravação; o que
-        // já foi gravado fica de fora. Sem comparação, segue como antes.
+        // já foi gravado fica de fora. Sem comparação, segue como antes, menos
+        // quando uma gravação foi desfeita: aí a pessoa vê os cartões.
         final seen = _comparison;
-        final changed = seen != null &&
-            proposals.indexed.any((entry) {
-              final (index, proposal) = entry;
-              if (_persisted.containsKey(index)) return false;
-              final targetId = proposal.existingEntryId;
-              return targetId != null &&
-                  seen[index]?.updatedAt !=
-                      existingEntriesById[targetId]!.updatedAt;
-            });
+        final changed = seen == null
+            ? undone
+            : proposals.indexed.any((entry) {
+                final (index, proposal) = entry;
+                if (_persisted.containsKey(index)) return false;
+                final targetId = proposal.existingEntryId;
+                return targetId != null &&
+                    seen[index]?.updatedAt !=
+                        existingEntriesById[targetId]!.updatedAt;
+              });
         if (changed) {
           if (!mounted) return;
           setState(() {
