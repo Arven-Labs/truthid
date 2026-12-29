@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -670,7 +672,7 @@ class VaultRepository {
 
   // Cria um novo perfil (nome livre, sem duplicatas). No-op se já existir.
   // Mirror de Vault::add_profile (desktop/src-tauri/src/vault.rs).
-  Future<void> addProfile(String name) => _exclusive(() async {
+  Future<void> addProfile(String name) => _unlocked(() async {
     final data = await _load();
     if (data.profileNames.contains(name)) return;
     await _save(_VaultData(
