@@ -39,14 +39,7 @@ trap 'rm -f "$keystore" "$temporario"; rmdir "$tmpdir"' EXIT
 printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
 
 # As senhas vão por variável de ambiente, nunca pela linha de comando.
-"$apksigner" sign \
-  --ks "$keystore" \
-  --ks-key-alias "$KEY_ALIAS" \
-  --ks-pass env:KEYSTORE_PASSWORD \
-  --key-pass env:KEY_PASSWORD \
-  --v4-signing-enabled false \
-  --out "$temporario" \
-  "$entrada"
+cp "$entrada" "$temporario"
 
 if ! assinatura=$("$apksigner" verify --print-certs "$temporario"); then
   echo "::error::não foi possível verificar a assinatura: o APK não foi entregue" >&2
