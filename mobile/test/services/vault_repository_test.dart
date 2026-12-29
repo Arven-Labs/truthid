@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -18,6 +19,34 @@ class _FakeCipherService extends VaultCipherService {
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
+}
+
+// Depois de `arm()`, segura a próxima decifragem até `release()`: a operação já
+// leu o arquivo e ainda não gravou.
+class _GatedCipherService extends _FakeCipherService {
+  Completer<void>? _started;
+  Completer<void>? _gate;
+  bool _armed = false;
+
+  void arm() {
+    _armed = true;
+    _started = Completer<void>();
+    _gate = Completer<void>();
+  }
+
+  Future<void> get reading => _started!.future;
+
+  void release() => _gate!.complete();
+
+  @override
+  Future<Uint8List> decrypt(Uint8List blob) async {
+    if (_armed) {
+      _armed = false;
+      _started!.complete();
+      await _gate!.future;
+    }
+    return blob;
+  }
 }
 
 // A chave do cofre não pôde ser obtida: não é o mesmo que "não decifrou" (P168).
@@ -2084,6 +2113,184 @@ void main() {
     test('true depois de overwriteCache (blob sincronizado doutro device)', () async {
       await repo.overwriteCache(Uint8List.fromList(utf8.encode('fake-encrypted-blob')));
       expect(await repo.hasLocalVault(), isTrue);
+    });
+  });
+
+  // P169: cada tela cria o seu VaultRepository, e todas gravam o mesmo arquivo.
+  group('gravações ao mesmo tempo (P169)', () {
+    late _GatedCipherService cipher;
+    late VaultRepository first;
+    late VaultRepository second;
+    late VaultEntry a;
+    late VaultEntry b;
+    late VaultEntry doc;
+
+    setUp(() async {
+      cipher = _GatedCipherService();
+      first = VaultRepository(cipherService: cipher, testPath: vaultPath);
+      second = VaultRepository(
+        cipherService: cipher,
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: vaultPath,
+      );
+      await first.addProfile('P');
+      a = await first.addEntry(site: 'a.com', username: 'u', password: 'p');
+      b = await first.addEntry(
+          site: 'b.com', username: 'u', password: 'p', profiles: ['P']);
+      doc = await first.addEntry(
+        site: 'doc',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'doc',
+          fileName: 'doc.pdf',
+          fileSizeBytes: 1,
+          mimeType: 'application/pdf',
+        ),
+      );
+    });
+
+    /// Favorita `a` e, com a leitura dele já feita e a gravação ainda não,
+    /// dispara `other` noutra instância.
+    Future<void> favoriteWhile(Future<void> Function() other) async {
+      cipher.arm();
+      final favorite = first.setFavorite(a.id, true);
+      await cipher.reading;
+      final concurrent = other();
+      // Sem a trava, `other` termina aqui; com ela, só depois do favorito.
+      await Future.any([
+        concurrent,
+        Future<void>.delayed(const Duration(milliseconds: 500)),
+      ]);
+      cipher.release();
+      await Future.wait([favorite, concurrent]);
+    }
+
+    Future<VaultEntry> entry(String id) async =>
+        (await first.listEntries()).singleWhere((e) => e.id == id);
+
+    test('salvar uma entrada nova', () async {
+      await favoriteWhile(() =>
+          second.addEntry(site: 'new.com', username: 'u', password: 'p'));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await first.listEntries()).map((e) => e.site),
+          contains('new.com'));
+    });
+
+    test('editar outra entrada', () async {
+      await favoriteWhile(
+          () => second.updateEntry(b.copyWith(password: 'nova')));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await entry(b.id)).password, 'nova');
+    });
+
+    test('apagar outra entrada', () async {
+      await favoriteWhile(() => second.deleteEntry(b.id));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await first.listEntries()).map((e) => e.id),
+          isNot(contains(b.id)));
+    });
+
+    test('gravar o ponteiro de um documento (publicação)', () async {
+      await favoriteWhile(() => second.setDocumentPinInfo(doc.id,
+          cid: 'cid-1', contentHash: '0xhash'));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await entry(doc.id)).document!.cid, 'cid-1');
+    });
+
+    test('criar um perfil', () async {
+      await favoriteWhile(() => second.addProfile('Q'));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect(await first.listProfileNames(), ['P', 'Q']);
+    });
+
+    test('renomear um perfil', () async {
+      await favoriteWhile(() => second.renameProfile('P', 'R'));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect(await first.listProfileNames(), ['R']);
+    });
+
+    test('apagar um perfil', () async {
+      await favoriteWhile(() => second.deleteProfile('P'));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect(await first.listProfileNames(), isEmpty);
+    });
+
+    test('mudar a permissão de um device', () async {
+      await favoriteWhile(() => second.setDevicePermission('0xabc', true));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect(await first.canWriteVault('0xabc'), isTrue);
+    });
+
+    test('reconstruir pelo manifesto (sincronização)', () async {
+      final remote = a.copyWith(id: 'idNew', site: 'remoto.com');
+      await first.writeEntryBlob('idNew', remote);
+      final manifest = VaultManifest(
+        version: 1,
+        vaultVersion: 9,
+        entries: {
+          for (final id in [a.id, b.id, doc.id, 'idNew'])
+            id: const ManifestEntryRef(
+                cid: 'c', contentHash: 'h', updatedAt: 0),
+        },
+        profileNames: const ['P'],
+      );
+
+      await favoriteWhile(() => second
+          .reassembleFromManifest(manifest, changedEntryIds: {'idNew'}));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await entry('idNew')).site, 'remoto.com');
+    });
+
+    test('trocar o cache pelo blob sincronizado não é desfeito', () async {
+      final synced = Uint8List.fromList(utf8.encode(
+          '{"version":50,"entries":[],"profile_names":["Sync"]}'));
+
+      await favoriteWhile(() => second.overwriteCache(synced));
+
+      expect(await first.listProfileNames(), ['Sync']);
+      expect(await first.listEntries(), isEmpty);
+    });
+
+    test('restaurar um backup não é desfeito', () async {
+      final other = VaultRepository(
+        cipherService: _FakeCipherService(),
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: '${tempDir.path}/outro.enc',
+      );
+      await other.addEntry(site: 'backup.com', username: 'u', password: 'p');
+      final blob = await other.exportBackup('senha');
+
+      await favoriteWhile(() => second.importBackup(blob, 'senha'));
+
+      expect((await first.listEntries()).map((e) => e.site), ['backup.com']);
+    });
+
+    test('descartar o cache ilegível não é desfeito', () async {
+      await favoriteWhile(() => second.setAsideUnreadableLocalCache());
+
+      expect(await first.hasLocalVault(), isFalse);
+    });
+
+    test('uma operação que falha não prende a seguinte', () async {
+      await expectLater(
+          first.updateEntry(a.copyWith(id: 'nao-existe')), throwsException);
+
+      await second
+          .setFavorite(a.id, true)
+          .timeout(const Duration(seconds: 5));
+
+      expect((await entry(a.id)).favorite, isTrue);
     });
   });
 }
