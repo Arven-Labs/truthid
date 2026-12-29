@@ -587,7 +587,7 @@ fn load_from(
             // Migração: recifra com a chave nova
             let new_key = current_key()
                 .map_err(|_| "vault unlocked with legacy key but new key not found — connect wallet to migrate".to_string())?;
-            let legacy_json = rewrap_card_fields(legacy_json, &legacy_key, &new_key)?;
+            let legacy_json = rewrap_card_fields(legacy_json, &legacy_key, &legacy_key)?;
             let new_cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&new_key));
             let new_nonce = Aes256Gcm::generate_nonce(&mut OsRng);
             let new_ciphertext = new_cipher
