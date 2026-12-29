@@ -198,7 +198,7 @@ class VaultSyncService {
       }
 
       // Vai sobrescrever um cache com pendências: guarda uma cópia antes.
-      if (pending > 0) {
+      if (chainAhead && pending > 0) {
         await _repository.keepCopyOfLocalVault();
       }
 
