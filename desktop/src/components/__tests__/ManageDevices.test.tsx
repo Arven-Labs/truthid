@@ -89,7 +89,9 @@ let revokeHash: string | undefined = REVOKE_HASH;
 let authorized: boolean[] = [true, true];
 // Erro de envio da reautorização (`useWriteContract().error`), null = sem erro.
 let reauthWriteError: Error | null = null;
-const refetchAuthorized = vi.fn();
+// As releituras são recriadas a cada teste (P163): o componente agenda um timer real de 3 s
+// que ninguém cancela, e um mock compartilhado o contaria no teste que estivesse rodando.
+let refetchAuthorized = vi.fn();
 const sendReauthorize = vi.fn();
 const sendRevoke = vi.fn();
 const sendRotation = vi.fn();
@@ -99,8 +101,8 @@ const invalidateQueries = vi.fn();
 let deviceARevoked = false;
 // Leitura parcial: a leitura do device B falhou (sem `result`).
 let deviceBReadFails = false;
-const refetchDevices = vi.fn();
-const refetchDeviceDetails = vi.fn();
+let refetchDevices = vi.fn();
+let refetchDeviceDetails = vi.fn();
 
 function device(pubKey: string, label: string, revoked = false) {
   return {
@@ -109,6 +111,9 @@ function device(pubKey: string, label: string, revoked = false) {
 }
 
 function setupMocks() {
+  refetchAuthorized = vi.fn();
+  refetchDevices = vi.fn();
+  refetchDeviceDetails = vi.fn();
   receipts = {};
   writeCalls = 0;
   rotationHash = ROTATION_HASH;
