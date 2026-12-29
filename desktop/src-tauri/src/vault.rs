@@ -3369,8 +3369,38 @@ mod tests {
         assert_eq!(card_of(&vault), pair("", "123"));
     }
 
+    // Escolha do dono: keyring mudo na chave antiga é erro, e não "ilegível".
     #[test]
-    fn a_legacy_key_that_cannot_be_derived_changes_nothing() {
+    fn a_silent_keyring_for_the_legacy_key_is_an_error_and_blanks_nothing() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+        let before = card_of(&vault);
+
+        let out = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Err(crate::config::KEYRING_UNAVAILABLE_ERROR.to_string()),
+            || Ok(()),
+        );
+
+        assert_eq!(out, Err(crate::config::KEYRING_UNAVAILABLE_ERROR.to_string()));
+        assert_eq!(card_of(&vault), before);
+    }
+
+    #[test]
+    fn restore_opens_a_field_of_each_key_in_the_same_card() {
+        let mut vault = backup_vault(
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &NEW),
+        );
+
+        let blanked = open_backup_card_fields(&mut vault, || Ok(NEW), || Ok(LEGACY), || Ok(()));
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_legacy_key_that_cannot_be_derived_leaves_the_field_unreadable() {
         let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
 
         let blanked = open_backup_card_fields(
