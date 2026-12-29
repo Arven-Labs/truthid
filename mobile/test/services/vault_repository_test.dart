@@ -2273,8 +2273,8 @@ void main() {
     });
 
     test('restaurar um backup não é desfeito', () async {
-      // Cifra falsa do backup: o PBKDF2 real leva segundos e a corrida não
-      // dependeria mais da trava.
+      // Cifra falsa do backup: com o PBKDF2 real, a restauração só gravaria
+      // depois dos 500 ms e o teste passaria sem a trava.
       final restoring = VaultRepository(
         cipherService: cipher,
         backupCipherService: _PlainBackupCipherService(),

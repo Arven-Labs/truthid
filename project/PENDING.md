@@ -386,7 +386,7 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
 - A doc do site (`site/frontend/content/docs/concepts/vault*.mdx`) fala da segunda camada de número e CVV e não diz que ela não vale no arquivo de backup. Texto público: decisão do dono.
 - Não verificado: aparelho real, janela do desktop, app antigo lendo o backup novo.
 
-### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos**)
+### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos** salvo onde indicado)
 
 - Troca de chave em outro aparelho: `setAsideUnreadableLocalCache` apaga `vault_documents/`, e documento ainda sem `cid` só existe ali.
 - ~~Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.~~ Há uma trava por alteração do `vault.enc` (#1666, reproduzido no CI). O que ela **não** fecha (por leitura, nada reproduzido):
