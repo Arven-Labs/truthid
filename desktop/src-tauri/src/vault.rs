@@ -1285,7 +1285,7 @@ pub(crate) fn open_backup_card_fields(
             let opened = match decrypt_with_key(&blob, &current) {
                 Ok(plain) => Some(plain),
                 Err(_) => match legacy.get_or_insert_with(&mut legacy_key) {
-                    Ok(old) => decrypt_with_key(&blob, old).ok(),
+                    Ok(_) => None,
                     // A chave antiga pode estar no keyring que não respondeu: esvaziar
                     // perderia um campo que ela abriria.
                     Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
