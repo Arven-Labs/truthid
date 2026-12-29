@@ -2301,6 +2301,17 @@ void main() {
       expect(await first.hasLocalVault(), isFalse);
     });
 
+    test('duas operações na fila entram uma de cada vez', () async {
+      await favoriteWhile(() => Future.wait([
+            second.addEntry(site: 'um.com', username: 'u', password: 'p'),
+            second.addEntry(site: 'dois.com', username: 'u', password: 'p'),
+          ]));
+
+      expect((await entry(a.id)).favorite, isTrue);
+      expect((await first.listEntries()).map((e) => e.site),
+          containsAll(['um.com', 'dois.com']));
+    });
+
     test('quem já esperava continua depois de uma operação que falha', () async {
       final ghost =
           VaultEntry.fromJson({...a.toJson(), 'id': 'nao-existe'});
