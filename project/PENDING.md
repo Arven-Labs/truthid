@@ -348,7 +348,7 @@ A migração do `load()` agora recifra também os campos de cartão que abrem co
 
 Limites (por leitura):
 - Cofre já migrado pela versão antiga continua com o texto cifrado no lugar do número; este PR não o repara.
-- Documentos em `vault_documents/<id>.enc` gravados sob a chave legada não são recifrados pela migração e deixam de abrir no app (os bytes continuam no disco e abrem com a chave do device). Alcance pequeno: a tela do cofre exige a chave da wallet antes de anexar.
+- Documentos em `vault_documents/<id>.enc` gravados sob a chave legada não são recifrados pela migração e deixam de abrir no app (os bytes continuam no disco e abrem com a chave do device). Com um documento assim, a rotação de chave depois de revogar um device recusa com `DOCUMENT_UNAVAILABLE`. Alcance pequeno: a tela do cofre exige a chave da wallet antes de anexar.
 - `load()` ainda lê `vault_permissions.json` e grava documento embutido antigo pelos caminhos reais; a linha que liga o arquivo e as chaves reais não tem teste.
 - O `save()` ainda lê a chave uma vez por campo.
 
@@ -411,7 +411,7 @@ O #1521 faz a rotação devolver a chave antiga quando o `vault.enc` não é reg
 2. **Documento que falha não segura o descarte:** a publicação volta a funcionar depois de uma rotação que a tela chamou de falha, com o documento apontando para conteúdo da chave antiga. Os outros aparelhos não receberam a chave nova ("Redistribute vault key").
 3. ~~**Publicação durante a rotação:** `vault_publish` não toma `lock_vault()` e pode gravar manifesto e snapshot dizendo que entradas cifradas com a chave antiga já estão publicadas; elas nunca são reenviadas.~~ Resolvido no #1534 (Sessão 346): publicar e rotacionar dividem uma trava, e a rotação espera. Ficam os itens 11 a 16. Ver também o 11c8.
 4. **Queda do processo:** entre a troca da chave e a gravação do cofre, ele fica ilegível neste computador; durante os documentos, parte fica na chave antiga; antes do descarte, a publicação dá erro até nova rotação.
-5. **Sem chave guardada (ou keyring sem responder, `.ok()`):** nada é devolvido. No tier legado, cartões e documentos ficam ilegíveis; ~~o mesmo vale para os campos de cartão na migração legada → wallet do `load()`~~ (corrigido no #1650, P170; os documentos seguem sem esse caminho).
+5. **Sem chave guardada (ou keyring sem responder, `.ok()`):** nada é devolvido. No tier legado, ~~cartões e~~ os documentos ficam ilegíveis; ~~o mesmo vale para os campos de cartão na migração legada → wallet do `load()`~~ (corrigido no #1650, P170; os documentos seguem sem esse caminho).
 6. **Chave nova que fica depois da falha** (casos do 5, volta recusada, ou chave antiga que já não abre o cofre): o baseline fica ilegível e publicar dá erro até nova rotação.
 7. **Falha só no descarte** (por exemplo `vault_entries/` presa no Windows): a tela diz que a rotação falhou, mas a chave já mudou e não foi enviada aos outros aparelhos.
 8. **Volta da chave:** pode cair em `vault.key` com o keyring ainda devolvendo a nova; quando falha, só vai ao stderr (sem console no Windows).
