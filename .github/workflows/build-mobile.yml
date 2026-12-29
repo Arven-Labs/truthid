@@ -72,7 +72,7 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Baixar o APK
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk-sem-assinatura-de-release
           path: entrada
@@ -84,7 +84,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: bash .github/scripts/sign-apk.sh entrada/app-release.apk app-release.apk
+          APK_CERT_SHA256: "784d6b5b828de86ff9337fa56809aab1023c5b7d7274231f58431c6b2ab6be77"
+        run: bash .github/scripts/sign-apk.sh entrada/app-release.apk app-release.apk "$APK_CERT_SHA256"
 
       - name: Upload APK to release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
