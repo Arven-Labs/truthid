@@ -1002,13 +1002,15 @@ class VaultRepository {
   // Escreve `data` num arquivo temporário no mesmo diretório e troca pro
   // destino com `rename` (atômico no mesmo filesystem). No desktop o
   // equivalente é `write_secret_file` (desktop/src-tauri/src/config.rs), que
-  // além disso usa `.tmp` de nome único, 0600 e fsync. Achado #8 do
+  // além disso usa `.tmp` de nome único e 0600 e faz fsync. Achado #8 do
   // /code-review (Sessão 140): uma escrita direta interrompida por crash/
   // disco cheio no meio do snapshot deixava `vault.published.enc` truncado/
   // corrompido, o que faz `_loadPublishedSnapshot` lançar na próxima leitura.
   Future<void> _writeFileAtomic(String path, Uint8List data) async {
     final tmpPath = '$path.tmp';
-    await File(tmpPath).writeAsBytes(data);
+    // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
+    // ele, senão uma queda de energia pode deixar o destino sem conteúdo.
+    await File(tmpPath).writeAsBytes(data, flush: true);
     await File(tmpPath).rename(path);
   }
 
