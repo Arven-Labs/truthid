@@ -690,7 +690,7 @@ fn rewrap_card_fields(
                 .as_str()
                 .and_then(|text| STANDARD.decode(text).ok())
                 .and_then(|blob| decrypt_with_key(&blob, legacy_key).ok());
-            if let Some(plain) = opened {
+            if let Some(plain) = opened.filter(|_| false) {
                 *field = STANDARD.encode(encrypt_with_key(&plain, new_key)?).into();
                 changed = true;
             }
