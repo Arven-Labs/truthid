@@ -584,6 +584,7 @@ fn load_from(
             // Migração: recifra com a chave nova
             let new_key = current_key()
                 .map_err(|_| "vault unlocked with legacy key but new key not found — connect wallet to migrate".to_string())?;
+            let legacy_json = rewrap_card_fields(legacy_json, &legacy_key, &new_key)?;
             let new_cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&new_key));
             let new_nonce = Aes256Gcm::generate_nonce(&mut OsRng);
             let new_ciphertext = new_cipher
@@ -659,6 +660,43 @@ fn load_from(
     // 15.8, ainda em claro no disco).
     decrypt_card_fields_with(&mut vault, &mut current_key);
     Ok(vault)
+}
+
+/// P170: número e CVV têm uma camada própria de cifra dentro do arquivo, que a migração
+/// também precisa trocar. Só mexe no campo que abre com a chave legada; o resto (texto em
+/// claro antigo, outra chave) fica como está. Trabalha no `Value` para não perder campo que
+/// a struct não conhece.
+fn rewrap_card_fields(
+    json: Vec<u8>,
+    legacy_key: &[u8; 32],
+    new_key: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let mut value: serde_json::Value = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let mut changed = false;
+    let entries = value.get_mut("entries").and_then(|e| e.as_array_mut());
+    for entry in entries.into_iter().flatten() {
+        let Some(card) = entry.get_mut("credit_card") else {
+            continue;
+        };
+        for name in ["card_number", "cvv"] {
+            let Some(field) = card.get_mut(name) else {
+                continue;
+            };
+            let opened = field
+                .as_str()
+                .and_then(|text| STANDARD.decode(text).ok())
+                .and_then(|blob| decrypt_with_key(&blob, legacy_key).ok());
+            if let Some(plain) = opened {
+                *field = STANDARD.encode(encrypt_with_key(&plain, new_key)?).into();
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return Ok(json);
+    }
+    serde_json::to_vec(&value).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
