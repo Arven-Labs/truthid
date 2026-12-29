@@ -1,0 +1,89 @@
+name: TMP medir assinatura do APK
+
+# Temporário (P165): sai antes do merge. Usa uma chave descartável gerada aqui,
+# nunca os segredos do release.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tmp-apk-sign-measure.yml'
+      - '.github/scripts/sign-apk.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.44.4'
+          cache: false
+      - name: pub get
+        working-directory: mobile
+        run: flutter pub get --enforce-lockfile
+      - name: Config placeholder (secrets.dart)
+        working-directory: mobile
+        run: cp lib/config/secrets.example.dart lib/config/secrets.dart
+      - name: Build APK
+        working-directory: mobile
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk-unsigned
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk-unsigned
+          path: unsigned
+      - name: Chave descartável
+        run: |
+          keytool -genkeypair -storetype JKS -keystore "$RUNNER_TEMP/t.jks" -alias t \
+            -storepass senha-da-loja -keypass senha-da-chave -keyalg RSA -keysize 2048 \
+            -validity 1 -dname CN=descartavel
+      - name: Sem o segredo da keystore, falha e não produz APK
+        env:
+          KEYSTORE_PASSWORD: senha-da-loja
+          KEY_ALIAS: t
+          KEY_PASSWORD: senha-da-chave
+        run: |
+          if bash .github/scripts/sign-apk.sh unsigned/app-release.apk semchave.apk; then
+            echo "o script terminou bem sem a keystore"; exit 1
+          fi
+          test ! -e semchave.apk
+      - name: Com os 4 valores, assina com essa chave
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_PASSWORD: senha-da-loja
+          KEY_ALIAS: t
+          KEY_PASSWORD: senha-da-chave
+        run: |
+          KEYSTORE_BASE64=$(base64 "$RUNNER_TEMP/t.jks") \
+            bash .github/scripts/sign-apk.sh unsigned/app-release.apk assinado.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cert() { "$tools/apksigner" verify --print-certs "$1" | grep 'certificate SHA-256' | awk '{print $NF}' | sort -u; }
+          esperado=$(keytool -list -v -keystore "$RUNNER_TEMP/t.jks" -storepass senha-da-loja -alias t \
+            | grep 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          teste=$(cert unsigned/app-release.apk)
+          obtido=$(cert assinado.apk)
+          echo "esperado=$esperado obtido=$obtido chave-de-teste=$teste"
+          test -n "$esperado" && test -n "$teste"
+          test "$obtido" = "$esperado"
+          test "$obtido" != "$teste"
+          "$tools/zipalign" -c 4 assinado.apk
