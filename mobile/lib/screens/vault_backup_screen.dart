@@ -133,7 +133,10 @@ class _VaultBackupScreenState extends State<VaultBackupScreen> {
       _importDone = false;
     });
     try {
-      if (!await _restore()) {
+      final restored = await _restore();
+      // A tela pode ter sido fechada durante o restore.
+      if (!mounted) return;
+      if (!restored) {
         setState(() => _importing = false);
         return;
       }

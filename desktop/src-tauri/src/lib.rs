@@ -1613,11 +1613,11 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
 /// P168: erro se o keyring não respondeu e não há arquivo, caso em que a chave tentada é
 /// o fallback e "não decifrou" não prova nada sobre o campo.
 fn ensure_vault_key_source(
-    _service: &str,
-    _account: &str,
-    _file: &std::path::Path,
+    service: &str,
+    account: &str,
+    file: &std::path::Path,
 ) -> Result<(), String> {
-    Ok(())
+    config::get_keyring_or_file(service, account, file).map(|_| ())
 }
 
 /// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
@@ -1788,6 +1788,11 @@ fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
 /// colateral conhecido: `get_vault_key` pode migrar `vault.key` para o keyring ou
 /// criar a chave do device, mesmo que a pessoa cancele a confirmação.
 ///
+/// (5) Antes de gravar qualquer wallet, número e CVV cifrados de um backup antigo
+/// são abertos com a chave do vault (P168), lida direto de `get_vault_key`, fora da
+/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. Sem o aceite
+/// (`blank_unreadable_cards`), campo que não abre recusa o import.
+///
 /// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
 /// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
@@ -1812,7 +1817,8 @@ fn import_backup_value(
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
     // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
     // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
-    // de gravar qualquer coisa (as wallets são gravadas logo abaixo).
+    // de gravar qualquer coisa (as wallets são gravadas logo abaixo). Os campos saem daqui
+    // em texto claro, que é o que save() espera.
     let key_source_ok = || {
         ensure_vault_key_source(
             SERVICE,
@@ -1825,9 +1831,6 @@ fn import_backup_value(
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de save(), que cifraria
-    // de novo um valor já cifrado. Backup novo já vem em claro e passa como está.
-    vault::decrypt_card_fields_in_place(&mut imported);
     match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
     {
         // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
@@ -2042,6 +2045,10 @@ fn vault_export_backup(
 /// confirmação) grava em arquivo 0600 a wallet que o keyring não respondeu e
 /// que ainda não tem arquivo (P117, item 7). Sem ele, essa wallet recusa o
 /// restore com `IMPORT_WALLET_UNREADABLE`.
+///
+/// `blank_unreadable_cards` (ausente vale `false`; a UI só o liga depois da
+/// confirmação) restaura com número e CVV vazios os cartões que não decifram. Sem
+/// ele o restore recusa com `IMPORT_CARDS_UNREADABLE` (P168).
 #[tauri::command]
 fn vault_import_backup(
     blob_b64: String,

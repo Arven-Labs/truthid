@@ -16,10 +16,9 @@ import '../utils/l10n_test_app.dart';
 //
 // Os botões "Export backup"/"Import" chamam FilePicker.platform.saveFile()/
 // pickFiles() diretamente (não injetado via construtor), que não tem
-// implementação de plataforma registrada no ambiente de teste — por isso
-// este arquivo testa só a lógica de validação de senha (habilita/desabilita
-// botão) e a renderização inicial, sem de fato tocar nos botões que chamam
-// o file_picker.
+// implementação de plataforma registrada no ambiente de teste: o export fica
+// só na validação de senha, e o import usa o `_FakeFilePicker` do fim do
+// arquivo.
 class MockVaultRepository extends Mock implements VaultRepository {}
 
 void main() {

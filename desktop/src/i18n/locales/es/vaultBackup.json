@@ -26,7 +26,7 @@
   },
   "restoreBlankCards": {
     "title": "¿Restaurar sin el número ni el CVV?",
-    "body": "Este dispositivo no pudo leer el número y el CVV de una o más tarjetas de este respaldo con la clave del baúl que tiene hoy. Si el baúl o el llavero están bloqueados, desbloquéalos e inténtalo de nuevo. Si continúas, esos campos quedan vacíos y todo lo demás se restaura. El baúl actual se reemplaza y, si publicas, los campos vacíos llegan a tus otros dispositivos.",
+    "body": "Este dispositivo no pudo leer el número y el CVV de una o más tarjetas de este respaldo con la clave del vault que tiene hoy. Si el vault o el llavero están bloqueados, desbloquéalos e inténtalo de nuevo. Si continúas, esos campos quedan vacíos y todo lo demás se restaura. El vault actual se reemplaza y, si publicas, los campos vacíos llegan a tus otros dispositivos.",
     "confirm": "Restaurar sin ellos",
     "cancel": "Cancelar",
     "restoring": "Restaurando..."

@@ -1194,14 +1194,15 @@ fn try_decrypt_card_field(value: &str) -> String {
 /// claro, lido como base64, não chega a isso.
 const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 
-/// P168: num cofre vindo de um backup, esvazia o número e o CVV que parecem cifrados e
-/// não decifram com a chave deste device, e devolve `true` se esvaziou algum. Quem chama
-/// decide se aceita. A chave só é lida se houver campo que pareça cifrado; não obtê-la é
-/// erro, e não "não decifrou".
+/// P168: num cofre vindo de um backup, abre o número e o CVV que parecem cifrados, numa
+/// passagem e com uma leitura da chave. Os que não decifram ficam vazios, e a função
+/// devolve `true`: quem chama decide se aceita. Não obter a chave é erro, e não "não
+/// decifrou"; `key_source_ok` recusa antes de esvaziar quando a chave tentada pode ser o
+/// fallback de um keyring que não respondeu.
 pub(crate) fn open_backup_card_fields(
     vault: &mut Vault,
     mut read_key: impl FnMut() -> Result<[u8; 32], String>,
-    _key_source_ok: impl Fn() -> Result<(), String>,
+    key_source_ok: impl Fn() -> Result<(), String>,
 ) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mut key: Option<[u8; 32]> = None;
@@ -1218,9 +1219,16 @@ pub(crate) fn open_backup_card_fields(
                 Some(k) => k,
                 None => *key.insert(read_key()?),
             };
-            if decrypt_with_key(&blob, &current).is_err() {
-                field.clear();
-                blanked = true;
+            match decrypt_with_key(&blob, &current) {
+                Ok(plain) => {
+                    *field = String::from_utf8(plain)
+                        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+                }
+                Err(_) => {
+                    key_source_ok()?;
+                    field.clear();
+                    blanked = true;
+                }
             }
         }
     }
