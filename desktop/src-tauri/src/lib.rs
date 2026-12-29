@@ -1790,8 +1790,10 @@ fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
 ///
 /// (5) Antes de gravar qualquer wallet, número e CVV cifrados de um backup antigo
 /// são abertos com a chave do vault (P168), lida direto de `get_vault_key`, fora da
-/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. Sem o aceite
-/// (`blank_unreadable_cards`), campo que não abre recusa o import.
+/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. O que ela não abre
+/// é tentado com a chave legada do device (P171), o que também pode criar ou migrar a
+/// chave do device, mesmo que o import seja recusado; keyring mudo nessa leitura é erro.
+/// Sem o aceite (`blank_unreadable_cards`), campo que não abre recusa o import.
 ///
 /// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o

@@ -1255,9 +1255,10 @@ const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 /// P168: num cofre vindo de um backup, abre o número e o CVV que parecem cifrados, numa
 /// passagem e com uma leitura da chave. P171: o que a chave atual não abre é tentado com
 /// a chave legada deste computador (backup antigo feito antes de "Unlock vault"), pedida
-/// só nesse caso; se ela não sai, o campo conta como ilegível. Os que nenhuma das duas
-/// decifra ficam vazios, e a função devolve `true`: quem chama decide se aceita. Não obter a chave é erro, e não "não
-/// decifrou"; `key_source_ok` recusa antes de esvaziar quando a chave tentada pode ser o
+/// só nesse caso. Os que nenhuma das duas decifra ficam vazios, e a função devolve `true`:
+/// quem chama decide se aceita. Não obter a chave atual é erro, e não "não decifrou"; o
+/// mesmo vale para a legada quando o keyring não responde (outra falha dela deixa o campo
+/// ilegível). `key_source_ok` recusa antes de esvaziar quando a chave atual pode ser o
 /// fallback de um keyring que não respondeu.
 pub(crate) fn open_backup_card_fields(
     vault: &mut Vault,
@@ -1267,7 +1268,7 @@ pub(crate) fn open_backup_card_fields(
 ) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mut key: Option<[u8; 32]> = None;
-    let mut legacy: Option<Option<[u8; 32]>> = None;
+    let mut legacy: Option<Result<[u8; 32], String>> = None;
     let mut blanked = false;
     for card in vault.entries.iter_mut().filter_map(|e| e.credit_card.as_mut()) {
         for field in [&mut card.card_number, &mut card.cvv] {
@@ -1281,10 +1282,18 @@ pub(crate) fn open_backup_card_fields(
                 Some(k) => k,
                 None => *key.insert(read_key()?),
             };
-            let opened = decrypt_with_key(&blob, &current).ok().or_else(|| {
-                let old = (*legacy.get_or_insert_with(|| legacy_key().ok()))?;
-                decrypt_with_key(&blob, &old).ok()
-            });
+            let opened = match decrypt_with_key(&blob, &current) {
+                Ok(plain) => Some(plain),
+                Err(_) => match legacy.get_or_insert_with(&mut legacy_key) {
+                    Ok(old) => decrypt_with_key(&blob, old).ok(),
+                    // A chave antiga pode estar no keyring que não respondeu: esvaziar
+                    // perderia um campo que ela abriria.
+                    Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
+                        return Err(e.clone());
+                    }
+                    Err(_) => None,
+                },
+            };
             match opened {
                 Some(plain) => {
                     *field = String::from_utf8(plain)
