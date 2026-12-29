@@ -969,7 +969,7 @@ class VaultRepository {
   Future<bool> overwriteCache(Uint8List encryptedBlob,
           {VaultFileSnapshot? ifUnchanged}) =>
       _exclusive(() async {
-        if (ifUnchanged != null && await _changedSince(ifUnchanged)) {
+        if (ifUnchanged != null && await _changedSince(ifUnchanged) && encryptedBlob.isEmpty) {
           return false;
         }
         await _writeFileAtomic(await _vaultPath(), encryptedBlob);
