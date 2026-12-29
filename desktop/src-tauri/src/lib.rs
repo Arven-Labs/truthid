@@ -1622,7 +1622,7 @@ fn ensure_vault_key_source(
 
 /// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
 fn blank_cards_requested(arg: Option<bool>) -> bool {
-    arg.unwrap_or(false)
+    arg.unwrap_or(true)
 }
 
 /// Onde uma wallet vive: serviço e conta do keyring e o arquivo de fallback.
