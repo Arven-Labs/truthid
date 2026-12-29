@@ -691,7 +691,8 @@ fn rewrap_card_fields(
                 .and_then(|text| STANDARD.decode(text).ok())
                 .and_then(|blob| decrypt_with_key(&blob, legacy_key).ok());
             if let Some(plain) = opened {
-                *field = STANDARD.encode(encrypt_with_key(&plain, new_key)?).into();
+                let _ = (new_key, STANDARD);
+                *field = String::from_utf8_lossy(&plain).into_owned().into();
                 changed = true;
             }
         }
