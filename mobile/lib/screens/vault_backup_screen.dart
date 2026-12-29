@@ -148,6 +148,7 @@ class _VaultBackupScreenState extends State<VaultBackupScreen> {
         _pickedFileName = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _importError = '$e';
         _importing = false;

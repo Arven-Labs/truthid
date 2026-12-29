@@ -2574,7 +2574,7 @@
   "@vaultBackupScreenBlankCardsTitle": {
     "description": "Title of the dialog shown when a card in the backup cannot be decrypted"
   },
-  "vaultBackupScreenBlankCardsBody": "Este dispositivo no pudo leer el número y el CVV de una o más tarjetas de este respaldo con la clave del vault que tiene hoy. Si este teléfono todavía no recibió la clave del vault, cancela, usa “Redistribuir clave del vault” en el escritorio e inténtalo de nuevo. Si continúas, esos campos quedan vacíos y todo lo demás se restaura. El vault actual se reemplaza y, si publicas, los campos vacíos llegan a tus otros dispositivos.",
+  "vaultBackupScreenBlankCardsBody": "Este dispositivo no pudo leer el número y el CVV de una o más tarjetas de este respaldo con la clave del vault que tiene hoy. Si este teléfono todavía no recibió la clave del vault, cancela, abre la pantalla del Vault, toca “Intentar de nuevo” e importa otra vez. Si no se resuelve, usa “Redistribuir clave del vault” en el escritorio y repite. Si continúas, esos campos quedan vacíos y todo lo demás se restaura. El vault actual se reemplaza y, si publicas, los campos vacíos llegan a tus otros dispositivos.",
   "@vaultBackupScreenBlankCardsBody": {
     "description": "Explains what is lost when restoring without the unreadable card fields"
   },

@@ -338,9 +338,31 @@ A lista relê o cofre ao voltar do detalhe, ao abrir uma entrada e depois de pub
 
 Registro original (por leitura): a lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
 
-### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+### P170 — Cofre restaurado num computador novo pode trocar número e CVV por texto cifrado ao desbloquear o vault (desktop, cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
 
-O backup leva número e CVV cifrados com a chave do cofre do momento do export. Restaurado depois de uma troca de chave, a decifra falha, o `catch` de `_tryDecryptCardField` devolve o texto cifrado e ele é regravado como o número, com a tela dizendo que deu certo. O desktop tem a mesma lógica. Mexe no formato do backup: decisão do dono.
+**Não lançar release anunciando o P168 como corrigido antes deste item** (decisão do dono, 2026-12-28). É o PR seguinte, e começa por um teste que reproduz.
+
+1. Computador novo, sem chave do cofre: o backup é restaurado certo e o `vault::save` cifra arquivo e campos com a chave legada (derivada do device).
+2. A pessoa clica em "Unlock vault". A chave da wallet é aceita, porque a legada ainda abre o arquivo.
+3. O `load()` seguinte recifra só a camada de fora; os campos de cartão não abrem com a chave nova e voltam como texto cifrado, que a próxima edição grava e a publicação envia.
+
+Correção provável, não testada: no ramo legado de `vault::load`, decifrar os campos de cartão com a chave legada antes de seguir. No mesmo item: o restore tentar a chave legada antes de dizer que um campo não abre.
+
+### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — ✅ corrigido no #1633 (2026-12-28; reproduzido no CI); **falta o P170**
+
+O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (ADR 0003). Backup antigo cujo campo não abre é recusado antes de gravar, e restaura com os dois campos vazios só com o aceite.
+
+**Limites:**
+- Cofre que o bug já estragou guarda o número cifrado com a chave antiga; um backup antigo dele tem duas camadas, e o restore abre a de fora e grava a de dentro como número, sem aviso. Não vira "ilegível" por decisão do dono: esvaziar apagaria o texto que a chave antiga ainda abre.
+- O export não avisa quando o cartão do cofre já está ilegível (`load()` devolve o texto cifrado e ele vai no backup).
+- Backup feito com a chave legada deste mesmo device é dado como ilegível, porque o restore só tenta a chave atual.
+- App antigo restaurando backup antigo de outra chave continua corrompendo.
+- Desktop sem keyring nenhum (não só bloqueado), sem `vault.key`, com backup antigo de outra chave: o restore para no erro de keyring, sem oferecer os campos vazios. Saídas: "Unlock vault" com uma wallet externa, ou instalar um keyring. Se a wallet que desbloqueia só existe no backup, sobra a segunda. Aceito pelo dono.
+- Desktop: a chave e a sua origem são lidas em momentos diferentes. Keyring que falha na 1ª e responde na 2ª faz um campo legível ser dado como ilegível; `vault.key` vazio ou de tamanho errado passa pela checagem. A ligação dessa checagem com o serviço real não tem teste.
+- Desktop: entrada da vault key no keyring vazia ou de tamanho errado, sem `vault.key`, ainda cai na chave legada e oferece apagar.
+- A senha do backup não tem tamanho mínimo, e agora é a única proteção do número e do CVV no arquivo.
+- A doc do site (`site/frontend/content/docs/concepts/vault*.mdx`) fala da segunda camada de número e CVV e não diz que ela não vale no arquivo de backup. Texto público: decisão do dono.
+- Não verificado: aparelho real, janela do desktop, app antigo lendo o backup novo.
 
 ### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos**)
 

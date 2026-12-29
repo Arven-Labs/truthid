@@ -3937,7 +3937,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(card_fields(&restored), vec![pair("4111111111111111", "123")]);
     }
 
-    // 28 bytes (nonce + tag) é o menor campo cifrado possível; abaixo disso é texto.
     fn vault_with_cards(entries: Vec<serde_json::Value>) -> vault::Vault {
         let mut backup = bb_vault(None, None);
         backup["entries"] = serde_json::Value::Array(entries);
@@ -4032,6 +4031,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert!(blank_cards_requested(Some(true)));
     }
 
+    // 28 bytes (nonce + tag) é o menor campo cifrado possível; abaixo disso é texto.
     #[test]
     fn restore_treats_a_card_field_as_encrypted_from_28_bytes_on() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
