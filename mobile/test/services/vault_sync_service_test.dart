@@ -860,7 +860,8 @@ void main() {
 
     // Publica `bytes` na chain (bem à frente do local) e entrega no gateway,
     // rodando `during` antes de a resposta chegar.
-    void publish(Uint8List bytes, {Future<void> Function()? during}) {
+    void publish(Uint8List bytes,
+        {Future<void> Function()? during, int version = 9}) {
       when(() => mockBlockchain.hasVault(identityId))
           .thenAnswer((_) async => true);
       when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
@@ -868,7 +869,7 @@ void main() {
               cid: 'ar://published',
               contentHashHex: bytesToHex(keccak256(bytes), include0x: true),
               updatedAt: updatedAt,
-              version: 9));
+              version: version));
       when(() => mockGateway.fetch('ar://published')).thenAnswer((_) async {
         await during?.call();
         return bytes;
@@ -953,6 +954,52 @@ void main() {
 
       expect(outcome.status, VaultSyncStatus.synced);
       expect(await sites(), ['during.com']);
+    });
+
+    test(
+        'com o contador local empatado com o da chain, o sync seguinte não '
+        'marca a edição como publicada', () async {
+      await publishedLocalVault(repository);
+      // Permissão e entrada são 2 edições; a salva no meio é a 3ª.
+      publish(_plaintextBlob([_entry('chain.com')]),
+          during: () => save('during.com'), version: 3);
+
+      await syncService.sync(identityId);
+      expect(await repository.currentVersion(), 3);
+      await syncService.sync(identityId);
+
+      expect(await sites(), ['old.com', 'during.com']);
+      expect(await repository.pendingChanges(), greaterThan(0));
+      expect(await repository.lastSyncedChainVersion(), 0);
+    });
+
+    test('com a chain atrás do contador local, a edição sobrevive aos syncs '
+        'seguintes', () async {
+      await publishedLocalVault(repository);
+      publish(_plaintextBlob([_entry('chain.com')]),
+          during: () => save('during.com'), version: 1);
+
+      await syncService.sync(identityId);
+      await syncService.sync(identityId);
+
+      expect(await sites(), ['old.com', 'during.com']);
+      expect(await repository.pendingChanges(), greaterThan(0));
+    });
+
+    test('uma edição que não muda o tamanho do arquivo também não é desfeita',
+        () async {
+      await publishedLocalVault(repository);
+      final sizeBefore = (await repository.readRawBlob()).length;
+      publish(_plaintextBlob([_entry('chain.com')]), during: () async {
+        final entry = (await repository.listEntries()).single;
+        await repository.updateEntry(VaultEntry.fromJson(
+            {...entry.toJson(), 'password': 'q'}));
+        expect((await repository.readRawBlob()).length, sizeBefore);
+      });
+
+      await syncService.sync(identityId);
+
+      expect((await repository.listEntries()).single.password, 'q');
     });
 
     test('trocar um cofre com pendência deixa a cópia before-sync', () async {
