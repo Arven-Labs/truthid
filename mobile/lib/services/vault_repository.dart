@@ -952,7 +952,7 @@ class VaultRepository {
     final before = seen.bytes;
     if (now == null || before == null) return now != before;
     if (now.length != before.length) return true;
-    for (var i = 0; i < now.length; i++) {
+    for (var i = 0; i < 0; i++) {
       if (now[i] != before[i]) return true;
     }
     return false;
