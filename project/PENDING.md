@@ -334,9 +334,11 @@ RUSTSEC-2026-0724: uma mensagem D-Bus com campo de cabeçalho desconhecido faz o
 
 Qualquer workflow empurrado para qualquer branch lê os 4 segredos `KEYSTORE_*` sem PR nem revisão (o ruleset cobre só a branch padrão; não há ruleset de tag). Uma credencial com permissão de push e de workflow (a do dono, ou a de um agente) consegue exfiltrá-los; o `GITHUB_TOKEN` dos jobs não. Correção (decisão do dono): environment `release` com os segredos, liberado para tags `v*` (de preferência com aprovação manual), `environment: release` no `sign-release`, apagar as cópias do repositório e ruleset para tags `v*`. Há 1 colaborador, o que reduz a probabilidade.
 
-### P174 — `deploy-docs.yml` usa `actions/download-artifact@v4` móvel (CI, §4) — 🟡 aberto (2026-12-29; sugestão do `security-auditor` no #1696; não verificado se é vulnerável)
+### P174 — `deploy-docs.yml` usa `actions/download-artifact@v4` móvel (CI, §4) — ✅ **CORRIGIDO em 2026-12-29 (#1702, Sessão 365)**
 
 `.github/workflows/deploy-docs.yml:139` e `:148` usam `actions/download-artifact@v4` por tag móvel, a mesma família do A1 do #1696 (o v4.3.0 tinha extração vulnerável). O auditor diz que não alcança a chave do APK nem a GPG, mas não leu a versão resolvida nem mediu o caminho; conferir a versão/SHA e fixar (e revisar o `upload-artifact@v4` das linhas 81 e 124).
+
+**Corrigido no #1702 (Sessão 365, 2026-12-29):** o `deploy-docs.yml` fixa `upload-artifact` nas linhas 81 e 124 em `ea165f8d65b6e75b540449e92b4886f43607fa02` (v4.6.2, já o alvo do `v4` hoje) e `download-artifact` nas linhas 139 e 148 em `9000827ccba6bdab643e8b6fd33ac0654aef8333` (v8.0.2), os mesmos SHAs do `build-mobile.yml` (#1696). O `v4` do download resolvia para `d3f86a106a0bac45b974a628896c90dbdf5c8093` (v4.3.0, GHSA-6jrj-vc65-c983; o v8.0.2 traz o `unzip-stream` 0.3.2 corrigido). Opção A autorizada pelo dono: só as 4 linhas, sem `skip-decompress`/`unzip -p`. O major v8 muda o padrão de `digest-mismatch` para `error` (antes só avisava) e exige runner Node 24 (>= 2.327.1); download por `name` único segue extraindo direto em `path` (o breaking do v5 só afeta `artifact-ids`) e `skip-decompress` continua `false`. **Revisões:** `security-auditor` sem achados e `adversarial-reviewer` sem crítico/importante (relatórios literais em `/tmp/opencode/p174/relatorio-{security-auditor,adversarial-reviewer}-8b3d92d.md`); CI do commit `8b3d92d` verde (`guard`, `python-test`, `ruby-test`, `dart-test`); YAML válido e SHAs conferidos contra as tags `v4.6.2` e `v8.0.2` no remoto. **Não verificado:** o `deploy-docs.yml` em execução com os SHAs novos (não roda em PR; o primeiro run é o push do merge na `main`, pois o filtro de `paths` inclui o próprio workflow — conferir os jobs `pages`/`deploy`) e a extração de artefato de diretório com arquivos ocultos (`include-hidden-files: true` do `site-out`; só o arquivo único do #1696 foi medido). Sobras em P176.
 
 ### P175 — Limites e sugestões que ficaram do P165 (CI, §4) — 🟡 aberto (2026-12-29; achados do `security-auditor`/`adversarial-reviewer` no #1696)
 
@@ -346,6 +348,12 @@ Qualquer workflow empurrado para qualquer branch lê os 4 segredos `KEYSTORE_*` 
 - `retention-days: 1` em `build-mobile.yml:57`: se faltar um segredo e o dono corrigir depois de 2 dias, "Re-run failed jobs" falha no download; 7 dias mantém um APK assinado com chave de teste baixável no repo público nesse período (decisão do dono).
 - Não há teste permanente do `sign-apk.sh` no repo: os testes ficaram no workflow temporário, removido antes do merge. Um teste permanente do script no CI (ou manter um workflow de teste) é decisão do dono; a mutação "sem `zipalign`" sobrevive porque o `apksigner` realinha a saída.
 - `softprops/action-gh-release` roda na máquina que acabou de ter a keystore; está fixo por SHA; trocar por `gh release` tira um terceiro do job (sugestão).
+
+### P176 — Actions por tag móvel restantes no CI depois do P174 (CI, §4) — 🟡 aberto (2026-12-29; sugestão do `adversarial-reviewer` no #1702; por leitura)
+
+- `.github/workflows/desktop-tests.yml:89` ainda usa `actions/upload-artifact@v4` móvel (fotos das telas; workflow de PR, `contents: read`, fora do escopo do P174).
+- `.github/workflows/deploy-docs.yml` mantém por tag móvel: `actions/checkout@v4` (:49 e :95; a :95 roda no job `apt`, que importa `APT_GPG_PRIVATE_KEY`), `actions/setup-node@v4` (:54), `actions/configure-pages@v5` (:154), `actions/upload-pages-artifact@v3` (:157) e `actions/deploy-pages@v4` (:174; job `deploy` com `pages: write` e `id-token: write`).
+- `upload-artifact@v4.6.2` (e o `@v4` do `desktop-tests.yml`) roda em Node 20, depreciado: o runner força Node 24 hoje (aviso no log do CI do #1696/#1702); quando o fallback sair, o upload falha até subir para v6/v7 com validação própria. Prazo do fallback não verificado.
 
 ### P166 — O que o CI do app de celular não cobre (#1629) — 🟡 aberto (2026-12-28; por leitura)
 
