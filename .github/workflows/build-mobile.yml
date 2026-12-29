@@ -5,26 +5,33 @@ on:
     tags:
       - 'v*'
 
+# Dois jobs de propósito (P165): o build roda o código do app e as dependências
+# e não vê segredo nenhum; quem tem a keystore e escreve na release não roda esse
+# código. Cada job é uma máquina nova, e só o APK passa de um para o outro.
+# Actions fixas por commit nos dois.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.4'
-          cache: true
+          cache: false
 
       - name: pub get
         working-directory: mobile
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # lib/config/secrets.dart é gitignorado de propósito (guardaria a API
       # key do Pimlico do dono do projeto, nunca deve ir pro repo/CI) — sem
@@ -37,28 +44,52 @@ jobs:
         working-directory: mobile
         run: cp lib/config/secrets.example.dart lib/config/secrets.dart
 
-      # Decodifica a keystore salva como Secret e configura as variáveis
-      # de assinatura. Se os Secrets não existirem, o build usa a chave
-      # de debug do Flutter (APK funciona mas não aceita atualizações over-the-air).
-      - name: Setup signing
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > /tmp/keystore.jks
-          echo "KEYSTORE_PATH=/tmp/keystore.jks" >> $GITHUB_ENV
-          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
-          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
-          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
-
+      # Sai com a assinatura de teste do Flutter; a de release é no outro job.
       - name: Build APK
         working-directory: mobile
         run: flutter build apk --release
 
-      - name: Upload APK to release
-        uses: softprops/action-gh-release@v2
+      - name: Guardar o APK para assinar
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          files: mobile/build/app/outputs/flutter-apk/app-release.apk
+          name: apk-sem-assinatura-de-release
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign-release:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout (só os scripts)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Baixar o APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk-sem-assinatura-de-release
+          path: entrada
+
+      # A keystore só existe dentro do script, que a apaga ao sair.
+      - name: Assinar
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash .github/scripts/sign-apk.sh entrada/app-release.apk app-release.apk
+
+      - name: Upload APK to release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: app-release.apk
           name: TruthID ${{ github.ref_name }}
           draft: true
           fail_on_unmatched_files: true
