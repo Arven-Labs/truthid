@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -890,7 +892,7 @@ class VaultRepository {
   Future<VaultEntry> updateEntry(
     VaultEntry entry, {
     DateTime? expectedUpdatedAt,
-  }) => _exclusive(() async {
+  }) => _unlocked(() async {
     entry.validate();
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == entry.id);
