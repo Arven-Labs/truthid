@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -1226,7 +1228,7 @@ class VaultRepository {
   /// mandava ele buscar de novo pelo `cid`. Igual às entradas: derivável
   /// (rebusca por `cid` a partir do manifesto/vault decifrado), não perde
   /// dado.
-  Future<void> setAsideUnreadableLocalCache() => _exclusive(() async {
+  Future<void> setAsideUnreadableLocalCache() => _unlocked(() async {
     final vaultFile = File(await _vaultPath());
     if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
