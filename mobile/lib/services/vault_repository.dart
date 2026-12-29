@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -631,6 +632,25 @@ class VaultRepository {
         _backupCipherService = backupCipherService ?? BackupCipherService(),
         _arweaveWalletService = arweaveWalletService ?? ArweaveWalletService();
 
+  // P169: uma alteração do cofre por vez, entre todas as instâncias (cada tela
+  // cria a sua e o arquivo é um só). Toda operação que grava passa por
+  // [_exclusive], e nenhuma chama outra que também passe: ela esperaria por si.
+  static Future<void>? _writing;
+
+  static Future<T> _exclusive<T>(Future<T> Function() body) async {
+    while (_writing != null) {
+      await _writing;
+    }
+    final done = Completer<void>();
+    _writing = done.future;
+    try {
+      return await body();
+    } finally {
+      _writing = null;
+      done.complete();
+    }
+  }
+
   Future<List<VaultEntry>> listEntries() async {
     final data = await _load();
     return data.entries;
@@ -648,7 +668,7 @@ class VaultRepository {
 
   // Cria um novo perfil (nome livre, sem duplicatas). No-op se já existir.
   // Mirror de Vault::add_profile (desktop/src-tauri/src/vault.rs).
-  Future<void> addProfile(String name) async {
+  Future<void> addProfile(String name) => _exclusive(() async {
     final data = await _load();
     if (data.profileNames.contains(name)) return;
     await _save(_VaultData(
@@ -657,11 +677,12 @@ class VaultRepository {
       profileNames: [...data.profileNames, name],
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Renomeia um perfil na lista e em cascata em todas as entradas que o usam.
   // Mirror de Vault::rename_profile.
-  Future<void> renameProfile(String oldName, String newName) async {
+  Future<void> renameProfile(String oldName, String newName) =>
+      _exclusive(() async {
     final data = await _load();
     if (!data.profileNames.contains(oldName)) return;
     final profileNames =
@@ -677,11 +698,11 @@ class VaultRepository {
       profileNames: profileNames,
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Remove um perfil da lista e limpa essa tag de todas as entradas que a
   // usam. Mirror de Vault::delete_profile.
-  Future<void> deleteProfile(String name) async {
+  Future<void> deleteProfile(String name) => _exclusive(() async {
     final data = await _load();
     if (!data.profileNames.contains(name)) return;
     final profileNames = data.profileNames.where((p) => p != name).toList();
@@ -696,7 +717,7 @@ class VaultRepository {
       profileNames: profileNames,
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Copia o vault local atual pra `vault.enc.before-sync` (sobrescrevendo uma
   // cópia anterior) antes de um pull que vai trocá-lo apesar de haver
@@ -729,7 +750,7 @@ class VaultRepository {
   // Marca/desmarca uma entrada como favorita. Mirror de Vault::set_favorite
   // (desktop/src-tauri/src/vault.rs): só o favorito muda. O updatedAt vai junto
   // no copyWith, porque favoritar não é edição. Lança se o id não existir.
-  Future<void> setFavorite(String id, bool favorite) async {
+  Future<void> setFavorite(String id, bool favorite) => _exclusive(() async {
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == id);
     if (index < 0) {
@@ -746,7 +767,7 @@ class VaultRepository {
       profileNames: data.profileNames,
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Fase 15.7 — grava o cid/contentHash do blob separado de um documento
   // depois de pinado, chamado só por VaultPublishService antes de publicar o
@@ -756,7 +777,7 @@ class VaultRepository {
     String entryId, {
     required String cid,
     required String contentHash,
-  }) async {
+  }) => _exclusive(() async {
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == entryId);
     if (index < 0 || data.entries[index].document == null) return;
@@ -795,13 +816,14 @@ class VaultRepository {
       profileNames: data.profileNames,
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Concede/revoga a permissão de escrita de um device. Mirror de
   // Vault::set_device_permission (desktop/src-tauri/src/vault.rs) —
   // find-or-insert por pubKey (case-insensitive, mesma comparação de
   // canWriteVault), bump de versão.
-  Future<void> setDevicePermission(String pubKey, bool canWrite) async {
+  Future<void> setDevicePermission(String pubKey, bool canWrite) =>
+      _exclusive(() async {
     final data = await _load();
     final updated = [...data.devicePermissions];
     final index = updated
@@ -818,7 +840,7 @@ class VaultRepository {
       profileNames: data.profileNames,
       devicePermissions: updated,
     ));
-  }
+  });
 
   Future<VaultEntry> addEntry({
     required String site,
@@ -833,7 +855,7 @@ class VaultRepository {
     DocumentData? document,
     AddressData? address,
     CreditCardData? creditCard,
-  }) async {
+  }) => _exclusive(() async {
     final data = await _load();
     final now = DateTime.now().toUtc();
     final entry = VaultEntry(
@@ -861,12 +883,12 @@ class VaultRepository {
       devicePermissions: data.devicePermissions,
     ));
     return entry;
-  }
+  });
 
   Future<VaultEntry> updateEntry(
     VaultEntry entry, {
     DateTime? expectedUpdatedAt,
-  }) async {
+  }) => _exclusive(() async {
     entry.validate();
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == entry.id);
@@ -890,9 +912,9 @@ class VaultRepository {
       devicePermissions: data.devicePermissions,
     ));
     return updated;
-  }
+  });
 
-  Future<void> deleteEntry(String id) async {
+  Future<void> deleteEntry(String id) => _exclusive(() async {
     final data = await _load();
     final entries = data.entries.where((e) => e.id != id).toList();
     // Incrementa version só se algo foi removido
@@ -905,17 +927,17 @@ class VaultRepository {
       profileNames: data.profileNames,
       devicePermissions: data.devicePermissions,
     ));
-  }
+  });
 
   // Sobrescreve o cache local com um blob já cifrado vindo de fora (ex: o
   // vault baixado do IPFS pelo VaultSyncService, já verificado por hash).
   // Não recifra nada — o blob já está no formato correto (mesma chave), só
   // grava. Uma chamada subsequente a listEntries()/_load() decifra e faz
   // parse normalmente, sem duplicar essa lógica aqui.
-  Future<void> overwriteCache(Uint8List encryptedBlob) async {
+  Future<void> overwriteCache(Uint8List encryptedBlob) => _exclusive(() async {
     final path = await _vaultPath();
     await File(path).writeAsBytes(encryptedBlob);
-  }
+  });
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
   // hasheia pro VaultRegistry, mesmo formato que o Desktop publica
@@ -1202,7 +1224,7 @@ class VaultRepository {
   /// mandava ele buscar de novo pelo `cid`. Igual às entradas: derivável
   /// (rebusca por `cid` a partir do manifesto/vault decifrado), não perde
   /// dado.
-  Future<void> setAsideUnreadableLocalCache() async {
+  Future<void> setAsideUnreadableLocalCache() => _exclusive(() async {
     final vaultFile = File(await _vaultPath());
     if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
@@ -1224,7 +1246,7 @@ class VaultRepository {
     await _storage.delete(key: _publishedVersionKey);
     await _storage.delete(key: _publishedContentHashKey);
     await _storage.delete(key: _syncedChainVersionKey);
-  }
+  });
 
   Future<VaultManifest?> loadLastManifest() async {
     final path = await _manifestCachePath();
@@ -1349,7 +1371,7 @@ class VaultRepository {
   Future<void> reassembleFromManifest(
     VaultManifest manifest, {
     required Set<String> changedEntryIds,
-  }) async {
+  }) => _exclusive(() async {
     final hasLocal = await hasLocalVault();
     final current =
         hasLocal ? await _load() : const _VaultData(version: 0, entries: []);
@@ -1370,7 +1392,7 @@ class VaultRepository {
       profileNames: manifest.profileNames,
       devicePermissions: manifest.devicePermissions,
     ));
-  }
+  });
 
   // Serializa o vault local inteiro e cifra com uma senha de export (PBKDF2 +
   // AES-256-GCM via BackupCipherService), independente da vault key derivada
@@ -1426,12 +1448,12 @@ class VaultRepository {
       await _arweaveWalletService.import(walletJson);
     }
 
-    await _save(_VaultData(
-      version: parsed.version,
-      entries: entries,
-      profileNames: parsed.profileNames,
-      devicePermissions: parsed.devicePermissions,
-    ));
+    await _exclusive(() => _save(_VaultData(
+          version: parsed.version,
+          entries: entries,
+          profileNames: parsed.profileNames,
+          devicePermissions: parsed.devicePermissions,
+        )));
   }
 
   /// Entradas de um backup com número e CVV em texto plano. Backup antigo os
