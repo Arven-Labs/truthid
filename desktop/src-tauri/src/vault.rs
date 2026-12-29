@@ -1284,7 +1284,7 @@ pub(crate) fn open_backup_card_fields(
             };
             let opened = match decrypt_with_key(&blob, &current) {
                 Ok(plain) => Some(plain),
-                Err(_) => match legacy.get_or_insert_with(&mut legacy_key) {
+                Err(_) => match legacy.insert(legacy_key()) {
                     Ok(old) => decrypt_with_key(&blob, old).ok(),
                     // A chave antiga pode estar no keyring que não respondeu: esvaziar
                     // perderia um campo que ela abriria.
