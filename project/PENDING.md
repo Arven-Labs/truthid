@@ -398,7 +398,7 @@ Quem favoritou no celular (v2.0.0 a v2.2.12) ficou com uma entrada comum, sem si
 
 ### P163 — Teste de `ManageDevices` que cai de vez em quando no CI — ✅ corrigido no #1659 (2026-12-29; causa reproduzida no CI)
 
-Causa: uma revogação com sucesso agenda um `setTimeout` real de 3 s que relê a lista (`ManageDevices.tsx`), e nada o cancela. O mock de releitura era um só para o arquivo, então o timer de um teste anterior somava chamadas no que estivesse rodando num runner lento. A medição (`d162a99`) recebeu 9 chamadas alheias. Correção só no teste: os mocks de releitura são recriados a cada teste. Os timers sem cancelamento seguem no componente (inofensivos ao desmontar: a releitura não tem quem a leia).
+Causa: a revogação e a reautorização com sucesso agendam um `setTimeout` real de 3 s que relê a lista (`ManageDevices.tsx`), e nada o cancela. O mock de releitura era um só para o arquivo, então o timer de um teste anterior somava chamadas no que estivesse rodando num runner lento. As quedas vistas tinham sempre uma chamada a mais (13 no lugar de 12, 2 no lugar de 1). O mecanismo foi reproduzido com uma espera de 3,5 s; não dá para provar que era a única fonte de instabilidade do arquivo. A medição (`d162a99`) recebeu 9 chamadas alheias. Correção só no teste: os mocks de releitura são recriados a cada teste. Os timers sem cancelamento seguem no componente; depois de desmontar, só refazem uma leitura (que outra tela do cofre pode aproveitar).
 
 Registro original:
 
