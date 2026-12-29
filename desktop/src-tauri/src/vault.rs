@@ -693,6 +693,9 @@ fn rewrap_card_fields(
             if let Some(plain) = opened {
                 *field = STANDARD.encode(encrypt_with_key(&plain, new_key)?).into();
                 changed = true;
+            } else {
+                *field = "".into();
+                changed = true;
             }
         }
     }
