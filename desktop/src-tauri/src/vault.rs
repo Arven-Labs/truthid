@@ -661,7 +661,8 @@ fn load_from(
     // Fase 15.8: decifra card_number/cvv — em memória, o resto do app
     // sempre vê texto plano (fallback automático pra entradas anteriores à
     // 15.8, ainda em claro no disco).
-    decrypt_card_fields_with(&mut vault, &mut || Ok(file_key));
+    let _ = file_key;
+    decrypt_card_fields_with(&mut vault, &mut current_key);
     Ok(vault)
 }
 
