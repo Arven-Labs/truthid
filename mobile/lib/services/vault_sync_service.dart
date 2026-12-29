@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:web3dart/crypto.dart';
 
 import 'blockchain_service.dart';
@@ -137,6 +139,10 @@ class VaultSyncService {
       // que a tela recarrega). Sobrescrever incondicionalmente com o blob
       // on-chain apagaria essas mudanças sempre que o fetch tivesse sucesso —
       // só puxa do chain quando ele realmente está à frente do cache local.
+      // P169: a decisão abaixo passa pela rede antes de gravar. Esta foto é o
+      // que ela julgou; se o arquivo mudar no meio, o `vault.enc` não é
+      // trocado.
+      var seen = await _repository.snapshot();
       int localVersion;
       try {
         localVersion = await _repository.currentVersion();
@@ -148,6 +154,7 @@ class VaultSyncService {
         // Devolve a versão do cache se ele abrir na segunda tentativa (falha
         // passageira), ou 0 depois de separá-lo.
         localVersion = await _repository.setAsideUnreadableLocalCache();
+        seen = await _repository.snapshot();
       }
       // `ref.version` conta publicações on-chain; `localVersion` conta edições
       // do vault (o Desktop bumpa a cada edição, publicada ou não), então o
@@ -163,39 +170,35 @@ class VaultSyncService {
       // antigo (itens apagados + read-only) mesmo com a publicação nova na
       // chain, porque o import do backup deixou "mudanças pendentes".
       final pending = await _repository.pendingChanges();
-      // Versões iguais = mesma linhagem (device recém-pareado): não é o caso.
+      // Versões iguais ficam de fora por causa do device recém-pareado, que
+      // cai no ramo abaixo.
       final readOnly = pending > 0 &&
           ref.version != localVersion &&
           await _isReadOnlyDevice();
       final chainAhead = (pending == 0 || readOnly) &&
           ref.version > await _repository.lastSyncedChainVersion();
       if (ref.version <= localVersion && !chainAhead) {
-        // Local já reflete (ou está à frente d)o on-chain. Só quando as duas
-        // versões batem exatamente é seguro marcar como "publicado até aqui"
+        // Local já reflete (ou está à frente d)o on-chain. Só com as duas
+        // versões iguais vale marcar como "publicado até aqui"
         // — se local estiver à frente (mudanças pendentes deste device),
         // isso ficaria pra pendingChanges() continuar contando certo (ver
         // achado da Sessão 130: sem isso, um device que nunca publicou nada
         // localmente mas já nasceu sincronizado com a versão on-chain atual
         // mostrava "pending changes" fantasma).
-        if (ref.version == localVersion) {
-          final localBlob = await _repository.readRawBlob();
+        // Os dois contadores não são comparáveis, então a igualdade sozinha não
+        // prova nada: com pendência, só marca se o arquivo for o da chain.
+        final localBlob = seen.bytes;
+        if (ref.version == localVersion &&
+            localBlob != null &&
+            (pending == 0 || _matches(localBlob, ref.contentHashHex))) {
           await _repository.markPublished(ref.version, localBlob);
           await _repository.setLastSyncedChainVersion(ref.version);
         }
-        final entries = await _repository.listEntries();
-        final profileNames = await _repository.listProfileNames();
-        return VaultSyncOutcome(
-          status: VaultSyncStatus.synced,
-          entries: entries,
-          profileNames: profileNames,
-          updatedAt: ref.updatedAt,
-          vaultVersion: ref.version,
-          legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
-        );
+        return await _syncedFromCache(ref);
       }
 
       // Vai sobrescrever um cache com pendências: guarda uma cópia antes.
-      if (pending > 0 && chainAhead) {
+      if (pending > 0) {
         await _repository.keepCopyOfLocalVault();
       }
 
@@ -210,9 +213,11 @@ class VaultSyncService {
 
       final manifest = await _repository.tryDecodeManifest(bytes);
       if (manifest == null) {
-        // Blob legado (vault inteiro) — comportamento exatamente igual ao
-        // de sempre, sem passar pelo caminho de manifesto abaixo.
-        await _repository.overwriteCache(bytes);
+        // Blob legado (vault inteiro), sem passar pelo caminho de manifesto
+        // abaixo.
+        if (!await _repository.overwriteCache(bytes, ifUnchanged: seen)) {
+          return await _syncedFromCache(ref);
+        }
         // Achado da Sessão 130: puxar uma versão mais nova doutro device sem
         // marcar como publicada deixava pendingChanges() (que compara contra
         // o marcador local de "última publicada por este device") achando
@@ -220,16 +225,7 @@ class VaultSyncService {
         // no Mobile depois de sincronizar algo publicado pelo Desktop.
         await _repository.markPublished(ref.version, bytes);
         await _repository.setLastSyncedChainVersion(ref.version);
-        final entries = await _repository.listEntries();
-        final profileNames = await _repository.listProfileNames();
-        return VaultSyncOutcome(
-          status: VaultSyncStatus.synced,
-          entries: entries,
-          profileNames: profileNames,
-          updatedAt: ref.updatedAt,
-          vaultVersion: ref.version,
-          legacyIpfsCid: StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
-        );
+        return await _syncedFromCache(ref);
       }
 
       // Manifesto: busca+verifica+decifra só as entradas cujo cid/contentHash
@@ -251,22 +247,15 @@ class VaultSyncService {
         }
         await _repository.cacheEntryBlobRaw(id, entryBytes);
       }
-      await _repository.reassembleFromManifest(manifest,
-          changedEntryIds: changedIds);
+      // O blob marcado como publicado é o que foi gravado aqui, não uma
+      // releitura: o que a pessoa salvar depois continua pendente.
+      final rebuiltBlob = await _repository.reassembleFromManifest(manifest,
+          changedEntryIds: changedIds, ifUnchanged: seen);
+      if (rebuiltBlob == null) return await _syncedFromCache(ref);
       await _repository.saveLastManifest(manifest);
-      final rebuiltBlob = await _repository.readRawBlob();
       await _repository.markPublished(ref.version, rebuiltBlob);
       await _repository.setLastSyncedChainVersion(ref.version);
-      final entries = await _repository.listEntries();
-      final profileNames = await _repository.listProfileNames();
-      return VaultSyncOutcome(
-        status: VaultSyncStatus.synced,
-        entries: entries,
-        profileNames: profileNames,
-        updatedAt: ref.updatedAt,
-        vaultVersion: ref.version,
-        legacyIpfsCid: false,
-      );
+      return await _syncedFromCache(ref);
     } catch (e) {
       // `ref` só fica disponível aqui quando o fetch/hash-check falhou depois
       // de já ler a referência on-chain (não quando `getVault` em si falhou)
@@ -279,6 +268,25 @@ class VaultSyncService {
         vaultVersion: ref?.version,
       );
     }
+  }
+
+  bool _matches(Uint8List bytes, String contentHashHex) =>
+      bytesToHex(keccak256(bytes), include0x: true).toLowerCase() ==
+      contentHashHex.toLowerCase();
+
+  // O cofre local como está, para a publicação `ref` já lida da chain.
+  Future<VaultSyncOutcome> _syncedFromCache(VaultRef ref) async {
+    final entries = await _repository.listEntries();
+    final profileNames = await _repository.listProfileNames();
+    return VaultSyncOutcome(
+      status: VaultSyncStatus.synced,
+      entries: entries,
+      profileNames: profileNames,
+      updatedAt: ref.updatedAt,
+      vaultVersion: ref.version,
+      legacyIpfsCid:
+          StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
+    );
   }
 
   Future<VaultSyncOutcome> _fallbackToCache(

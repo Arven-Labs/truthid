@@ -394,7 +394,14 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
     - Uma chave que continue sem poder ser lida (keystore fora por mais que um instante) ainda leva ao descarte, que apaga documento sem `cid`.
     - Numa rotação de chave que cruze uma edição e a leitura do sync, a nova tentativa abre o cofre já na chave nova e o snapshot e o manifesto ficam na antiga: o aparelho cai em cache offline e não sai disso sozinho. O mesmo estado já era alcançável antes, por outra ordem.
     - Os blobs de documento e de entrada ainda são gravados direto; documento sem `cid` só existe naquele arquivo.
-  - A sincronização decide "sem pendência", baixa e só depois troca o arquivo: edição feita no meio some, e o que sobra é marcado como publicado.
+  - ~~A sincronização decide "sem pendência", baixa e só depois troca o arquivo: edição feita no meio some, e o que sobra é marcado como publicado.~~ Corrigido no #1688: a troca só acontece se o arquivo ainda for o que ela julgou, e o empate dos contadores não marca mais como publicado o que está pendente (reproduzido no CI). O que fica (por leitura, não reproduzido):
+    - **Decisão do dono, quem vence:** com pendência e o contador de publicações **à frente** do contador de edições do celular, a sincronização seguinte aplica a chain por cima. A edição fica só em `vault.enc.before-sync`, que nenhuma tela lê e que a próxima troca sobrescreve.
+    - A troca abortada devolve `synced` sem avisar que a publicação do outro aparelho não entrou; publicar em seguida a tira da versão atual (ver "Publicar não confere").
+    - Com vault por manifesto, o hash do arquivo nunca é o da chain: se o app morrer ou a gravação falhar entre publicar (ou aplicar o manifesto) e marcar, com os contadores empatados a pendência falsa fica até publicar de novo. Backup restaurado sem base publicada, no empate, também aparece todo como pendente.
+    - Somente leitura com pendência e contadores empatados não baixa aquela publicação (já era assim).
+    - Anteriores ao #1688: instalação sem snapshot publicado (antes da Sessão 139) pode ainda ter edição marcada no empate; um sync que troque o cofre durante uma publicação a faz marcar entrada que ficou fora do manifesto; quem já foi marcado errado não é reparado.
+    - No caminho do cache ilegível, a foto é tirada depois de soltar a trava (janela de milissegundos).
+    - A foto cobre só o `vault.enc`: uma publicação sem documento a publicar que termine durante o download não muda o arquivo, e a sincronização que começou antes pode aplicar a versão anterior por cima e regravar o manifesto e o marcador antigos.
   - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`.
   - Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.
   - Uma chamada local que nunca volte (keystore) prende todas as gravações até reabrir o app.

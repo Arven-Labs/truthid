@@ -10170,7 +10170,19 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 
 - **Mudança (mobile):** `vault.enc` gravado por `.tmp` + `rename`, com `flush`; antes de descartar o cofre ilegível, a sincronização tenta abri-lo de novo.
 - **Testes:** em `3444c7a` caíram 3, mas o da falha passageira caía por defeito do cenário (aparelho sem permissão de escrita; o revisor achou, e o CI de `6fe0847` confirmou). Os testes finais sobre o código antigo, em `9d70db1` (#1683, fechado): os 3 caíram, o da falha passageira pelo cofre separado.
+- **CI e mutações:** verde em `176a269` e `e591979`; 4 mutações sobre `e591979` (#1684 a #1687, fechados), previsão antes, cada uma derrubou só o teste previsto. Mesclado.
 - **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico. O `flush` veio da auditoria, fora do plano.
 - **Não verificado:** aparelho real, queda de energia; quem usa o APK só recebe numa release nova. Limites no P169.
+- **Próximo:** não li; os pontos abertos do P169.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 362 — 2026-12-29: a sincronização não apaga mais o que se salva enquanto ela baixa (P169) — PR #1688 (individual, §4)
+
+- **Mudança (mobile):** o sync tira uma foto do `vault.enc` antes de decidir e só grava, sob a trava, se o arquivo ainda for o dela; marca como publicado o blob julgado ou gravado, e no empate dos contadores só se não houver pendência ou o hash for o da chain; a cópia `before-sync` passa a ser feita sempre que há pendência.
+- **Testes:** em `658074c` caíram os 5 previstos. Os revisores acharam o falso publicado no empate; em `8910066` caiu o teste dele, e os outros dois novos (chain atrás do contador, edição de mesmo tamanho) passaram de primeira.
+- **Decisão do dono:** corrigir só o falso publicado; quem vence quando a chain está à frente continua aberto no P169.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico aberto.
+- **CI e mutações:** verde em `dc080a3`; 7 mutações sobre ele (#1689 a #1695, fechados), previsão antes, cada uma derrubou só os testes previstos. Sem mutação para o `pending == 0 ||` (equivalente por leitura, não confirmado).
+- **Não verificado:** aparelho real; a corrida só é reproduzida de dentro do download falso. Quem usa o APK só recebe numa release nova.
 - **Próximo:** não li; os pontos abertos do P169.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

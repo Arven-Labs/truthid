@@ -616,6 +616,12 @@ class _VaultData {
 // Repositório
 // ---------------------------------------------------------------------------
 
+/// O `vault.enc` como estava num instante; `bytes` nulo = não existia.
+class VaultFileSnapshot {
+  final Uint8List? bytes;
+  const VaultFileSnapshot(this.bytes);
+}
+
 class VaultRepository {
   final VaultCipherService _cipherService;
   final BackupCipherService _backupCipherService;
@@ -931,15 +937,44 @@ class VaultRepository {
     ));
   });
 
+  // Foto do `vault.enc` pra quem decide com ele e só grava depois (o sync, que
+  // baixa da rede no meio). Toda edição recifra o arquivo com nonce novo, então
+  // qualquer edição muda os bytes.
+  Future<VaultFileSnapshot> snapshot() async {
+    final file = File(await _vaultPath());
+    return VaultFileSnapshot(
+        await file.exists() ? await file.readAsBytes() : null);
+  }
+
+  // Só pode ser chamado sob a trava.
+  Future<bool> _changedSince(VaultFileSnapshot seen) async {
+    final now = (await snapshot()).bytes;
+    final before = seen.bytes;
+    if (now == null || before == null) return now != before;
+    if (now.length != before.length) return true;
+    for (var i = 0; i < now.length; i++) {
+      if (now[i] != before[i]) return true;
+    }
+    return false;
+  }
+
   // Sobrescreve o cache local com um blob já cifrado vindo de fora (ex: o
   // vault baixado do IPFS pelo VaultSyncService, já verificado por hash).
   // Não recifra nada — o blob já está no formato correto (mesma chave), só
   // grava. Uma chamada subsequente a listEntries()/_load() decifra e faz
   // parse normalmente, sem duplicar essa lógica aqui.
-  Future<void> overwriteCache(Uint8List encryptedBlob) => _exclusive(() async {
-    final path = await _vaultPath();
-    await _writeFileAtomic(path, encryptedBlob);
-  });
+  //
+  // Com [ifUnchanged], só grava se o arquivo ainda for o da foto; devolve
+  // `false` quando não gravou.
+  Future<bool> overwriteCache(Uint8List encryptedBlob,
+          {VaultFileSnapshot? ifUnchanged}) =>
+      _exclusive(() async {
+        if (ifUnchanged != null && await _changedSince(ifUnchanged)) {
+          return false;
+        }
+        await _writeFileAtomic(await _vaultPath(), encryptedBlob);
+        return true;
+      });
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
   // hasheia pro VaultRegistry, mesmo formato que o Desktop publica
@@ -1383,10 +1418,15 @@ class VaultRepository {
   /// demais vêm do cache por-entrada. Funciona também a partir de um vault
   /// local vazio (cold-start, device novo pareado sem cache ainda) — toda
   /// entrada do manifesto conta como "mudada" nesse caso.
-  Future<void> reassembleFromManifest(
+  ///
+  /// Devolve o `vault.enc` gravado. Com [ifUnchanged], só grava se o arquivo
+  /// ainda for o da foto; devolve `null` quando não gravou.
+  Future<Uint8List?> reassembleFromManifest(
     VaultManifest manifest, {
     required Set<String> changedEntryIds,
+    VaultFileSnapshot? ifUnchanged,
   }) => _exclusive(() async {
+    if (ifUnchanged != null && await _changedSince(ifUnchanged)) return null;
     final hasLocal = await hasLocalVault();
     final current =
         hasLocal ? await _load() : const _VaultData(version: 0, entries: []);
@@ -1401,7 +1441,7 @@ class VaultRepository {
         newEntries.add(byId[id]!);
       }
     }
-    await _save(_VaultData(
+    return _save(_VaultData(
       version: manifest.vaultVersion,
       entries: newEntries,
       profileNames: manifest.profileNames,
@@ -1601,7 +1641,7 @@ class VaultRepository {
   // Serializa o vault, cifra os campos individuais de cartão numa cópia
   // (nunca muta `data` do caller, que continua em claro depois desta
   // chamada) e grava em disco.
-  Future<void> _save(_VaultData data) async {
+  Future<Uint8List> _save(_VaultData data) async {
     final forDisk = _VaultData(
       version: data.version,
       entries: await _encryptCardFieldsInEntries(data.entries),
@@ -1614,6 +1654,7 @@ class VaultRepository {
     // Atômico: quem lê sem a trava nunca vê o arquivo vazio ou pela metade, e
     // um app morto no meio da gravação não trunca o cofre.
     await _writeFileAtomic(path, blob);
+    return blob;
   }
 
   // ---------------------------------------------------------------------------
