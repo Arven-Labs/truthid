@@ -338,21 +338,31 @@ A lista relê o cofre ao voltar do detalhe, ao abrir uma entrada e depois de pub
 
 Registro original (por leitura): a lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
 
-### P170 — Cofre restaurado num computador novo pode trocar número e CVV por texto cifrado ao desbloquear o vault (desktop, cofre, §4) — 🔴 aberto (2026-12-28; por leitura, **não reproduzido**)
+### P171 — Restore diz que o cartão não abre quando o backup foi feito com a chave legada deste computador (desktop, cofre, §4) — 🟡 aberto (2026-12-28; por leitura)
 
-**Não lançar release anunciando o P168 como corrigido antes deste item** (decisão do dono, 2026-12-28). É o PR seguinte, e começa por um teste que reproduz.
+`open_backup_card_fields` só tenta a chave atual. Um backup antigo feito antes de "Unlock vault", restaurado depois no mesmo computador, pede confirmação para esvaziar número e CVV que a chave legada abriria. Nada se perde sem o aceite, e o arquivo de backup fica intacto. O dono deixou fora do #1650.
+
+### P170 — Cofre restaurado num computador novo pode trocar número e CVV por texto cifrado ao desbloquear o vault (desktop, cofre, §4) — ✅ corrigido no #1650 (2026-12-28; reproduzido no CI)
+
+A migração do `load()` agora recifra também os campos de cartão que abrem com a chave legada, e abre os campos com a mesma chave do arquivo. Campo que não abre com a legada fica como está. A restrição de release do P168 caiu.
+
+Limites (por leitura):
+- Cofre já migrado pela versão antiga continua com o texto cifrado no lugar do número; este PR não o repara.
+- Documentos em `vault_documents/<id>.enc` gravados sob a chave legada não são recifrados pela migração e deixam de abrir no app (os bytes continuam no disco e abrem com a chave do device). Com um documento assim, a rotação de chave depois de revogar um device recusa com `DOCUMENT_UNAVAILABLE`. Alcance pequeno: a tela do cofre exige a chave da wallet antes de anexar.
+- `load()` ainda lê `vault_permissions.json` e grava documento embutido antigo pelos caminhos reais; a linha que liga o arquivo e as chaves reais não tem teste.
+- O `save()` ainda lê a chave uma vez por campo.
+
+Como era:
 
 1. Computador novo, sem chave do cofre: o backup é restaurado certo e o `vault::save` cifra arquivo e campos com a chave legada (derivada do device).
 2. A pessoa clica em "Unlock vault". A chave da wallet é aceita, porque a legada ainda abre o arquivo.
 3. O `load()` seguinte recifra só a camada de fora; os campos de cartão não abrem com a chave nova e voltam como texto cifrado, que a próxima edição grava e a publicação envia.
 
-Correção provável, não testada: no ramo legado de `vault::load`, decifrar os campos de cartão com a chave legada antes de seguir. No mesmo item: o restore tentar a chave legada antes de dizer que um campo não abre.
-
-Pode alcançar mais que o restore (por leitura): qualquer cofre com cartão gravado com a chave legada passa pela mesma migração. O teste deve cobrir também esse caso.
+Alcançava qualquer cofre com cartão gravado com a chave legada, não só o restaurado.
 
 No celular, caso vizinho e anterior ao #1633: restaurar sem a chave do cofre grava o `vault.enc` com a chave legada, e quando a certa chega a sincronização o move para `vault.enc.unreadable` (`vault_sync_service.dart:141-150`).
 
-### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — ✅ corrigido no #1633 (2026-12-28; reproduzido no CI); **falta o P170**
+### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — ✅ corrigido no #1633 (2026-12-28; reproduzido no CI); o caminho que faltava é o P170, corrigido no #1650
 
 O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (ADR 0003). Backup antigo cujo campo não abre é recusado antes de gravar, e restaura com os dois campos vazios só com o aceite.
 
@@ -401,7 +411,7 @@ O #1521 faz a rotação devolver a chave antiga quando o `vault.enc` não é reg
 2. **Documento que falha não segura o descarte:** a publicação volta a funcionar depois de uma rotação que a tela chamou de falha, com o documento apontando para conteúdo da chave antiga. Os outros aparelhos não receberam a chave nova ("Redistribute vault key").
 3. ~~**Publicação durante a rotação:** `vault_publish` não toma `lock_vault()` e pode gravar manifesto e snapshot dizendo que entradas cifradas com a chave antiga já estão publicadas; elas nunca são reenviadas.~~ Resolvido no #1534 (Sessão 346): publicar e rotacionar dividem uma trava, e a rotação espera. Ficam os itens 11 a 16. Ver também o 11c8.
 4. **Queda do processo:** entre a troca da chave e a gravação do cofre, ele fica ilegível neste computador; durante os documentos, parte fica na chave antiga; antes do descarte, a publicação dá erro até nova rotação.
-5. **Sem chave guardada (ou keyring sem responder, `.ok()`):** nada é devolvido. No tier legado, cartões e documentos ficam ilegíveis; o mesmo vale para os campos de cartão na migração legada → wallet do `load()`.
+5. **Sem chave guardada (ou keyring sem responder, `.ok()`):** nada é devolvido. No tier legado, ~~cartões e~~ os documentos ficam ilegíveis; ~~o mesmo vale para os campos de cartão na migração legada → wallet do `load()`~~ (corrigido no #1650, P170; os documentos seguem sem esse caminho).
 6. **Chave nova que fica depois da falha** (casos do 5, volta recusada, ou chave antiga que já não abre o cofre): o baseline fica ilegível e publicar dá erro até nova rotação.
 7. **Falha só no descarte** (por exemplo `vault_entries/` presa no Windows): a tela diz que a rotação falhou, mas a chave já mudou e não foi enviada aos outros aparelhos.
 8. **Volta da chave:** pode cair em `vault.key` com o keyring ainda devolvendo a nova; quando falha, só vai ao stderr (sem console no Windows).

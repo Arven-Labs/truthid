@@ -10126,3 +10126,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **CI:** verde em `598a1d7` na 2ª tentativa dos dois workflows do desktop. Na 1ª, o runner de macOS não pegou o job, e `ManageDevices.test.tsx` ("para de reler a lista depois de 180 s", 13 chamadas no lugar de 12) caiu; o PR não toca esse arquivo, causa não conhecida (mesmo teste caiu na Sessão 292).
 - **Próximo:** P170 (o mesmo dano pela migração de chave do `vault::load`, por leitura; `PENDING.md`). Começa por reproduzir. O dono decidiu que nenhuma release anuncia o P168 como corrigido antes dele.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 357 — 2026-12-28: a migração da chave do cofre não troca mais número e CVV por texto cifrado (P170) — PR #1650 (individual, cofre, §4)
+
+- **Mudança:** a migração da chave legada (device) para a da wallet recifra também os campos de cartão, e o `load()` abre os campos com a mesma chave do arquivo (fora do plano, só reduz risco). O miolo saiu em `load_from`, para teste. Só desktop.
+- **Testes:** reproduzido no CI em `6e32405` (2 falhas, texto cifrado no lugar do número). A chave única teve rodada vermelha em `6886159` (2 falhas). Os de caracterização, o de vários cartões e o do arquivo cru passaram de primeira.
+- **CI:** verde em `d66f2ea` (`Desktop Rust`, 3 sistemas). Depois dele só mudam arquivos em `project/`.
+- **Mutações:** 8, base `d66f2ea` (#1651 a #1658), previsão escrita antes. As 8 caíram; 7 com a lista prevista. Na m6 caiu 1 dos 2 previstos (o teste do arquivo cru não faz mais a segunda leitura).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico ou importante aberto.
+- **Não verificado:** keyring real, janela do desktop, computador novo de verdade, a linha de `load()` que liga as chaves reais. Limites no P170; o restore com a chave legada é o P171.
+- **Próximo:** se o #1650 não estiver mesclado: conferir as mutações, fechá-las, `pr-ready`, `merge-gate` e pedir a aprovação do dono. Depois, P171 ou P163 (teste instável, `PENDING.md`; não li a causa).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
