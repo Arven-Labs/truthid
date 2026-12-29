@@ -417,7 +417,7 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
 - A doc do site (`site/frontend/content/docs/concepts/vault*.mdx`) fala da segunda camada de número e CVV e não diz que ela não vale no arquivo de backup. Texto público: decisão do dono.
 - Não verificado: aparelho real, janela do desktop, app antigo lendo o backup novo.
 
-### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos** salvo onde indicado)
+### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos** salvo onde indicado; decisão do contador de publicações registrada no ADR 0004 em 2026-12-29, implementação pendente)
 
 - Troca de chave em outro aparelho: `setAsideUnreadableLocalCache` apaga `vault_documents/`, e documento ainda sem `cid` só existe ali.
 - ~~Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.~~ Há uma trava por alteração do `vault.enc` (#1666, reproduzido no CI). O que ela **não** fecha (por leitura, nada reproduzido):
@@ -426,7 +426,7 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
     - Numa rotação de chave que cruze uma edição e a leitura do sync, a nova tentativa abre o cofre já na chave nova e o snapshot e o manifesto ficam na antiga: o aparelho cai em cache offline e não sai disso sozinho. O mesmo estado já era alcançável antes, por outra ordem.
     - Os blobs de documento e de entrada ainda são gravados direto; documento sem `cid` só existe naquele arquivo.
   - ~~A sincronização decide "sem pendência", baixa e só depois troca o arquivo: edição feita no meio some, e o que sobra é marcado como publicado.~~ Corrigido no #1688: a troca só acontece se o arquivo ainda for o que ela julgou, e o empate dos contadores não marca mais como publicado o que está pendente (reproduzido no CI). O que fica (por leitura, não reproduzido):
-    - **Decisão do dono, quem vence:** com pendência e o contador de publicações **à frente** do contador de edições do celular, a sincronização seguinte aplica a chain por cima. A edição fica só em `vault.enc.before-sync`, que nenhuma tela lê e que a próxima troca sobrescreve.
+    - **Decisão do dono (2026-12-29, Sessão 364, ADR 0004), implementação pendente:** com pendência local e o contador de publicações **à frente** do contador de edições do celular, a sincronização **não sobrescreve em silêncio**: preserva a edição local (`vault.enc`) e avisa. Antes aplicava a chain por cima, a edição ficava só em `vault.enc.before-sync`, invisível, e a próxima troca a sobrescrevia. O aviso e o que fazer com device somente leitura (P105) ficam para o plano de implementação.
     - A troca abortada devolve `synced` sem avisar que a publicação do outro aparelho não entrou; publicar em seguida a tira da versão atual (ver "Publicar não confere").
     - Com vault por manifesto, o hash do arquivo nunca é o da chain: se o app morrer ou a gravação falhar entre publicar (ou aplicar o manifesto) e marcar, com os contadores empatados a pendência falsa fica até publicar de novo. Backup restaurado sem base publicada, no empate, também aparece todo como pendente.
     - Somente leitura com pendência e contadores empatados não baixa aquela publicação (já era assim).
