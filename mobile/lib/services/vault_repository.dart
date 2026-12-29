@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -1450,7 +1452,7 @@ class VaultRepository {
       await _arweaveWalletService.import(walletJson);
     }
 
-    await _exclusive(() => _save(_VaultData(
+    await _unlocked(() => _save(_VaultData(
           version: parsed.version,
           entries: entries,
           profileNames: parsed.profileNames,
