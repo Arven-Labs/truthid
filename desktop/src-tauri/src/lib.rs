@@ -1826,8 +1826,12 @@ fn import_backup_value(
             &config::truthid_file_path("vault.key")?,
         )
     };
-    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
-        && !blank_unreadable_cards
+    if vault::open_backup_card_fields(
+        &mut imported,
+        get_vault_key,
+        derive_vault_key_legacy,
+        key_source_ok,
+    )? && !blank_unreadable_cards
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
@@ -3964,6 +3968,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                     Err("keyring travou".to_string())
                 }
             },
+            || Err("sem chave antiga".to_string()),
             // Tudo abriu: a origem da chave nem é consultada.
             || Err("keyring mudo".to_string()),
         );
@@ -3985,6 +3990,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = vault::open_backup_card_fields(
             &mut v,
             || Err("keyring travou".to_string()),
+            || Err("sem chave antiga".to_string()),
             || Ok(()),
         );
 
@@ -4001,6 +4007,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = vault::open_backup_card_fields(
             &mut v,
             || Ok(key),
+            || Err("sem chave antiga".to_string()),
             || Err("keyring mudo".to_string()),
         );
 

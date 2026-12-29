@@ -1260,6 +1260,7 @@ const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 pub(crate) fn open_backup_card_fields(
     vault: &mut Vault,
     mut read_key: impl FnMut() -> Result<[u8; 32], String>,
+    _legacy_key: impl FnMut() -> Result<[u8; 32], String>,
     key_source_ok: impl Fn() -> Result<(), String>,
 ) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -3284,6 +3285,96 @@ mod tests {
 
         assert!(result.err().unwrap().contains("new key not found"));
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    // P171: backup antigo, feito com a chave legada deste computador, restaurado depois.
+    fn backup_vault(number: &str, cvv: &str) -> Vault {
+        let mut vault = Vault::default();
+        let mut entry = make_credit_card_entry("id1");
+        let card = entry.credit_card.as_mut().unwrap();
+        card.card_number = number.to_string();
+        card.cvv = cvv.to_string();
+        vault.entries.push(entry);
+        vault
+    }
+
+    #[test]
+    fn restore_opens_card_fields_sealed_with_the_legacy_key_of_this_computer() {
+        let mut vault = backup_vault(
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &LEGACY),
+        );
+        let mut legacy_reads = 0;
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || {
+                legacy_reads += 1;
+                Ok(LEGACY)
+            },
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+        assert_eq!(legacy_reads, 1);
+    }
+
+    #[test]
+    fn restore_does_not_ask_for_the_legacy_key_when_the_current_one_opens() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &NEW), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || panic!("chave legada pedida à toa"),
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_field_the_legacy_key_opens_does_not_depend_on_the_key_source() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Ok(LEGACY),
+            || Err("keyring mudo".to_string()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_field_neither_key_opens_is_still_blanked() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &THIRD), "123");
+
+        let blanked =
+            open_backup_card_fields(&mut vault, || Ok(NEW), || Ok(LEGACY), || Ok(()));
+
+        assert_eq!(blanked, Ok(true));
+        assert_eq!(card_of(&vault), pair("", "123"));
+    }
+
+    #[test]
+    fn a_legacy_key_that_cannot_be_derived_changes_nothing() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Err("sem device key".to_string()),
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(true));
+        assert_eq!(card_of(&vault), pair("", "123"));
     }
 
     #[test]
