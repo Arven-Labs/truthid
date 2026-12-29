@@ -343,10 +343,10 @@ Registro original (por leitura): a lista só recarrega quando o detalhe devolve 
 O que a chave atual não abre é tentado com a chave legada deste computador, pedida só nesse caso. Keyring mudo ao lê-la é erro de keyring, sem oferta de apagar (escolha do dono, ADR 0003 item 4).
 
 Limites:
-- A linha de `lib.rs` que liga as duas chaves reais ao restore não tem teste (trocar uma pela outra compilaria).
-- Se o keyring nunca responder e não houver o arquivo da chave do device, um backup antigo com campo que a chave atual não abre não restaura, nem sem os campos.
+- A linha de `lib.rs` que liga as duas chaves reais ao restore não tem teste (trocar uma pela outra, ou desligar a legada, compilaria).
+- Se o keyring nunca responder e não houver o arquivo da chave do device, um backup antigo com campo que a chave atual não abre não restaura, nem sem os campos. Saída (por leitura): "criar a chave em arquivo" na tela do device, que gera uma device key nova, a registrar, e traz de volta a oferta de restaurar sem os campos.
 - O restore pode criar ou migrar a chave do device mesmo quando é recusado.
-- Cofre estragado pela migração antiga e exportado no formato novo passa a abrir neste computador; o backup antigo dele, com duas camadas, continua gravando a de dentro como número (limite do P168).
+- (por leitura) Cofre estragado pela migração antiga e exportado no formato novo passa a abrir neste computador; o backup antigo dele, com duas camadas, continua gravando a de dentro como número (limite do P168).
 
 Como era: `open_backup_card_fields` só tentava a chave atual. Um backup antigo feito antes de "Unlock vault", restaurado depois no mesmo computador, pede confirmação para esvaziar número e CVV que a chave legada abriria. Nada se perde sem o aceite, e o arquivo de backup fica intacto. O dono deixou fora do #1650.
 

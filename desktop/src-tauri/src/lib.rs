@@ -1818,7 +1818,7 @@ fn import_backup_value(
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
     // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
-    // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
+    // nem a dele nem a legada (P171) abrem, o valor cifrado viraria o número. Recusado ANTES
     // de gravar qualquer coisa (as wallets são gravadas logo abaixo). Os campos saem daqui
     // em texto claro, que é o que save() espera.
     let key_source_ok = || {
