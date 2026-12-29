@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -1373,7 +1375,7 @@ class VaultRepository {
   Future<void> reassembleFromManifest(
     VaultManifest manifest, {
     required Set<String> changedEntryIds,
-  }) => _exclusive(() async {
+  }) => _unlocked(() async {
     final hasLocal = await hasLocalVault();
     final current =
         hasLocal ? await _load() : const _VaultData(version: 0, entries: []);
