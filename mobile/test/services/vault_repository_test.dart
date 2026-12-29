@@ -2153,7 +2153,8 @@ void main() {
 
     /// Favorita `a` e, com a leitura dele já feita e a gravação ainda não,
     /// dispara `other` noutra instância.
-    Future<void> favoriteWhile(Future<void> Function() other) async {
+    Future<void> favoriteWhile(Future<void> Function() other,
+        {Duration wait = const Duration(milliseconds: 500)}) async {
       cipher.arm();
       final favorite = first.setFavorite(a.id, true);
       await cipher.reading;
@@ -2161,7 +2162,7 @@ void main() {
       // Sem a trava, `other` termina aqui; com ela, só depois do favorito.
       await Future.any([
         concurrent,
-        Future<void>.delayed(const Duration(milliseconds: 500)),
+        Future<void>.delayed(wait),
       ]);
       cipher.release();
       await Future.wait([favorite, concurrent]);
@@ -2272,7 +2273,9 @@ void main() {
       await other.addEntry(site: 'backup.com', username: 'u', password: 'p');
       final blob = await other.exportBackup('senha');
 
-      await favoriteWhile(() => second.importBackup(blob, 'senha'));
+      // Decifrar o backup (PBKDF2) leva segundos.
+      await favoriteWhile(() => second.importBackup(blob, 'senha'),
+          wait: const Duration(seconds: 20));
 
       expect((await first.listEntries()).map((e) => e.site), ['backup.com']);
     });
