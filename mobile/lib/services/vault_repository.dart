@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -704,7 +706,7 @@ class VaultRepository {
 
   // Remove um perfil da lista e limpa essa tag de todas as entradas que a
   // usam. Mirror de Vault::delete_profile.
-  Future<void> deleteProfile(String name) => _exclusive(() async {
+  Future<void> deleteProfile(String name) => _unlocked(() async {
     final data = await _load();
     if (!data.profileNames.contains(name)) return;
     final profileNames = data.profileNames.where((p) => p != name).toList();
