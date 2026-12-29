@@ -632,9 +632,11 @@ class VaultRepository {
         _backupCipherService = backupCipherService ?? BackupCipherService(),
         _arweaveWalletService = arweaveWalletService ?? ArweaveWalletService();
 
-  // P169: uma alteração do cofre por vez, entre todas as instâncias (cada tela
-  // cria a sua e o arquivo é um só). Toda operação que grava passa por
-  // [_exclusive], e nenhuma chama outra que também passe: ela esperaria por si.
+  // P169: uma alteração do `vault.enc` por vez, entre todas as instâncias deste
+  // isolate (cada tela cria a sua e o arquivo é um só). Toda operação que grava
+  // o `vault.enc` passa por [_exclusive]; leituras, snapshot publicado,
+  // manifesto e caches ficam fora. Nenhuma chama outra que também passe: ela
+  // esperaria por si.
   static Future<void>? _writing;
 
   static Future<T> _exclusive<T>(Future<T> Function() body) async {

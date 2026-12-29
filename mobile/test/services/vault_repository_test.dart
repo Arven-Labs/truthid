@@ -21,6 +21,15 @@ class _FakeCipherService extends VaultCipherService {
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
 }
 
+class _PlainBackupCipherService extends BackupCipherService {
+  @override
+  Future<Uint8List> encrypt(Uint8List plaintext, String password) async =>
+      plaintext;
+
+  @override
+  Future<Uint8List> decrypt(Uint8List blob, String password) async => blob;
+}
+
 // Depois de `arm()`, segura a próxima decifragem até `release()`: a operação já
 // leu o arquivo e ainda não gravou.
 class _GatedCipherService extends _FakeCipherService {
@@ -2153,8 +2162,7 @@ void main() {
 
     /// Favorita `a` e, com a leitura dele já feita e a gravação ainda não,
     /// dispara `other` noutra instância.
-    Future<void> favoriteWhile(Future<void> Function() other,
-        {Duration wait = const Duration(milliseconds: 500)}) async {
+    Future<void> favoriteWhile(Future<void> Function() other) async {
       cipher.arm();
       final favorite = first.setFavorite(a.id, true);
       await cipher.reading;
@@ -2162,7 +2170,7 @@ void main() {
       // Sem a trava, `other` termina aqui; com ela, só depois do favorito.
       await Future.any([
         concurrent,
-        Future<void>.delayed(wait),
+        Future<void>.delayed(const Duration(milliseconds: 500)),
       ]);
       cipher.release();
       await Future.wait([favorite, concurrent]);
@@ -2265,17 +2273,24 @@ void main() {
     });
 
     test('restaurar um backup não é desfeito', () async {
+      // Cifra falsa do backup: o PBKDF2 real leva segundos e a corrida não
+      // dependeria mais da trava.
+      final restoring = VaultRepository(
+        cipherService: cipher,
+        backupCipherService: _PlainBackupCipherService(),
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: vaultPath,
+      );
       final other = VaultRepository(
         cipherService: _FakeCipherService(),
+        backupCipherService: _PlainBackupCipherService(),
         arweaveWalletService: _FakeArweaveWalletService(),
         testPath: '${tempDir.path}/outro.enc',
       );
       await other.addEntry(site: 'backup.com', username: 'u', password: 'p');
       final blob = await other.exportBackup('senha');
 
-      // Decifrar o backup (PBKDF2) leva segundos.
-      await favoriteWhile(() => second.importBackup(blob, 'senha'),
-          wait: const Duration(seconds: 20));
+      await favoriteWhile(() => restoring.importBackup(blob, 'senha'));
 
       expect((await first.listEntries()).map((e) => e.site), ['backup.com']);
     });
@@ -2284,6 +2299,18 @@ void main() {
       await favoriteWhile(() => second.setAsideUnreadableLocalCache());
 
       expect(await first.hasLocalVault(), isFalse);
+    });
+
+    test('quem já esperava continua depois de uma operação que falha', () async {
+      final ghost =
+          VaultEntry.fromJson({...a.toJson(), 'id': 'nao-existe'});
+      final failing = expectLater(first.updateEntry(ghost), throwsException);
+      final waiting = second.setFavorite(a.id, true);
+
+      await failing;
+      await waiting.timeout(const Duration(seconds: 5));
+
+      expect((await entry(a.id)).favorite, isTrue);
     });
 
     test('uma operação que falha não prende a seguinte', () async {
