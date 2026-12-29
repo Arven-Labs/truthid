@@ -552,9 +552,10 @@ pub(crate) fn load() -> Result<Vault, String> {
     load_from(&vault_path()?, get_vault_key, derive_vault_key_legacy)
 }
 
-/// Miolo de `load()` com o arquivo e as chaves injetados, para o teste exercer a migração
-/// sem o `~/.truthid` nem o keyring. A chave legada só é pedida se a atual não abrir o
-/// arquivo (calculá-la pode criar o `device.key`).
+/// Miolo de `load()` com o arquivo do cofre e as chaves injetados, para o teste exercer a
+/// migração sem o keyring. Continuam reais a leitura de `vault_permissions.json` e a
+/// gravação de documento embutido antigo. A chave legada só é pedida se a atual não abrir
+/// o arquivo (calculá-la pode criar o `device.key`).
 fn load_from(
     path: &std::path::Path,
     mut current_key: impl FnMut() -> Result<[u8; 32], String>,
@@ -565,9 +566,11 @@ fn load_from(
     }
     let blob = crate::config::read_file(path)?;
 
-    // Tenta decifrar com a chave nova (wallet-derived)
-    let json = match current_key().and_then(|k| decrypt_with_key(&blob, &k)) {
-        Ok(json) => json,
+    // Tenta decifrar com a chave nova (wallet-derived). Os campos de cartão são abertos
+    // depois com a MESMA chave do arquivo: reler poderia trazer outra (keyring oscilando).
+    let opened = current_key().and_then(|k| decrypt_with_key(&blob, &k).map(|json| (json, k)));
+    let (json, file_key) = match opened {
+        Ok(opened) => opened,
         Err(_) => {
             // Fallback: tenta chave legada (device-key) para migração
             if blob.len() < 28 {
@@ -595,7 +598,7 @@ fn load_from(
             new_blob.extend_from_slice(&new_ciphertext);
             crate::config::write_secret_file(path, &new_blob)?;
 
-            legacy_json
+            (legacy_json, new_key)
         }
     };
 
@@ -658,7 +661,7 @@ fn load_from(
     // Fase 15.8: decifra card_number/cvv — em memória, o resto do app
     // sempre vê texto plano (fallback automático pra entradas anteriores à
     // 15.8, ainda em claro no disco).
-    decrypt_card_fields_with(&mut vault, &mut current_key);
+    decrypt_card_fields_with(&mut vault, &mut || Ok(file_key));
     Ok(vault)
 }
 
@@ -1057,9 +1060,9 @@ fn rotate_vault_key_bytes(
 ///
 /// `previous = None` quer dizer que a leitura estrita não devolveu chave, e
 /// nada é gravado de volta. Sem chave guardada, o JSON do cofre abre pela chave
-/// legada do `load()`, mas os campos de cartão e os documentos não têm esse
-/// caminho. Com chave guardada e o keyring sem responder, a legada não abre o
-/// cofre.
+/// legada do `load()`, que também troca a chave dos campos de cartão (P170), mas
+/// os documentos não têm esse caminho. Com chave guardada e o keyring sem
+/// responder, a legada não abre o cofre.
 ///
 /// Depois de regravado o cofre, a chave nova fica, e o baseline é descartado
 /// mesmo que um documento falhe: ele está cifrado com a chave antiga, e mantê-lo
