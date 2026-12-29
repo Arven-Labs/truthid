@@ -401,6 +401,7 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
     - Somente leitura com pendência e contadores empatados não baixa aquela publicação (já era assim).
     - Anteriores ao #1688: instalação sem snapshot publicado (antes da Sessão 139) pode ainda ter edição marcada no empate; um sync que troque o cofre durante uma publicação a faz marcar entrada que ficou fora do manifesto; quem já foi marcado errado não é reparado.
     - No caminho do cache ilegível, a foto é tirada depois de soltar a trava (janela de milissegundos).
+    - A foto cobre só o `vault.enc`: uma publicação sem documento a publicar que termine durante o download não muda o arquivo, e a sincronização que começou antes pode aplicar a versão anterior por cima e regravar o manifesto e o marcador antigos.
   - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`.
   - Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.
   - Uma chamada local que nunca volte (keystore) prende todas as gravações até reabrir o app.
