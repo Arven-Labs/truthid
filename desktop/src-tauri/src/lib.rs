@@ -1764,7 +1764,8 @@ const IMPORT_CARDS_UNREADABLE: &str = "backup restore refused: a card in this ba
 fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
     // P168 (ADR 0003): número e CVV vão em claro dentro do envelope, que é cifrado pela
     // senha do backup. Cifrados com a chave do cofre, não voltariam depois de ela mudar.
-    serde_json::to_value(v).map_err(|e| e.to_string())
+    let for_export = vault::vault_with_encrypted_card_fields(v)?;
+    serde_json::to_value(&for_export).map_err(|e| e.to_string())
 }
 
 /// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
