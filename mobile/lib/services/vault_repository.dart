@@ -938,8 +938,8 @@ class VaultRepository {
   });
 
   // Foto do `vault.enc` pra quem decide com ele e só grava depois (o sync, que
-  // baixa da rede no meio). Toda gravação recifra com nonce novo, então
-  // qualquer alteração muda os bytes.
+  // baixa da rede no meio). Toda edição recifra o arquivo com nonce novo, então
+  // qualquer edição muda os bytes.
   Future<VaultFileSnapshot> snapshot() async {
     final file = File(await _vaultPath());
     return VaultFileSnapshot(

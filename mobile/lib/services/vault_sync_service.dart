@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:web3dart/crypto.dart';
 
 import 'blockchain_service.dart';
@@ -138,7 +140,8 @@ class VaultSyncService {
       // on-chain apagaria essas mudanças sempre que o fetch tivesse sucesso —
       // só puxa do chain quando ele realmente está à frente do cache local.
       // P169: a decisão abaixo passa pela rede antes de gravar. Esta foto é o
-      // que ela julgou; se o arquivo mudar no meio, nada é aplicado.
+      // que ela julgou; se o arquivo mudar no meio, o `vault.enc` não é
+      // trocado.
       var seen = await _repository.snapshot();
       int localVersion;
       try {
@@ -181,8 +184,12 @@ class VaultSyncService {
         // achado da Sessão 130: sem isso, um device que nunca publicou nada
         // localmente mas já nasceu sincronizado com a versão on-chain atual
         // mostrava "pending changes" fantasma).
+        // Os dois contadores não são comparáveis, então a igualdade sozinha não
+        // prova nada: com pendência, só marca se o arquivo for o da chain.
         final localBlob = seen.bytes;
-        if (ref.version == localVersion && localBlob != null) {
+        if (ref.version == localVersion &&
+            localBlob != null &&
+            (pending == 0 || _matches(localBlob, ref.contentHashHex))) {
           await _repository.markPublished(ref.version, localBlob);
           await _repository.setLastSyncedChainVersion(ref.version);
         }
@@ -205,8 +212,8 @@ class VaultSyncService {
 
       final manifest = await _repository.tryDecodeManifest(bytes);
       if (manifest == null) {
-        // Blob legado (vault inteiro) — comportamento exatamente igual ao
-        // de sempre, sem passar pelo caminho de manifesto abaixo.
+        // Blob legado (vault inteiro), sem passar pelo caminho de manifesto
+        // abaixo.
         if (!await _repository.overwriteCache(bytes, ifUnchanged: seen)) {
           return await _syncedFromCache(ref);
         }
@@ -261,6 +268,10 @@ class VaultSyncService {
       );
     }
   }
+
+  bool _matches(Uint8List bytes, String contentHashHex) =>
+      bytesToHex(keccak256(bytes), include0x: true).toLowerCase() ==
+      contentHashHex.toLowerCase();
 
   // O cofre local como está, para a publicação `ref` já lida da chain.
   Future<VaultSyncOutcome> _syncedFromCache(VaultRef ref) async {
