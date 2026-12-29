@@ -1826,11 +1826,6 @@ fn import_backup_value(
             &config::truthid_file_path("vault.key")?,
         )
     };
-    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
-        && !blank_unreadable_cards
-    {
-        return Err(IMPORT_CARDS_UNREADABLE.to_string());
-    }
     match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
     {
         // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
@@ -1843,6 +1838,11 @@ fn import_backup_value(
             return Err(e);
         }
         other => other?,
+    }
+    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
+        && !blank_unreadable_cards
+    {
+        return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
     Ok(imported)
 }
