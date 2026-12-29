@@ -1212,7 +1212,7 @@ pub(crate) fn open_backup_card_fields(
             let Ok(blob) = STANDARD.decode(field.as_str()) else {
                 continue;
             };
-            if blob.len() < MIN_ENCRYPTED_CARD_FIELD_LEN {
+            if blob.len() <= MIN_ENCRYPTED_CARD_FIELD_LEN {
                 continue;
             }
             let current = match key {
