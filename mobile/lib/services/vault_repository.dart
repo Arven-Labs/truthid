@@ -640,7 +640,7 @@ class VaultRepository {
   static Future<void>? _writing;
 
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
-    while (_writing != null) {
+    if (_writing != null) {
       await _writing;
     }
     final done = Completer<void>();
