@@ -348,6 +348,10 @@ Registro original (por leitura): a lista só recarrega quando o detalhe devolve 
 
 Correção provável, não testada: no ramo legado de `vault::load`, decifrar os campos de cartão com a chave legada antes de seguir. No mesmo item: o restore tentar a chave legada antes de dizer que um campo não abre.
 
+Pode alcançar mais que o restore (por leitura): qualquer cofre com cartão gravado com a chave legada passa pela mesma migração. O teste deve cobrir também esse caso.
+
+No celular, caso vizinho e anterior ao #1633: restaurar sem a chave do cofre grava o `vault.enc` com a chave legada, e quando a certa chega a sincronização o move para `vault.enc.unreadable` (`vault_sync_service.dart:141-150`).
+
 ### P168 — Backup restaurado com outra chave de cofre troca número do cartão e CVV por texto cifrado (cofre, §4, formato) — ✅ corrigido no #1633 (2026-12-28; reproduzido no CI); **falta o P170**
 
 O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (ADR 0003). Backup antigo cujo campo não abre é recusado antes de gravar, e restaura com os dois campos vazios só com o aceite.

@@ -10115,3 +10115,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** aparelho real; demora do toque em cofre grande (cada toque lê e decifra o cofre). Limites no P167. A versão final do teste "favoritar não muda a data" não teve rodada vermelha; a mutação do favorito a derruba.
 - **Próximo:** P168 (backup restaurado com outra chave troca número do cartão e CVV por texto cifrado; `PENDING.md`, por leitura, não reproduzido). Começa por reproduzir num teste e pede decisão do dono, porque mexe no formato do backup.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 356 — 2026-12-28: restaurar backup com outra chave de cofre não troca mais número e CVV por texto cifrado (P168) — PR #1633 (individual, cofre, §4)
+
+- **Mudança:** o backup novo leva número e CVV em claro dentro do envelope cifrado por senha (ADR 0003; decisão do dono). Backup antigo cujo campo não abre é recusado antes de gravar qualquer coisa, e restaura com os dois campos vazios só com o aceite da pessoa. No desktop, se não dá para confiar na origem da chave (keyring mudo sem `vault.key`), mostra o erro em vez de oferecer apagar.
+- **Testes:** reproduzido no CI em `0e961c8` (celular e Rust nos 3 sistemas). Rodadas vermelhas da correção: `13b1ea9` (7 no celular, 4 no Rust, 4 no Vitest), `d1161b3` (1) e `1f8e93e` (3). Dois testes passaram sobre o esqueleto e não contam como prova pela rodada vermelha.
+- **Mutações:** 16, base `598a1d7` (#1634 a #1649, fechados), previsão escrita antes. As 16 derrubaram os testes previstos; a do export do celular derrubou também o round-trip antigo da Fase 15.8. A ligação da checagem de chave com o keyring real não tem teste e não foi mutada.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e em dois deltas, sem crítico ou importante aberto. Acharam a chave lida duas vezes (corrigido) e um passo que faltava no texto do celular (corrigido, texto escolhido pelo dono).
+- **Não verificado:** aparelho real, janela do desktop, app antigo lendo o backup novo, tradução es e zh. Limites no P168.
+- **CI:** verde em `598a1d7` na 2ª tentativa dos dois workflows do desktop. Na 1ª, o runner de macOS não pegou o job, e `ManageDevices.test.tsx` ("para de reler a lista depois de 180 s", 13 chamadas no lugar de 12) caiu; o PR não toca esse arquivo, causa não conhecida (mesmo teste caiu na Sessão 292).
+- **Próximo:** P170 (o mesmo dano pela migração de chave do `vault::load`, por leitura; `PENDING.md`). Começa por reproduzir. O dono decidiu que nenhuma release anuncia o P168 como corrigido antes dele.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

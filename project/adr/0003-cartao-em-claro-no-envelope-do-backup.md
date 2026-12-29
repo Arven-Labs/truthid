@@ -15,7 +15,7 @@ Aceita pelo dono em 2026-12-28:
 ## Alternativas descartadas
 - **Levar a chave do cofre dentro do envelope:** preserva as duas camadas no arquivo, mas põe no backup uma chave que também abre o cofre publicado.
 - **Recifrar os campos com uma chave derivada da senha do backup:** segunda camada com a mesma senha da primeira não acrescenta proteção e cria um formato novo.
-- **Tentar a chave legada no restore:** resolveria backups feitos antes de a pessoa assinar com a wallet; fica para o item do `vault::load` no `PENDING.md`.
+- **Tentar a chave legada no restore:** resolveria, só no mesmo dispositivo (a chave legada deriva da chave dele), backups feitos antes de a pessoa assinar com a wallet; fica para o item do `vault::load` no `PENDING.md`.
 
 ## Consequências
 - Número e CVV no arquivo de backup dependem só da senha do backup, que hoje não tem tamanho mínimo. O envelope já levava em claro senhas, segredos 2FA, passkeys e as chaves das wallets.
