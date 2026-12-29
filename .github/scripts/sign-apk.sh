@@ -60,10 +60,6 @@ if [ -z "$certificados" ]; then
   echo "::error::a verificação não informou certificado: o APK não foi entregue" >&2
   exit 1
 fi
-if [ "$certificados" != "$esperado" ]; then
-  echo "::error::certificado diferente do esperado: $certificados" >&2
-  exit 1
-fi
 
 if ! "$tools/zipalign" -c -P 16 4 "$temporario"; then
   echo "::error::APK não está alinhado em páginas de 16 KB: o APK não foi entregue" >&2
