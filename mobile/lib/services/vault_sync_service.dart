@@ -253,7 +253,8 @@ class VaultSyncService {
           changedEntryIds: changedIds, ifUnchanged: seen);
       if (rebuiltBlob == null) return await _syncedFromCache(ref);
       await _repository.saveLastManifest(manifest);
-      await _repository.markPublished(ref.version, rebuiltBlob);
+      await _repository.markPublished(
+          ref.version, rebuiltBlob.isEmpty ? rebuiltBlob : await _repository.readRawBlob());
       await _repository.setLastSyncedChainVersion(ref.version);
       return await _syncedFromCache(ref);
     } catch (e) {
