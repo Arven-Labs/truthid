@@ -11,11 +11,12 @@ Aceita pelo dono em 2026-12-28:
 1. O backup novo leva número e CVV **em claro dentro do envelope** cifrado pela senha do backup. O `vault.enc` não muda: continua com as duas camadas.
 2. Backup antigo cujo campo parece cifrado (base64 de 28 bytes ou mais, o menor `nonce || ciphertext || tag`) é aberto com a chave do dispositivo. Se não abre, o restore **recusa antes de gravar qualquer coisa** e só segue com o aceite, deixando vazios os campos que não abriram.
 3. No desktop, keyring sem resposta e sem `vault.key` é erro de keyring, não oferta de apagar.
+4. (2026-12-29, P171) No desktop, o campo que a chave do cofre não abre é tentado com a chave legada do dispositivo. Keyring sem resposta ao lê-la, sem o arquivo da chave do device, também é erro de keyring (escolha do dono).
 
 ## Alternativas descartadas
 - **Levar a chave do cofre dentro do envelope:** preserva as duas camadas no arquivo, mas põe no backup uma chave que também abre o cofre publicado.
 - **Recifrar os campos com uma chave derivada da senha do backup:** segunda camada com a mesma senha da primeira não acrescenta proteção e cria um formato novo.
-- **Tentar a chave legada no restore:** resolveria, só no mesmo dispositivo (a chave legada deriva da chave dele), backups feitos antes de a pessoa assinar com a wallet; fica para o item do `vault::load` no `PENDING.md`.
+- **Tentar a chave legada no restore:** resolveria, só no mesmo dispositivo (a chave legada deriva da chave dele), backups feitos antes de a pessoa assinar com a wallet; fica para o item do `vault::load` no `PENDING.md`. Feita depois, no desktop (item 4, P171).
 
 ## Consequências
 - Número e CVV no arquivo de backup dependem só da senha do backup, que hoje não tem tamanho mínimo. O envelope já levava em claro senhas, segredos 2FA, passkeys e as chaves das wallets.

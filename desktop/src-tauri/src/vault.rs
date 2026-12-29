@@ -1253,17 +1253,22 @@ fn try_decrypt_card_field_with(
 const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
 
 /// P168: num cofre vindo de um backup, abre o número e o CVV que parecem cifrados, numa
-/// passagem e com uma leitura da chave. Os que não decifram ficam vazios, e a função
-/// devolve `true`: quem chama decide se aceita. Não obter a chave é erro, e não "não
-/// decifrou"; `key_source_ok` recusa antes de esvaziar quando a chave tentada pode ser o
+/// passagem e com uma leitura da chave. P171: o que a chave atual não abre é tentado com
+/// a chave legada deste computador (backup antigo feito antes de "Unlock vault"), pedida
+/// só nesse caso. Os que nenhuma das duas decifra ficam vazios, e a função devolve `true`:
+/// quem chama decide se aceita. Não obter a chave atual é erro, e não "não decifrou"; o
+/// mesmo vale para a legada quando o keyring não responde (outra falha dela deixa o campo
+/// ilegível). `key_source_ok` recusa antes de esvaziar quando a chave atual pode ser o
 /// fallback de um keyring que não respondeu.
 pub(crate) fn open_backup_card_fields(
     vault: &mut Vault,
     mut read_key: impl FnMut() -> Result<[u8; 32], String>,
+    mut legacy_key: impl FnMut() -> Result<[u8; 32], String>,
     key_source_ok: impl Fn() -> Result<(), String>,
 ) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mut key: Option<[u8; 32]> = None;
+    let mut legacy: Option<Result<[u8; 32], String>> = None;
     let mut blanked = false;
     for card in vault.entries.iter_mut().filter_map(|e| e.credit_card.as_mut()) {
         for field in [&mut card.card_number, &mut card.cvv] {
@@ -1277,12 +1282,24 @@ pub(crate) fn open_backup_card_fields(
                 Some(k) => k,
                 None => *key.insert(read_key()?),
             };
-            match decrypt_with_key(&blob, &current) {
-                Ok(plain) => {
+            let opened = match decrypt_with_key(&blob, &current) {
+                Ok(plain) => Some(plain),
+                Err(_) => match legacy.get_or_insert_with(&mut legacy_key) {
+                    Ok(old) => decrypt_with_key(&blob, old).ok(),
+                    // A chave antiga pode estar no keyring que não respondeu: esvaziar
+                    // perderia um campo que ela abriria.
+                    Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
+                        return Err(e.clone());
+                    }
+                    Err(_) => None,
+                },
+            };
+            match opened {
+                Some(plain) => {
                     *field = String::from_utf8(plain)
                         .map_err(|_| "backup file has invalid vault contents".to_string())?;
                 }
-                Err(_) => {
+                None => {
                     key_source_ok()?;
                     field.clear();
                     blanked = true;
@@ -3284,6 +3301,126 @@ mod tests {
 
         assert!(result.err().unwrap().contains("new key not found"));
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    // P171: backup antigo, feito com a chave legada deste computador, restaurado depois.
+    fn backup_vault(number: &str, cvv: &str) -> Vault {
+        let mut vault = Vault::default();
+        let mut entry = make_credit_card_entry("id1");
+        let card = entry.credit_card.as_mut().unwrap();
+        card.card_number = number.to_string();
+        card.cvv = cvv.to_string();
+        vault.entries.push(entry);
+        vault
+    }
+
+    #[test]
+    fn restore_opens_card_fields_sealed_with_the_legacy_key_of_this_computer() {
+        let mut vault = backup_vault(
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &LEGACY),
+        );
+        let mut legacy_reads = 0;
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || {
+                legacy_reads += 1;
+                Ok(LEGACY)
+            },
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+        assert_eq!(legacy_reads, 1);
+    }
+
+    #[test]
+    fn restore_does_not_ask_for_the_legacy_key_when_the_current_one_opens() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &NEW), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || panic!("chave legada pedida à toa"),
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_field_the_legacy_key_opens_does_not_depend_on_the_key_source() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Ok(LEGACY),
+            || Err("keyring mudo".to_string()),
+        );
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_field_neither_key_opens_is_still_blanked() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &THIRD), "123");
+
+        let blanked =
+            open_backup_card_fields(&mut vault, || Ok(NEW), || Ok(LEGACY), || Ok(()));
+
+        assert_eq!(blanked, Ok(true));
+        assert_eq!(card_of(&vault), pair("", "123"));
+    }
+
+    // Escolha do dono: keyring mudo na chave antiga é erro, e não "ilegível".
+    #[test]
+    fn a_silent_keyring_for_the_legacy_key_is_an_error_and_blanks_nothing() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+        let before = card_of(&vault);
+
+        let out = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Err(crate::config::KEYRING_UNAVAILABLE_ERROR.to_string()),
+            || Ok(()),
+        );
+
+        assert_eq!(out, Err(crate::config::KEYRING_UNAVAILABLE_ERROR.to_string()));
+        assert_eq!(card_of(&vault), before);
+    }
+
+    #[test]
+    fn restore_opens_a_field_of_each_key_in_the_same_card() {
+        let mut vault = backup_vault(
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &NEW),
+        );
+
+        let blanked = open_backup_card_fields(&mut vault, || Ok(NEW), || Ok(LEGACY), || Ok(()));
+
+        assert_eq!(blanked, Ok(false));
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn a_legacy_key_that_cannot_be_derived_leaves_the_field_unreadable() {
+        let mut vault = backup_vault(&sealed_field("4111111111111111", &LEGACY), "123");
+
+        let blanked = open_backup_card_fields(
+            &mut vault,
+            || Ok(NEW),
+            || Err("sem device key".to_string()),
+            || Ok(()),
+        );
+
+        assert_eq!(blanked, Ok(true));
+        assert_eq!(card_of(&vault), pair("", "123"));
     }
 
     #[test]

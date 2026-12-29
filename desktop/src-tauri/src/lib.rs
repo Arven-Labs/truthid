@@ -1790,8 +1790,10 @@ fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
 ///
 /// (5) Antes de gravar qualquer wallet, número e CVV cifrados de um backup antigo
 /// são abertos com a chave do vault (P168), lida direto de `get_vault_key`, fora da
-/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. Sem o aceite
-/// (`blank_unreadable_cards`), campo que não abre recusa o import.
+/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. O que ela não abre
+/// é tentado com a chave legada do device (P171), o que também pode criar ou migrar a
+/// chave do device, mesmo que o import seja recusado; keyring mudo nessa leitura é erro.
+/// Sem o aceite (`blank_unreadable_cards`), campo que não abre recusa o import.
 ///
 /// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
@@ -1816,7 +1818,7 @@ fn import_backup_value(
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
     // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
-    // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
+    // nem a dele nem a legada (P171) abrem, o valor cifrado viraria o número. Recusado ANTES
     // de gravar qualquer coisa (as wallets são gravadas logo abaixo). Os campos saem daqui
     // em texto claro, que é o que save() espera.
     let key_source_ok = || {
@@ -1826,8 +1828,12 @@ fn import_backup_value(
             &config::truthid_file_path("vault.key")?,
         )
     };
-    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
-        && !blank_unreadable_cards
+    if vault::open_backup_card_fields(
+        &mut imported,
+        get_vault_key,
+        derive_vault_key_legacy,
+        key_source_ok,
+    )? && !blank_unreadable_cards
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
@@ -3964,6 +3970,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                     Err("keyring travou".to_string())
                 }
             },
+            || Err("sem chave antiga".to_string()),
             // Tudo abriu: a origem da chave nem é consultada.
             || Err("keyring mudo".to_string()),
         );
@@ -3985,6 +3992,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = vault::open_backup_card_fields(
             &mut v,
             || Err("keyring travou".to_string()),
+            || Err("sem chave antiga".to_string()),
             || Ok(()),
         );
 
@@ -4001,6 +4009,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let out = vault::open_backup_card_fields(
             &mut v,
             || Ok(key),
+            || Err("sem chave antiga".to_string()),
             || Err("keyring mudo".to_string()),
         );
 

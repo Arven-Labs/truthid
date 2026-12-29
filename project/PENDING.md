@@ -338,9 +338,17 @@ A lista relê o cofre ao voltar do detalhe, ao abrir uma entrada e depois de pub
 
 Registro original (por leitura): a lista só recarrega quando o detalhe devolve `true`, o que só acontece ao apagar (`mobile/lib/screens/vault_screen.dart`, `onTap`). Depois de editar e voltar, reabrir mostra a entrada antiga, e `updateEntry` grava a entrada inteira sem conferir data: a senha trocada volta a ser a anterior, sem aviso. Ao corrigir, passar `updatedAt` também em `_toggleFavorite`, que hoje renova a data da cópia em memória.
 
-### P171 — Restore diz que o cartão não abre quando o backup foi feito com a chave legada deste computador (desktop, cofre, §4) — 🟡 aberto (2026-12-28; por leitura)
+### P171 — Restore diz que o cartão não abre quando o backup foi feito com a chave legada deste computador (desktop, cofre, §4) — ✅ corrigido no #1660 (2026-12-29; reproduzido no CI)
 
-`open_backup_card_fields` só tenta a chave atual. Um backup antigo feito antes de "Unlock vault", restaurado depois no mesmo computador, pede confirmação para esvaziar número e CVV que a chave legada abriria. Nada se perde sem o aceite, e o arquivo de backup fica intacto. O dono deixou fora do #1650.
+O que a chave atual não abre é tentado com a chave legada deste computador, pedida só nesse caso. Keyring mudo ao lê-la é erro de keyring, sem oferta de apagar (escolha do dono, ADR 0003 item 4).
+
+Limites:
+- A linha de `lib.rs` que liga as duas chaves reais ao restore não tem teste (trocar uma pela outra, ou desligar a legada, compilaria).
+- Se o keyring nunca responder e não houver o arquivo da chave do device, um backup antigo com campo que a chave atual não abre não restaura, nem sem os campos. Saída (por leitura): "criar a chave em arquivo" na tela do device, que gera uma device key nova, a registrar, e traz de volta a oferta de restaurar sem os campos.
+- O restore pode criar ou migrar a chave do device mesmo quando é recusado.
+- (por leitura) Cofre estragado pela migração antiga e exportado no formato novo passa a abrir neste computador; o backup antigo dele, com duas camadas, continua gravando a de dentro como número (limite do P168).
+
+Como era: `open_backup_card_fields` só tentava a chave atual. Um backup antigo feito antes de "Unlock vault", restaurado depois no mesmo computador, pede confirmação para esvaziar número e CVV que a chave legada abriria. Nada se perde sem o aceite, e o arquivo de backup fica intacto. O dono deixou fora do #1650.
 
 ### P170 — Cofre restaurado num computador novo pode trocar número e CVV por texto cifrado ao desbloquear o vault (desktop, cofre, §4) — ✅ corrigido no #1650 (2026-12-28; reproduzido no CI)
 
@@ -369,7 +377,7 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
 **Limites:**
 - Cofre que o bug já estragou guarda o número cifrado com a chave antiga; um backup antigo dele tem duas camadas, e o restore abre a de fora e grava a de dentro como número, sem aviso. Não vira "ilegível" por decisão do dono: esvaziar apagaria o texto que a chave antiga ainda abre.
 - O export não avisa quando o cartão do cofre já está ilegível (`load()` devolve o texto cifrado e ele vai no backup).
-- Backup feito com a chave legada deste mesmo device é dado como ilegível, porque o restore só tenta a chave atual.
+- ~~Backup feito com a chave legada deste mesmo device é dado como ilegível, porque o restore só tenta a chave atual.~~ Corrigido no desktop (P171, #1660).
 - App antigo restaurando backup antigo de outra chave continua corrompendo.
 - Desktop sem keyring nenhum (não só bloqueado), sem `vault.key`, com backup antigo de outra chave: o restore para no erro de keyring, sem oferecer os campos vazios. Saídas: "Unlock vault" com uma wallet externa, ou instalar um keyring. Se a wallet que desbloqueia só existe no backup, sobra a segunda. Aceito pelo dono.
 - Desktop: a chave e a sua origem são lidas em momentos diferentes. Keyring que falha na 1ª e responde na 2ª faz um campo legível ser dado como ilegível; `vault.key` vazio ou de tamanho errado passa pela checagem. A ligação dessa checagem com o serviço real não tem teste.
