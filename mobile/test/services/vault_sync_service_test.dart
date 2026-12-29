@@ -858,8 +858,8 @@ void main() {
     Future<List<String>> sites() async =>
         [for (final e in await repository.listEntries()) e.site];
 
-    // Publica `bytes` na chain (bem à frente do local) e entrega no gateway,
-    // rodando `during` antes de a resposta chegar.
+    // Publica `bytes` na chain (por padrão bem à frente do local) e entrega no
+    // gateway, rodando `during` antes de a resposta chegar.
     void publish(Uint8List bytes,
         {Future<void> Function()? during, int version = 9}) {
       when(() => mockBlockchain.hasVault(identityId))
@@ -990,15 +990,20 @@ void main() {
         () async {
       await publishedLocalVault(repository);
       final sizeBefore = (await repository.readRawBlob()).length;
+      // Conferido fora do download falso: lá dentro, o `catch` do sync
+      // engoliria a falha.
+      int? sizeAfter;
       publish(_plaintextBlob([_entry('chain.com')]), during: () async {
         final entry = (await repository.listEntries()).single;
         await repository.updateEntry(VaultEntry.fromJson(
             {...entry.toJson(), 'password': 'q'}));
-        expect((await repository.readRawBlob()).length, sizeBefore);
+        sizeAfter = (await repository.readRawBlob()).length;
       });
 
-      await syncService.sync(identityId);
+      final outcome = await syncService.sync(identityId);
 
+      expect(sizeAfter, sizeBefore);
+      expect(outcome.status, VaultSyncStatus.synced);
       expect((await repository.listEntries()).single.password, 'q');
     });
 

@@ -170,15 +170,16 @@ class VaultSyncService {
       // antigo (itens apagados + read-only) mesmo com a publicação nova na
       // chain, porque o import do backup deixou "mudanças pendentes".
       final pending = await _repository.pendingChanges();
-      // Versões iguais = mesma linhagem (device recém-pareado): não é o caso.
+      // Versões iguais ficam de fora por causa do device recém-pareado, que
+      // cai no ramo abaixo.
       final readOnly = pending > 0 &&
           ref.version != localVersion &&
           await _isReadOnlyDevice();
       final chainAhead = (pending == 0 || readOnly) &&
           ref.version > await _repository.lastSyncedChainVersion();
       if (ref.version <= localVersion && !chainAhead) {
-        // Local já reflete (ou está à frente d)o on-chain. Só quando as duas
-        // versões batem exatamente é seguro marcar como "publicado até aqui"
+        // Local já reflete (ou está à frente d)o on-chain. Só com as duas
+        // versões iguais vale marcar como "publicado até aqui"
         // — se local estiver à frente (mudanças pendentes deste device),
         // isso ficaria pra pendingChanges() continuar contando certo (ver
         // achado da Sessão 130: sem isso, um device que nunca publicou nada
