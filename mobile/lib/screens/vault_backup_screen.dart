@@ -186,7 +186,7 @@ class _VaultBackupScreenState extends State<VaultBackupScreen> {
           ],
         ),
       );
-      if (accepted != true) return false;
+      if (accepted == null) return false;
       await _repository.importBackup(bytes, password,
           blankUnreadableCards: true);
       return true;
