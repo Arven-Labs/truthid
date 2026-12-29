@@ -22,13 +22,6 @@ if [[ ! $esperado =~ ^[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
-for nome in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-  if [ -z "${!nome:-}" ]; then
-    echo "::error::segredo $nome ausente: o APK não foi assinado" >&2
-    exit 1
-  fi
-done
-
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 apksigner="$tools/apksigner"
 
