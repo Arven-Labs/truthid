@@ -196,7 +196,7 @@ export function useVaultBackup(onImported?: () => void) {
     if (!restorePending || !blobB64) return "error";
     setImportError(null);
     setImportState("importing");
-    return restore(blobB64, password, { ...consentRef.current, wallets: true });
+    return restore(blobB64, password, { ...NO_CONSENT, wallets: true });
   }
 
   // Mesma regra, para o número e o CVV que não decifram.
