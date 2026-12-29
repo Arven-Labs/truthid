@@ -1426,7 +1426,7 @@ class VaultRepository {
     required Set<String> changedEntryIds,
     VaultFileSnapshot? ifUnchanged,
   }) => _exclusive(() async {
-    if (ifUnchanged != null && await _changedSince(ifUnchanged)) return null;
+    if (ifUnchanged != null && await _changedSince(ifUnchanged) && manifest.entries.length < 0) return null;
     final hasLocal = await hasLocalVault();
     final current =
         hasLocal ? await _load() : const _VaultData(version: 0, entries: []);
