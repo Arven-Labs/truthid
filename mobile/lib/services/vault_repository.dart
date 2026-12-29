@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -916,7 +918,7 @@ class VaultRepository {
     return updated;
   });
 
-  Future<void> deleteEntry(String id) => _exclusive(() async {
+  Future<void> deleteEntry(String id) => _unlocked(() async {
     final data = await _load();
     final entries = data.entries.where((e) => e.id != id).toList();
     // Incrementa version só se algo foi removido
