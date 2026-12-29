@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -825,7 +827,7 @@ class VaultRepository {
   // find-or-insert por pubKey (case-insensitive, mesma comparação de
   // canWriteVault), bump de versão.
   Future<void> setDevicePermission(String pubKey, bool canWrite) =>
-      _exclusive(() async {
+      _unlocked(() async {
     final data = await _load();
     final updated = [...data.devicePermissions];
     final index = updated
