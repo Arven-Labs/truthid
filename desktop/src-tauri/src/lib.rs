@@ -1610,6 +1610,21 @@ fn restore_to_file_requested(arg: Option<bool>) -> bool {
     arg.unwrap_or(false)
 }
 
+/// P168: erro se o keyring não respondeu e não há arquivo, caso em que a chave tentada é
+/// o fallback e "não decifrou" não prova nada sobre o campo.
+fn ensure_vault_key_source(
+    service: &str,
+    account: &str,
+    file: &std::path::Path,
+) -> Result<(), String> {
+    config::get_keyring_or_file(service, account, file).map(|_| ())
+}
+
+/// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
+fn blank_cards_requested(arg: Option<bool>) -> bool {
+    arg.unwrap_or(false)
+}
+
 /// Onde uma wallet vive: serviço e conta do keyring e o arquivo de fallback.
 /// Injetável para o miolo do restore ser testável com `Sandbox` (P117, bb).
 struct WalletSlot {
@@ -1722,6 +1737,36 @@ fn replace_invalid_local_wallet(
     }
 }
 
+/// O que a pessoa já aceitou na tela para este restore.
+struct RestoreConsent {
+    /// Grava em arquivo a wallet que o keyring não respondeu (P117, item 7).
+    wallets_to_file: bool,
+    /// Deixa vazios o número e o CVV de cartão que não decifram (P168).
+    blank_unreadable_cards: bool,
+}
+
+#[cfg(test)]
+impl From<bool> for RestoreConsent {
+    fn from(wallets_to_file: bool) -> Self {
+        RestoreConsent {
+            wallets_to_file,
+            blank_unreadable_cards: false,
+        }
+    }
+}
+
+/// Recusa do restore quando um cartão do backup parece cifrado e não decifra com a
+/// chave do cofre deste device (P168). Texto próprio: a UI só oferece "restaurar sem
+/// eles" para ESTE erro.
+const IMPORT_CARDS_UNREADABLE: &str = "backup restore refused: a card in this backup could not be read with the vault key of this device";
+
+/// O cofre como ele vai dentro do envelope do backup.
+fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
+    // P168 (ADR 0003): número e CVV vão em claro dentro do envelope, que é cifrado pela
+    // senha do backup. Cifrados com a chave do cofre, não voltariam depois de ela mudar.
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
 /// O miolo de `vault_import_backup`: tudo menos decifrar o blob e o
 /// `vault::save`. Os slots das wallets e as três costuras entram por argumento
 /// para o teste provar a ORDEM e o LOCK (P117, bb): `vault_ready` (em produção,
@@ -1743,29 +1788,49 @@ fn replace_invalid_local_wallet(
 /// colateral conhecido: `get_vault_key` pode migrar `vault.key` para o keyring ou
 /// criar a chave do device, mesmo que a pessoa cancele a confirmação.
 ///
+/// (5) Antes de gravar qualquer wallet, número e CVV cifrados de um backup antigo
+/// são abertos com a chave do vault (P168), lida direto de `get_vault_key`, fora da
+/// costura `vault_ready`: o mesmo efeito colateral do (4) vale aqui. Sem o aceite
+/// (`blank_unreadable_cards`), campo que não abre recusa o import.
+///
 /// Detecta ANTES de mutar qualquer coisa: se este device já tem uma wallet local
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
 /// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
 /// que trata o keyring fora como erro e não como "wallet ausente" (P117).
 fn import_backup_value(
     value: &serde_json::Value,
-    to_file: bool,
+    consent: impl Into<RestoreConsent>,
     local: &WalletSlot,
     arweave: &WalletSlot,
     vault_ready: impl Fn() -> Result<(), String>,
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
+    let RestoreConsent {
+        wallets_to_file: to_file,
+        blank_unreadable_cards,
+    } = consent.into();
     if to_file {
         vault_ready()?;
     }
     let mut imported: vault::Vault = serde_json::from_value(value.clone())
         .map_err(|_| "backup file has invalid vault contents".to_string())?;
-    // Fase 15.8: normaliza card_number/cvv pra texto plano antes de
-    // save() — o backup carrega os campos já cifrados (ver
-    // vault_export_backup); sem isso, save() cifraria de novo em cima de
-    // um valor já cifrado.
-    vault::decrypt_card_fields_in_place(&mut imported);
+    // P168: backup antigo leva card_number/cvv cifrados com a chave do cofre do export. Se
+    // a deste device é outra, o valor cifrado viraria o número do cartão. Recusado ANTES
+    // de gravar qualquer coisa (as wallets são gravadas logo abaixo). Os campos saem daqui
+    // em texto claro, que é o que save() espera.
+    let key_source_ok = || {
+        ensure_vault_key_source(
+            SERVICE,
+            VAULT_KEY_ACCOUNT,
+            &config::truthid_file_path("vault.key")?,
+        )
+    };
+    if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
+        && !blank_unreadable_cards
+    {
+        return Err(IMPORT_CARDS_UNREADABLE.to_string());
+    }
     match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
     {
         // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
@@ -1946,11 +2011,7 @@ fn vault_export_backup(
 ) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let v = vault::load()?;
-    // Fase 15.8: backup exportado sai de circulação (USB, nuvem, etc.) —
-    // card_number/cvv ganham a mesma cifra individual extra que vault.enc
-    // já tem, além da cifra por senha do backup em si.
-    let for_export = vault::vault_with_encrypted_card_fields(&v)?;
-    let value = serde_json::to_value(&for_export).map_err(|e| e.to_string())?;
+    let value = backup_vault_value(&v)?;
     // P117: as duas leituras com o lock das wallets preso, para um generate ou
     // uma migração no meio não mostrar uma wallet e esconder a outra.
     let (local, arweave) = {
@@ -1984,14 +2045,22 @@ fn vault_export_backup(
 /// confirmação) grava em arquivo 0600 a wallet que o keyring não respondeu e
 /// que ainda não tem arquivo (P117, item 7). Sem ele, essa wallet recusa o
 /// restore com `IMPORT_WALLET_UNREADABLE`.
+///
+/// `blank_unreadable_cards` (ausente vale `false`; a UI só o liga depois da
+/// confirmação) restaura com número e CVV vazios os cartões que não decifram. Sem
+/// ele o restore recusa com `IMPORT_CARDS_UNREADABLE` (P168).
 #[tauri::command]
 fn vault_import_backup(
     blob_b64: String,
     password: String,
     restore_wallets_to_file: Option<bool>,
+    blank_unreadable_cards: Option<bool>,
 ) -> Result<(), String> {
     let _guard = vault::lock_vault();
-    let to_file = restore_to_file_requested(restore_wallets_to_file);
+    let consent = RestoreConsent {
+        wallets_to_file: restore_to_file_requested(restore_wallets_to_file),
+        blank_unreadable_cards: blank_cards_requested(blank_unreadable_cards),
+    };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let blob = STANDARD.decode(&blob_b64).map_err(|e| e.to_string())?;
     let json = backup::decrypt(&blob, &password)?;
@@ -2006,7 +2075,7 @@ fn vault_import_backup(
     let slots = real_wallet_slots()?;
     let imported = import_backup_value(
         &value,
-        to_file,
+        consent,
         &slots.local,
         &slots.arweave,
         || get_vault_key().map(|_| ()),
@@ -3710,6 +3779,272 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
 
     fn ok() -> Result<(), String> {
         Ok(())
+    }
+
+    // --- P168: cartão no backup ---
+    // O backup antigo leva card_number/cvv cifrados com a chave do cofre do momento do
+    // export; o novo os leva em claro dentro do envelope. O restore é o de produção.
+
+    const P168_OTHER_KEY: [u8; 32] = [0xB2u8; 32];
+
+    fn card_entry(id: &str, number: &str, cvv: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "site": "", "url": "", "username": "", "password": "", "notes": "",
+            "type": "creditCard",
+            "credit_card": {
+                "label": "Nubank",
+                "card_holder_name": "Fabio Junior",
+                "card_number": number,
+                "expiry_month": "12",
+                "expiry_year": "2030",
+                "cvv": cvv,
+                "card_network": "visa",
+            },
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
+    /// Premissa: a chave deste device existe e não é `P168_OTHER_KEY`.
+    fn device_vault_key() -> [u8; 32] {
+        let key = get_vault_key().expect("premissa: há chave do cofre");
+        assert_ne!(key, P168_OTHER_KEY, "premissa: as chaves são diferentes");
+        key
+    }
+
+    fn card_encrypted_with(id: &str, key: &[u8; 32]) -> serde_json::Value {
+        card_entry(
+            id,
+            &vault::encrypt_card_field_for_test("4111111111111111", key),
+            &vault::encrypt_card_field_for_test("123", key),
+        )
+    }
+
+    fn card_fields(vault: &vault::Vault) -> Vec<(String, String)> {
+        vault
+            .entries
+            .iter()
+            .filter_map(|e| e.credit_card.as_ref())
+            .map(|c| (c.card_number.clone(), c.cvv.clone()))
+            .collect()
+    }
+
+    fn pair(number: &str, cvv: &str) -> (String, String) {
+        (number.to_string(), cvv.to_string())
+    }
+
+    /// Restaura um backup com estes cartões e as duas wallets; as wallets iriam para os
+    /// arquivos das sandboxes.
+    fn restore_cards(
+        entries: Vec<serde_json::Value>,
+        blank_unreadable_cards: bool,
+        name: &str,
+    ) -> (Result<vault::Vault, String>, Sandbox, Sandbox, bool) {
+        let mut backup = bb_vault(Some(&bb_key()), Some(BB_JWK));
+        backup["entries"] = serde_json::Value::Array(entries);
+        let l = Sandbox::new(&format!("{name}-l"), config::KeyringRead::Unavailable);
+        let a = Sandbox::new(&format!("{name}-a"), config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+
+        let out = import_backup_value(
+            &backup,
+            RestoreConsent {
+                wallets_to_file: true,
+                blank_unreadable_cards,
+            },
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+        );
+        (out, l, a, marked.get())
+    }
+
+    #[test]
+    fn backup_carries_the_card_number_and_cvv_in_clear_inside_the_envelope() {
+        let mut plain = bb_vault(None, None);
+        plain["entries"] = serde_json::json!([card_entry("card1", "4111111111111111", "123")]);
+        let v: vault::Vault = serde_json::from_value(plain).expect("cofre de teste");
+
+        let out = backup_vault_value(&v).expect("montar o backup");
+
+        assert_eq!(out["entries"][0]["credit_card"]["card_number"], "4111111111111111");
+        assert_eq!(out["entries"][0]["credit_card"]["cvv"], "123");
+    }
+
+    #[test]
+    fn restore_refuses_a_card_from_another_vault_key_before_writing_anything() {
+        device_vault_key();
+
+        let (out, l, a, marked) = restore_cards(
+            vec![card_encrypted_with("card1", &P168_OTHER_KEY)],
+            false,
+            "p168-refuse",
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_CARDS_UNREADABLE.to_string()));
+        // A UI abre a confirmação por este trecho (`utils/deviceKeyError.ts`).
+        assert!(IMPORT_CARDS_UNREADABLE.contains("a card in this backup could not be read"));
+        assert!(!l.path().exists(), "gravou a wallet local apesar da recusa");
+        assert!(!a.path().exists(), "gravou a wallet Arweave apesar da recusa");
+        assert!(!marked, "marcou o backup como confirmado apesar da recusa");
+    }
+
+    #[test]
+    fn restore_with_consent_blanks_only_the_fields_that_do_not_decrypt() {
+        let device_key = device_vault_key();
+        let mixed = card_entry(
+            "card3",
+            &vault::encrypt_card_field_for_test("5555444433331111", &P168_OTHER_KEY),
+            "987",
+        );
+
+        let (out, l, a, marked) = restore_cards(
+            vec![
+                card_encrypted_with("card1", &P168_OTHER_KEY),
+                card_encrypted_with("card2", &device_key),
+                mixed,
+            ],
+            true,
+            "p168-blank",
+        );
+
+        let restored = out.expect("o restore com o aceite falhou");
+        assert_eq!(
+            card_fields(&restored),
+            vec![pair("", ""), pair("4111111111111111", "123"), pair("", "987")]
+        );
+        assert_eq!(restored.entries[0].credit_card.as_ref().map(|c| c.label.as_str()), Some("Nubank"));
+        assert!(l.path().exists() && a.path().exists() && marked, "as wallets não foram restauradas");
+    }
+
+    #[test]
+    fn restore_with_the_same_vault_key_returns_the_card_in_clear() {
+        let device_key = device_vault_key();
+
+        let (out, ..) = restore_cards(
+            vec![card_encrypted_with("card1", &device_key)],
+            false,
+            "p168-same",
+        );
+
+        let restored = out.expect("o restore com a mesma chave falhou");
+        assert_eq!(card_fields(&restored), vec![pair("4111111111111111", "123")]);
+    }
+
+    fn vault_with_cards(entries: Vec<serde_json::Value>) -> vault::Vault {
+        let mut backup = bb_vault(None, None);
+        backup["entries"] = serde_json::Value::Array(entries);
+        serde_json::from_value(backup).expect("cofre do teste")
+    }
+
+    // A chave é lida uma vez, e os campos já saem abertos com ela: uma 2ª leitura que
+    // falhasse deixaria o texto cifrado no lugar do número.
+    #[test]
+    fn backup_cards_are_opened_with_a_single_read_of_the_vault_key() {
+        let key = device_vault_key();
+        let mut v = vault_with_cards(vec![
+            card_encrypted_with("card1", &key),
+            card_encrypted_with("card2", &key),
+        ]);
+        let reads = Cell::new(0);
+
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || {
+                reads.set(reads.get() + 1);
+                if reads.get() == 1 {
+                    Ok(key)
+                } else {
+                    Err("keyring travou".to_string())
+                }
+            },
+            // Tudo abriu: a origem da chave nem é consultada.
+            || Err("keyring mudo".to_string()),
+        );
+
+        assert_eq!(out, Ok(false));
+        assert_eq!(reads.get(), 1);
+        assert_eq!(
+            card_fields(&v),
+            vec![pair("4111111111111111", "123"), pair("4111111111111111", "123")]
+        );
+    }
+
+    #[test]
+    fn a_failure_to_get_the_vault_key_is_an_error_and_blanks_nothing() {
+        let entry = card_encrypted_with("card1", &P168_OTHER_KEY);
+        let mut v = vault_with_cards(vec![entry]);
+        let before = card_fields(&v);
+
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || Err("keyring travou".to_string()),
+            || Ok(()),
+        );
+
+        assert_eq!(out, Err("keyring travou".to_string()));
+        assert_eq!(card_fields(&v), before);
+    }
+
+    #[test]
+    fn a_card_is_not_called_unreadable_when_the_key_may_be_the_fallback() {
+        let key = device_vault_key();
+        let mut v = vault_with_cards(vec![card_encrypted_with("card1", &P168_OTHER_KEY)]);
+        let before = card_fields(&v);
+
+        let out = vault::open_backup_card_fields(
+            &mut v,
+            || Ok(key),
+            || Err("keyring mudo".to_string()),
+        );
+
+        assert_eq!(out, Err("keyring mudo".to_string()));
+        assert_eq!(card_fields(&v), before);
+    }
+
+    #[test]
+    fn a_silent_keyring_without_a_key_file_does_not_vouch_for_the_vault_key() {
+        let silent = Sandbox::new("p168-mudo", config::KeyringRead::Unavailable);
+        let check = |s: &Sandbox| ensure_vault_key_source(&s.service, "vault-key", &s.path());
+
+        assert_eq!(
+            check(&silent),
+            Err(config::KEYRING_UNAVAILABLE_ERROR.to_string())
+        );
+        std::fs::write(silent.path(), "ab".repeat(32)).expect("gravar a chave em arquivo");
+        assert_eq!(check(&silent), Ok(()));
+
+        let answered = Sandbox::new("p168-sem-entrada", config::KeyringRead::Absent);
+        assert_eq!(check(&answered), Ok(()));
+    }
+
+    #[test]
+    fn blanking_the_cards_is_off_unless_the_argument_says_so() {
+        assert!(!blank_cards_requested(None));
+        assert!(!blank_cards_requested(Some(false)));
+        assert!(blank_cards_requested(Some(true)));
+    }
+
+    // 28 bytes (nonce + tag) é o menor campo cifrado possível; abaixo disso é texto.
+    #[test]
+    fn restore_treats_a_card_field_as_encrypted_from_28_bytes_on() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        device_vault_key();
+        let short = STANDARD.encode([7u8; 27]);
+        let long = STANDARD.encode([7u8; 28]);
+
+        let (out, ..) = restore_cards(vec![card_entry("card1", &short, "123")], false, "p168-27");
+        let restored = out.expect("27 bytes não é um campo cifrado");
+        assert_eq!(card_fields(&restored), vec![pair(&short, "123")]);
+
+        let (out, ..) = restore_cards(vec![card_entry("card1", "4111111111111111", &long)], false, "p168-28");
+        assert_eq!(out.err(), Some(IMPORT_CARDS_UNREADABLE.to_string()));
     }
 
     #[test]

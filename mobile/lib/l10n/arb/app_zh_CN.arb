@@ -2570,6 +2570,18 @@
   "@vaultBackupScreenImportingButton": {
     "description": "Import button label while the import is in progress"
   },
+  "vaultBackupScreenBlankCardsTitle": "要在没有卡号和 CVV 的情况下恢复吗？",
+  "@vaultBackupScreenBlankCardsTitle": {
+    "description": "Title of the dialog shown when a card in the backup cannot be decrypted"
+  },
+  "vaultBackupScreenBlankCardsBody": "此设备无法用当前的密码库密钥读取此备份中一张或多张银行卡的卡号和 CVV。如果这部手机还没有收到密码库密钥，请取消，打开密码库页面，点按“重试”，然后重新导入。如果仍然不行，请在桌面端使用“重新分发密码库密钥”后再操作一次。如果继续，这些字段将留空，其余内容会照常恢复。当前密码库将被替换；如果你发布，空字段也会同步到你的其他设备。",
+  "@vaultBackupScreenBlankCardsBody": {
+    "description": "Explains what is lost when restoring without the unreadable card fields"
+  },
+  "vaultBackupScreenBlankCardsConfirmButton": "不带它们恢复",
+  "@vaultBackupScreenBlankCardsConfirmButton": {
+    "description": "Confirms restoring with the card number and CVV left empty"
+  },
   "vaultBackupScreenImportButton": "导入",
   "@vaultBackupScreenImportButton": {
     "description": "Import button label in idle state"

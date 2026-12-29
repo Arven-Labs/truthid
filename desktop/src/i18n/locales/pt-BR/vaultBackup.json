@@ -24,6 +24,13 @@
     "cancel": "Cancelar",
     "exporting": "Exportando..."
   },
+  "restoreBlankCards": {
+    "title": "Restaurar sem o número e o CVV?",
+    "body": "Este dispositivo não conseguiu ler o número e o CVV de um ou mais cartões deste backup com a chave do cofre que tem hoje. Se o cofre ou o keyring estiver bloqueado, desbloqueie e tente de novo. Se continuar, esses campos ficam vazios e o resto é restaurado. O cofre atual é substituído, e ao publicar o vazio vai para os outros dispositivos.",
+    "confirm": "Restaurar sem eles",
+    "cancel": "Cancelar",
+    "restoring": "Restaurando..."
+  },
   "restoreInFile": {
     "title": "Restaurar as wallets em arquivos?",
     "body": "O keyring do sistema não respondeu, então o TruthID não consegue guardar nele as wallets deste backup. Se o seu keyring está apenas bloqueado, desbloqueie e restaure de novo em vez disso. Caso contrário, as chaves das wallets serão gravadas em arquivos de texto simples na sua pasta do TruthID, protegidos só pelas permissões de arquivo da sua conta de usuário (no Windows nem isso é garantido): a chave da wallet local é dona da sua conta, e a wallet Arweave paga as suas publicações no Arweave. Quem puder ler esses arquivos pode usá-las. O TruthID não consegue olhar dentro de um keyring bloqueado: se ele já guarda outra wallet local, ao ser desbloqueado o app assina com essa, e a identidade restaurada deixa de assinar aqui. Apagar um arquivo depois fica por sua conta.",

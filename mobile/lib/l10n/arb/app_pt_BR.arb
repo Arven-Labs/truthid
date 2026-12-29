@@ -2570,6 +2570,18 @@
   "@vaultBackupScreenImportingButton": {
     "description": "Import button label while the import is in progress"
   },
+  "vaultBackupScreenBlankCardsTitle": "Restaurar sem o número e o CVV?",
+  "@vaultBackupScreenBlankCardsTitle": {
+    "description": "Title of the dialog shown when a card in the backup cannot be decrypted"
+  },
+  "vaultBackupScreenBlankCardsBody": "Este dispositivo não conseguiu ler o número e o CVV de um ou mais cartões deste backup com a chave do cofre que tem hoje. Se este celular ainda não recebeu a chave do cofre, cancele, abra a tela do Vault, toque em “Tentar novamente” e importe de novo. Se não resolver, use no desktop “Redistribuir chave do vault” e repita. Se continuar, esses campos ficam vazios e o resto é restaurado. O cofre atual é substituído, e ao publicar o vazio vai para os outros dispositivos.",
+  "@vaultBackupScreenBlankCardsBody": {
+    "description": "Explains what is lost when restoring without the unreadable card fields"
+  },
+  "vaultBackupScreenBlankCardsConfirmButton": "Restaurar sem eles",
+  "@vaultBackupScreenBlankCardsConfirmButton": {
+    "description": "Confirms restoring with the card number and CVV left empty"
+  },
   "vaultBackupScreenImportButton": "Importar",
   "@vaultBackupScreenImportButton": {
     "description": "Import button label in idle state"

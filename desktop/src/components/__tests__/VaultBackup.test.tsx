@@ -207,6 +207,100 @@ describe("VaultBackup restore to file", () => {
   });
 });
 
+// P168: cartão do backup que não decifra com a chave do cofre deste device. A
+// recusa de texto próprio abre a confirmação "restaurar sem o número e o CVV".
+const CARDS_UNREADABLE =
+  "backup restore refused: a card in this backup could not be read with the vault key of this device";
+const CARDS_TITLE = "Restore without the card number and CVV?";
+
+describe("VaultBackup restore without unreadable cards", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    openMock.mockReset();
+    readFileMock.mockReset();
+    openMock.mockResolvedValue("/tmp/backup.truthid-backup");
+    readFileMock.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("asks before restoring without the cards, keeping and locking the password", async () => {
+    invokeMock.mockRejectedValue(CARDS_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+
+    expect(await screen.findByText(CARDS_TITLE)).toBeInTheDocument();
+    expect(importPasswordInput(container).value).toBe("backup-pw");
+    expect(importPasswordInput(container).disabled).toBe(true);
+    expect(screen.queryByText(CARDS_UNREADABLE)).not.toBeInTheDocument();
+  });
+
+  it("restores after the confirmation, with the flag, and shows the imported message", async () => {
+    invokeMock.mockImplementation((_cmd: string, args?: { blankUnreadableCards?: boolean }) =>
+      args?.blankUnreadableCards ? Promise.resolve() : Promise.reject(CARDS_UNREADABLE),
+    );
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+    await userEvent.click(await screen.findByRole("button", { name: "Restore without them" }));
+
+    expect(await screen.findByText(/Backup imported/)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenLastCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "backup-pw",
+      blankUnreadableCards: true,
+    });
+    expect(screen.queryByText(CARDS_TITLE)).not.toBeInTheDocument();
+    expect(importPasswordInput(container).value).toBe("");
+  });
+
+  it("keeps the card consent when the wallets then need their own confirmation", async () => {
+    invokeMock.mockImplementation(
+      (_cmd: string, args?: { blankUnreadableCards?: boolean; restoreWalletsToFile?: boolean }) => {
+        if (!args?.blankUnreadableCards) return Promise.reject(CARDS_UNREADABLE);
+        if (!args.restoreWalletsToFile) return Promise.reject(RESTORE_UNREADABLE);
+        return Promise.resolve();
+      },
+    );
+    const { container } = render(<VaultBackup />);
+
+    await fillAndImport(container);
+    await userEvent.click(await screen.findByRole("button", { name: "Restore without them" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /stored unencrypted in files/ }));
+    expect(screen.queryByText(CARDS_TITLE)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Restore anyway" }));
+
+    expect(await screen.findByText(/Backup imported/)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledTimes(3);
+    expect(invokeMock).toHaveBeenLastCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "backup-pw",
+      blankUnreadableCards: true,
+      restoreWalletsToFile: true,
+    });
+  });
+
+  it("restores nothing on cancel, and the next attempt goes without the consent", async () => {
+    invokeMock.mockRejectedValue(CARDS_UNREADABLE);
+    const { container } = render(<VaultBackup />);
+    await fillAndImport(container);
+    await screen.findByText(CARDS_TITLE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByText(CARDS_TITLE)).not.toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(importPasswordInput(container).value).toBe("");
+
+    await fillAndImport(container);
+    await screen.findByText(CARDS_TITLE);
+    expect(invokeMock).toHaveBeenLastCalledWith("vault_import_backup", {
+      blobB64: "AQID",
+      password: "backup-pw",
+    });
+  });
+});
+
 // P123 (9): a tela da wallet local com a chave inválida embute só o import. O export
 // copia a chave sem validar (P123 8) e geraria um backup que o import recusa.
 describe("VaultBackup importOnly", () => {

@@ -1375,7 +1375,9 @@ type VaultEntry = VaultEntryCredential | VaultEntryDocument
    reusa a mesma vault key/`vault::encrypt`/`decrypt` (mesmo precedente da 15.7 com documentos),
    sem sub-chave derivada (justificativa: o modelo de ameaça real é vazamento do JSON já decifrado
    por bug, não comprometimento direto da chave — nesse cenário uma sub-chave HKDF não protege
-   mais, já que é rederivável sem nenhuma interação nova).
+   mais, já que é rederivável sem nenhuma interação nova). *Desde 2026-12-28 (P168,
+   `project/adr/0003-cartao-em-claro-no-envelope-do-backup.md`) o backup exportado leva os dois em
+   claro dentro do envelope cifrado por senha; a cifra individual vale só em disco.*
 
    **Achado crítico no caminho**: o reparse inline de `vault_publish` (Rust) e `markPublished`
    (Dart) — ambos otimizações pré-existentes que evitam um `load()`/`_load()` duplicado — faziam

@@ -20,6 +20,13 @@ class _FakeCipherService extends VaultCipherService {
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
 }
 
+// A chave do cofre não pôde ser obtida: não é o mesmo que "não decifrou" (P168).
+class _BrokenKeyCipherService extends VaultCipherService {
+  @override
+  Future<Uint8List> decrypt(Uint8List blob) async =>
+      throw StateError('keystore fora');
+}
+
 // Double em memória — evita depender de uma 2ª chave JWK RSA-4096 válida
 // (lenta/não-determinística de gerar, ver arweave_wallet_service_test.dart)
 // só pra testar que importBackup() não sobrescreve uma wallet já existente.
@@ -776,6 +783,181 @@ void main() {
       final entries = await repo.listEntries();
       expect(entries, hasLength(1));
       expect(entries.first.site, 'github.com');
+    });
+  });
+
+  // P168: o backup antigo leva card_number/cvv cifrados com a chave do cofre do
+  // momento do export; o novo os leva em claro dentro do envelope. Cifra real
+  // (AES-GCM), com a chave trocada no storage mockado.
+  group('P168: cartão no backup', () {
+    const number = '4111111111111111';
+    const cvv = '123';
+    const oldKey = 0xA1;
+    const newKey = 0xB2;
+
+    void useVaultKey(int fill) => fakeSecureStorage['truthid_vault_key'] =
+        base64Encode(List<int>.filled(32, fill));
+
+    VaultRepository realRepo(
+      String name, {
+      VaultCipherService? cipher,
+      ArweaveWalletService? wallet,
+    }) =>
+        VaultRepository(
+          cipherService: cipher ?? VaultCipherService(),
+          arweaveWalletService: wallet ?? _FakeArweaveWalletService(),
+          testPath: '${tempDir.path}/$name.enc',
+        );
+
+    Future<String> fieldEncryptedWith(int key, String value) async {
+      useVaultKey(key);
+      return base64Encode(await VaultCipherService()
+          .encrypt(Uint8List.fromList(utf8.encode(value))));
+    }
+
+    Map<String, dynamic> cardEntry(String id, String number, String cvv) => {
+          'id': id,
+          'site': '',
+          'url': '',
+          'username': '',
+          'password': '',
+          'notes': '',
+          'profiles': <String>[],
+          'type': 'creditCard',
+          'credit_card': {
+            'label': 'Nubank',
+            'card_holder_name': 'Fabio Junior',
+            'card_number': number,
+            'expiry_month': '12',
+            'expiry_year': '2030',
+            'cvv': cvv,
+            'card_network': 'visa',
+          },
+          'created_at': 0,
+          'updated_at': 0,
+        };
+
+    Future<Map<String, dynamic>> cardEncryptedWith(int key, String id) async =>
+        cardEntry(id, await fieldEncryptedWith(key, number),
+            await fieldEncryptedWith(key, cvv));
+
+    Future<Uint8List> backupWith(List<Map<String, dynamic>> entries,
+            {String? walletJwk}) =>
+        BackupCipherService().encrypt(
+          Uint8List.fromList(utf8.encode(jsonEncode({
+            'version': 1,
+            'entries': entries,
+            'profile_names': <String>[],
+            'device_permissions': <Object>[],
+            'arweave_wallet_jwk': ?walletJwk,
+          }))),
+          'senha-forte',
+        );
+
+    Future<List<(String, String)>> cardsIn(VaultRepository repo) async => [
+          for (final e in await repo.listEntries())
+            (e.creditCard!.cardNumber, e.creditCard!.cvv),
+        ];
+
+    test('o export leva o número e o CVV em claro dentro do envelope', () async {
+      useVaultKey(oldKey);
+      final source = realRepo('source');
+      await source.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.creditCard,
+        creditCard: const CreditCardData(
+          label: 'Nubank',
+          cardHolderName: 'Fabio Junior',
+          cardNumber: number,
+          expiryMonth: '12',
+          expiryYear: '2030',
+          cvv: cvv,
+          cardNetwork: CardNetwork.visa,
+        ),
+      );
+
+      final envelope = jsonDecode(utf8.decode(await BackupCipherService()
+              .decrypt(await source.exportBackup('senha-forte'), 'senha-forte')))
+          as Map<String, dynamic>;
+
+      final card = (envelope['entries'] as List).single['credit_card']
+          as Map<String, dynamic>;
+      expect((card['card_number'], card['cvv']), (number, cvv));
+    });
+
+    test('backup de outra chave é recusado sem gravar cofre nem wallet',
+        () async {
+      final backup = await backupWith(
+          [await cardEncryptedWith(oldKey, 'card1')],
+          walletJwk: '{"jwk":"fake"}');
+      useVaultKey(newKey);
+      final wallet = _FakeArweaveWalletService();
+      final destination = realRepo('destination', wallet: wallet);
+
+      await expectLater(destination.importBackup(backup, 'senha-forte'),
+          throwsA(isA<UnreadableBackupCardsException>()));
+
+      expect(File('${tempDir.path}/destination.enc').existsSync(), isFalse);
+      expect(wallet.stored, isNull);
+    });
+
+    test('com o aceite, esvazia só os campos que não decifram', () async {
+      final backup = await backupWith([
+        await cardEncryptedWith(oldKey, 'card1'),
+        await cardEncryptedWith(newKey, 'card2'),
+        cardEntry('card3',
+            await fieldEncryptedWith(oldKey, '5555444433331111'), '987'),
+      ], walletJwk: '{"jwk":"fake"}');
+      useVaultKey(newKey);
+      final wallet = _FakeArweaveWalletService();
+      final destination = realRepo('destination', wallet: wallet);
+
+      await destination.importBackup(backup, 'senha-forte',
+          blankUnreadableCards: true);
+
+      expect(await cardsIn(destination),
+          [('', ''), (number, cvv), ('', '987')]);
+      expect((await destination.listEntries()).first.creditCard!.label, 'Nubank');
+      expect(wallet.stored, '{"jwk":"fake"}');
+    });
+
+    test('backup antigo da mesma chave devolve o número e o CVV', () async {
+      final backup =
+          await backupWith([await cardEncryptedWith(oldKey, 'card1')]);
+      final destination = realRepo('destination');
+
+      await destination.importBackup(backup, 'senha-forte');
+
+      expect(await cardsIn(destination), [(number, cvv)]);
+    });
+
+    test('um campo conta como cifrado a partir de 28 bytes', () async {
+      final short = base64Encode(List<int>.filled(27, 7));
+      final long = base64Encode(List<int>.filled(28, 7));
+      useVaultKey(newKey);
+
+      final kept = realRepo('kept');
+      await kept.importBackup(
+          await backupWith([cardEntry('card1', short, cvv)]), 'senha-forte');
+      expect(await cardsIn(kept), [(short, cvv)]);
+
+      await expectLater(
+          realRepo('refused').importBackup(
+              await backupWith([cardEntry('card1', number, long)]),
+              'senha-forte'),
+          throwsA(isA<UnreadableBackupCardsException>()));
+    });
+
+    test('erro que não é de autenticação sobe como está', () async {
+      final backup =
+          await backupWith([await cardEncryptedWith(oldKey, 'card1')]);
+
+      await expectLater(
+          realRepo('destination', cipher: _BrokenKeyCipherService())
+              .importBackup(backup, 'senha-forte'),
+          throwsStateError);
     });
   });
 

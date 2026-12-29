@@ -157,8 +157,8 @@ pub(crate) struct AddressData {
 pub(crate) struct CreditCardData {
     pub label: String,
     pub card_holder_name: String,
-    /// Cifrado individualmente (Fase 15.8) na representação em disco/export
-    /// (`vault::save`/`vault_export_backup`) — em memória, sempre em claro
+    /// Cifrado individualmente (Fase 15.8) na representação em disco
+    /// (`vault::save`; o backup exportado o leva em claro, P168) — em memória, sempre em claro
     /// (pós `vault::load()`/migrações), igual ao resto do app já espera.
     /// Ver `encrypt_card_field`/`try_decrypt_card_field`.
     pub card_number: String,
@@ -1146,11 +1146,12 @@ fn discard_publish_baseline_at(files: &[PathBuf], entries_dir: &std::path::Path)
 //
 // Princípio único: card_number/cvv são SEMPRE texto plano na representação
 // em memória (o resto do app nunca muda) e SEMPRE cifrados individualmente
-// na representação em disco/export (vault.enc, backup exportado). A
+// na representação em disco (vault.enc). O backup exportado os leva em
+// claro dentro do envelope cifrado por senha (P168, ADR 0003). A
 // fronteira entre as duas é só nos pontos de parse/serialize bruto de
 // Vault — ver decrypt_card_fields_in_place (usado em load() e no reparse
 // inline de vault_publish) e vault_with_encrypted_card_fields (usado em
-// save() e vault_export_backup). Reusa a mesma vault key/cifra de
+// save()). Reusa a mesma vault key/cifra de
 // encrypt()/decrypt() (mesmo precedente da 15.7 com documentos) — sem
 // sub-chave derivada, ver justificativa em project/PHASE.md, 15.8.
 
@@ -1164,6 +1165,13 @@ fn encrypt_card_field(value: &str) -> Result<String, String> {
 fn encrypt_card_field_with_key(value: &str, key: &[u8; 32]) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     Ok(STANDARD.encode(encrypt_with_key(value.as_bytes(), key)?))
+}
+
+// Para os testes de restore em `lib.rs` montarem um campo cifrado com uma
+// chave qualquer (P168).
+#[cfg(test)]
+pub(crate) fn encrypt_card_field_for_test(value: &str, key: &[u8; 32]) -> String {
+    encrypt_card_field_with_key(value, key).expect("cifrar o campo de teste")
 }
 
 /// Tenta decifrar um campo individualmente cifrado. Se falhar por qualquer
@@ -1180,6 +1188,51 @@ fn try_decrypt_card_field(value: &str) -> String {
         Ok(plain) => String::from_utf8(plain).unwrap_or_else(|_| value.to_string()),
         Err(_) => value.to_string(),
     }
+}
+
+/// Menor campo cifrado possível: nonce(12) + tag(16). Um número de cartão ou CVV em
+/// claro, lido como base64, não chega a isso.
+const MIN_ENCRYPTED_CARD_FIELD_LEN: usize = 28;
+
+/// P168: num cofre vindo de um backup, abre o número e o CVV que parecem cifrados, numa
+/// passagem e com uma leitura da chave. Os que não decifram ficam vazios, e a função
+/// devolve `true`: quem chama decide se aceita. Não obter a chave é erro, e não "não
+/// decifrou"; `key_source_ok` recusa antes de esvaziar quando a chave tentada pode ser o
+/// fallback de um keyring que não respondeu.
+pub(crate) fn open_backup_card_fields(
+    vault: &mut Vault,
+    mut read_key: impl FnMut() -> Result<[u8; 32], String>,
+    key_source_ok: impl Fn() -> Result<(), String>,
+) -> Result<bool, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let mut key: Option<[u8; 32]> = None;
+    let mut blanked = false;
+    for card in vault.entries.iter_mut().filter_map(|e| e.credit_card.as_mut()) {
+        for field in [&mut card.card_number, &mut card.cvv] {
+            let Ok(blob) = STANDARD.decode(field.as_str()) else {
+                continue;
+            };
+            if blob.len() < MIN_ENCRYPTED_CARD_FIELD_LEN {
+                continue;
+            }
+            let current = match key {
+                Some(k) => k,
+                None => *key.insert(read_key()?),
+            };
+            match decrypt_with_key(&blob, &current) {
+                Ok(plain) => {
+                    *field = String::from_utf8(plain)
+                        .map_err(|_| "backup file has invalid vault contents".to_string())?;
+                }
+                Err(_) => {
+                    key_source_ok()?;
+                    field.clear();
+                    blanked = true;
+                }
+            }
+        }
+    }
+    Ok(blanked)
 }
 
 /// Decifra card_number/cvv de toda entrada tipo cartão, em memória. Chamado
@@ -1199,7 +1252,7 @@ pub(crate) fn decrypt_card_fields_in_place(vault: &mut Vault) {
 }
 
 /// Cifra card_number/cvv individualmente numa CÓPIA do vault, pra
-/// serialização em disco/export — nunca muta o `&Vault` do caller.
+/// serialização em disco — nunca muta o `&Vault` do caller.
 pub(crate) fn vault_with_encrypted_card_fields(vault: &Vault) -> Result<Vault, String> {
     let mut copy = vault.clone();
     for entry in &mut copy.entries {
