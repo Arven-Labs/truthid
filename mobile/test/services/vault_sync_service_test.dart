@@ -74,6 +74,20 @@ class _FlakyCipherService extends _FakeCipherService {
   }
 }
 
+// Roda `afterManifest` entre a aplicação do manifesto e o resto do sync.
+class _HookedRepository extends VaultRepository {
+  Future<void> Function()? afterManifest;
+
+  _HookedRepository(String path)
+      : super(cipherService: _FakeCipherService(), testPath: path);
+
+  @override
+  Future<void> saveLastManifest(VaultManifest manifest) async {
+    await super.saveLastManifest(manifest);
+    await afterManifest?.call();
+  }
+}
+
 Uint8List _plaintextBlob(List<Map<String, dynamic>> entries) {
   final json = jsonEncode({'version': 1, 'entries': entries});
   return Uint8List.fromList(utf8.encode(json));
@@ -826,6 +840,135 @@ void main() {
     expect(outcome.status, VaultSyncStatus.synced);
     expect(outcome.entries.map((e) => e.site), ['one.com', 'two.com']);
     verifyNever(() => mockGateway.fetch(any()));
+  });
+
+  // P169: a sincronização decide, baixa da rede e só então grava. O que a
+  // pessoa salva no meio não pode ser apagado nem contado como publicado.
+  group('edição durante o download (P169)', () {
+    // Aparelho autorizado, com uma entrada já publicada: nada pendente.
+    Future<void> publishedLocalVault(VaultRepository repo) async {
+      await repo.setDevicePermission('0xMyDevice', true);
+      await repo.addEntry(site: 'old.com', username: 'u', password: 'p');
+      await repo.markPublished(1, await repo.readRawBlob());
+    }
+
+    Future<void> save(String site) =>
+        repository.addEntry(site: site, username: 'u', password: 'p');
+
+    Future<List<String>> sites() async =>
+        [for (final e in await repository.listEntries()) e.site];
+
+    // Publica `bytes` na chain (bem à frente do local) e entrega no gateway,
+    // rodando `during` antes de a resposta chegar.
+    void publish(Uint8List bytes, {Future<void> Function()? during}) {
+      when(() => mockBlockchain.hasVault(identityId))
+          .thenAnswer((_) async => true);
+      when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+          VaultRef(
+              cid: 'ar://published',
+              contentHashHex: bytesToHex(keccak256(bytes), include0x: true),
+              updatedAt: updatedAt,
+              version: 9));
+      when(() => mockGateway.fetch('ar://published')).thenAnswer((_) async {
+        await during?.call();
+        return bytes;
+      });
+    }
+
+    Future<Uint8List> publishManifest({
+      Future<void> Function()? duringEntry,
+    }) async {
+      final entryBytes = _plaintextEntryBlob(_entry('chain.com'));
+      final manifest = await repository.encryptManifestBlob(VaultManifest(
+        version: 1,
+        vaultVersion: 20,
+        entries: {
+          'e-chain.com': ManifestEntryRef(
+              cid: 'entryCid',
+              contentHash: bytesToHex(keccak256(entryBytes), include0x: true),
+              updatedAt: 1700000000),
+        },
+      ));
+      publish(manifest);
+      when(() => mockGateway.fetch('entryCid')).thenAnswer((_) async {
+        await duringEntry?.call();
+        return entryBytes;
+      });
+      return manifest;
+    }
+
+    test('salvar enquanto o blob inteiro é baixado não é desfeito', () async {
+      await publishedLocalVault(repository);
+      publish(_plaintextBlob([_entry('chain.com')]),
+          during: () => save('during.com'));
+
+      final outcome = await syncService.sync(identityId);
+
+      expect(await sites(), ['old.com', 'during.com']);
+      expect(outcome.status, VaultSyncStatus.synced);
+      expect(outcome.entries.map((e) => e.site), ['old.com', 'during.com']);
+      expect(await repository.pendingChanges(), greaterThan(0));
+      expect(await repository.lastSyncedChainVersion(), 0);
+    });
+
+    test('salvar enquanto as entradas do manifesto são baixadas não é desfeito',
+        () async {
+      await publishedLocalVault(repository);
+      await publishManifest(duringEntry: () => save('during.com'));
+
+      final outcome = await syncService.sync(identityId);
+
+      expect(await sites(), ['old.com', 'during.com']);
+      expect(outcome.status, VaultSyncStatus.synced);
+      expect(await repository.pendingChanges(), greaterThan(0));
+      expect(await repository.lastSyncedChainVersion(), 0);
+      expect(await repository.loadLastManifest(), isNull);
+    });
+
+    test('salvar logo depois de o manifesto ser aplicado continua pendente',
+        () async {
+      final hooked = _HookedRepository(vaultPath);
+      await publishedLocalVault(hooked);
+      await publishManifest();
+      hooked.afterManifest = () => save('after.com');
+
+      await VaultSyncService(
+        blockchainService: mockBlockchain,
+        gatewayClient: mockGateway,
+        vaultKeyService: mockKeyService,
+        repository: hooked,
+        deviceKeyService: mockDeviceKeyService,
+      ).sync(identityId);
+
+      expect(await sites(), ['chain.com', 'after.com']);
+      expect(await repository.pendingChanges(), greaterThan(0));
+    });
+
+    test('salvar durante o 1º download de um aparelho sem cofre não é desfeito',
+        () async {
+      publish(_plaintextBlob([_entry('chain.com')]),
+          during: () => save('during.com'));
+
+      final outcome = await syncService.sync(identityId);
+
+      expect(outcome.status, VaultSyncStatus.synced);
+      expect(await sites(), ['during.com']);
+    });
+
+    test('trocar um cofre com pendência deixa a cópia before-sync', () async {
+      // Pendente, mas com o contador de publicações à frente: a regra atual
+      // aplica o chain por cima.
+      await repository.setDevicePermission('0xMyDevice', true);
+      await save('mine.com');
+      publish(_plaintextBlob([_entry('chain.com')]));
+
+      await syncService.sync(identityId);
+
+      expect(await sites(), ['chain.com']);
+      final copy = File('$vaultPath.before-sync');
+      expect(await copy.exists(), isTrue);
+      expect(await copy.readAsString(), contains('mine.com'));
+    });
   });
 
   test(
