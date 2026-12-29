@@ -645,11 +645,14 @@ class VaultRepository {
     }
     final done = Completer<void>();
     _writing = done.future;
+    var ok = false;
     try {
-      return await body();
+      final result = await body();
+      ok = true;
+      return result;
     } finally {
       _writing = null;
-      done.complete();
+      if (ok) done.complete();
     }
   }
 
