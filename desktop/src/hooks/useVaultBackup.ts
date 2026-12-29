@@ -211,7 +211,7 @@ export function useVaultBackup(onImported?: () => void) {
   return {
     cardsPending,
     confirmRestoreBlankCards,
-    cancelRestoreBlankCards: clearPending,
+    cancelRestoreBlankCards: () => {},
     exportState,
     exportError,
     exportBackup,
