@@ -10145,3 +10145,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** não dá para provar que era a única fonte de instabilidade do arquivo.
 - **Próximo:** P171 (restore com a chave legada; o dono o deixou fora do #1650).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 359 — 2026-12-29: o restore abre o cartão cifrado com a chave legada deste computador (P171) — PR #1660 (individual, §4)
+
+- **Mudança (desktop):** o que a chave do cofre não abre é tentado com a chave legada do device. Keyring mudo ao lê-la é erro de keyring, sem oferta de apagar (escolha do dono; ADR 0003, item 4).
+- **Testes:** reproduzido no CI em `72db9d2` (2 testes caíram); o caso do keyring mudo em `52e00ad` (1 caiu). Verde em `a91a687` e em `9b57cd4`.
+- **Revisão:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico nem importante em aberto.
+- **Mutações (base `9b57cd4`):** 5 (#1661 a #1665, fechados); as 5 derrubaram exatamente os testes previstos.
+- **Não verificado:** a linha que liga as duas chaves reais ao restore, keyring real e janela do desktop.
+- **Próximo:** não li; escolher do `PENDING.md`.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
