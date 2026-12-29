@@ -10200,3 +10200,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **NÃO MESCLAR sem autorização do dono** (workflow de CI e assinatura, §4); `pr-ready` e `merge-gate` passados, aguardando decisão do dono.
 - **Próximo:** decidir entre P172 (`build.yml`), P169 abertos ou P173 (decisão do dono); não li o código desses fora do #1696.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 364 — 2026-12-29: decisão do P169 registrada (contador de publicações à frente) e P174 como próxima tarefa proposta
+
+- **Decisão do dono (assumida nesta sessão):** no P169, com edição local pendente e o contador de publicações **à frente** do contador de edições do celular, a sincronização **não sobrescreve em silêncio**: preserva a edição local e avisa. Registrada no `PENDING.md` (P169) e no ADR 0004 (`project/adr/0004-sync-edit-local-pendente-publicacoes-a-frente.md`); implementação pendente (muda o `VaultSyncService.sync`, cofre §4).
+- **Lido no código para o ADR:** `mobile/lib/services/vault_sync_service.dart:163-240` (dois contadores não comparáveis; com `pending > 0` e `ref.version > localVersion` o fluxo segue para sobrescrever; `chainAhead` exige `pending == 0 || readOnly`) e `mobile/lib/services/vault_repository.dart:730-737,1137-1190` (`keepCopyOfLocalVault`, `lastSyncedChainVersion`, `pendingChanges`). A exceção de device somente leitura (P105) e o empate de contadores ficam para o plano de implementação.
+- **Próxima tarefa proposta (não implementada; decisão do dono porque é CI, §4):** P174 — `.github/workflows/deploy-docs.yml:139,148` usa `actions/download-artifact@v4`; o tag `v4` resolvido hoje é `d3f86a106a0bac45b974a628896c90dbdf5c8093` (v4.3.0), o mesmo SHA vulnerável do A1 do #1696 (extração fora da pasta). Fixar por SHA (v8.0.2, `9000827ccba6bdab643e8b6fd33ac0654aef8333`) e, de quebra, os `upload-artifact@v4` das linhas 81 e 124 (hoje resolvem para v4.6.2, `ea165f8d…`); ver no plano se vale `skip-decompress`/`unzip -p` no job `pages`. Aguardando aprovação antes de implementar.
+- **Não verificado:** que a vulnerabilidade do v4.3.0 seja explorável no caminho específico do `deploy-docs.yml` (o auditor do #1696 só a apontou como item à parte); o comportamento do `deploy-docs` em push/tag.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
