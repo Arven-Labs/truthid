@@ -2232,7 +2232,8 @@ void main() {
     });
 
     test('reconstruir pelo manifesto (sincronização)', () async {
-      final remote = a.copyWith(id: 'idNew', site: 'remoto.com');
+      final remote = VaultEntry.fromJson(
+          {...a.toJson(), 'id': 'idNew', 'site': 'remoto.com'});
       await first.writeEntryBlob('idNew', remote);
       final manifest = VaultManifest(
         version: 1,
@@ -2283,8 +2284,9 @@ void main() {
     });
 
     test('uma operação que falha não prende a seguinte', () async {
-      await expectLater(
-          first.updateEntry(a.copyWith(id: 'nao-existe')), throwsException);
+      final ghost =
+          VaultEntry.fromJson({...a.toJson(), 'id': 'nao-existe'});
+      await expectLater(first.updateEntry(ghost), throwsException);
 
       await second
           .setFavorite(a.id, true)
