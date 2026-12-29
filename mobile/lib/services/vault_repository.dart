@@ -1470,7 +1470,7 @@ class VaultRepository {
     } on FormatException {
       return value;
     }
-    if (blob.length < 28) return value;
+    if (blob.length <= 28) return value;
     try {
       return utf8.decode(await _cipherService.decrypt(blob));
     } on SecretBoxAuthenticationError {
