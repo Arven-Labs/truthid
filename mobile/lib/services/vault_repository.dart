@@ -1228,15 +1228,16 @@ class VaultRepository {
   /// dado.
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
-  /// se abrir, a falha foi passageira, nada é apagado e o retorno é a versão
-  /// dele. Se descartar, o retorno é 0.
+  /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
+  /// retorno é 0. A segunda tentativa é imediata: uma chave que continue sem
+  /// poder ser lida ainda leva ao descarte (P169).
   Future<int> setAsideUnreadableLocalCache() => _exclusive(() async {
     final vaultFile = File(await _vaultPath());
     if (await vaultFile.exists()) {
       try {
         return (await _load()).version;
       } catch (_) {
-        // Continua ilegível.
+        // Não abriu de novo.
       }
       await vaultFile.copy('${vaultFile.path}.unreadable');
       await vaultFile.delete();

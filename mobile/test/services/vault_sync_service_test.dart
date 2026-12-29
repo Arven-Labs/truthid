@@ -801,6 +801,8 @@ void main() {
       repository: flakyRepo,
       deviceKeyService: mockDeviceKeyService,
     );
+    // Com permissão de escrita, a pendência local segura o pull.
+    await flakyRepo.setDevicePermission('0xMyDevice', true);
     await flakyRepo.addEntry(site: 'one.com', username: 'u', password: 'p');
     await flakyRepo.addEntry(site: 'two.com', username: 'u', password: 'p');
     await flakyRepo.writeDocumentBlob(
@@ -819,10 +821,11 @@ void main() {
     final outcome = await flakySync.sync(identityId);
 
     expect(cipher.failNext, isFalse);
-    expect(outcome.status, VaultSyncStatus.synced);
-    expect(outcome.entries.map((e) => e.site), ['one.com', 'two.com']);
     expect(await File('$vaultPath.unreadable').exists(), isFalse);
     expect(await flakyRepo.readDocumentBlob('doc1'), isNotNull);
+    expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.entries.map((e) => e.site), ['one.com', 'two.com']);
+    verifyNever(() => mockGateway.fetch(any()));
   });
 
   test(
