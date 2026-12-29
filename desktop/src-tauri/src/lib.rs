@@ -1827,7 +1827,7 @@ fn import_backup_value(
         )
     };
     if vault::open_backup_card_fields(&mut imported, get_vault_key, key_source_ok)?
-        && !blank_unreadable_cards
+        && !blank_unreadable_cards && value.is_null()
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
