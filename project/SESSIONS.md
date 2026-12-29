@@ -10186,3 +10186,19 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** aparelho real; a corrida só é reproduzida de dentro do download falso. Quem usa o APK só recebe numa release nova.
 - **Próximo:** não li; os pontos abertos do P169.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 363 — 2026-12-29: chave do APK fora do alcance do build (P165) — PR #1696, EM ANDAMENTO (ponto de retomada)
+
+Parada a pedido do dono (limite de consumo; a sessão migra para o OpenCode). **NÃO MESCLAR sem autorização do dono** (workflow de CI e assinatura, §4).
+
+- **Feito:** `e3d6810` e `c9d8926` separam `build-mobile.yml` em build sem segredo e assinatura com `sign-apk.sh`; CI verde em `c9d8926`. Revisão adversarial salva, sem crítico.
+- **Em voo ao parar:** `e52c341` é a rodada vermelha dos dois achados (só o `tmp-apk-sign-measure.yml` mudou). **Resultado não lido.** `security-auditor` lendo `c9d8926`; **relatório não recebido**, caminho pedido: `/home/masterlxz/.cache/claude-tmp/claude-1000/s/210494815656/scratchpad/p165/relatorio-security-auditor.md` (se não existir, rodar de novo). O da revisão: `/home/masterlxz/.cache/claude-tmp/claude-1000/s/488634527966/scratchpad/p165/adversarial-reviewer.md`. Plano: `/home/masterlxz/.claude/plans/sprightly-puzzling-giraffe-of-df078ee9-d8c2-4c90-a638-07d591cc33bd.md`.
+- **Próximo passo, nesta ordem:**
+  1. Ler o run de `e52c341`. Esperado caírem: "Sem o certificado esperado", "Certificado diferente do esperado" e o job `publicado` (a constante ainda não está no `build-mobile.yml`). "Sem cada um dos 4 segredos" é caracterização. "APK desalinhado" é medição: o log diz se o `apksigner` realinha ou mantém o APK torto.
+  2. No mesmo log do job `publicado`, conferir o certificado do APK v2.2.12 pelo `apksigner`. A revisão extraiu à mão `784d6b5b828de86ff9337fa56809aab1023c5b7d7274231f58431c6b2ab6be77`; só fixar o que o `apksigner` imprimir.
+  3. `sign-apk.sh`: 3º argumento com o SHA-256 esperado, falha fechada se vazio ou diferente ("certificado diferente do esperado", sem deixar APK de saída) e `zipalign -c -P 16 4` na saída (mensagem com "alinhad"). `build-mobile.yml`: `APK_CERT_SHA256:` no `env` do passo de assinar, passado como 3º argumento. Aplicar o que o auditor pedir.
+  4. Releitura do delta pelos dois revisores; mutações (segredo ausente, sem assinar, sem comparar certificado, sem `zipalign`), com a tabela "mutação → passo que cai" escrita antes.
+  5. Remover `tmp-apk-sign-measure.yml`, fechar o P165 no `PENDING.md`, reescrever título e corpo do PR declarando o delta, `pr-ready` e `merge-gate`, e pedir a autorização do dono.
+- **Sugestões da revisão ainda sem decisão** (registrar no `PENDING.md`): comentário de `mobile/android/app/build.gradle.kts:47-48` ficou falso (nenhum workflow define mais `KEYSTORE_PATH`); artifact de 1 dia impede "Re-run failed jobs" depois; a separação protege a chave, não o conteúdo do APK.
+- **Não verificado:** `build-mobile.yml` nunca rodou (só a próxima tag prova); instalação em aparelho.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
