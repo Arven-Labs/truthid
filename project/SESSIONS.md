@@ -10155,3 +10155,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** a linha que liga as duas chaves reais ao restore, keyring real e janela do desktop.
 - **Próximo:** não li; escolher do `PENDING.md`.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 360 — 2026-12-29: duas gravações ao mesmo tempo no cofre do celular não perdem mais uma (P169) — PR #1666 (individual, §4)
+
+- **Mudança (mobile):** uma trava por alteração do `vault.enc`, entre todas as instâncias do repositório.
+- **Testes:** reproduzido no CI em `760a122` (os 12 testes de gravação concorrente caíram; o da operação que falha passou). Verde em `ce0d264`, `147d0ba` e `721a4c6`. Depois da rodada vermelha mudou o teste do backup (sem PBKDF2) e entraram o da fila e o de quem esperava na falha: a versão final deles não teve rodada vermelha, e a prova deles é a mutação.
+- **Mutações (base `721a4c6`):** 15 (#1667 a #1681, fechados), previsão escrita antes; as 15 derrubaram exatamente os testes previstos.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico. Os caminhos que a trava não fecha são anteriores ao PR e estão no P169.
+- **Não verificado:** aparelho real; quem usa o APK só recebe numa release nova.
+- **Próximo:** o primeiro ponto aberto do P169 (gravação não atômica: a sincronização pode descartar um cofre bom).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

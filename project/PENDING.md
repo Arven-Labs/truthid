@@ -386,10 +386,16 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
 - A doc do site (`site/frontend/content/docs/concepts/vault*.mdx`) fala da segunda camada de número e CVV e não diz que ela não vale no arquivo de backup. Texto público: decisão do dono.
 - Não verificado: aparelho real, janela do desktop, app antigo lendo o backup novo.
 
-### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos**)
+### P169 — Outros caminhos de perda de dado no celular achados na auditoria do #1631 (cofre, §4) — 🟡 aberto (2026-12-28; por leitura, **não reproduzidos** salvo onde indicado)
 
 - Troca de chave em outro aparelho: `setAsideUnreadableLocalCache` apaga `vault_documents/`, e documento ainda sem `cid` só existe ali.
-- Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.
+- ~~Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.~~ Há uma trava por alteração do `vault.enc` (#1666, reproduzido no CI). O que ela **não** fecha (por leitura, nada reproduzido):
+  - **O próximo a corrigir:** `_save` e `overwriteCache` truncam antes de gravar. Se a sincronização lê nesse instante, a decifra falha, ela trata como chave trocada e chama `setAsideUnreadableLocalCache`: o cofre bom vai para `vault.enc.unreadable` e `vault_documents/` é apagado. Caminho: gravar por `_writeFileAtomic` e, dentro da trava, tentar abrir de novo antes de descartar.
+  - A sincronização decide "sem pendência", baixa e só depois troca o arquivo: edição feita no meio some, e o que sobra é marcado como publicado.
+  - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`.
+  - Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.
+  - Uma chamada local que nunca volte (keystore) prende todas as gravações até reabrir o app.
+  - A trava não vale entre isolates.
 - Publicar não confere se outro aparelho publicou antes; com pendência local, o que o outro publicou sai da versão atual.
 - Restaurar backup anterior à Fase 15.7 perde o arquivo do documento (mesmo caso do item 25, no desktop).
 - A migração de documento antigo engole erro de disco (mesmo caso do item 10, no desktop).
