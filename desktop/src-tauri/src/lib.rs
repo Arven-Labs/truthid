@@ -1617,7 +1617,8 @@ fn ensure_vault_key_source(
     account: &str,
     file: &std::path::Path,
 ) -> Result<(), String> {
-    config::get_keyring_or_file(service, account, file).map(|_| ())
+    let _ = config::get_keyring_or_file(service, account, file);
+    Ok(())
 }
 
 /// O argumento `blankUnreadableCards` do comando: ausente vale `false`.
