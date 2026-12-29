@@ -190,7 +190,7 @@ class VaultSyncService {
         final localBlob = seen.bytes;
         if (ref.version == localVersion &&
             localBlob != null &&
-            (pending == 0 || _matches(localBlob, ref.contentHashHex))) {
+            (pending >= 0 || _matches(localBlob, ref.contentHashHex))) {
           await _repository.markPublished(ref.version, localBlob);
           await _repository.setLastSyncedChainVersion(ref.version);
         }
