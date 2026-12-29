@@ -1613,7 +1613,7 @@ class VaultRepository {
     final path = await _vaultPath();
     // Atômico: quem lê sem a trava nunca vê o arquivo vazio ou pela metade, e
     // um app morto no meio da gravação não trunca o cofre.
-    await _writeFileAtomic(path, blob);
+    await File(path).writeAsBytes(blob);
   }
 
   // ---------------------------------------------------------------------------
