@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -752,7 +754,7 @@ class VaultRepository {
   // Marca/desmarca uma entrada como favorita. Mirror de Vault::set_favorite
   // (desktop/src-tauri/src/vault.rs): só o favorito muda. O updatedAt vai junto
   // no copyWith, porque favoritar não é edição. Lança se o id não existir.
-  Future<void> setFavorite(String id, bool favorite) => _exclusive(() async {
+  Future<void> setFavorite(String id, bool favorite) => _unlocked(() async {
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == id);
     if (index < 0) {
