@@ -678,7 +678,7 @@ fn rewrap_card_fields(
     let mut value: serde_json::Value = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
     let mut changed = false;
     let entries = value.get_mut("entries").and_then(|e| e.as_array_mut());
-    for entry in entries.into_iter().flatten() {
+    for entry in entries.into_iter().flatten().take(1) {
         let Some(card) = entry.get_mut("credit_card") else {
             continue;
         };
