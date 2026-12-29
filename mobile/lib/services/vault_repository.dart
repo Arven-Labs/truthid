@@ -1387,7 +1387,12 @@ class VaultRepository {
     // P168 (ADR 0003): número e CVV vão em claro dentro do envelope, que é
     // cifrado pela senha do backup. Cifrados com a chave do cofre, não
     // voltariam depois de ela mudar.
-    final map = _vaultDataToJsonMap(data);
+    final map = _vaultDataToJsonMap(_VaultData(
+      version: data.version,
+      entries: await _encryptCardFieldsInEntries(data.entries),
+      profileNames: data.profileNames,
+      devicePermissions: data.devicePermissions,
+    ));
     final walletJson = await _arweaveWalletService.exportJwkJson();
     if (walletJson != null) {
       map['arweave_wallet_jwk'] = walletJson;
