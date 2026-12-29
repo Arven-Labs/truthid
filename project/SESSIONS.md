@@ -10182,6 +10182,7 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Testes:** em `658074c` caíram os 5 previstos. Os revisores acharam o falso publicado no empate; em `8910066` caiu o teste dele, e os outros dois novos (chain atrás do contador, edição de mesmo tamanho) passaram de primeira.
 - **Decisão do dono:** corrigir só o falso publicado; quem vence quando a chain está à frente continua aberto no P169.
 - **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico aberto.
+- **CI e mutações:** verde em `dc080a3`; 7 mutações sobre ele (#1689 a #1695, fechados), previsão antes, cada uma derrubou só os testes previstos. Sem mutação para o `pending == 0 ||` (equivalente por leitura, não confirmado).
 - **Não verificado:** aparelho real; a corrida só é reproduzida de dentro do download falso. Quem usa o APK só recebe numa release nova.
 - **Próximo:** não li; os pontos abertos do P169.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
