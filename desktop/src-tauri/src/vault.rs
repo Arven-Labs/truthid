@@ -587,7 +587,6 @@ fn load_from(
             // Migração: recifra com a chave nova
             let new_key = current_key()
                 .map_err(|_| "vault unlocked with legacy key but new key not found — connect wallet to migrate".to_string())?;
-            let legacy_json = rewrap_card_fields(legacy_json, &legacy_key, &new_key)?;
             let new_cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&new_key));
             let new_nonce = Aes256Gcm::generate_nonce(&mut OsRng);
             let new_ciphertext = new_cipher
@@ -597,6 +596,7 @@ fn load_from(
             new_blob.extend_from_slice(&new_nonce);
             new_blob.extend_from_slice(&new_ciphertext);
             crate::config::write_secret_file(path, &new_blob)?;
+            let legacy_json = rewrap_card_fields(legacy_json, &legacy_key, &new_key)?;
 
             (legacy_json, new_key)
         }
