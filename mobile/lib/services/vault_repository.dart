@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -857,7 +859,7 @@ class VaultRepository {
     DocumentData? document,
     AddressData? address,
     CreditCardData? creditCard,
-  }) => _exclusive(() async {
+  }) => _unlocked(() async {
     final data = await _load();
     final now = DateTime.now().toUtc();
     final entry = VaultEntry(
