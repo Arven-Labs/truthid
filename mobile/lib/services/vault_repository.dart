@@ -1418,13 +1418,13 @@ class VaultRepository {
 
     // P168: abre os campos de cartão antes de gravar qualquer coisa, inclusive
     // a wallet. Devolve texto plano, que é o que _save() espera.
-    final entries = await _openBackupCards(parsed.entries,
-        blankUnreadable: blankUnreadableCards);
-
     final walletJson = map['arweave_wallet_jwk'] as String?;
     if (walletJson != null && !(await _arweaveWalletService.exists())) {
       await _arweaveWalletService.import(walletJson);
     }
+
+    final entries = await _openBackupCards(parsed.entries,
+        blankUnreadable: blankUnreadableCards);
 
     await _save(_VaultData(
       version: parsed.version,
