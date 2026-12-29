@@ -1475,6 +1475,8 @@ class VaultRepository {
       return utf8.decode(await _cipherService.decrypt(blob));
     } on SecretBoxAuthenticationError {
       return null;
+    } catch (_) {
+      return null;
     }
   }
 
