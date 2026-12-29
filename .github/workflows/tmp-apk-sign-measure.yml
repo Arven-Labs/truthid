@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/tmp-apk-sign-measure.yml'
       - '.github/scripts/sign-apk.sh'
+      - '.github/workflows/build-mobile.yml'
 
 permissions:
   contents: read
@@ -57,33 +58,127 @@ jobs:
           keytool -genkeypair -storetype JKS -keystore "$RUNNER_TEMP/t.jks" -alias t \
             -storepass senha-da-loja -keypass senha-da-chave -keyalg RSA -keysize 2048 \
             -validity 1 -dname CN=descartavel
-      - name: Sem o segredo da keystore, falha e não produz APK
-        env:
-          KEYSTORE_PASSWORD: senha-da-loja
-          KEY_ALIAS: t
-          KEY_PASSWORD: senha-da-chave
+      - name: Certificado da chave descartável
         run: |
-          if bash .github/scripts/sign-apk.sh unsigned/app-release.apk semchave.apk; then
-            echo "o script terminou bem sem a keystore"; exit 1
-          fi
-          test ! -e semchave.apk
-      - name: Com os 4 valores, assina com essa chave
+          esperado=$(keytool -list -v -keystore "$RUNNER_TEMP/t.jks" -storepass senha-da-loja -alias t \
+            | grep 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          test "${#esperado}" = 64
+          echo "ESPERADO=$esperado" >> "$GITHUB_ENV"
+          echo "KEYSTORE_B64_TESTE=$(base64 -w0 "$RUNNER_TEMP/t.jks")" >> "$GITHUB_ENV"
+      - name: Sem cada um dos 4 segredos, falha citando o nome e não produz APK
+        if: ${{ !cancelled() }}
+        run: |
+          erros=0
+          for falta in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if env KEYSTORE_BASE64="$KEYSTORE_B64_TESTE" KEYSTORE_PASSWORD=senha-da-loja KEY_ALIAS=t \
+              KEY_PASSWORD=senha-da-chave "$falta=" \
+              bash .github/scripts/sign-apk.sh unsigned/app-release.apk semchave.apk "$ESPERADO" > saida.txt 2>&1; then
+              echo "terminou bem sem $falta"; erros=1
+            fi
+            grep -q "segredo $falta ausente" saida.txt || { echo "sem a mensagem de $falta"; erros=1; }
+            test ! -e semchave.apk || { echo "sobrou APK sem $falta"; erros=1; rm -f semchave.apk; }
+          done
+          exit $erros
+      - name: Sem o certificado esperado, falha e não produz APK
         if: ${{ !cancelled() }}
         env:
           KEYSTORE_PASSWORD: senha-da-loja
           KEY_ALIAS: t
           KEY_PASSWORD: senha-da-chave
         run: |
-          KEYSTORE_BASE64=$(base64 "$RUNNER_TEMP/t.jks") \
-            bash .github/scripts/sign-apk.sh unsigned/app-release.apk assinado.apk
+          export KEYSTORE_BASE64=$KEYSTORE_B64_TESTE
+          erros=0
+          if bash .github/scripts/sign-apk.sh unsigned/app-release.apk sem1.apk; then
+            echo "terminou bem sem o argumento"; erros=1
+          fi
+          if bash .github/scripts/sign-apk.sh unsigned/app-release.apk sem2.apk ""; then
+            echo "terminou bem com o argumento vazio"; erros=1
+          fi
+          test ! -e sem1.apk && test ! -e sem2.apk || { echo "sobrou APK"; erros=1; }
+          exit $erros
+      - name: Certificado diferente do esperado, falha e não produz APK
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_PASSWORD: senha-da-loja
+          KEY_ALIAS: t
+          KEY_PASSWORD: senha-da-chave
+        run: |
+          export KEYSTORE_BASE64=$KEYSTORE_B64_TESTE
+          # O mesmo certificado com o último caractere trocado.
+          case "$ESPERADO" in *0) errado="${ESPERADO%?}1" ;; *) errado="${ESPERADO%?}0" ;; esac
+          if bash .github/scripts/sign-apk.sh unsigned/app-release.apk outro.apk "$errado" > saida.txt 2>&1; then
+            echo "terminou bem com o certificado errado"; exit 1
+          fi
+          grep -q 'certificado diferente do esperado' saida.txt || { cat saida.txt; exit 1; }
+          test ! -e outro.apk
+      - name: Com o certificado esperado, assina com essa chave e mantém as páginas de 16 KB
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_PASSWORD: senha-da-loja
+          KEY_ALIAS: t
+          KEY_PASSWORD: senha-da-chave
+        run: |
+          KEYSTORE_BASE64=$KEYSTORE_B64_TESTE \
+            bash .github/scripts/sign-apk.sh unsigned/app-release.apk assinado.apk "$ESPERADO"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           cert() { "$tools/apksigner" verify --print-certs "$1" | grep 'certificate SHA-256' | awk '{print $NF}' | sort -u; }
-          esperado=$(keytool -list -v -keystore "$RUNNER_TEMP/t.jks" -storepass senha-da-loja -alias t \
-            | grep 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
           teste=$(cert unsigned/app-release.apk)
           obtido=$(cert assinado.apk)
-          echo "esperado=$esperado obtido=$obtido chave-de-teste=$teste"
-          test -n "$esperado" && test -n "$teste"
-          test "$obtido" = "$esperado"
+          echo "esperado=$ESPERADO obtido=$obtido chave-de-teste=$teste"
+          test -n "$teste"
+          test "$obtido" = "$ESPERADO"
           test "$obtido" != "$teste"
-          "$tools/zipalign" -c 4 assinado.apk
+          "$tools/zipalign" -c -P 16 4 unsigned/app-release.apk
+          "$tools/zipalign" -c -P 16 4 assinado.apk
+          "$tools/apksigner" verify --verbose assinado.apk
+      - name: APK desalinhado, o script não entrega APK desalinhado
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_PASSWORD: senha-da-loja
+          KEY_ALIAS: t
+          KEY_PASSWORD: senha-da-chave
+        run: |
+          export KEYSTORE_BASE64=$KEYSTORE_B64_TESTE
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # Regrava o zip sem o preenchimento que alinha as entradas sem compressão.
+          python3 -I - unsigned/app-release.apk torto.apk <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2], "w") as b:
+              for i in a.infolist():
+                  n = zipfile.ZipInfo(i.filename, i.date_time)
+                  n.compress_type = i.compress_type
+                  b.writestr(n, a.read(i))
+          PY
+          if "$tools/zipalign" -c -P 16 4 torto.apk > /dev/null; then
+            echo "premissa falsa, o APK regravado continua alinhado"; exit 1
+          fi
+          if bash .github/scripts/sign-apk.sh torto.apk dotorto.apk "$ESPERADO" > saida.txt 2>&1; then
+            echo "o script entregou o APK"
+            "$tools/zipalign" -c -P 16 4 dotorto.apk && echo "e o apksigner o realinhou"
+          else
+            echo "o script recusou"; grep 'alinhad' saida.txt
+            test ! -e dotorto.apk
+          fi
+
+  publicado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: O certificado do build-mobile.yml é o do APK publicado (v2.2.12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.2.12 -R "$GITHUB_REPOSITORY" -p app-release.apk
+          echo "87f67797fcd5d40f864cefd648a19391949ce77296621920caff7724c7f6483b  app-release.apk" | sha256sum -c
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs app-release.apk
+          publicado=$("$tools/apksigner" verify --print-certs app-release.apk \
+            | grep 'certificate SHA-256' | awk '{print $NF}' | sort -u)
+          no_workflow=$(grep -E '^ +APK_CERT_SHA256:' .github/workflows/build-mobile.yml | awk '{print $2}' || true)
+          echo "publicado=$publicado no_workflow=$no_workflow"
+          test "${#publicado}" = 64
+          test "$no_workflow" = "$publicado"
