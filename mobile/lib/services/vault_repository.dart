@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -936,7 +938,7 @@ class VaultRepository {
   // Não recifra nada — o blob já está no formato correto (mesma chave), só
   // grava. Uma chamada subsequente a listEntries()/_load() decifra e faz
   // parse normalmente, sem duplicar essa lógica aqui.
-  Future<void> overwriteCache(Uint8List encryptedBlob) => _exclusive(() async {
+  Future<void> overwriteCache(Uint8List encryptedBlob) => _unlocked(() async {
     final path = await _vaultPath();
     await File(path).writeAsBytes(encryptedBlob);
   });
