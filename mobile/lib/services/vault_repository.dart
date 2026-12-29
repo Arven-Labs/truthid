@@ -639,6 +639,8 @@ class VaultRepository {
   // esperaria por si.
   static Future<void>? _writing;
 
+  static Future<T> _unlocked<T>(Future<T> Function() body) => body();
+
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
     while (_writing != null) {
       await _writing;
@@ -779,7 +781,7 @@ class VaultRepository {
     String entryId, {
     required String cid,
     required String contentHash,
-  }) => _exclusive(() async {
+  }) => _unlocked(() async {
     final data = await _load();
     final index = data.entries.indexWhere((e) => e.id == entryId);
     if (index < 0 || data.entries[index].document == null) return;
