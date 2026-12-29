@@ -1236,11 +1236,6 @@ class VaultRepository {
   Future<int> setAsideUnreadableLocalCache() => _exclusive(() async {
     final vaultFile = File(await _vaultPath());
     if (await vaultFile.exists()) {
-      try {
-        return (await _load()).version;
-      } catch (_) {
-        // Não abriu de novo.
-      }
       await vaultFile.copy('${vaultFile.path}.unreadable');
       await vaultFile.delete();
     }
