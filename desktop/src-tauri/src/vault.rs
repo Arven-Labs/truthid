@@ -549,21 +549,31 @@ pub(crate) fn vault_path() -> Result<PathBuf, String> {
 // "vault-key-v1"), ele é decifrado com a chave legada e recifrado com a chave
 // nova (wallet-signature, "vault-key-v2") — transparente pro usuário.
 pub(crate) fn load() -> Result<Vault, String> {
-    let path = vault_path()?;
+    load_from(&vault_path()?, get_vault_key, derive_vault_key_legacy)
+}
+
+/// Miolo de `load()` com o arquivo e as chaves injetados, para o teste exercer a migração
+/// sem o `~/.truthid` nem o keyring. A chave legada só é pedida se a atual não abrir o
+/// arquivo (calculá-la pode criar o `device.key`).
+fn load_from(
+    path: &std::path::Path,
+    mut current_key: impl FnMut() -> Result<[u8; 32], String>,
+    legacy_key: impl FnOnce() -> Result<[u8; 32], String>,
+) -> Result<Vault, String> {
     if !path.exists() {
         return Ok(Vault::default());
     }
-    let blob = crate::config::read_file(&path)?;
+    let blob = crate::config::read_file(path)?;
 
     // Tenta decifrar com a chave nova (wallet-derived)
-    let json = match decrypt(&blob) {
+    let json = match current_key().and_then(|k| decrypt_with_key(&blob, &k)) {
         Ok(json) => json,
         Err(_) => {
             // Fallback: tenta chave legada (device-key) para migração
             if blob.len() < 28 {
                 return Err("vault decrypt failed — blob corrupted or wrong key".to_string());
             }
-            let legacy_key = derive_vault_key_legacy()?;
+            let legacy_key = legacy_key()?;
             let key = Key::<Aes256Gcm>::from_slice(&legacy_key);
             let cipher = Aes256Gcm::new(key);
             let nonce = Nonce::from_slice(&blob[..12]);
@@ -572,7 +582,7 @@ pub(crate) fn load() -> Result<Vault, String> {
                 .map_err(|_| "vault decrypt failed — blob corrupted or wrong key".to_string())?;
 
             // Migração: recifra com a chave nova
-            let new_key = get_vault_key()
+            let new_key = current_key()
                 .map_err(|_| "vault unlocked with legacy key but new key not found — connect wallet to migrate".to_string())?;
             let new_cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&new_key));
             let new_nonce = Aes256Gcm::generate_nonce(&mut OsRng);
@@ -582,7 +592,7 @@ pub(crate) fn load() -> Result<Vault, String> {
             let mut new_blob = Vec::with_capacity(12 + new_ciphertext.len());
             new_blob.extend_from_slice(&new_nonce);
             new_blob.extend_from_slice(&new_ciphertext);
-            crate::config::write_secret_file(&path, &new_blob)?;
+            crate::config::write_secret_file(path, &new_blob)?;
 
             legacy_json
         }
@@ -647,7 +657,7 @@ pub(crate) fn load() -> Result<Vault, String> {
     // Fase 15.8: decifra card_number/cvv — em memória, o resto do app
     // sempre vê texto plano (fallback automático pra entradas anteriores à
     // 15.8, ainda em claro no disco).
-    decrypt_card_fields_in_place(&mut vault);
+    decrypt_card_fields_with(&mut vault, &mut current_key);
     Ok(vault)
 }
 
@@ -1180,11 +1190,18 @@ pub(crate) fn encrypt_card_field_for_test(value: &str, key: &[u8; 32]) -> String
 /// valor como está — mesmo padrão de fallback que `load()` já usa pra
 /// migrar a chave do vault (nova → legada), aqui pro formato do campo.
 fn try_decrypt_card_field(value: &str) -> String {
+    try_decrypt_card_field_with(value, &mut get_vault_key)
+}
+
+fn try_decrypt_card_field_with(
+    value: &str,
+    read_key: &mut impl FnMut() -> Result<[u8; 32], String>,
+) -> String {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let Ok(blob) = STANDARD.decode(value) else {
         return value.to_string();
     };
-    match decrypt(&blob) {
+    match read_key().and_then(|k| decrypt_with_key(&blob, &k)) {
         Ok(plain) => String::from_utf8(plain).unwrap_or_else(|_| value.to_string()),
         Err(_) => value.to_string(),
     }
@@ -1243,10 +1260,17 @@ pub(crate) fn open_backup_card_fields(
 /// contra `load()` (sempre em claro) — qualquer vault com cartão veria
 /// "pendência fantasma" pra sempre.
 pub(crate) fn decrypt_card_fields_in_place(vault: &mut Vault) {
+    decrypt_card_fields_with(vault, &mut get_vault_key);
+}
+
+fn decrypt_card_fields_with(
+    vault: &mut Vault,
+    read_key: &mut impl FnMut() -> Result<[u8; 32], String>,
+) {
     for entry in &mut vault.entries {
         if let Some(card) = &mut entry.credit_card {
-            card.card_number = try_decrypt_card_field(&card.card_number);
-            card.cvv = try_decrypt_card_field(&card.cvv);
+            card.card_number = try_decrypt_card_field_with(&card.card_number, read_key);
+            card.cvv = try_decrypt_card_field_with(&card.cvv, read_key);
         }
     }
 }
@@ -3026,6 +3050,117 @@ mod tests {
         );
         assert_eq!(try_decrypt_card_field("123"), "123");
         assert_eq!(try_decrypt_card_field(""), "");
+    }
+
+    // P170: a migração da chave legada (device) para a nova (wallet).
+    const LEGACY: [u8; 32] = [1u8; 32];
+    const NEW: [u8; 32] = [2u8; 32];
+    const THIRD: [u8; 32] = [3u8; 32];
+
+    fn sealed_field(value: &str, key: &[u8; 32]) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        STANDARD.encode(encrypt_with_key(value.as_bytes(), key).unwrap())
+    }
+
+    /// Grava um cofre com um cartão, o arquivo cifrado por `file_key` e os dois campos
+    /// como recebidos.
+    fn write_card_vault(
+        label: &str,
+        file_key: &[u8; 32],
+        number: &str,
+        cvv: &str,
+    ) -> std::path::PathBuf {
+        let mut vault = Vault::default();
+        let mut entry = make_credit_card_entry("id1");
+        let card = entry.credit_card.as_mut().unwrap();
+        card.card_number = number.to_string();
+        card.cvv = cvv.to_string();
+        vault.entries.push(entry);
+        let dir = std::env::temp_dir().join(format!("truthid_p170_{label}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.enc");
+        let json = serde_json::to_vec(&vault).unwrap();
+        std::fs::write(&path, encrypt_with_key(&json, file_key).unwrap()).unwrap();
+        path
+    }
+
+    fn card_of(vault: &Vault) -> (String, String) {
+        let card = vault.entries[0].credit_card.as_ref().unwrap();
+        (card.card_number.clone(), card.cvv.clone())
+    }
+
+    fn pair(number: &str, cvv: &str) -> (String, String) {
+        (number.to_string(), cvv.to_string())
+    }
+
+    #[test]
+    fn migrating_from_the_legacy_key_keeps_the_card_number_and_cvv_readable() {
+        let path = write_card_vault(
+            "readable",
+            &LEGACY,
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &LEGACY),
+        );
+
+        let vault = load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
+
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn migrating_from_the_legacy_key_leaves_the_card_fields_under_the_new_key_on_disk() {
+        let path = write_card_vault(
+            "on_disk",
+            &LEGACY,
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &LEGACY),
+        );
+
+        load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
+        let again = load_from(&path, || Ok(NEW), || panic!("o arquivo já está na chave nova"));
+
+        assert_eq!(card_of(&again.unwrap()), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn migrating_keeps_a_card_stored_in_plain_text() {
+        let path = write_card_vault("plain", &LEGACY, "4111111111111111", "123");
+
+        let vault = load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
+
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn migrating_keeps_a_card_field_sealed_with_a_third_key_as_it_is() {
+        let foreign = sealed_field("4111111111111111", &THIRD);
+        let path = write_card_vault("third", &LEGACY, &foreign, "123");
+
+        let vault = load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
+
+        assert_eq!(card_of(&vault), pair(&foreign, "123"));
+    }
+
+    #[test]
+    fn loading_with_the_current_key_neither_asks_for_the_legacy_key_nor_rewrites() {
+        let path = write_card_vault("current", &NEW, &sealed_field("4111111111111111", &NEW), "123");
+        let before = std::fs::read(&path).unwrap();
+
+        let vault = load_from(&path, || Ok(NEW), || panic!("chave legada pedida à toa")).unwrap();
+
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn migrating_without_the_new_key_fails_and_leaves_the_file_alone() {
+        let path = write_card_vault("no_key", &LEGACY, &sealed_field("123", &LEGACY), "123");
+        let before = std::fs::read(&path).unwrap();
+
+        let result = load_from(&path, || Err("sem chave".to_string()), || Ok(LEGACY));
+
+        assert!(result.err().unwrap().contains("new key not found"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]
