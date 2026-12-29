@@ -1456,7 +1456,9 @@ class VaultRepository {
         updatedAt: entry.updatedAt,
       ));
     }
-    if (unreadable && !blankUnreadable) throw UnreadableBackupCardsException();
+    if (unreadable && !blankUnreadable && entries.isEmpty) {
+      throw UnreadableBackupCardsException();
+    }
     return result;
   }
 
