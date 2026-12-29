@@ -60,6 +60,20 @@ class _RotatingCipherService extends VaultCipherService {
   }
 }
 
+// Falha a decifra uma única vez, como uma falha passageira do keystore.
+class _FlakyCipherService extends _FakeCipherService {
+  bool failNext = false;
+
+  @override
+  Future<Uint8List> decrypt(Uint8List blob) async {
+    if (failNext) {
+      failNext = false;
+      throw StateError('authentication failed');
+    }
+    return blob;
+  }
+}
+
 Uint8List _plaintextBlob(List<Map<String, dynamic>> entries) {
   final json = jsonEncode({'version': 1, 'entries': entries});
   return Uint8List.fromList(utf8.encode(json));
@@ -773,6 +787,42 @@ void main() {
     // O vault antigo não foi perdido: fica guardado, byte a byte.
     expect(await File('${dir.path}/vault.enc.unreadable').readAsBytes(),
         equals(oldVault));
+  });
+
+  test(
+      'uma falha passageira ao ler o cache não descarta o cofre bom (P169): '
+      'entradas não publicadas e documentos continuam no lugar', () async {
+    final cipher = _FlakyCipherService();
+    final flakyRepo = VaultRepository(cipherService: cipher, testPath: vaultPath);
+    final flakySync = VaultSyncService(
+      blockchainService: mockBlockchain,
+      gatewayClient: mockGateway,
+      vaultKeyService: mockKeyService,
+      repository: flakyRepo,
+      deviceKeyService: mockDeviceKeyService,
+    );
+    await flakyRepo.addEntry(site: 'one.com', username: 'u', password: 'p');
+    await flakyRepo.addEntry(site: 'two.com', username: 'u', password: 'p');
+    await flakyRepo.writeDocumentBlob(
+        'doc1', Uint8List.fromList(utf8.encode('documento')));
+
+    final chain = _plaintextBlob([_entry('chain.com')]);
+    when(() => mockBlockchain.hasVault(identityId)).thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async => VaultRef(
+        cid: 'bafyChain',
+        contentHashHex: bytesToHex(keccak256(chain), include0x: true),
+        updatedAt: updatedAt,
+        version: 1));
+    when(() => mockGateway.fetch('bafyChain')).thenAnswer((_) async => chain);
+    cipher.failNext = true;
+
+    final outcome = await flakySync.sync(identityId);
+
+    expect(cipher.failNext, isFalse);
+    expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.entries.map((e) => e.site), ['one.com', 'two.com']);
+    expect(await File('$vaultPath.unreadable').exists(), isFalse);
+    expect(await flakyRepo.readDocumentBlob('doc1'), isNotNull);
   });
 
   test(
