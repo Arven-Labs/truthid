@@ -135,7 +135,6 @@ export function useVaultBackup(onImported?: () => void) {
         blobB64,
         password,
         ...(consent.wallets && { restoreWalletsToFile: true }),
-        ...(consent.cards && { blankUnreadableCards: true }),
       });
       clearPending();
       setImportState("done");
