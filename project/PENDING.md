@@ -396,7 +396,11 @@ Quem favoritou no celular (v2.0.0 a v2.2.12) ficou com uma entrada comum, sem si
 
 `VaultRepository.setFavorite` (`mobile/lib/services/vault_repository.dart`) reconstrói a entrada sem `type`, `document`, `address` e `creditCard`; o construtor assume `credential` e `null`. A estrela aparece em todas as entradas (`mobile/lib/screens/vault_screen.dart`). `setDocumentPinInfo`, logo abaixo, passa os quatro campos. Achado pelos dois revisores do #1628; anterior a ele. Começar por um teste que reproduza, um por tipo.
 
-### P163 — Teste de `ManageDevices` que cai de vez em quando no CI — 🟡 aberto (2026-12-28; causa não conhecida)
+### P163 — Teste de `ManageDevices` que cai de vez em quando no CI — ✅ corrigido no #1659 (2026-12-29; causa reproduzida no CI)
+
+Causa: uma revogação com sucesso agenda um `setTimeout` real de 3 s que relê a lista (`ManageDevices.tsx`), e nada o cancela. O mock de releitura era um só para o arquivo, então o timer de um teste anterior somava chamadas no que estivesse rodando num runner lento. A medição (`d162a99`) recebeu 9 chamadas alheias. Correção só no teste: os mocks de releitura são recriados a cada teste. Os timers sem cancelamento seguem no componente (inofensivos ao desmontar: a releitura não tem quem a leia).
+
+Registro original:
 
 O bloco "revogação com resultado desconhecido que valeu (P120, rotação devida)" de `desktop/src/components/__tests__/ManageDevices.test.tsx` caiu em runs que não tocam o arquivo: 2 vezes na Sessão 292 (passaram no rerun) e 2 vezes nas mutações m8 e m23 do #1603 ("para de reler a lista depois de 180 s"). Próximo passo: medir o que o teste de 180 s espera antes de mexer nele.
 

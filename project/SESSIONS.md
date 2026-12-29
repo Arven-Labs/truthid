@@ -10137,3 +10137,11 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** keyring real, janela do desktop, computador novo de verdade, a linha de `load()` que liga as chaves reais. Limites no P170; o restore com a chave legada é o P171.
 - **Próximo:** se o #1650 não estiver mesclado: conferir as mutações, fechá-las, `pr-ready`, `merge-gate` e pedir a aprovação do dono. Depois, P171 ou P163 (teste instável, `PENDING.md`; não li a causa).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 358 — 2026-12-29: o teste de `ManageDevices` deixa de contar releituras de outro teste (P163) — PR #1659 (individual, só teste)
+
+- **Mudança:** os mocks de releitura são recriados a cada teste. Nada de produção.
+- **Testes:** reproduzido no CI em `d162a99` (o teste de medição recebeu 9 chamadas de testes anteriores); com a correção, em `36b15d1`, 1162 de 1162 passaram com a medição junto. A medição saiu no commit seguinte.
+- **Não verificado:** não dá para provar que era a única fonte de instabilidade do arquivo.
+- **Próximo:** P171 (restore com a chave legada; o dono o deixou fora do #1650).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

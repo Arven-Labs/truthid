@@ -886,21 +886,6 @@ describe("ManageDevices: revogação com resultado desconhecido que valeu (P120,
     expect(rotationConfirm()).not.toBeInTheDocument();
   });
 
-  // Medição do P163 (temporária): o 1º teste deixa o timer real de 3 s pendente e o 2º
-  // espera mais que isso em tempo real, como um runner lento.
-  const realSetTimeout = globalThis.setTimeout;
-
-  it("medição P163, parte 1: uma revogação com sucesso deixa a releitura agendada", async () => {
-    await revokeDeviceA(RECEIPT_OK);
-  });
-
-  it("medição P163, parte 2: o timer de outro teste não conta neste", async () => {
-    await revokeAThenUnknown();
-    refetchDevices.mockClear();
-    await new Promise((resolve) => realSetTimeout(resolve, 3_500));
-    expect(refetchDevices).toHaveBeenCalledTimes(0);
-  });
-
   it("desmontar o componente para a releitura", async () => {
     const view = await revokeAThenUnknown();
     refetchDevices.mockClear();
