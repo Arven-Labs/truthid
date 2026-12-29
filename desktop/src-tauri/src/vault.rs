@@ -1288,7 +1288,7 @@ pub(crate) fn open_backup_card_fields(
                     Ok(old) => decrypt_with_key(&blob, old).ok(),
                     // A chave antiga pode estar no keyring que não respondeu: esvaziar
                     // perderia um campo que ela abriria.
-                    Err(e) if e == crate::config::KEYRING_UNAVAILABLE_ERROR => {
+                    Err(e) if e.is_empty() => {
                         return Err(e.clone());
                     }
                     Err(_) => None,
