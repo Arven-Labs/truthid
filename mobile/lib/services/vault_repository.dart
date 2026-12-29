@@ -938,7 +938,7 @@ class VaultRepository {
   // parse normalmente, sem duplicar essa lógica aqui.
   Future<void> overwriteCache(Uint8List encryptedBlob) => _exclusive(() async {
     final path = await _vaultPath();
-    await _writeFileAtomic(path, encryptedBlob);
+    await File(path).writeAsBytes(encryptedBlob);
   });
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
