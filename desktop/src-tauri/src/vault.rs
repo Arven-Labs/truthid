@@ -1225,7 +1225,7 @@ pub(crate) fn open_backup_card_fields(
                         .map_err(|_| "backup file has invalid vault contents".to_string())?;
                 }
                 Err(_) => {
-                    key_source_ok()?;
+                    let _ = &key_source_ok;
                     field.clear();
                     blanked = true;
                 }
