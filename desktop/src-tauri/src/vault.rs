@@ -569,6 +569,7 @@ fn load_from(
     // Tenta decifrar com a chave nova (wallet-derived). Os campos de cartão são abertos
     // depois com a MESMA chave do arquivo: reler poderia trazer outra (keyring oscilando).
     let opened = current_key().and_then(|k| decrypt_with_key(&blob, &k).map(|json| (json, k)));
+    let eager = legacy_key();
     let (json, file_key) = match opened {
         Ok(opened) => opened,
         Err(_) => {
@@ -576,7 +577,7 @@ fn load_from(
             if blob.len() < 28 {
                 return Err("vault decrypt failed — blob corrupted or wrong key".to_string());
             }
-            let legacy_key = legacy_key()?;
+            let legacy_key = eager?;
             let key = Key::<Aes256Gcm>::from_slice(&legacy_key);
             let cipher = Aes256Gcm::new(key);
             let nonce = Nonce::from_slice(&blob[..12]);
