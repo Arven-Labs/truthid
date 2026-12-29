@@ -145,8 +145,9 @@ class VaultSyncService {
         // DEK (P89/P56) e `tryRecoverFromChain` acima já trocou a chave.
         // Trata como device sem cache — puxa o vault novo do chain — em vez
         // de cair no fallback, que também não consegue ler esse cache.
-        await _repository.setAsideUnreadableLocalCache();
-        localVersion = 0;
+        // Devolve a versão do cache se ele abrir na segunda tentativa (falha
+        // passageira), ou 0 depois de separá-lo.
+        localVersion = await _repository.setAsideUnreadableLocalCache();
       }
       // `ref.version` conta publicações on-chain; `localVersion` conta edições
       // do vault (o Desktop bumpa a cada edição, publicada ou não), então o

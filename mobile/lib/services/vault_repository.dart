@@ -938,7 +938,7 @@ class VaultRepository {
   // parse normalmente, sem duplicar essa lógica aqui.
   Future<void> overwriteCache(Uint8List encryptedBlob) => _exclusive(() async {
     final path = await _vaultPath();
-    await File(path).writeAsBytes(encryptedBlob);
+    await _writeFileAtomic(path, encryptedBlob);
   });
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
@@ -1002,13 +1002,15 @@ class VaultRepository {
   // Escreve `data` num arquivo temporário no mesmo diretório e troca pro
   // destino com `rename` (atômico no mesmo filesystem). No desktop o
   // equivalente é `write_secret_file` (desktop/src-tauri/src/config.rs), que
-  // além disso usa `.tmp` de nome único, 0600 e fsync. Achado #8 do
+  // além disso usa `.tmp` de nome único, 0600 e fsync da pasta. Achado #8 do
   // /code-review (Sessão 140): uma escrita direta interrompida por crash/
   // disco cheio no meio do snapshot deixava `vault.published.enc` truncado/
   // corrompido, o que faz `_loadPublishedSnapshot` lançar na próxima leitura.
   Future<void> _writeFileAtomic(String path, Uint8List data) async {
     final tmpPath = '$path.tmp';
-    await File(tmpPath).writeAsBytes(data);
+    // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
+    // ele, senão uma queda de energia pode deixar o destino sem conteúdo.
+    await File(tmpPath).writeAsBytes(data, flush: true);
     await File(tmpPath).rename(path);
   }
 
@@ -1226,9 +1228,19 @@ class VaultRepository {
   /// mandava ele buscar de novo pelo `cid`. Igual às entradas: derivável
   /// (rebusca por `cid` a partir do manifesto/vault decifrado), não perde
   /// dado.
-  Future<void> setAsideUnreadableLocalCache() => _exclusive(() async {
+  ///
+  /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
+  /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
+  /// retorno é 0. A segunda tentativa é imediata: uma chave que continue sem
+  /// poder ser lida ainda leva ao descarte (P169).
+  Future<int> setAsideUnreadableLocalCache() => _exclusive(() async {
     final vaultFile = File(await _vaultPath());
     if (await vaultFile.exists()) {
+      try {
+        return (await _load()).version;
+      } catch (_) {
+        // Não abriu de novo.
+      }
       await vaultFile.copy('${vaultFile.path}.unreadable');
       await vaultFile.delete();
     }
@@ -1248,6 +1260,7 @@ class VaultRepository {
     await _storage.delete(key: _publishedVersionKey);
     await _storage.delete(key: _publishedContentHashKey);
     await _storage.delete(key: _syncedChainVersionKey);
+    return 0;
   });
 
   Future<VaultManifest?> loadLastManifest() async {
@@ -1598,7 +1611,9 @@ class VaultRepository {
     final json = _serializeVaultData(forDisk);
     final blob = await _cipherService.encrypt(json);
     final path = await _vaultPath();
-    await File(path).writeAsBytes(blob);
+    // Atômico: quem lê sem a trava nunca vê o arquivo vazio ou pela metade, e
+    // um app morto no meio da gravação não trunca o cofre.
+    await _writeFileAtomic(path, blob);
   }
 
   // ---------------------------------------------------------------------------

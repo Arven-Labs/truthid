@@ -10165,3 +10165,12 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Não verificado:** aparelho real; quem usa o APK só recebe numa release nova.
 - **Próximo:** o primeiro ponto aberto do P169 (gravação não atômica: a sincronização pode descartar um cofre bom).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 361 — 2026-12-29: o celular grava o cofre por inteiro e não o descarta por uma falha de leitura só (P169) — PR #1682 (individual, §4)
+
+- **Mudança (mobile):** `vault.enc` gravado por `.tmp` + `rename`, com `flush`; antes de descartar o cofre ilegível, a sincronização tenta abri-lo de novo.
+- **Testes:** em `3444c7a` caíram 3, mas o da falha passageira caía por defeito do cenário (aparelho sem permissão de escrita; o revisor achou, e o CI de `6fe0847` confirmou). Os testes finais sobre o código antigo, em `9d70db1` (#1683, fechado): os 3 caíram, o da falha passageira pelo cofre separado.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff e no delta, sem crítico. O `flush` veio da auditoria, fora do plano.
+- **Não verificado:** aparelho real, queda de energia; quem usa o APK só recebe numa release nova. Limites no P169.
+- **Próximo:** não li; os pontos abertos do P169.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.

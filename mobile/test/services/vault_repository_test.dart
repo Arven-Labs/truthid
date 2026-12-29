@@ -36,6 +36,8 @@ class _GatedCipherService extends _FakeCipherService {
   Completer<void>? _started;
   Completer<void>? _gate;
   bool _armed = false;
+  // Daqui em diante nada mais decifra.
+  bool broken = false;
 
   void arm() {
     _armed = true;
@@ -49,6 +51,7 @@ class _GatedCipherService extends _FakeCipherService {
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async {
+    if (broken) throw StateError('authentication failed');
     if (_armed) {
       _armed = false;
       _started!.complete();
@@ -2125,6 +2128,33 @@ void main() {
     });
   });
 
+  // P169: quem lê o cofre durante uma gravação vê o arquivo antigo inteiro,
+  // nunca um arquivo vazio ou pela metade.
+  group('a gravação do cofre troca o arquivo inteiro (P169)', () {
+    Future<void> readerKeepsOldContent(Future<void> Function() write) async {
+      await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
+      final old = await File(vaultPath).readAsBytes();
+      final reader = await File(vaultPath).open();
+      addTearDown(reader.close);
+
+      await write();
+
+      expect(await File(vaultPath).readAsBytes(), isNot(old));
+      expect(await reader.read(await reader.length()), old);
+    }
+
+    test('ao salvar uma entrada', () async {
+      await readerKeepsOldContent(() async {
+        await repo.addEntry(site: 'b.com', username: 'u', password: 'p');
+      });
+    });
+
+    test('ao trocar o cache pelo blob sincronizado', () async {
+      await readerKeepsOldContent(() => repo.overwriteCache(
+          Uint8List.fromList(utf8.encode('blob sincronizado'))));
+    });
+  });
+
   // P169: cada tela cria o seu VaultRepository, e todas gravam o mesmo arquivo.
   group('gravações ao mesmo tempo (P169)', () {
     late _GatedCipherService cipher;
@@ -2296,7 +2326,10 @@ void main() {
     });
 
     test('descartar o cache ilegível não é desfeito', () async {
-      await favoriteWhile(() => second.setAsideUnreadableLocalCache());
+      await favoriteWhile(() {
+        cipher.broken = true;
+        return second.setAsideUnreadableLocalCache();
+      });
 
       expect(await first.hasLocalVault(), isFalse);
     });

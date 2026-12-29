@@ -390,7 +390,10 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
 
 - Troca de chave em outro aparelho: `setAsideUnreadableLocalCache` apaga `vault_documents/`, e documento ainda sem `cid` só existe ali.
 - ~~Não há trava entre ler e gravar no `VaultRepository`: favoritar ou salvar durante a publicação pode perder uma das mudanças.~~ Há uma trava por alteração do `vault.enc` (#1666, reproduzido no CI). O que ela **não** fecha (por leitura, nada reproduzido):
-  - **O próximo a corrigir:** `_save` e `overwriteCache` truncam antes de gravar. Se a sincronização lê nesse instante, a decifra falha, ela trata como chave trocada e chama `setAsideUnreadableLocalCache`: o cofre bom vai para `vault.enc.unreadable` e `vault_documents/` é apagado. Caminho: gravar por `_writeFileAtomic` e, dentro da trava, tentar abrir de novo antes de descartar.
+  - ~~`_save` e `overwriteCache` truncam antes de gravar, e a sincronização descarta um cofre bom lido nesse instante.~~ Corrigido no #1682: gravação por `.tmp` + `rename` e nova tentativa de abrir antes do descarte (reproduzido no CI). O que fica (por leitura, não reproduzido):
+    - Uma chave que continue sem poder ser lida (keystore fora por mais que um instante) ainda leva ao descarte, que apaga documento sem `cid`.
+    - Numa rotação de chave que cruze uma edição e a leitura do sync, a nova tentativa abre o cofre já na chave nova e o snapshot e o manifesto ficam na antiga: o aparelho cai em cache offline e não sai disso sozinho. O mesmo estado já era alcançável antes, por outra ordem.
+    - Os blobs de documento e de entrada ainda são gravados direto; documento sem `cid` só existe naquele arquivo.
   - A sincronização decide "sem pendência", baixa e só depois troca o arquivo: edição feita no meio some, e o que sobra é marcado como publicado.
   - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`.
   - Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.
