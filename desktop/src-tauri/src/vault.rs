@@ -1282,6 +1282,7 @@ pub(crate) fn open_backup_card_fields(
                 Some(k) => k,
                 None => *key.insert(read_key()?),
             };
+            let _ = legacy.get_or_insert_with(&mut legacy_key);
             let opened = match decrypt_with_key(&blob, &current) {
                 Ok(plain) => Some(plain),
                 Err(_) => match legacy.get_or_insert_with(&mut legacy_key) {
