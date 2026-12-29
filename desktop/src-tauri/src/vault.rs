@@ -3155,9 +3155,91 @@ mod tests {
         );
 
         load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
-        let again = load_from(&path, || Ok(NEW), || panic!("o arquivo já está na chave nova"));
 
-        assert_eq!(card_of(&again.unwrap()), pair("4111111111111111", "123"));
+        // Lê o arquivo cru: um campo gravado em claro também seria lido por `load_from`.
+        let stored = stored_json(&path, &NEW);
+        for (name, plain) in [("card_number", "4111111111111111"), ("cvv", "123")] {
+            let field = stored["entries"][0]["credit_card"][name].as_str().unwrap();
+            assert_eq!(opened_field(field, &NEW), plain);
+        }
+    }
+
+    fn stored_json(path: &std::path::Path, key: &[u8; 32]) -> serde_json::Value {
+        let blob = std::fs::read(path).unwrap();
+        serde_json::from_slice(&decrypt_with_key(&blob, key).unwrap()).unwrap()
+    }
+
+    fn opened_field(field: &str, key: &[u8; 32]) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let blob = STANDARD.decode(field).unwrap();
+        String::from_utf8(decrypt_with_key(&blob, key).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn migrating_reseals_every_card_and_keeps_fields_the_struct_does_not_write() {
+        let path = write_card_vault("many", &LEGACY, "1", "2");
+        let mut json = stored_json(&path, &LEGACY);
+        let mut card = json["entries"][0].clone();
+        card["credit_card"]["card_number"] = sealed_field("4111111111111111", &LEGACY).into();
+        card["credit_card"]["cvv"] = sealed_field("123", &LEGACY).into();
+        card["profile"] = "Trabalho".into();
+        card["profiles"] = serde_json::json!([]);
+        let mut other = card.clone();
+        other["id"] = "id2".into();
+        let mut no_card = card.clone();
+        no_card["id"] = "id0".into();
+        no_card["credit_card"] = serde_json::Value::Null;
+        json["entries"] = serde_json::json!([no_card, card, other]);
+        let bytes = serde_json::to_vec(&json).unwrap();
+        std::fs::write(&path, encrypt_with_key(&bytes, &LEGACY).unwrap()).unwrap();
+
+        let vault = load_from(&path, || Ok(NEW), || Ok(LEGACY)).unwrap();
+
+        for entry in &vault.entries[1..] {
+            let card = entry.credit_card.as_ref().unwrap();
+            assert_eq!(card.card_number, "4111111111111111");
+            assert_eq!(card.cvv, "123");
+        }
+        // `profile` é `skip_serializing`: só sobrevive se a troca não passar pela struct.
+        assert_eq!(vault.entries[1].profiles, vec!["Trabalho".to_string()]);
+    }
+
+    /// Uma chave que responde `NEW` nas primeiras `good` leituras e outra depois.
+    fn key_that_changes_after(good: usize) -> impl FnMut() -> Result<[u8; 32], String> {
+        let mut reads = 0;
+        move || {
+            reads += 1;
+            Ok(if reads <= good { NEW } else { THIRD })
+        }
+    }
+
+    #[test]
+    fn card_fields_are_opened_with_the_key_that_opened_the_file() {
+        let path = write_card_vault(
+            "same_key_open",
+            &NEW,
+            &sealed_field("4111111111111111", &NEW),
+            &sealed_field("123", &NEW),
+        );
+
+        let vault = load_from(&path, key_that_changes_after(1), || Ok(LEGACY)).unwrap();
+
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
+    }
+
+    #[test]
+    fn card_fields_are_opened_with_the_key_the_file_was_migrated_to() {
+        let path = write_card_vault(
+            "same_key_migration",
+            &LEGACY,
+            &sealed_field("4111111111111111", &LEGACY),
+            &sealed_field("123", &LEGACY),
+        );
+
+        // 1ª leitura: tentativa de abrir; 2ª: a chave para a qual migra.
+        let vault = load_from(&path, key_that_changes_after(2), || Ok(LEGACY)).unwrap();
+
+        assert_eq!(card_of(&vault), pair("4111111111111111", "123"));
     }
 
     #[test]
