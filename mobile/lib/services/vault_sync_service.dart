@@ -147,7 +147,8 @@ class VaultSyncService {
         // de cair no fallback, que também não consegue ler esse cache.
         // Devolve a versão do cache se ele abrir na segunda tentativa (falha
         // passageira), ou 0 depois de separá-lo.
-        localVersion = await _repository.setAsideUnreadableLocalCache();
+        await _repository.setAsideUnreadableLocalCache();
+        localVersion = 0;
       }
       // `ref.version` conta publicações on-chain; `localVersion` conta edições
       // do vault (o Desktop bumpa a cada edição, publicada ou não), então o
