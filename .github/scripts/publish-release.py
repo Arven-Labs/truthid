@@ -79,7 +79,7 @@ def acha_ou_cria_rascunho(repo: str, tag: str, nome: str):
     if candidatos:
         return candidatos[0]
 
-    corpo = {"tag_name": tag, "name": nome, "draft": True}
+    corpo = {"tag_name": tag, "name": nome, "draft": False}
     with tempfile.NamedTemporaryFile(
         "w", suffix=".json", delete=False, encoding="utf-8"
     ) as f:
