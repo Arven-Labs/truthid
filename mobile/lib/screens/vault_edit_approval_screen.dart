@@ -36,6 +36,10 @@ enum _Status {
   error,
 }
 
+/// Aviso mostrado de volta nos cartões quando a aprovação é recusada porque uma
+/// entrada mudou: antes da 1ª gravação ou entre a leitura e a gravação (P169).
+enum _ChangeNotice { whileOpen, whileSaving }
+
 /// Proposal already parsed from the decrypted content. Everything in the
 /// decrypted JSON is external input: validating shape/types here once keeps
 /// the UI build and `_approve()` free of casts over untrusted maps and
@@ -225,8 +229,12 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   // O que cada edição substitui, comparado ao receber o pedido (P160.29).
   // `null` = o cofre não pôde ser lido.
   Map<int, _Comparison>? _comparison;
-  // A aprovação foi recusada porque uma entrada mudou com a tela aberta.
-  bool _changedWhileOpen = false;
+  // A releitura depois de um conflito falhou; a próxima tentativa refaz a
+  // comparação (e a mostra) antes de gravar.
+  bool _comparisonNeedsRefresh = false;
+  // A aprovação foi recusada porque uma entrada mudou com a tela aberta ou
+  // entre a leitura do cofre e a gravação (P169).
+  _ChangeNotice? _changeNotice;
   // Guarda transiente contra reentrância (duplo toque) — diferente de
   // _entryPersisted, que só protege contra duplicar a entrada num retry
   // SEQUENCIAL depois de falha. Essa aqui é resetada a cada tentativa
@@ -592,7 +600,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     if (_approving) return;
     _approving = true;
     setState(() {
-      _changedWhileOpen = false;
+      _changeNotice = null;
       _status = _Status.publishing;
     });
 
@@ -613,6 +621,28 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           proposals.any((p) => p.existingEntryId != null)) {
         for (final entry in await _repository.listEntries()) {
           existingEntriesById[entry.id] = entry;
+        }
+      }
+      // A releitura depois de um conflito falhou: mostra a comparação nova
+      // antes de qualquer gravação (P169).
+      if (_comparisonNeedsRefresh) {
+        final hasMissingTarget = proposals.indexed.any((entry) {
+          final (index, proposal) = entry;
+          if (_persisted.containsKey(index)) return false;
+          final targetId = proposal.existingEntryId;
+          return targetId != null && !existingEntriesById.containsKey(targetId);
+        });
+        if (!hasMissingTarget) {
+          final comparison =
+              _applyFreshComparison(proposals, existingEntriesById);
+          if (!mounted) return;
+          setState(() {
+            _comparison = comparison;
+            _comparisonNeedsRefresh = false;
+            _changeNotice = _ChangeNotice.whileSaving;
+            _status = _Status.awaitingApproval;
+          });
+          return;
         }
       }
       // O que uma tentativa anterior gravou ainda está lá? Entrada nova que
@@ -664,7 +694,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           if (!mounted) return;
           setState(() {
             _comparison = _compare(proposals, existingEntriesById);
-            _changedWhileOpen = true;
+            _changeNotice = _ChangeNotice.whileOpen;
             _status = _Status.awaitingApproval;
           });
           return;
@@ -681,13 +711,27 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           // edição), preservando id/createdAt e só renovando os campos
           // propostos + updatedAt.
           final existing = existingEntriesById[targetEntryId]!;
-          await _repository.updateEntry(existing.copyWith(
-            site: proposal.site,
-            url: proposal.url,
-            username: proposal.username,
-            password: proposal.password,
-            notes: proposal.notes,
-          ));
+          // P169: recusa se a entrada mudou entre a leitura e esta gravação
+          // (o recibo do `updatedAt` fecha a janela do aviso de antes).
+          try {
+            await _repository.updateEntry(
+              existing.copyWith(
+                site: proposal.site,
+                url: proposal.url,
+                username: proposal.username,
+                password: proposal.password,
+                notes: proposal.notes,
+              ),
+              expectedUpdatedAt: existing.updatedAt,
+            );
+          } on VaultEntryChangedException {
+            // P169: a entrada mudou entre o `listEntries()` e o
+            // `updateEntry()`. O que já foi gravado nesta tentativa fica em
+            // `_persisted` e não é regravado; a comparação é refeita para a
+            // pessoa ver a versão atual.
+            await _reloadAfterEntryChanged();
+            return;
+          }
           _persisted[i] = targetEntryId;
         } else {
           final added = await _repository.addEntry(
@@ -725,6 +769,53 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     } finally {
       _approving = false;
     }
+  }
+
+  Future<void> _reloadAfterEntryChanged() async {
+    final proposals = _proposals!;
+    Map<String, VaultEntry>? existingById;
+    try {
+      existingById = {
+        for (final entry in await _repository.listEntries()) entry.id: entry,
+      };
+    } catch (_) {
+      // Sem releitura, a próxima tentativa refaz a comparação e a mostra
+      // antes de gravar: não grava por cima da versão que a pessoa não viu.
+      _comparisonNeedsRefresh = true;
+      if (!mounted) return;
+      setState(() {
+        _status = _Status.error;
+        _errorMsg = context.l10n.vaultEditApprovalScreenErrorEditSaveFailed(
+          context.l10n.vaultEditApprovalScreenCompareFailed,
+        );
+      });
+      return;
+    }
+    final comparison = _applyFreshComparison(proposals, existingById);
+    if (!mounted) return;
+    setState(() {
+      _comparison = comparison;
+      _comparisonNeedsRefresh = false;
+      _changeNotice = _ChangeNotice.whileSaving;
+      _status = _Status.awaitingApproval;
+    });
+  }
+
+  // Compara as propostas com o cofre relido. Uma edição já gravada nesta
+  // tentativa cujo valor no cofre não é mais o da proposta (outro escritor
+  // mudou depois) sai de `_persisted`: o cartão volta a mostrar os campos que
+  // serão substituídos e o retry regrava com a data atual, em vez de dizer
+  // "Already saved" e deixar a mudança do outro escritor de fora.
+  Map<int, _Comparison> _applyFreshComparison(
+    List<_VaultEditProposal> proposals,
+    Map<String, VaultEntry> entries,
+  ) {
+    final comparison = _compare(proposals, entries);
+    _persisted.removeWhere((index, _) {
+      final changed = comparison[index]?.changed;
+      return changed != null && changed.isNotEmpty;
+    });
+    return comparison;
   }
 
   void _reject() {
@@ -923,9 +1014,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             ),
             const SizedBox(height: 24),
             // Acima dos cartões: a tela volta ao topo depois da recusa.
-            if (_changedWhileOpen) ...[
+            if (_changeNotice != null) ...[
               Text(
-                context.l10n.vaultEditApprovalScreenChangedWhileOpen,
+                _changeNotice == _ChangeNotice.whileSaving
+                    ? context.l10n.vaultEditApprovalScreenChangedWhileSaving
+                    : context.l10n.vaultEditApprovalScreenChangedWhileOpen,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.danger),
               ),

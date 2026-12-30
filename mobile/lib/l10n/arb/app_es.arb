@@ -2737,6 +2737,10 @@
   "@vaultEditApprovalScreenChangedWhileOpen": {
     "description": "Approval refused because an entry changed after it was compared"
   },
+  "vaultEditApprovalScreenChangedWhileSaving": "Una entrada cambió mientras esta solicitud se estaba guardando. Revisa lo que se reemplazará y aprueba de nuevo.",
+  "@vaultEditApprovalScreenChangedWhileSaving": {
+    "description": "Approval refused because an entry changed between reading the vault and saving it"
+  },
   "vaultEditApprovalScreenAlreadySaved": "Ya guardado en este teléfono.",
   "@vaultEditApprovalScreenAlreadySaved": {
     "description": "This proposal was written by an earlier attempt and will not be written again"
