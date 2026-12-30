@@ -813,7 +813,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     final comparison = _compare(proposals, entries);
     _persisted.removeWhere((index, _) {
       final changed = comparison[index]?.changed;
-      return changed != null && changed.isNotEmpty;
+      return changed != null && changed.isEmpty;
     });
     return comparison;
   }
