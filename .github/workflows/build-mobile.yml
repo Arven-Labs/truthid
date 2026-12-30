@@ -60,9 +60,15 @@ jobs:
   sign-release:
     needs: build-apk
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
+
+    # Mesmo grupo do publish do build.yml (P172): os dois atualizam o
+    # rascunho da tag, em série, sem corrida de criar/apagar rascunho.
+    concurrency:
+      group: release-draft-${{ github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout (só os scripts)
@@ -88,11 +94,8 @@ jobs:
         run: bash .github/scripts/sign-apk.sh entrada/app-release.apk app-release.apk "$APK_CERT_SHA256"
 
       - name: Upload APK to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: app-release.apk
-          name: TruthID ${{ github.ref_name }}
-          draft: true
-          fail_on_unmatched_files: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: python3 .github/scripts/publish-release.py app-release.apk
