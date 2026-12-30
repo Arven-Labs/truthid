@@ -482,7 +482,6 @@ class _VaultScreenState extends State<VaultScreen> {
                 : e)
             .toList();
         _pendingChanges = pending;
-        _localConflict = _localConflict && pending > 0;
       });
     } catch (e) {
       if (!mounted) return;
