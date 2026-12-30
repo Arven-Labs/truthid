@@ -796,7 +796,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     setState(() {
       _comparison = comparison;
       _comparisonNeedsRefresh = false;
-      _changeNotice = _ChangeNotice.whileSaving;
+      _changeNotice = _ChangeNotice.whileOpen;
       _status = _Status.awaitingApproval;
     });
   }
