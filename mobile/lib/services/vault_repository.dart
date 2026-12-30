@@ -716,7 +716,6 @@ class VaultRepository {
                 profiles: e.profiles
                     .map((p) => p == oldName ? newName : p)
                     .toList(),
-                updatedAt: _nextUpdatedAt(e.updatedAt),
               )
             : e)
         .toList();
