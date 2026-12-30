@@ -1683,7 +1683,7 @@ void main() {
     });
 
     test(
-        'setAsideUnreadableLocalCache (P169) guarda as duas versões de um '
+        'setAsideUnreadableLocalCache (P169) guarda as três versões de um '
         'mesmo documento', () async {
       final cipher = _GatedCipherService();
       final locked = VaultRepository(
@@ -1711,12 +1711,14 @@ void main() {
       expect(await original.readAsBytes(), equals(oldBlob));
 
       cipher.broken = false;
+      await locked.addEntry(site: 'x.com', username: 'u', password: 'p');
       final newBlob = await locked.writeDocumentBlob(
           entry.id, Uint8List.fromList(utf8.encode('novo')));
       cipher.broken = true;
       await locked.setAsideUnreadableLocalCache();
 
       cipher.broken = false;
+      await locked.addEntry(site: 'y.com', username: 'u', password: 'p');
       final thirdBlob = await locked.writeDocumentBlob(
           entry.id, Uint8List.fromList(utf8.encode('mais novo')));
       cipher.broken = true;

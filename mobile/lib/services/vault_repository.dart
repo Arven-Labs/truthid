@@ -1267,10 +1267,11 @@ class VaultRepository {
   /// `vault_documents.unreadable` (como o `vault.enc`, mas sem substituir o
   /// backup anterior), em vez de apagados (P169). O que já estava no backup
   /// fica; arquivo de mesmo id ganha sufixo numérico. O backup fica cifrado
-  /// com a chave que falhou ao abrir o cofre (a antiga, no caso de rotação),
-  /// cresce a cada descarte (sem poda) e não é lido de volta pelo app; a
-  /// recuperação manual precisa também dos metadados da entrada no
-  /// `vault.enc.unreadable` da mesma época (esse é sobrescrito).
+  /// com a chave que gravou os blobs — a antiga, no caso de rotação (a
+  /// mesma cuja leitura falhou quando o keystore estava fora) —, cresce a
+  /// cada descarte que traga documentos novos (sem poda) e não é lido de
+  /// volta pelo app; a recuperação manual precisa também dos metadados da
+  /// entrada no `vault.enc.unreadable` da mesma época (esse é sobrescrito).
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
   /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
