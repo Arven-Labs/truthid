@@ -1286,6 +1286,10 @@ class VaultRepository {
         // Não abriu de novo.
       }
     }
+    if (await vaultFile.exists()) {
+      await vaultFile.copy('${vaultFile.path}.unreadable');
+      await vaultFile.delete();
+    }
     // P169: a pasta de documentos pode ter a única cópia de um documento
     // ainda sem cid. Ela sai do caminho ativo e vai para o backup antes de
     // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar; um
@@ -1310,10 +1314,6 @@ class VaultRepository {
         }
         await documentsDir.delete(recursive: true);
       }
-    }
-    if (await vaultFile.exists()) {
-      await vaultFile.copy('${vaultFile.path}.unreadable');
-      await vaultFile.delete();
     }
     for (final path in [
       await _publishedSnapshotPath(),
