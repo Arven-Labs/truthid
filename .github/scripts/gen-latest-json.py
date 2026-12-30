@@ -42,7 +42,7 @@ ARCH_MAP = {
 PRIMARY_PRIORITY = {
     "appimage": 100,
     "msi": 100,
-    "nsis": 99,
+    "nsis": 101,
     "app": 100,
     "deb": 0,
     "rpm": 0,
