@@ -34,6 +34,17 @@ class VaultEntryChangedException implements Exception {}
 /// device (P168). Nada foi gravado; restaurar sem esses campos pede o aceite.
 class UnreadableBackupCardsException implements Exception {}
 
+/// A migração de um documento legado (com `file_data` embutido) não conseguiu
+/// gravar o blob no cache local (P160/P169). O `vault.enc` fica como está, com
+/// o `file_data`, e a próxima leitura tenta de novo.
+class LegacyDocumentMigrationException implements Exception {
+  final Object cause;
+  const LegacyDocumentMigrationException(this.cause);
+
+  @override
+  String toString() => '$cause';
+}
+
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave
 /// privada nunca deve ser incluída no payload enviado à extensão — usar
 /// [VaultEntry.toJsonForExtension].
@@ -1314,6 +1325,9 @@ class VaultRepository {
     if (await vaultFile.exists()) {
       try {
         return (await _load()).version;
+      } on LegacyDocumentMigrationException {
+        // Falha de escrita na migração não é cache ilegível: preserva o cofre.
+        rethrow;
       } catch (_) {
         // Não abriu de novo.
       }
@@ -1925,10 +1939,19 @@ class VaultRepository {
       if (doc == null || doc.cid != null) continue;
       final legacy = doc._legacyFileData;
       if (legacy == null || legacy.isEmpty) continue;
+      final Uint8List raw;
       try {
-        await writeDocumentBlob(entry.id, base64Decode(legacy));
-      } catch (_) {
+        raw = base64Decode(legacy);
+      } on FormatException {
         // base64 inválido — não trava o load, só não migra essa entrada
+        continue;
+      }
+      try {
+        await writeDocumentBlob(entry.id, raw);
+      } catch (e) {
+        // Erro de disco/chave não pode ser engolido: o próximo save omitiria
+        // o `file_data` e a única cópia do documento se perderia (P160/P169).
+        throw LegacyDocumentMigrationException(e);
       }
     }
   }
