@@ -191,7 +191,7 @@ class VaultSyncService {
       // Device somente leitura segue puxando a chain (não pode publicar o que
       // tem pendente; ver P105). Empate de contadores segue o ramo abaixo.
       if (pending > 0 && !readOnly && ref.version > localVersion) {
-        return _syncedFromCache(ref, localConflict: true);
+        return _syncedFromCache(ref);
       }
       final chainAhead = (pending == 0 || readOnly) &&
           ref.version > await _repository.lastSyncedChainVersion();
