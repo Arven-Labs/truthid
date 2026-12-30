@@ -1256,13 +1256,15 @@ class VaultRepository {
   /// ainda não publicadas — o que é derivável (snapshot, manifesto, cache de
   /// entradas, cache de documentos) é descartado, o que não é fica guardado.
   ///
-  /// `vault_documents/` entra no descarte (P93, achado pelo `/code-review`):
-  /// cada blob de documento é cifrado com a mesma vault key, e sem isso
-  /// [readDocumentContent] achava o blob antigo no cache, tentava decifrar
-  /// com a chave nova e falhava pra sempre — sem esse descarte, nada nunca
-  /// mandava ele buscar de novo pelo `cid`. Igual às entradas: derivável
-  /// (rebusca por `cid` a partir do manifesto/vault decifrado), não perde
-  /// dado.
+  /// `vault_documents/` sai do caminho ativo (P93, achado pelo
+  /// `/code-review`): cada blob de documento é cifrado com a mesma vault key,
+  /// e sem isso [readDocumentContent] achava o blob antigo no cache, tentava
+  /// decifrar com a chave nova e falhava pra sempre — sem tirá-lo do caminho
+  /// ativo, nada nunca mandava buscar de novo pelo `cid`. Igual às entradas
+  /// com cid: derivável. Mas um documento ainda **sem** `cid` (nunca
+  /// publicado) só existe ali: por isso a pasta vai para
+  /// `vault_documents.unreadable` (como o `vault.enc`), em vez de ser
+  /// apagada (P169). Um descarte posterior substitui o backup anterior.
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
   /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
@@ -1290,7 +1292,9 @@ class VaultRepository {
     if (await entriesDir.exists()) await entriesDir.delete(recursive: true);
     final documentsDir = Directory(await _documentDir());
     if (await documentsDir.exists()) {
-      await documentsDir.delete(recursive: true);
+      final backupDir = Directory(await _documentBackupDir());
+      if (await backupDir.exists()) await backupDir.delete(recursive: true);
+      await documentsDir.rename(backupDir.path);
     }
     await _storage.delete(key: _publishedVersionKey);
     await _storage.delete(key: _publishedContentHashKey);
@@ -1671,6 +1675,12 @@ class VaultRepository {
     if (_testPath != null) return '$_testPath.documents';
     final dir = await getApplicationDocumentsDirectory();
     return '${dir.path}/vault_documents';
+  }
+
+  Future<String> _documentBackupDir() async {
+    if (_testPath != null) return '$_testPath.documents.unreadable';
+    final dir = await getApplicationDocumentsDirectory();
+    return '${dir.path}/vault_documents.unreadable';
   }
 
   Future<String> _documentPath(String entryId) async =>
