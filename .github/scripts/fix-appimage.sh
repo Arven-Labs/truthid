@@ -61,10 +61,6 @@ head -c "$OFFSET" "$WORK/$APPIMAGE_NAME" > "$WORK/runtime.bin"   # runtime origi
 
 shopt -s nullglob
 WL=("$WORK"/squashfs-root/usr/lib/libwayland-*)
-if [ ${#WL[@]} -eq 0 ]; then
-  echo "AppImage já está sem libwayland-*; nada a fazer."
-  exit 0
-fi
 echo "removendo: ${WL[*]##*/}"
 rm -f "${WL[@]}"
 
