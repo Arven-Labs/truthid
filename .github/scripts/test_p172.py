@@ -972,6 +972,11 @@ class FixAppimageTest(unittest.TestCase):
             'chmod +x "$out"\n'
         )
         fake_curl.chmod(0o755)
+        # O appimagetool deste teste é um script; o sha256sum confere o hash
+        # fixo do binário real, então aqui ele só consome a entrada e passa.
+        fake_sha = bin_fake / "sha256sum"
+        fake_sha.write_text("#!/usr/bin/env bash\ncat > /dev/null\nexit 0\n")
+        fake_sha.chmod(0o755)
         alvo = self.base / "TruthID_2.2.7_amd64.AppImage"
         alvo.write_text(
             "#!/usr/bin/env bash\n"
