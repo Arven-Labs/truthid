@@ -754,7 +754,7 @@ class _VaultScreenState extends State<VaultScreen> {
   // botão existe e está habilitado (com o histórico cheio ou sem permissão
   // de escrita ele não está).
   Widget _buildLocalConflictBanner() {
-    final canPublish = _canWrite && _historyStatus != VaultHistoryStatus.full;
+    final canPublish = _historyStatus != VaultHistoryStatus.full;
     return Card(
       color: AppColors.warningBg,
       child: Padding(
