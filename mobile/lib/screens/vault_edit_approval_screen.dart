@@ -1017,8 +1017,8 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             if (_changeNotice != null) ...[
               Text(
                 _changeNotice == _ChangeNotice.whileSaving
-                    ? context.l10n.vaultEditApprovalScreenChangedWhileSaving
-                    : context.l10n.vaultEditApprovalScreenChangedWhileOpen,
+                    ? context.l10n.vaultEditApprovalScreenChangedWhileOpen
+                    : context.l10n.vaultEditApprovalScreenChangedWhileSaving,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.danger),
               ),
