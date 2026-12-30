@@ -86,6 +86,5 @@ fi
 $TAURI_BIN signer sign "$WORK/$APPIMAGE_NAME"
 [ -s "$WORK/$APPIMAGE_NAME.sig" ] || { echo "assinatura não foi gerada" >&2; exit 1; }
 
-mv -- "$WORK/$APPIMAGE_NAME" "$APPIMAGE"
 mv -- "$WORK/$APPIMAGE_NAME.sig" "$APPIMAGE.sig"
 echo "pronto: $APPIMAGE"
