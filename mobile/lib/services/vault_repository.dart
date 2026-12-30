@@ -1310,6 +1310,9 @@ class VaultRepository {
         }
         await documentsDir.delete(recursive: true);
       }
+    } else if (await vaultFile.exists()) {
+      final backupDir = Directory(await _documentBackupDir());
+      if (await backupDir.exists()) await backupDir.delete(recursive: true);
     }
     if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
