@@ -640,7 +640,8 @@ class VaultRepository {
 
   // P169: uma alteração do `vault.enc` por vez, entre todas as instâncias deste
   // isolate (cada tela cria a sua e o arquivo é um só). Toda operação que grava
-  // o `vault.enc` passa por [_exclusive]; leituras, snapshot publicado,
+  // o `vault.enc` passa por [_exclusive], assim como as escritas do snapshot
+  // publicado (`markPublished` e a migração de `pendingChanges`); leituras,
   // manifesto e caches ficam fora. Nenhuma chama outra que também passe: ela
   // esperaria por si.
   static Future<void>? _writing;
@@ -657,6 +658,20 @@ class VaultRepository {
       _writing = null;
       done.complete();
     }
+  }
+
+  // Mirror do desktop (`later_than`, vault.rs): o arquivo grava em segundos,
+  // então uma gravação no mesmo segundo (ou com o relógio atrás) precisa
+  // avançar para o segundo seguinte; senão a checagem de expectedUpdatedAt
+  // não distingue duas edições concorrentes.
+  static int laterThanSecs(int nowSecs, int previousSecs) =>
+      nowSecs > previousSecs ? nowSecs : previousSecs + 1;
+
+  static DateTime _nextUpdatedAt(DateTime previous) {
+    final nowSecs = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    final previousSecs = previous.millisecondsSinceEpoch ~/ 1000;
+    final nextSecs = laterThanSecs(nowSecs, previousSecs);
+    return DateTime.fromMillisecondsSinceEpoch(nextSecs * 1000, isUtc: true);
   }
 
   Future<List<VaultEntry>> listEntries() async {
@@ -697,7 +712,12 @@ class VaultRepository {
         data.profileNames.map((p) => p == oldName ? newName : p).toList();
     final entries = data.entries
         .map((e) => e.profiles.contains(oldName)
-            ? e.copyWith(profiles: e.profiles.map((p) => p == oldName ? newName : p).toList())
+            ? e.copyWith(
+                profiles: e.profiles
+                    .map((p) => p == oldName ? newName : p)
+                    .toList(),
+                updatedAt: _nextUpdatedAt(e.updatedAt),
+              )
             : e)
         .toList();
     await _save(_VaultData(
@@ -716,7 +736,10 @@ class VaultRepository {
     final profileNames = data.profileNames.where((p) => p != name).toList();
     final entries = data.entries
         .map((e) => e.profiles.contains(name)
-            ? e.copyWith(profiles: e.profiles.where((p) => p != name).toList())
+            ? e.copyWith(
+                profiles: e.profiles.where((p) => p != name).toList(),
+                updatedAt: _nextUpdatedAt(e.updatedAt),
+              )
             : e)
         .toList();
     await _save(_VaultData(
@@ -903,13 +926,16 @@ class VaultRepository {
     if (index < 0) {
       throw Exception('Vault entry not found: ${entry.id}');
     }
+    final current = data.entries[index];
     // Em segundos, como o arquivo grava.
     int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
     if (expectedUpdatedAt != null &&
-        seconds(data.entries[index].updatedAt) != seconds(expectedUpdatedAt)) {
+        seconds(current.updatedAt) != seconds(expectedUpdatedAt)) {
       throw VaultEntryChangedException();
     }
-    final updated = entry.copyWith(); // renova updatedAt via copyWith
+    final updated = entry.copyWith(
+      updatedAt: _nextUpdatedAt(current.updatedAt),
+    );
     final entries = data.entries
         .map((e) => e.id == entry.id ? updated : e)
         .toList();
@@ -1098,7 +1124,13 @@ class VaultRepository {
   // real (pin no IPFS + UserOperation on-chain) leva ~60s, e reler do disco
   // depois desse tempo capturava qualquer edição feita nesse meio-tempo como
   // se já tivesse sido publicada, mesmo sem nunca ter ido on-chain.
-  Future<void> markPublished(int version, Uint8List publishedBlob) async {
+  Future<void> markPublished(int version, Uint8List publishedBlob) =>
+      _exclusive(() => _markPublished(version, publishedBlob));
+
+  // Serializada pela mesma trava do vault.enc (P169): o snapshot usa um `.tmp`
+  // de nome fixo (`_writeFileAtomic`), então duas chamadas concorrentes (sync
+  // e publish) escreviam/renomeavam o mesmo arquivo temporário.
+  Future<void> _markPublished(int version, Uint8List publishedBlob) async {
     final json = await _cipherService.decrypt(publishedBlob);
     final parsed = _parseVaultJson(json);
     // Fase 15.8: normaliza card_number/cvv pra texto plano antes de marcar
@@ -1176,7 +1208,7 @@ class VaultRepository {
       // escrita aqui não pode quebrar uma leitura que já tem a resposta
       // certa (0).
       try {
-        await _savePublishedSnapshot(data);
+        await _exclusive(() => _savePublishedSnapshot(data));
       } catch (_) {
         // ignora — não impede a leitura, que já tem a resposta certa
       }

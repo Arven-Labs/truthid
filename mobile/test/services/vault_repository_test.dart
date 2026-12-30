@@ -14,8 +14,13 @@ import 'package:truthid_mobile/services/vault_repository.dart';
 
 // Cipher no-op para testar só a lógica de CRUD sem depender de chave real.
 class _FakeCipherService extends VaultCipherService {
+  int encryptCalls = 0;
+
   @override
-  Future<Uint8List> encrypt(Uint8List plaintext) async => plaintext;
+  Future<Uint8List> encrypt(Uint8List plaintext) async {
+    encryptCalls++;
+    return plaintext;
+  }
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
@@ -38,6 +43,7 @@ class _GatedCipherService extends _FakeCipherService {
   bool _armed = false;
   // Daqui em diante nada mais decifra.
   bool broken = false;
+  int decryptCalls = 0;
 
   void arm() {
     _armed = true;
@@ -51,6 +57,7 @@ class _GatedCipherService extends _FakeCipherService {
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async {
+    decryptCalls++;
     if (broken) throw StateError('authentication failed');
     if (_armed) {
       _armed = false;
@@ -188,6 +195,63 @@ void main() {
         updated.updatedAt.millisecondsSinceEpoch,
         greaterThanOrEqualTo(original.updatedAt.millisecondsSinceEpoch),
       );
+    });
+
+    test('updateEntry — updatedAt sempre maior que o anterior (relógio atrás do gravado)', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      final futureSecs = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+      final raw = jsonDecode(await File(vaultPath).readAsString())
+          as Map<String, dynamic>;
+      (raw['entries'] as List).first['updated_at'] = futureSecs;
+      await File(vaultPath).writeAsString(jsonEncode(raw));
+
+      final opened = (await repo.listEntries()).single;
+      expect(opened.updatedAt.millisecondsSinceEpoch ~/ 1000, futureSecs);
+
+      final updated = await repo.updateEntry(
+        opened.copyWith(notes: 'nova'),
+        expectedUpdatedAt: opened.updatedAt,
+      );
+
+      final expected = futureSecs + 1;
+      expect(updated.updatedAt.millisecondsSinceEpoch ~/ 1000, expected);
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        expected,
+      );
+    });
+
+    test('renameProfile e deleteProfile avançam updatedAt em cascata (data no futuro)', () async {
+      await repo.addProfile('P');
+      await repo.addEntry(
+        site: 'a.com',
+        username: 'u',
+        password: 'p',
+        profiles: ['P'],
+      );
+      final futureSecs = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+      final raw = jsonDecode(await File(vaultPath).readAsString())
+          as Map<String, dynamic>;
+      (raw['entries'] as List).first['updated_at'] = futureSecs;
+      await File(vaultPath).writeAsString(jsonEncode(raw));
+
+      await repo.renameProfile('P', 'R');
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        futureSecs + 1,
+      );
+
+      await repo.deleteProfile('R');
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        futureSecs + 2,
+      );
+    });
+
+    test('laterThanSecs — relógio à frente, mesmo segundo e atrás', () {
+      expect(VaultRepository.laterThanSecs(101, 100), 101);
+      expect(VaultRepository.laterThanSecs(100, 100), 101);
+      expect(VaultRepository.laterThanSecs(99, 100), 101);
     });
 
     test('updateEntry — lança quando id não existe (débito #38)', () async {
@@ -2574,6 +2638,51 @@ void main() {
           .timeout(const Duration(seconds: 5));
 
       expect((await entry(a.id)).favorite, isTrue);
+    });
+
+    test('markPublished espera o anterior terminar (sem dois .tmp ao mesmo tempo)', () async {
+      final blob = await first.readRawBlob();
+      final version = await first.currentVersion();
+      cipher.arm();
+      final firstCall = first.markPublished(version, blob);
+      await cipher.reading;
+      late Future<void> secondCall;
+      try {
+        final callsBefore = cipher.decryptCalls;
+        secondCall = second.markPublished(version, blob);
+        expect(cipher.decryptCalls, callsBefore,
+            reason: 'a 2ª markPublished não pode começar antes de a 1ª soltar a trava');
+      } finally {
+        cipher.release();
+      }
+      await Future.wait([firstCall, secondCall]);
+    });
+
+    test('migração do snapshot em pendingChanges espera a trava', () async {
+      final blob = await first.readRawBlob();
+      await first.markPublished(await first.currentVersion(), blob);
+      final snapshot = File('$vaultPath.published');
+      expect(await snapshot.exists(), isTrue);
+      await snapshot.delete();
+      final before = cipher.encryptCalls;
+
+      cipher.arm();
+      final favorite = first.setFavorite(a.id, true);
+      await cipher.reading;
+      late Future<int> pending;
+      try {
+        pending = second.pendingChanges();
+        for (var i = 0; i < 50 && cipher.encryptCalls == before; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(cipher.encryptCalls, before,
+            reason: 'a migração do snapshot não pode escrever sem a trava');
+      } finally {
+        cipher.release();
+      }
+      expect(await pending, 0);
+      await favorite;
+      expect(await snapshot.exists(), isTrue);
     });
   });
 }

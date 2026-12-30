@@ -385,7 +385,7 @@ Qualquer workflow empurrado para qualquer branch lê os 4 segredos `KEYSTORE_*` 
 
 A lista relê o cofre ao voltar do detalhe, ao abrir uma entrada e depois de publicar; o formulário recusa salvar se a data no disco mudou. **O que continua aberto:**
 - A recusa só compara a data, em segundos. Favorito e ponteiro do documento (`cid`) mudam sem renová-la: um formulário aberto durante a publicação ainda devolve o ponteiro antigo (o documento é enviado de novo), e a estrela tocada durante a releitura pode se perder.
-- Duas gravações no mesmo segundo não são distinguidas (o desktop força a data a crescer).
+- ~~Duas gravações no mesmo segundo não são distinguidas (o desktop força a data a crescer).~~ **Corrigido no #1749 (Sessão 371):** `VaultRepository.updateEntry`, `renameProfile` e `deleteProfile` renovam `updatedAt` em segundos com `laterThanSecs` (`max(agora, anterior+1)`, espelho do desktop `later_than`); testes determinísticos (data a 2100 e os 3 ramos).
 - Salvar entrada apagada em outra tela mostra o erro cru, em inglês.
 - O autofill do iOS segue com a cópia antiga até a próxima carga completa.
 - Se a releitura falhar, `_load()` roda (rede e cache); com o armazenamento seguro falhando, a tela pode ficar em "carregando".
@@ -458,8 +458,9 @@ O backup novo leva número e CVV em claro dentro do envelope cifrado por senha (
     - Anteriores ao #1688: instalação sem snapshot publicado (antes da Sessão 139) pode ainda ter edição marcada no empate; um sync que troque o cofre durante uma publicação a faz marcar entrada que ficou fora do manifesto; quem já foi marcado errado não é reparado.
     - No caminho do cache ilegível, a foto é tirada depois de soltar a trava (janela de milissegundos).
     - A foto cobre só o `vault.enc`: uma publicação sem documento a publicar que termine durante o download não muda o arquivo, e a sincronização que começou antes pode aplicar a versão anterior por cima e regravar o manifesto e o marcador antigos.
-  - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`.
-  - Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.
+  - Duas mudanças na **mesma** entrada: `updateEntry` grava a cópia que a tela leu antes. Favorito e `cid` não renovam `updatedAt`, e a aprovação da extensão não passa `expectedUpdatedAt`. (#1749 deixou a renovação de `updatedAt` estritamente crescente; favorito/`cid` e a aprovação da extensão seguem abertos.)
+  - ~~Dois `markPublished` ao mesmo tempo usam o mesmo `.tmp`.~~ **Corrigido no #1749 (Sessão 371):** `markPublished` e a migração de `pendingChanges` gravam o snapshot publicado sob `_exclusive` (mesma trava do `vault.enc`); testes determinísticos de trava (contador no cipher).
+  - (novo, #1749, baixo) a migração de `pendingChanges` lê `data`/condição antes da trava e, ao esperar `_exclusive`, pode gravar um snapshot velho por cima de um mais novo (pendência fantasma transitória até o próximo publish; não corrompe `vault.enc` nem perde dado).
   - Uma chamada local que nunca volte (keystore) prende todas as gravações até reabrir o app.
   - A trava não vale entre isolates.
 - Publicar não confere se outro aparelho publicou antes; com pendência local, o que o outro publicou sai da versão atual (revisores do #1705: a publicação mais nova pode ter revogado o `can_write` deste aparelho, e o cofre local antigo reenvia o `device_permissions` velho ao publicar; o aviso de conflito agora diz que publicar substitui entradas/perfis/permissões; conferir a chain antes de publicar segue aberto).
