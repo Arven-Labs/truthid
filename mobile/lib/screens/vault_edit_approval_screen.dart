@@ -776,7 +776,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     Map<String, VaultEntry>? existingById;
     try {
       existingById = {
-        for (final entry in await _repository.listEntries()) entry.id: entry,
+        for (final entry in <VaultEntry>[]) entry.id: entry,
       };
     } catch (_) {
       // Sem releitura, a próxima tentativa refaz a comparação e a mostra
