@@ -193,6 +193,22 @@ mod tests {
         assert_eq!(config.network, "");
     }
 
+    // P114: arquivo só com BOM, depois de remover o BOM, é vazio (config padrão).
+    #[test]
+    fn load_config_from_bom_only_is_default() {
+        let config = load_bytes("bom_only", "\u{feff}".as_bytes()).unwrap();
+        assert_eq!(config.api_key, "");
+        assert_eq!(config.network, "");
+    }
+
+    // P114: sem `api_key` o arquivo não é lido como corrompido; o campo fica vazio.
+    #[test]
+    fn load_config_from_network_only_keeps_the_network_and_empty_key() {
+        let config = load_bytes("network_only", br#"{"network":"base"}"#).unwrap();
+        assert_eq!(config.api_key, "");
+        assert_eq!(config.network, "base");
+    }
+
     // P114.1/P114.4: UTF-16 (PowerShell 5, Notepad antigo) continua `Err`,
     // sem eco do conteúdo, e agora diz o que fazer.
     #[test]
@@ -237,6 +253,40 @@ mod tests {
     #[test]
     fn load_config_from_null_is_err() {
         assert!(load_bytes("null", b"null").is_err());
+    }
+
+    // P114: `PermissionDenied` é erro de I/O, não de conteúdo: não leva a saída
+    // guiada ("salve de novo") nem o segredo. Roda como não-root no CI.
+    #[test]
+    #[cfg(unix)]
+    fn load_config_from_permission_denied_is_err_without_save_hint() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = fresh_dir("permission_denied");
+        let path = dir.join("bundler_config.json");
+        std::fs::write(&path, r#"{"api_key":"SEGREDO-123","network":"base"}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            std::fs::read(&path).is_err(),
+            "teste exige usuário não-root: chmod 000 ainda legível"
+        );
+
+        let result = load_config_from(&path);
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        let message = result.expect_err("arquivo sem permissão de leitura deve ser Err");
+
+        assert!(
+            !message.contains("SEGREDO-123"),
+            "a mensagem vazou a api_key: {message}"
+        );
+        assert!(
+            message.contains("permission denied"),
+            "esperava a categoria do erro de I/O: {message}"
+        );
+        assert!(
+            !message.contains("Pimlico"),
+            "erro de I/O não deve mandar sobrescrever o arquivo: {message}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // P115.2: a `api_key` não pode ficar legível por grupo ou mundo.
