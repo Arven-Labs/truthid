@@ -1254,7 +1254,8 @@ class VaultRepository {
   /// (sobrescrevendo uma cópia anterior). Uma falha de decifra pode ser
   /// transitória (chave errada por um instante) e o arquivo pode ter edições
   /// ainda não publicadas — o que é derivável (snapshot, manifesto, cache de
-  /// entradas, cache de documentos) é descartado, o que não é fica guardado.
+  /// entradas) é descartado; o `vault.enc` e os documentos vão para backup
+  /// (abaixo), porque podem ser a única cópia.
   ///
   /// `vault_documents/` sai do caminho ativo (P93, achado pelo
   /// `/code-review`): cada blob de documento é cifrado com a mesma vault key,
@@ -1262,9 +1263,11 @@ class VaultRepository {
   /// decifrar com a chave nova e falhava pra sempre — sem tirá-lo do caminho
   /// ativo, nada nunca mandava buscar de novo pelo `cid`. Igual às entradas
   /// com cid: derivável. Mas um documento ainda **sem** `cid` (nunca
-  /// publicado) só existe ali: por isso a pasta vai para
-  /// `vault_documents.unreadable` (como o `vault.enc`), em vez de ser
-  /// apagada (P169). Um descarte posterior substitui o backup anterior.
+  /// publicado) só existe ali: por isso os arquivos são juntados a
+  /// `vault_documents.unreadable` (como o `vault.enc`), em vez de apagados
+  /// (P169). O que já estava no backup fica; arquivo de mesmo id ganha
+  /// sufixo numérico. O backup fica cifrado com a chave antiga e não é lido
+  /// de volta pelo app (recuperação manual, se houver a chave).
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
   /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
@@ -1278,6 +1281,28 @@ class VaultRepository {
       } catch (_) {
         // Não abriu de novo.
       }
+    }
+    // P169: a pasta de documentos pode ter a única cópia de um documento
+    // ainda sem cid. Ela sai do caminho ativo e é juntada ao backup antes de
+    // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar e
+    // o próximo sync repete o descarte.
+    final documentsDir = Directory(await _documentDir());
+    if (await documentsDir.exists()) {
+      final backupDir = Directory(await _documentBackupDir());
+      if (!await backupDir.exists()) await backupDir.create(recursive: true);
+      for (final entity in await documentsDir.list().toList()) {
+        final name = entity.path.substring(documentsDir.path.length + 1);
+        var target = '${backupDir.path}/$name';
+        var version = 1;
+        while (await File(target).exists()) {
+          target = '${backupDir.path}/$name.$version';
+          version++;
+        }
+        await entity.rename(target);
+      }
+      await documentsDir.delete(recursive: true);
+    }
+    if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
       await vaultFile.delete();
     }
@@ -1290,12 +1315,6 @@ class VaultRepository {
     }
     final entriesDir = Directory(await _entryDir());
     if (await entriesDir.exists()) await entriesDir.delete(recursive: true);
-    final documentsDir = Directory(await _documentDir());
-    if (await documentsDir.exists()) {
-      final backupDir = Directory(await _documentBackupDir());
-      if (await backupDir.exists()) await backupDir.delete(recursive: true);
-      await documentsDir.rename(backupDir.path);
-    }
     await _storage.delete(key: _publishedVersionKey);
     await _storage.delete(key: _publishedContentHashKey);
     await _storage.delete(key: _syncedChainVersionKey);

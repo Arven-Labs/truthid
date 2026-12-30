@@ -970,6 +970,7 @@ void main() {
     );
     final localBlob = await rotRepo.writeDocumentBlob(
         doc.id, Uint8List.fromList(utf8.encode('conteudo do RG')));
+    expect(doc.document?.cid, isNull);
 
     // Outro device rotacionou: este passa a ter a K2 e o cofre publicado na
     // chain já está na K2.
@@ -993,6 +994,7 @@ void main() {
     expect(await backup.exists(), isTrue,
         reason: 'documento sem cid só existia no cache local');
     expect(await backup.readAsBytes(), equals(localBlob));
+    expect(await rotRepo.readDocumentBlob(doc.id), isNull);
   });
 
   test(
