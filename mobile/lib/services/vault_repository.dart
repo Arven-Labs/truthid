@@ -1286,30 +1286,11 @@ class VaultRepository {
         // Não abriu de novo.
       }
     }
-    // P169: a pasta de documentos pode ter a única cópia de um documento
-    // ainda sem cid. Ela sai do caminho ativo e vai para o backup antes de
-    // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar; um
-    // sync seguinte que ainda não abra o cofre repete o descarte.
     final documentsDir = Directory(await _documentDir());
     if (await documentsDir.exists()) {
       final backupDir = Directory(await _documentBackupDir());
-      if (!await backupDir.exists()) {
-        // Primeiro descarte: a pasta inteira de uma vez (atômico no mesmo
-        // filesystem), sem estado parcial se o processo cair no meio.
-        await documentsDir.rename(backupDir.path);
-      } else {
-        for (final entity in await documentsDir.list().toList()) {
-          final name = entity.path.substring(documentsDir.path.length + 1);
-          var target = '${backupDir.path}/$name';
-          var version = 1;
-          while (await File(target).exists()) {
-            target = '${backupDir.path}/$name.$version';
-            version++;
-          }
-          await entity.rename(target);
-        }
-        await documentsDir.delete(recursive: true);
-      }
+      if (await backupDir.exists()) await backupDir.delete(recursive: true);
+      await documentsDir.delete(recursive: true);
     }
     if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
