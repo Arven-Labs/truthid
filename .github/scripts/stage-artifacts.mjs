@@ -63,10 +63,6 @@ for (const src of caminhos) {
   if (!st.isFile()) {
     // O artifactPaths do tauri-action inclui o diretório TruthID.app no
     // macOS (o output sai antes de ele remover o .app da lista de upload).
-    if (st.isDirectory() && path.basename(src).endsWith(".app")) {
-      console.log(`ignorado diretório .app: ${src}`);
-      continue;
-    }
     fail(`artefato não é arquivo: ${src}`);
   }
   const nome = nomeDestino(path.basename(src));
