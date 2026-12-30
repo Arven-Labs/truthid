@@ -934,7 +934,7 @@ class VaultRepository {
       throw VaultEntryChangedException();
     }
     final updated = entry.copyWith(
-      updatedAt: _nextUpdatedAt(current.updatedAt),
+      updatedAt: DateTime.now().toUtc(),
     );
     final entries = data.entries
         .map((e) => e.id == entry.id ? updated : e)
