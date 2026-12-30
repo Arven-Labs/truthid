@@ -43,7 +43,7 @@ function nomeDestino(base) {
     if (base.endsWith(ext)) {
       const stem = base.slice(0, -ext.length);
       if (/_(x64|aarch64|universal)$/.test(stem)) return base;
-      return `${stem}_${arch}${ext}`;
+      return base;
     }
   }
   return base;
