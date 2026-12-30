@@ -903,13 +903,24 @@ class VaultRepository {
     if (index < 0) {
       throw Exception('Vault entry not found: ${entry.id}');
     }
+    final current = data.entries[index];
     // Em segundos, como o arquivo grava.
     int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
     if (expectedUpdatedAt != null &&
-        seconds(data.entries[index].updatedAt) != seconds(expectedUpdatedAt)) {
+        seconds(current.updatedAt) != seconds(expectedUpdatedAt)) {
       throw VaultEntryChangedException();
     }
-    final updated = entry.copyWith(); // renova updatedAt via copyWith
+    // Mirror do desktop (`later_than`, vault.rs): o arquivo grava em segundos,
+    // então uma gravação no mesmo segundo (ou com o relógio atrás) precisa
+    // avançar para o segundo seguinte, senão outra edição concorrente não é
+    // distinguida pela checagem de expectedUpdatedAt.
+    final nowSecs = seconds(DateTime.now().toUtc());
+    final previousSecs = seconds(current.updatedAt);
+    final nextSecs = nowSecs > previousSecs ? nowSecs : previousSecs + 1;
+    final updated = entry.copyWith(
+      updatedAt:
+          DateTime.fromMillisecondsSinceEpoch(nextSecs * 1000, isUtc: true),
+    );
     final entries = data.entries
         .map((e) => e.id == entry.id ? updated : e)
         .toList();
@@ -1098,7 +1109,13 @@ class VaultRepository {
   // real (pin no IPFS + UserOperation on-chain) leva ~60s, e reler do disco
   // depois desse tempo capturava qualquer edição feita nesse meio-tempo como
   // se já tivesse sido publicada, mesmo sem nunca ter ido on-chain.
-  Future<void> markPublished(int version, Uint8List publishedBlob) async {
+  Future<void> markPublished(int version, Uint8List publishedBlob) =>
+      _exclusive(() => _markPublished(version, publishedBlob));
+
+  // Serializada pela mesma trava do vault.enc (P169): o snapshot usa um `.tmp`
+  // de nome fixo (`_writeFileAtomic`), então duas chamadas concorrentes (sync
+  // e publish) escreviam/renomeavam o mesmo arquivo temporário.
+  Future<void> _markPublished(int version, Uint8List publishedBlob) async {
     final json = await _cipherService.decrypt(publishedBlob);
     final parsed = _parseVaultJson(json);
     // Fase 15.8: normaliza card_number/cvv pra texto plano antes de marcar
