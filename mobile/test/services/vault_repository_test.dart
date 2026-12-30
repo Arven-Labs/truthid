@@ -1602,6 +1602,82 @@ void main() {
       expect(await repo.readDocumentBlob('doc1'), isNull);
     });
 
+    test(
+        'setAsideUnreadableLocalCache (P169) guarda em vault_documents.unreadable '
+        'o documento sem cid, que só existia ali', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final entry = await locked.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 15,
+          mimeType: 'application/pdf',
+        ),
+      );
+      final encrypted = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('conteudo do RG')));
+      expect(entry.document?.cid, isNull);
+      cipher.broken = true;
+
+      await locked.setAsideUnreadableLocalCache();
+
+      final backup = File('$vaultPath.documents.unreadable/${entry.id}.enc');
+      expect(await backup.exists(), isTrue,
+          reason: 'a única cópia do documento sem cid não pode ser apagada');
+      expect(await backup.readAsBytes(), equals(encrypted));
+      // O caminho ativo fica limpo: quem tem cid rebusca pelo cid (P93).
+      expect(await locked.readDocumentBlob(entry.id), isNull);
+    });
+
+    test(
+        'setAsideUnreadableLocalCache troca o backup anterior de documentos '
+        'pelo descarte mais recente', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      Future<VaultEntry> addDoc() => locked.addEntry(
+            site: '',
+            username: '',
+            password: '',
+            type: EntryType.document,
+            document: const DocumentData(
+              name: 'RG',
+              fileName: 'rg.pdf',
+              fileSizeBytes: 4,
+              mimeType: 'application/pdf',
+            ),
+          );
+
+      final first = await addDoc();
+      await locked.writeDocumentBlob(
+          first.id, Uint8List.fromList(utf8.encode('um')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      cipher.broken = false;
+      final second = await addDoc();
+      final secondBlob = await locked.writeDocumentBlob(
+          second.id, Uint8List.fromList(utf8.encode('dois')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      final backupDir = Directory('$vaultPath.documents.unreadable');
+      final secondBackup = File('${backupDir.path}/${second.id}.enc');
+      expect(await secondBackup.exists(), isTrue);
+      expect(await secondBackup.readAsBytes(), equals(secondBlob));
+      expect(await File('${backupDir.path}/${first.id}.enc').exists(), isFalse);
+    });
+
     test('documentNeedsPin is true when never pinned', () {
       final blob = Uint8List.fromList(utf8.encode('conteudo'));
       expect(repo.documentNeedsPin(blob, null), isTrue);
