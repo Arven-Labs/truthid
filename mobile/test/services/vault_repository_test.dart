@@ -38,6 +38,7 @@ class _GatedCipherService extends _FakeCipherService {
   bool _armed = false;
   // Daqui em diante nada mais decifra.
   bool broken = false;
+  int decryptCalls = 0;
 
   void arm() {
     _armed = true;
@@ -51,6 +52,7 @@ class _GatedCipherService extends _FakeCipherService {
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async {
+    decryptCalls++;
     if (broken) throw StateError('authentication failed');
     if (_armed) {
       _armed = false;
@@ -212,6 +214,39 @@ void main() {
         (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
         expected,
       );
+    });
+
+    test('renameProfile e deleteProfile avançam updatedAt em cascata (data no futuro)', () async {
+      await repo.addProfile('P');
+      await repo.addEntry(
+        site: 'a.com',
+        username: 'u',
+        password: 'p',
+        profiles: ['P'],
+      );
+      final futureSecs = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+      final raw = jsonDecode(await File(vaultPath).readAsString())
+          as Map<String, dynamic>;
+      (raw['entries'] as List).first['updated_at'] = futureSecs;
+      await File(vaultPath).writeAsString(jsonEncode(raw));
+
+      await repo.renameProfile('P', 'R');
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        futureSecs + 1,
+      );
+
+      await repo.deleteProfile('R');
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        futureSecs + 2,
+      );
+    });
+
+    test('laterThanSecs — relógio à frente, mesmo segundo e atrás', () {
+      expect(VaultRepository.laterThanSecs(101, 100), 101);
+      expect(VaultRepository.laterThanSecs(100, 100), 101);
+      expect(VaultRepository.laterThanSecs(99, 100), 101);
     });
 
     test('updateEntry — lança quando id não existe (débito #38)', () async {
@@ -2606,18 +2641,16 @@ void main() {
       cipher.arm();
       final firstCall = first.markPublished(version, blob);
       await cipher.reading;
-      var secondDone = false;
-      final secondCall = second
-          .markPublished(version, blob)
-          .whenComplete(() => secondDone = true);
-
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      expect(secondDone, isFalse,
-          reason: 'a 2ª markPublished não pode usar o .tmp da 1ª');
-
-      cipher.release();
+      late Future<void> secondCall;
+      try {
+        final callsBefore = cipher.decryptCalls;
+        secondCall = second.markPublished(version, blob);
+        expect(cipher.decryptCalls, callsBefore,
+            reason: 'a 2ª markPublished não pode começar antes de a 1ª soltar a trava');
+      } finally {
+        cipher.release();
+      }
       await Future.wait([firstCall, secondCall]);
-      expect(secondDone, isTrue);
     });
   });
 }

@@ -640,7 +640,8 @@ class VaultRepository {
 
   // P169: uma alteração do `vault.enc` por vez, entre todas as instâncias deste
   // isolate (cada tela cria a sua e o arquivo é um só). Toda operação que grava
-  // o `vault.enc` passa por [_exclusive]; leituras, snapshot publicado,
+  // o `vault.enc` passa por [_exclusive], assim como as escritas do snapshot
+  // publicado (`markPublished` e a migração de `pendingChanges`); leituras,
   // manifesto e caches ficam fora. Nenhuma chama outra que também passe: ela
   // esperaria por si.
   static Future<void>? _writing;
@@ -657,6 +658,20 @@ class VaultRepository {
       _writing = null;
       done.complete();
     }
+  }
+
+  // Mirror do desktop (`later_than`, vault.rs): o arquivo grava em segundos,
+  // então uma gravação no mesmo segundo (ou com o relógio atrás) precisa
+  // avançar para o segundo seguinte; senão a checagem de expectedUpdatedAt
+  // não distingue duas edições concorrentes.
+  static int laterThanSecs(int nowSecs, int previousSecs) =>
+      nowSecs > previousSecs ? nowSecs : previousSecs + 1;
+
+  static DateTime _nextUpdatedAt(DateTime previous) {
+    final nowSecs = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    final previousSecs = previous.millisecondsSinceEpoch ~/ 1000;
+    final nextSecs = laterThanSecs(nowSecs, previousSecs);
+    return DateTime.fromMillisecondsSinceEpoch(nextSecs * 1000, isUtc: true);
   }
 
   Future<List<VaultEntry>> listEntries() async {
@@ -697,7 +712,12 @@ class VaultRepository {
         data.profileNames.map((p) => p == oldName ? newName : p).toList();
     final entries = data.entries
         .map((e) => e.profiles.contains(oldName)
-            ? e.copyWith(profiles: e.profiles.map((p) => p == oldName ? newName : p).toList())
+            ? e.copyWith(
+                profiles: e.profiles
+                    .map((p) => p == oldName ? newName : p)
+                    .toList(),
+                updatedAt: _nextUpdatedAt(e.updatedAt),
+              )
             : e)
         .toList();
     await _save(_VaultData(
@@ -716,7 +736,10 @@ class VaultRepository {
     final profileNames = data.profileNames.where((p) => p != name).toList();
     final entries = data.entries
         .map((e) => e.profiles.contains(name)
-            ? e.copyWith(profiles: e.profiles.where((p) => p != name).toList())
+            ? e.copyWith(
+                profiles: e.profiles.where((p) => p != name).toList(),
+                updatedAt: _nextUpdatedAt(e.updatedAt),
+              )
             : e)
         .toList();
     await _save(_VaultData(
@@ -910,16 +933,8 @@ class VaultRepository {
         seconds(current.updatedAt) != seconds(expectedUpdatedAt)) {
       throw VaultEntryChangedException();
     }
-    // Mirror do desktop (`later_than`, vault.rs): o arquivo grava em segundos,
-    // então uma gravação no mesmo segundo (ou com o relógio atrás) precisa
-    // avançar para o segundo seguinte, senão outra edição concorrente não é
-    // distinguida pela checagem de expectedUpdatedAt.
-    final nowSecs = seconds(DateTime.now().toUtc());
-    final previousSecs = seconds(current.updatedAt);
-    final nextSecs = nowSecs > previousSecs ? nowSecs : previousSecs + 1;
     final updated = entry.copyWith(
-      updatedAt:
-          DateTime.fromMillisecondsSinceEpoch(nextSecs * 1000, isUtc: true),
+      updatedAt: _nextUpdatedAt(current.updatedAt),
     );
     final entries = data.entries
         .map((e) => e.id == entry.id ? updated : e)
@@ -1193,7 +1208,7 @@ class VaultRepository {
       // escrita aqui não pode quebrar uma leitura que já tem a resposta
       // certa (0).
       try {
-        await _savePublishedSnapshot(data);
+        await _exclusive(() => _savePublishedSnapshot(data));
       } catch (_) {
         // ignora — não impede a leitura, que já tem a resposta certa
       }
