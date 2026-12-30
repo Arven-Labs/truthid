@@ -66,7 +66,6 @@ if [ ${#WL[@]} -eq 0 ]; then
   exit 0
 fi
 echo "removendo: ${WL[*]##*/}"
-rm -f "${WL[@]}"
 
 (cd "$WORK" && sem_chave env ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
   --runtime-file runtime.bin squashfs-root "fixed.AppImage" > /dev/null)
