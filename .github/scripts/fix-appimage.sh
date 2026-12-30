@@ -16,7 +16,8 @@
 #
 # Uso: fix-appimage.sh <caminho.AppImage>
 # Env: TAURI_SIGNING_PRIVATE_KEY e TAURI_SIGNING_PRIVATE_KEY_PASSWORD (as
-#      mesmas do tauri build) e TAURI_BIN (padrão: npx --prefix desktop tauri).
+#      mesmas do tauri build) e TAURI_BIN (padrão:
+#      desktop/node_modules/.bin/tauri, o CLI local instalado pelo npm ci).
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -30,7 +31,7 @@ fi
 
 APPIMAGE="$(readlink -f -- "$1")"
 APPIMAGE_NAME="$(basename -- "$APPIMAGE")"
-TAURI_BIN="${TAURI_BIN:-npx --no-install --prefix desktop tauri}"
+TAURI_BIN="${TAURI_BIN:-desktop/node_modules/.bin/tauri}"
 
 # appimagetool fixado por versão e hash: é código que roda no CI com acesso à
 # chave de assinatura do updater.
@@ -81,6 +82,7 @@ fi
 
 # Reassina no diretório de trabalho; o original só é trocado no fim.
 # O CLI lê TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) do ambiente (intencional).
+[ -x "$TAURI_BIN" ] || { echo "CLI do Tauri não encontrado em $TAURI_BIN" >&2; exit 1; }
 $TAURI_BIN signer sign "$WORK/$APPIMAGE_NAME"
 [ -s "$WORK/$APPIMAGE_NAME.sig" ] || { echo "assinatura não foi gerada" >&2; exit 1; }
 

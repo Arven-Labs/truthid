@@ -60,7 +60,7 @@ jobs:
   sign-release:
     needs: build-apk
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
 

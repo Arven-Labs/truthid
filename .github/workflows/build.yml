@@ -182,6 +182,8 @@ jobs:
           path: download/extension
 
       - name: Validar allowlist e montar a pasta de upload
+        env:
+          TAURI_CONF: desktop/src-tauri/tauri.conf.json
         run: python3 .github/scripts/assemble-upload.py download upload
 
       - name: Gerar latest.json

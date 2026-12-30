@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Sobe arquivos para o rascunho da release da tag (P172).
+"""Sobe arquivos para a release da tag (P172).
 
 Usado pelo build.yml (publish) e pelo build-mobile.yml (sign-release) para
-que os dois achem/criem o mesmo rascunho de forma determinística: lista
+que os dois achem/criem a mesma release de forma determinística: lista
 `GET /releases` (que inclui rascunhos, ao contrário de /releases/tags/{tag}),
 cria o rascunho se não existir e, para cada arquivo, substitui só o asset de
 mesmo nome (os outros — em especial o APK do mobile — não são tocados).
 Substitui o softprops/action-gh-release, que procurava o rascunho por
 /releases/tags/{tag} e dependia de criar+apagar um rascunho duplicado.
+
+Se a release da tag já estiver publicada, atualiza os assets dela (mesmo
+comportamento do softprops/tauri-action anteriores; releases do repo não são
+imutáveis). Depende do `gh` CLI no runner; o token vem de GH_TOKEN/GITHUB_TOKEN.
 
 Uso: publish-release.py <arquivo>...
 Env: REPO (dono/repo), TAG (ex.: v2.2.12), RELEASE_NAME (padrão: TruthID <tag>).

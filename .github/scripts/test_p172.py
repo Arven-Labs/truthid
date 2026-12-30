@@ -254,6 +254,8 @@ class AssembleUploadTest(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.download = self.base / "download"
         self.upload = self.base / "upload"
+        self.conf = self.base / "tauri.conf.json"
+        self.conf.write_text(json.dumps({"version": "2.2.12"}))
         self.linux = self.download / "desktop" / "desktop-ubuntu-22.04"
         self.win = self.download / "desktop" / "desktop-windows-latest"
         self.mac = self.download / "desktop" / "desktop-macos-latest"
@@ -283,8 +285,11 @@ class AssembleUploadTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_assemble(self):
+        env = os.environ.copy()
+        env["TAURI_CONF"] = str(self.conf)
         return subprocess.run(
             ["python3", str(ASSEMBLE), str(self.download), str(self.upload)],
+            env=env,
             capture_output=True,
             text=True,
         )
@@ -301,9 +306,11 @@ class AssembleUploadTest(unittest.TestCase):
 
     def test_rejeita_apk_do_mobile_plantado_no_desktop(self):
         write_bytes(self.linux / "app-release.apk", b"apk-falso")
+        write_bytes(self.linux / "app-release.apk.sig", b"sig-falso")
         r = self.run_assemble()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("app-release.apk", r.stderr)
+        self.assertIn("allowlist", r.stderr)
         self.assertFalse(self.upload.exists())
 
     def test_rejeita_apk_do_mobile_plantado_na_extensao(self):
@@ -311,6 +318,7 @@ class AssembleUploadTest(unittest.TestCase):
         r = self.run_assemble()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("app-release.apk", r.stderr)
+        self.assertIn("allowlist", r.stderr)
         self.assertFalse(self.upload.exists())
 
     def test_rejeita_arquivo_desconhecido_no_desktop(self):
@@ -346,6 +354,51 @@ class AssembleUploadTest(unittest.TestCase):
         r = self.run_assemble()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("subpasta", r.stderr)
+        self.assertFalse(self.upload.exists())
+
+    def test_rejeita_nome_de_mac_na_pasta_linux(self):
+        write_bytes(self.linux / "TruthID_2.2.12_aarch64.dmg", b"dmg")
+        r = self.run_assemble()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("TruthID_2.2.12_aarch64.dmg", r.stderr)
+        self.assertIn("linux", r.stderr)
+        self.assertFalse(self.upload.exists())
+
+    def test_rejeita_versao_do_nome_diferente_do_tauri_conf(self):
+        write_bytes(self.linux / "TruthID_9.9.9_arm64.deb", b"deb")
+        write_bytes(self.linux / "TruthID_9.9.9_arm64.deb.sig", b"sig")
+        r = self.run_assemble()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("TruthID_9.9.9_arm64.deb", r.stderr)
+        self.assertIn("linux", r.stderr)
+        self.assertFalse(self.upload.exists())
+
+    def test_rejeita_symlink_no_artifact(self):
+        alvo = self.base / "fora.deb"
+        alvo.write_bytes(b"deb")
+        os.symlink(alvo, self.linux / "TruthID_2.2.12_arm64.deb")
+        r = self.run_assemble()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("TruthID_2.2.12_arm64.deb", r.stderr)
+        self.assertFalse(self.upload.exists())
+
+    def test_rejeita_zip_de_extensao_com_versao_errada(self):
+        (self.ext / "truthid-vault-extension-2.2.12-chrome.zip").unlink()
+        write_bytes(
+            self.ext / "truthid-vault-extension-9.9.9-chrome.zip", b"zip"
+        )
+        r = self.run_assemble()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("truthid-vault-extension-9.9.9-chrome.zip", r.stderr)
+        self.assertFalse(self.upload.exists())
+
+    def test_rejeita_segundo_zip_de_extensao(self):
+        write_bytes(
+            self.ext / "truthid-vault-extension-2.2.12-firefox.zip", b"zip2"
+        )
+        r = self.run_assemble()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("achei 2", r.stderr)
         self.assertFalse(self.upload.exists())
 
     def test_rejeita_artifact_com_nome_inesperado(self):
@@ -548,11 +601,13 @@ class PublishReleaseTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         st = self.state()
         self.assertEqual(len(st["releases"]), 1)
-        assets = {a["name"]: a for a in st["assets"]["42"]}
+        lista = st["assets"]["42"]
+        assets = {a["name"]: a for a in lista}
+        self.assertEqual(len(lista), 2)
         self.assertEqual(assets["app-release.apk"]["id"], 8)
         self.assertEqual(assets["app-release.apk"]["content"], "APK-BOM")
         self.assertEqual(assets["latest.json"]["content"], "novo")
-        self.assertNotEqual(assets["latest.json"]["id"], 7)
+        self.assertNotIn(7, [a["id"] for a in lista])
         self.assertIn({"method": "DELETE", "asset_id": 7}, st["calls"])
         self.assertNotIn({"method": "DELETE", "asset_id": 8}, st["calls"])
         self.assertFalse(
@@ -809,6 +864,8 @@ class FixAppimageTest(unittest.TestCase):
         self.fake.write_text(
             "#!/usr/bin/env bash\n"
             'echo "$@" >> "$FAKE_LOG"\n'
+            'if [ -n "${FAKE_SIGNER_KEY:-}" ]; then printf "%s" '
+            '"${TAURI_SIGNING_PRIVATE_KEY:-vazio}" > "$FAKE_SIGNER_KEY"; fi\n'
             'if [ "${FAKE_FAIL:-0}" = 1 ]; then exit 1; fi\n'
             '[ "$1" = signer ] && [ "$2" = sign ] || exit 2\n'
             "printf 'ASSINATURA-NOVA' > \"$3.sig\"\n"
@@ -885,6 +942,79 @@ class FixAppimageTest(unittest.TestCase):
             Path(str(alvo) + ".sig").read_text(), "ASSINATURA-ANTIGA"
         )
         self.assertIn("signer sign", self.log.read_text())
+
+    def test_terceiros_nao_veem_a_chave_e_signer_ve(self):
+        bin_fake = self.base / "bin"
+        bin_fake.mkdir()
+        env_log = self.base / "env.log"
+        fake_tool_src = self.base / "appimagetool-fake"
+        fake_tool_src.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || '
+            '[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then '
+            'echo "appimagetool:COM_CHAVE" >> "$FAKE_ENV_LOG"; else '
+            'echo "appimagetool:sem" >> "$FAKE_ENV_LOG"; fi\n'
+            'cp "$FAKE_FIXED_APPIMAGE" fixed.AppImage\n'
+            "chmod +x fixed.AppImage\n"
+        )
+        fake_tool_src.chmod(0o755)
+        fake_curl = bin_fake / "curl"
+        fake_curl.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || '
+            '[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then '
+            'echo "curl:COM_CHAVE" >> "$FAKE_ENV_LOG"; else '
+            'echo "curl:sem" >> "$FAKE_ENV_LOG"; fi\n'
+            "out=''\n"
+            'while [ $# -gt 0 ]; do '
+            'if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi; done\n'
+            'cp "$FAKE_APPIMAGETOOL_SRC" "$out"\n'
+            'chmod +x "$out"\n'
+        )
+        fake_curl.chmod(0o755)
+        alvo = self.base / "TruthID_2.2.7_amd64.AppImage"
+        alvo.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || '
+            '[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then '
+            'echo "runtime:COM_CHAVE" >> "$FAKE_ENV_LOG"; else '
+            'echo "runtime:sem" >> "$FAKE_ENV_LOG"; fi\n'
+            'if [ "${1:-}" = "--appimage-offset" ]; then echo 10; exit 0; fi\n'
+            'if [ "${1:-}" = "--appimage-extract" ]; then '
+            "mkdir -p squashfs-root/usr/lib squashfs-root/usr/bin; "
+            "echo x > squashfs-root/usr/lib/libwayland-client.so.0; "
+            "echo m > squashfs-root/usr/bin/marker; exit 0; fi\n"
+            "exit 1\n"
+        )
+        alvo.chmod(0o755)
+        Path(str(alvo) + ".sig").write_text("ASSINATURA-ANTIGA")
+        signer_key = self.base / "signer-key.txt"
+        env = os.environ.copy()
+        env.update(
+            {
+                "TAURI_BIN": str(self.fake),
+                "FAKE_LOG": str(self.log),
+                "FAKE_FAIL": "0",
+                "FAKE_SIGNER_KEY": str(signer_key),
+                "FAKE_ENV_LOG": str(env_log),
+                "FAKE_APPIMAGETOOL_SRC": str(fake_tool_src),
+                "FAKE_FIXED_APPIMAGE": str(self.sem_wayland),
+                "TAURI_SIGNING_PRIVATE_KEY": "segredo",
+                "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "senha",
+                "PATH": f"{bin_fake}:{env['PATH']}",
+            }
+        )
+        r = subprocess.run(
+            ["bash", str(FIX), str(alvo)], env=env, capture_output=True, text=True
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        linhas = env_log.read_text().splitlines()
+        self.assertEqual(len(linhas), 4, linhas)
+        self.assertTrue(all(l.endswith(":sem") for l in linhas), linhas)
+        self.assertEqual(signer_key.read_text(), "segredo")
+        self.assertEqual(
+            Path(str(alvo) + ".sig").read_text(), "ASSINATURA-NOVA"
+        )
 
     def test_argumento_ausente_falha(self):
         r = self.run_fix(None)
