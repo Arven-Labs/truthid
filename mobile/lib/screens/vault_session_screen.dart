@@ -422,7 +422,7 @@ class _VaultSessionScreenState extends State<VaultSessionScreen> {
                 style: const TextStyle(color: AppColors.info),
               ),
             ],
-            if (localConflict) ...[
+            if (!localConflict) ...[
               const SizedBox(height: 16),
               Text(
                 context.l10n.vaultLocalConflictNotice,
