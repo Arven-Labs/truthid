@@ -1125,7 +1125,7 @@ class VaultRepository {
   // depois desse tempo capturava qualquer edição feita nesse meio-tempo como
   // se já tivesse sido publicada, mesmo sem nunca ter ido on-chain.
   Future<void> markPublished(int version, Uint8List publishedBlob) =>
-      _exclusive(() => _markPublished(version, publishedBlob));
+      _markPublished(version, publishedBlob);
 
   // Serializada pela mesma trava do vault.enc (P169): o snapshot usa um `.tmp`
   // de nome fixo (`_writeFileAtomic`), então duas chamadas concorrentes (sync
