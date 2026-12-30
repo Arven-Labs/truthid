@@ -357,9 +357,6 @@ class _VaultScreenState extends State<VaultScreen> {
           _pendingChanges = pending;
           _justPublished = true;
           _vaultVersion = refreshedVersion;
-          // Publicar resolve o conflito do P169/ADR 0004: a edição local
-          // virou a publicação mais nova, então o aviso some.
-          _localConflict = false;
           // publish() sempre sobe pro Arweave (sem fallback pro IPFS, ver
           // ArweaveVaultPublisher) — republicar sempre resolve um cid legado.
           _legacyIpfsCid = false;
