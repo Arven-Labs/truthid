@@ -244,8 +244,7 @@ class _VaultScreenState extends State<VaultScreen> {
         // permissão/pendência (pendência desconhecida, não "acabou"); some
         // ao publicar ou quando a pendência realmente acaba (o sync seguinte
         // já puxa a chain).
-        _localConflict = outcome.localConflict ||
-            (_localConflict && (permissionReadError != null || pending > 0));
+        _localConflict = outcome.localConflict;
       });
       _iosAutofillIdentityService.syncIdentities(_entries);
       _syncIosAutofillVault();
