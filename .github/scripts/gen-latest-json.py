@@ -91,13 +91,6 @@ def parse_artifact(name: str):
 
 def ler_assinatura(sig_path: Path) -> str:
     bruto = sig_path.read_bytes().decode("utf-8")
-    conteudo = bruto.strip()
-    if not conteudo:
-        raise ValueError("assinatura vazia")
-    try:
-        base64.b64decode(conteudo, validate=True)
-    except Exception as err:
-        raise ValueError(f"assinatura não é base64 válida: {err}")
     return bruto
 
 
