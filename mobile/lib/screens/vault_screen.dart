@@ -582,7 +582,7 @@ class _VaultScreenState extends State<VaultScreen> {
             ],
             _buildPublishBanner(),
           ],
-          if (_localConflict && _pendingChanges > 0) ...[
+          if (_localConflict) ...[
             const SizedBox(height: 12),
             _buildLocalConflictBanner(),
           ],
