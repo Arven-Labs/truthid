@@ -102,10 +102,6 @@ def main() -> int:
         vistos = {}
 
         def junta(origem: Path, nome: str, destino: list):
-            if nome in vistos:
-                raise ValueError(
-                    f"basename duplicado {nome}: {vistos[nome]} e {origem}"
-                )
             vistos[nome] = origem
             destino.append(origem)
 
