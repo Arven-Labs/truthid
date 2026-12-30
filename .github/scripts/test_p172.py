@@ -161,6 +161,7 @@ class GenLatestJsonTest(unittest.TestCase):
         self.assertFalse((self.dist / "latest.json").exists())
 
     def test_assinatura_de_nome_desconhecido_falha(self):
+        write_bytes(self.dist / "Coisa_estranha", b"x")
         write_bytes(self.dist / "Coisa_estranha.sig", b"x")
         r = self.run_gen()
         self.assertNotEqual(r.returncode, 0)
@@ -174,6 +175,22 @@ class GenLatestJsonTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse((self.dist / "latest.json").exists())
 
+    def test_duas_assinaturas_para_o_mesmo_bundle_falham(self):
+        write_bytes(self.dist / "Outro_2.2.12_amd64.deb", b"bin")
+        write_bytes(self.dist / "Outro_2.2.12_amd64.deb.sig", b"outra")
+        r = self.run_gen()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("linux-x86_64-deb", r.stderr)
+        self.assertFalse((self.dist / "latest.json").exists())
+
+    def test_ambiguidade_na_primaria_falha(self):
+        (self.dist / "TruthID_2.2.12_amd64.AppImage").unlink()
+        (self.dist / "TruthID_2.2.12_amd64.AppImage.sig").unlink()
+        r = self.run_gen()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ambiguidade", r.stderr.lower())
+        self.assertFalse((self.dist / "latest.json").exists())
+
 
 class StageArtifactsTest(unittest.TestCase):
     def setUp(self):
@@ -184,11 +201,11 @@ class StageArtifactsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_stage(self, paths, stage_arch=None):
+    def run_stage(self, paths, platform_arch=None):
         env = os.environ.copy()
         env["ARTIFACT_PATHS"] = json.dumps(paths)
-        if stage_arch is not None:
-            env["STAGE_ARCH"] = stage_arch
+        if platform_arch is not None:
+            env["STAGE_PLATFORM_ARCH"] = platform_arch
         return subprocess.run(
             ["node", str(STAGE), str(self.dest)],
             env=env,
@@ -213,17 +230,24 @@ class StageArtifactsTest(unittest.TestCase):
         write_bytes(app, b"app")
         write_bytes(sig, b"sig")
         write_bytes(dmg, b"dmg")
-        r = self.run_stage([str(app), str(sig), str(dmg)], stage_arch="aarch64")
+        r = self.run_stage([str(app), str(sig), str(dmg)], platform_arch="arm64")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.dest / "TruthID_aarch64.app.tar.gz").exists())
         self.assertTrue((self.dest / "TruthID_aarch64.app.tar.gz.sig").exists())
         self.assertTrue((self.dest / "TruthID_2.2.12_aarch64.dmg").exists())
         self.assertFalse((self.dest / "TruthID.app.tar.gz").exists())
 
+    def test_arch_padrao_x64_nao_vira_arm64(self):
+        app = self.base / "macos" / "TruthID.app.tar.gz"
+        write_bytes(app, b"app")
+        r = self.run_stage([str(app)], platform_arch="x64")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.dest / "TruthID_x64.app.tar.gz").exists())
+
     def test_nao_duplica_sufixo_quando_o_nome_ja_tem_a_arch(self):
         app = self.base / "macos" / "TruthID_aarch64.app.tar.gz"
         write_bytes(app, b"app")
-        r = self.run_stage([str(app)], stage_arch="aarch64")
+        r = self.run_stage([str(app)], platform_arch="arm64")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.dest / "TruthID_aarch64.app.tar.gz").exists())
         self.assertFalse((self.dest / "TruthID_aarch64_aarch64.app.tar.gz").exists())
