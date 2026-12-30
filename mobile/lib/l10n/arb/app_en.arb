@@ -2737,6 +2737,10 @@
   "@vaultEditApprovalScreenChangedWhileOpen": {
     "description": "Approval refused because an entry changed after it was compared"
   },
+  "vaultEditApprovalScreenChangedWhileSaving": "An entry changed while this request was being saved. Check the current values and approve again.",
+  "@vaultEditApprovalScreenChangedWhileSaving": {
+    "description": "Approval refused because an entry changed between reading the vault and saving it"
+  },
   "vaultEditApprovalScreenAlreadySaved": "Already saved on this phone.",
   "@vaultEditApprovalScreenAlreadySaved": {
     "description": "This proposal was written by an earlier attempt and will not be written again"

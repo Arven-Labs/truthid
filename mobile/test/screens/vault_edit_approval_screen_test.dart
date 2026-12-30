@@ -647,7 +647,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -704,7 +707,10 @@ void main() {
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockRepository.addEntry(
             site: any(named: 'site'),
             url: any(named: 'url'),
@@ -749,7 +755,10 @@ void main() {
       );
       when(() => mockRepository.listEntries())
           .thenAnswer((_) async => [unrelatedEntry, existingEntry]);
-      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async => invocation.positionalArguments[0] as VaultEntry);
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer((invocation) async => invocation.positionalArguments[0] as VaultEntry);
 
       final encrypted = await encryptProposal({
         'id': 'proposal-1',
@@ -780,7 +789,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      final captured = verify(() => mockRepository.updateEntry(captureAny()))
+      final captured = verify(() => mockRepository.updateEntry(
+            captureAny(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ))
           .captured
           .single as VaultEntry;
       expect(captured.id, 'existing-id');
@@ -1031,7 +1043,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1109,7 +1124,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1132,7 +1150,10 @@ void main() {
       var current = existingEntry;
       when(() => mockRepository.listEntries())
           .thenAnswer((_) async => [current]);
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
         (invocation) async =>
             current = invocation.positionalArguments[0] as VaultEntry,
       );
@@ -1172,7 +1193,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Saved'), findsOneWidget);
-      verify(() => mockRepository.updateEntry(any())).called(1);
+      verify(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).called(1);
       verify(() => mockRepository.listEntries()).called(3);
       expect(publishCallCount, 2);
     });
@@ -1382,7 +1406,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1511,7 +1538,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1548,7 +1578,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1584,7 +1617,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1628,7 +1664,10 @@ void main() {
             notes: any(named: 'notes'),
             passkey: any(named: 'passkey'),
           ));
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockPublishService.publish(
             any(),
             identityId: any(named: 'identityId'),
@@ -1660,7 +1699,10 @@ void main() {
       );
       when(() => mockRepository.listEntries())
           .thenAnswer((_) async => [entryA, entryB]);
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
         (invocation) async => invocation.positionalArguments[0] as VaultEntry,
       );
       await pumpWithContent(tester, [
@@ -1677,7 +1719,10 @@ void main() {
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
-      final updatedEntries = verify(() => mockRepository.updateEntry(captureAny()))
+      final updatedEntries = verify(() => mockRepository.updateEntry(
+            captureAny(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ))
           .captured
           .cast<VaultEntry>();
       expect(updatedEntries, hasLength(2));
@@ -1737,7 +1782,10 @@ void main() {
               passkey: null,
             )).called(1);
       }
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       expect(find.text('Saved'), findsOneWidget);
     });
 
@@ -1756,7 +1804,10 @@ void main() {
       );
       when(() => mockRepository.listEntries())
           .thenAnswer((_) async => [existingEntry]);
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
         (invocation) async => invocation.positionalArguments[0] as VaultEntry,
       );
       await pumpWithContent(tester, [
@@ -1771,7 +1822,10 @@ void main() {
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
-      final updatedEntries = verify(() => mockRepository.updateEntry(captureAny()))
+      final updatedEntries = verify(() => mockRepository.updateEntry(
+            captureAny(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ))
           .captured
           .cast<VaultEntry>();
       expect(updatedEntries, hasLength(1));
@@ -1816,7 +1870,10 @@ void main() {
             notes: '',
             passkey: null,
           )).called(1);
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       expect(find.text('Saved'), findsOneWidget);
     });
 
@@ -1839,7 +1896,10 @@ void main() {
         if (listEntriesCalls == 1) throw Exception('vault read failed');
         return [existingEntry];
       });
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
         (invocation) async => invocation.positionalArguments[0] as VaultEntry,
       );
       await pumpWithContent(
@@ -1853,7 +1913,10 @@ void main() {
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
 
-      verify(() => mockRepository.updateEntry(any())).called(1);
+      verify(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).called(1);
       verify(() => mockRepository.listEntries()).called(2);
       expect(find.text('Saved'), findsOneWidget);
     });
@@ -1890,7 +1953,10 @@ void main() {
       });
       // 1ª tentativa: atualiza A e falha ao atualizar B; retry: só B.
       var updateAttempts = 0;
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
         (invocation) async {
           updateAttempts++;
           if (updateAttempts == 2) throw Exception('disk full');
@@ -1919,7 +1985,10 @@ void main() {
 
       expect(find.text('Saved'), findsOneWidget);
       expect(updateAttempts, 3);
-      final updated = verify(() => mockRepository.updateEntry(captureAny()))
+      final updated = verify(() => mockRepository.updateEntry(
+            captureAny(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ))
           .captured
           .cast<VaultEntry>();
       expect(
@@ -2151,7 +2220,10 @@ void main() {
     setUp(() {
       vault = [stored('id-a'), stored('id-b')];
       when(() => mockRepository.listEntries()).thenAnswer((_) async => vault);
-      when(() => mockRepository.updateEntry(any())).thenAnswer(
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer(
           (invocation) async =>
               invocation.positionalArguments[0] as VaultEntry);
     });
@@ -2183,7 +2255,10 @@ void main() {
         )).called(1);
 
     List<String> updatedIds() =>
-        verify(() => mockRepository.updateEntry(captureAny()))
+        verify(() => mockRepository.updateEntry(
+            captureAny(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ))
             .captured
             .cast<VaultEntry>()
             .map((e) => e.id)
@@ -2261,7 +2336,10 @@ void main() {
     testWidgets('lote parcial sem mudança: tentar de novo grava só o que falta',
         (tester) async {
       var attempts = 0;
-      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async {
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer((invocation) async {
         if (++attempts == 2) throw Exception('disk full');
         return invocation.positionalArguments[0] as VaultEntry;
       });
@@ -2435,7 +2513,10 @@ void main() {
       expect(find.text(changedNotice), findsOneWidget);
       expect(find.text('Will replace in the vault: Password, Notes.'),
           findsOneWidget);
-      verifyNever(() => mockRepository.updateEntry(any()));
+      verifyNever(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          ));
       verifyNever(() => mockRepository.addEntry(
             site: any(named: 'site'),
             url: any(named: 'url'),
@@ -2456,7 +2537,10 @@ void main() {
         'lote parcial: entrada pendente que muda é recusada e a gravada diz já gravado',
         (tester) async {
       var attempts = 0;
-      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async {
+      when(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+          )).thenAnswer((invocation) async {
         if (++attempts == 2) throw Exception('disk full');
         return invocation.positionalArguments[0] as VaultEntry;
       });

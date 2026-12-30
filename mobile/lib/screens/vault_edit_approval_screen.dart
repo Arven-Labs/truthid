@@ -36,6 +36,10 @@ enum _Status {
   error,
 }
 
+/// Aviso mostrado de volta nos cartões quando a aprovação é recusada porque uma
+/// entrada mudou: antes da 1ª gravação ou entre a leitura e a gravação (P169).
+enum _ChangeNotice { whileOpen, whileSaving }
+
 /// Proposal already parsed from the decrypted content. Everything in the
 /// decrypted JSON is external input: validating shape/types here once keeps
 /// the UI build and `_approve()` free of casts over untrusted maps and
@@ -225,8 +229,9 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
   // O que cada edição substitui, comparado ao receber o pedido (P160.29).
   // `null` = o cofre não pôde ser lido.
   Map<int, _Comparison>? _comparison;
-  // A aprovação foi recusada porque uma entrada mudou com a tela aberta.
-  bool _changedWhileOpen = false;
+  // A aprovação foi recusada porque uma entrada mudou com a tela aberta ou
+  // entre a leitura do cofre e a gravação (P169).
+  _ChangeNotice? _changeNotice;
   // Guarda transiente contra reentrância (duplo toque) — diferente de
   // _entryPersisted, que só protege contra duplicar a entrada num retry
   // SEQUENCIAL depois de falha. Essa aqui é resetada a cada tentativa
@@ -592,7 +597,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     if (_approving) return;
     _approving = true;
     setState(() {
-      _changedWhileOpen = false;
+      _changeNotice = null;
       _status = _Status.publishing;
     });
 
@@ -664,7 +669,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           if (!mounted) return;
           setState(() {
             _comparison = _compare(proposals, existingEntriesById);
-            _changedWhileOpen = true;
+            _changeNotice = _ChangeNotice.whileOpen;
             _status = _Status.awaitingApproval;
           });
           return;
@@ -681,13 +686,18 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
           // edição), preservando id/createdAt e só renovando os campos
           // propostos + updatedAt.
           final existing = existingEntriesById[targetEntryId]!;
-          await _repository.updateEntry(existing.copyWith(
-            site: proposal.site,
-            url: proposal.url,
-            username: proposal.username,
-            password: proposal.password,
-            notes: proposal.notes,
-          ));
+          // P169: recusa se a entrada mudou entre a leitura e esta gravação
+          // (o recibo do `updatedAt` fecha a janela do aviso de antes).
+          await _repository.updateEntry(
+            existing.copyWith(
+              site: proposal.site,
+              url: proposal.url,
+              username: proposal.username,
+              password: proposal.password,
+              notes: proposal.notes,
+            ),
+            expectedUpdatedAt: existing.updatedAt,
+          );
           _persisted[i] = targetEntryId;
         } else {
           final added = await _repository.addEntry(
@@ -710,6 +720,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
 
       if (!mounted) return;
       setState(() => _status = _Status.done);
+    } on VaultEntryChangedException {
+      // P169: a entrada mudou entre o `listEntries()` e o `updateEntry()`. O
+      // que já foi gravado nesta tentativa fica em `_persisted` e não é
+      // regravado; a comparação é refeita para a pessoa ver a versão atual.
+      await _reloadAfterEntryChanged();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -725,6 +740,25 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     } finally {
       _approving = false;
     }
+  }
+
+  Future<void> _reloadAfterEntryChanged() async {
+    final proposals = _proposals!;
+    Map<String, VaultEntry>? existingById;
+    try {
+      existingById = {
+        for (final entry in await _repository.listEntries()) entry.id: entry,
+      };
+    } catch (_) {
+      // Sem leitura, segue sem comparação, como no recebimento do pedido.
+    }
+    if (!mounted) return;
+    setState(() {
+      _comparison =
+          existingById == null ? null : _compare(proposals, existingById);
+      _changeNotice = _ChangeNotice.whileSaving;
+      _status = _Status.awaitingApproval;
+    });
   }
 
   void _reject() {
@@ -923,9 +957,11 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             ),
             const SizedBox(height: 24),
             // Acima dos cartões: a tela volta ao topo depois da recusa.
-            if (_changedWhileOpen) ...[
+            if (_changeNotice != null) ...[
               Text(
-                context.l10n.vaultEditApprovalScreenChangedWhileOpen,
+                _changeNotice == _ChangeNotice.whileSaving
+                    ? context.l10n.vaultEditApprovalScreenChangedWhileSaving
+                    : context.l10n.vaultEditApprovalScreenChangedWhileOpen,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.danger),
               ),
