@@ -626,8 +626,10 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       // A releitura depois de um conflito falhou: mostra a comparação nova
       // antes de qualquer gravação (P169).
       if (_comparisonNeedsRefresh) {
-        final hasMissingTarget = proposals.any((p) {
-          final targetId = p.existingEntryId;
+        final hasMissingTarget = proposals.indexed.any((entry) {
+          final (index, proposal) = entry;
+          if (_persisted.containsKey(index)) return false;
+          final targetId = proposal.existingEntryId;
           return targetId != null && !existingEntriesById.containsKey(targetId);
         });
         if (!hasMissingTarget) {
