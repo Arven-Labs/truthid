@@ -2737,7 +2737,7 @@
   "@vaultEditApprovalScreenChangedWhileOpen": {
     "description": "Approval refused because an entry changed after it was compared"
   },
-  "vaultEditApprovalScreenChangedWhileSaving": "Uma entrada mudou enquanto este pedido era salvo. Confira os valores atuais e aprove de novo.",
+  "vaultEditApprovalScreenChangedWhileSaving": "Uma entrada mudou enquanto este pedido era salvo. Confira o que será substituído e aprove de novo.",
   "@vaultEditApprovalScreenChangedWhileSaving": {
     "description": "Approval refused because an entry changed between reading the vault and saving it"
   },
