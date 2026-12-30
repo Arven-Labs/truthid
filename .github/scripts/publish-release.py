@@ -126,14 +126,6 @@ def main() -> int:
         por_nome = {a["name"]: a for a in assets}
         for p in sorted(arquivos, key=lambda x: x.name):
             existente = por_nome.get(p.name)
-            if existente is not None:
-                gh(
-                    [
-                        "--method",
-                        "DELETE",
-                        f"repos/{repo}/releases/assets/{existente['id']}",
-                    ]
-                )
             url = (
                 f"https://uploads.github.com/repos/{repo}/releases/"
                 f"{release_id}/assets?name={quote(p.name, safe='')}"
