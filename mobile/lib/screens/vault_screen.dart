@@ -240,9 +240,12 @@ class _VaultScreenState extends State<VaultScreen> {
         // pendente (P169/ADR 0004): novas edições locais podem fazer o
         // contador de edições empatar/ultrapassar o de publicações, mas a
         // publicação mais nova continua sem ser aplicada até publicar.
-        // Também sobrevive a um fallback offline; some ao publicar ou quando
-        // a pendência acaba (o sync seguinte já puxa a chain).
-        _localConflict = outcome.localConflict || (_localConflict && pending > 0);
+        // Também sobrevive a um fallback offline e a uma falha de leitura de
+        // permissão/pendência (pendência desconhecida, não "acabou"); some
+        // ao publicar ou quando a pendência realmente acaba (o sync seguinte
+        // já puxa a chain).
+        _localConflict = outcome.localConflict ||
+            (_localConflict && (permissionReadError != null || pending > 0));
       });
       _iosAutofillIdentityService.syncIdentities(_entries);
       _syncIosAutofillVault();
