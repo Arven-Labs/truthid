@@ -119,7 +119,8 @@ void main() {
         updatedAt: DateTime.now().toUtc(),
       );
 
-  Future<void> goToMatchesUI(WidgetTester tester) async {
+  Future<void> goToMatchesUI(WidgetTester tester,
+      {bool localConflict = false}) async {
     when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
         VaultSyncOutcome(
           status: VaultSyncStatus.synced,
@@ -129,6 +130,7 @@ void main() {
             buildEntry('slack.com', ['Trabalho']),
           ],
           profileNames: const ['Trabalho', 'Casa'],
+          localConflict: localConflict,
         ));
 
     await tester.pumpWidget(buildScreen(validPayload()));
@@ -310,6 +312,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Failed to send'), findsOneWidget);
+    });
+  });
+
+  group('P169/ADR 0004 — conflito local', () {
+    const warning =
+        'A newer vault publication was not applied because this device has '
+        'local changes. Your local changes were kept.';
+
+    testWidgets('localConflict mostra o aviso na seleção de perfil',
+        (tester) async {
+      await goToMatchesUI(tester, localConflict: true);
+
+      expect(find.text(warning), findsOneWidget);
+    });
+
+    testWidgets('sem localConflict o aviso não aparece', (tester) async {
+      await goToMatchesUI(tester);
+
+      expect(find.text(warning), findsNothing);
     });
   });
 }

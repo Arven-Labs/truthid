@@ -337,9 +337,29 @@ void main() {
 
   group('P169/ADR 0004 — aviso de conflito local na sincronização', () {
     const warning =
-        'A newer publication from another device was not applied because '
-        'this device has local changes. Your local changes were kept. '
-        'Publishing your local changes will replace the newer publication.';
+        'A newer vault publication was not applied because this device has '
+        'local changes. Your local changes were kept.';
+    const publishHint =
+        'Publishing your local changes will replace the newer publication, '
+        'including any entries, profiles, or permissions changed in it.';
+
+    List<VaultEntry> manyEntries() =>
+        [for (var i = 0; i < 20; i++) buildEntry('site$i.com')];
+
+    late MockVaultPublishService publishService;
+    late EthereumAddress smartAccount;
+    setUp(() {
+      publishService = MockVaultPublishService();
+      smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
+          (_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('sem rede'));
+    });
 
     testWidgets('localConflict mostra o aviso e a lista local preservada',
         (tester) async {
@@ -355,6 +375,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
       expect(find.text('local.com'), findsOneWidget);
     });
 
@@ -369,23 +390,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(warning), findsNothing);
+      expect(find.text(publishHint), findsNothing);
+    });
+
+    testWidgets('com o histórico cheio o aviso não promete publicar',
+        (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              vaultVersion: 1000,
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsNothing);
+      expect(find.textContaining('Publication limit reached'), findsOneWidget);
     });
 
     testWidgets('publicar com conflito local faz o aviso sumir', (tester) async {
-      final publishService = MockVaultPublishService();
-      final smartAccount = EthereumAddress.fromHex(
-          '0xabababababababababababababababababababab');
       when(() => publishService.publish(any(),
               identityId: any(named: 'identityId')))
           .thenAnswer((_) async => const VaultPublishResult(
               cid: 'ar://published', contentHash: '0xhash'));
-      when(() => mockStorage.getPairedUsername())
-          .thenAnswer((_) async => 'alice');
-      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
-          (_) async =>
-              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
-      when(() => mockBlockchain.getVault(BigInt.from(7)))
-          .thenThrow(Exception('sem rede'));
       when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
           VaultSyncOutcome(
               status: VaultSyncStatus.synced,
@@ -397,12 +428,119 @@ void main() {
       await tester.pumpWidget(buildScreen(publishService: publishService));
       await tester.pumpAndSettle();
       expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
 
       final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
       await tester.ensureVisible(publishButton);
       await tester.tap(publishButton);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+      expect(find.text(publishHint), findsNothing);
+    });
+
+    testWidgets('publicação que falha mantém o aviso e mostra o erro',
+        (tester) async {
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenThrow(Exception('network down'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
+      expect(find.textContaining('network down'), findsOneWidget);
+    });
+
+    testWidgets(
+        'recarregar com pendência mantém o aviso (mesmo sem localConflict no '
+        'outcome); sem pendência ele some', (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: manyEntries(),
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      // Próximo sync sem localConflict (ex.: novas edições locais empataram
+      // os contadores), mas ainda há pendência: o aviso fica.
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced, entries: manyEntries()));
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('reler o disco sem pendência tira o aviso', (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('local.com')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.tap(find.text('local.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('favoritar até ficar sem pendência tira o aviso',
+        (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+      when(() => repo.setFavorite(any(), any())).thenAnswer((_) async {});
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.tap(find.byIcon(Icons.star_border));
       await tester.pumpAndSettle();
 
       expect(find.text(warning), findsNothing);

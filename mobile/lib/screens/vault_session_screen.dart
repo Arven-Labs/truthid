@@ -400,6 +400,7 @@ class _VaultSessionScreenState extends State<VaultSessionScreen> {
 
   Widget _buildMatchesUI() {
     final offline = _syncStatus == VaultSyncStatus.offlineUsingCache;
+    final localConflict = _outcome?.localConflict ?? false;
     return SingleChildScrollView(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -419,6 +420,13 @@ class _VaultSessionScreenState extends State<VaultSessionScreen> {
               Text(
                 context.l10n.vaultSessionScreenOfflineNotice,
                 style: const TextStyle(color: AppColors.info),
+              ),
+            ],
+            if (localConflict) ...[
+              const SizedBox(height: 16),
+              Text(
+                context.l10n.vaultLocalConflictNotice,
+                style: const TextStyle(color: AppColors.warning),
               ),
             ],
             const SizedBox(height: 32),
