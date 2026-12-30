@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gera o latest.json do updater do Desktop a partir dos .sig baixados (P172).
+"""Gera o latest.json do updater do Desktop a partir dos .sig validados (P172).
 
 O tauri-action só gerava esse arquivo quando ele próprio subia os assets para
 a release. Como o job de build não tem mais contents: write, o job publish
@@ -8,10 +8,14 @@ monta o manifesto com as mesmas chaves e a mesma preferência do action
   <os>-<arch>           principal (linux: AppImage; windows: msi; macos: app.tar.gz)
   <os>-<arch>-<bundle>  uma entrada por instalador.
 
-Env: DIST_DIR (pasta com os assets), TAG (ex.: v2.2.12), REPO (dono/repo).
-Escreve DIST_DIR/latest.json; sai diferente de zero sem gravar se faltar
-assinatura, arquivo base ou sistema operacional.
+Env: DIST_DIR (pasta com os assets já validados), TAG (ex.: v2.2.12),
+REPO (dono/repo), TAURI_CONF (tauri.conf.json do repo; a versão do app precisa
+bater com a tag, como o tauri-action fazia). Escreve DIST_DIR/latest.json; sai
+diferente de zero sem gravar se faltar assinatura, arquivo base ou sistema,
+se a assinatura for vazia/inválida, se a arch for desconhecida ou se a versão
+divergir da tag.
 """
+import base64
 import json
 import os
 import sys
@@ -45,45 +49,78 @@ PRIMARY_PRIORITY = {
 }
 
 
+def normaliza_arch(token: str, name: str):
+    if token not in ARCH_MAP:
+        raise ValueError(f"arch desconhecida '{token}' em {name}")
+    return ARCH_MAP[token]
+
+
 def parse_artifact(name: str):
     """Devolve (os, arch, bundle) do nome do asset base (sem .sig)."""
     if name.endswith(".AppImage"):
         stem = name[: -len(".AppImage")]
         arch = stem.rsplit("_", 1)[-1]
-        return "linux", ARCH_MAP.get(arch, arch), "appimage"
+        return "linux", normaliza_arch(arch, name), "appimage"
     if name.endswith(".deb"):
         stem = name[: -len(".deb")]
         arch = stem.rsplit("_", 1)[-1]
-        return "linux", ARCH_MAP.get(arch, arch), "deb"
+        return "linux", normaliza_arch(arch, name), "deb"
     if name.endswith(".rpm"):
         stem = name[: -len(".rpm")]
         arch = stem.rsplit(".", 1)[-1]
-        return "linux", ARCH_MAP.get(arch, arch), "rpm"
+        return "linux", normaliza_arch(arch, name), "rpm"
     if name.endswith(".msi"):
         stem = name[: -len(".msi")]
         partes = stem.split("_")
         if len(partes) < 3:
             raise ValueError(f"MSI sem arch no nome: {name}")
         arch = partes[-2]
-        return "windows", ARCH_MAP.get(arch, arch), "msi"
+        return "windows", normaliza_arch(arch, name), "msi"
     if name.endswith("-setup.exe"):
         stem = name[: -len("-setup.exe")]
         arch = stem.rsplit("_", 1)[-1]
-        return "windows", ARCH_MAP.get(arch, arch), "nsis"
+        return "windows", normaliza_arch(arch, name), "nsis"
     if name.endswith(".app.tar.gz"):
         stem = name[: -len(".app.tar.gz")]
         if "_" not in stem:
             raise ValueError(f"app.tar.gz sem arch no nome: {name}")
         arch = stem.rsplit("_", 1)[-1]
-        return "darwin", ARCH_MAP.get(arch, arch), "app"
+        return "darwin", normaliza_arch(arch, name), "app"
     raise ValueError(f"tipo de artefato desconhecido: {name}")
+
+
+def ler_assinatura(sig_path: Path) -> str:
+    bruto = sig_path.read_bytes().decode("utf-8")
+    conteudo = bruto.strip()
+    if not conteudo:
+        raise ValueError("assinatura vazia")
+    try:
+        base64.b64decode(conteudo, validate=True)
+    except Exception as err:
+        raise ValueError(f"assinatura não é base64 válida: {err}")
+    return bruto
 
 
 def main() -> int:
     dist = Path(os.environ["DIST_DIR"])
     tag = os.environ["TAG"]
     repo = os.environ["REPO"]
-    version = tag[1:] if tag.startswith("v") else tag
+    conf_path = Path(
+        os.environ.get("TAURI_CONF", "desktop/src-tauri/tauri.conf.json")
+    )
+
+    try:
+        version = json.loads(conf_path.read_text(encoding="utf-8"))["version"]
+    except Exception as err:
+        print(f"não consegui ler version de {conf_path}: {err}", file=sys.stderr)
+        return 1
+    tag_version = tag[1:] if tag.startswith("v") else tag
+    if tag_version != version:
+        print(
+            f"tag {tag} não bate com a versão {version} de {conf_path}",
+            file=sys.stderr,
+        )
+        return 1
 
     sigs = sorted(dist.glob("*.sig"))
     if not sigs:
@@ -102,10 +139,10 @@ def main() -> int:
             return 1
         try:
             os_name, arch, bundle = parse_artifact(base_name)
+            assinatura = ler_assinatura(sig_path)
         except ValueError as err:
             print(f"{sig_path.name}: {err}", file=sys.stderr)
             return 1
-        assinatura = sig_path.read_bytes().decode("utf-8")
         entradas.append((os_name, arch, bundle, base_name, assinatura))
 
     for os_name in ("linux", "windows", "darwin"):

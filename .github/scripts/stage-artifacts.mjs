@@ -8,7 +8,7 @@
 // nome para o asset publicado ficar igual ao de antes.
 //
 // Env: ARTIFACT_PATHS (JSON array de caminhos, saída do tauri-action) e
-// STAGE_ARCH (x64/aarch64; só para teste; o padrão vem de process.arch).
+// STAGE_PLATFORM_ARCH (x64/arm64, como process.arch; só para teste).
 import {
   chmodSync,
   copyFileSync,
@@ -60,7 +60,15 @@ for (const src of caminhos) {
   } catch {
     fail(`artefato não existe: ${src}`);
   }
-  if (!st.isFile()) fail(`artefato não é arquivo: ${src}`);
+  if (!st.isFile()) {
+    // O artifactPaths do tauri-action inclui o diretório TruthID.app no
+    // macOS (o output sai antes de ele remover o .app da lista de upload).
+    if (st.isDirectory() && path.basename(src).endsWith(".app")) {
+      console.log(`ignorado diretório .app: ${src}`);
+      continue;
+    }
+    fail(`artefato não é arquivo: ${src}`);
+  }
   const nome = nomeDestino(path.basename(src));
   if (vistos.has(nome)) {
     fail(`basename duplicado ${nome}: ${vistos.get(nome)} e ${src}`);

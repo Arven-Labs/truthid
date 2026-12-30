@@ -30,27 +30,33 @@ fi
 
 APPIMAGE="$(readlink -f -- "$1")"
 APPIMAGE_NAME="$(basename -- "$APPIMAGE")"
-TAURI_BIN="${TAURI_BIN:-npx --prefix desktop tauri}"
+TAURI_BIN="${TAURI_BIN:-npx --no-install --prefix desktop tauri}"
 
 # appimagetool fixado por versão e hash: é código que roda no CI com acesso à
 # chave de assinatura do updater.
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
 APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
 
-WORK="$(mktemp -d)"
+# Pasta temporária ao lado do alvo: mv no mesmo FS (rename atômico) e o
+# original só é trocado no fim.
+WORK="$(mktemp -d "$(dirname -- "$APPIMAGE")/.fix-appimage.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+
+# Terceiros (curl, appimagetool, runtime do AppImage) não herdam a chave do
+# updater; só o `tauri signer sign` no fim a recebe.
+sem_chave() { env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD "$@"; }
 
 cp -- "$APPIMAGE" "$WORK/$APPIMAGE_NAME"
 chmod +x "$WORK/$APPIMAGE_NAME"
 
-curl -fsSL "$APPIMAGETOOL_URL" -o "$WORK/appimagetool"
+sem_chave curl -fsSL "$APPIMAGETOOL_URL" -o "$WORK/appimagetool"
 echo "$APPIMAGETOOL_SHA256  $WORK/appimagetool" | sha256sum -c -
 chmod +x "$WORK/appimagetool"
 
 # --appimage-extract-and-run / --appimage-extract: o runner não tem FUSE.
-OFFSET="$("$WORK/$APPIMAGE_NAME" --appimage-offset)"
+OFFSET="$(sem_chave "$WORK/$APPIMAGE_NAME" --appimage-offset)"
 head -c "$OFFSET" "$WORK/$APPIMAGE_NAME" > "$WORK/runtime.bin"   # runtime original, preservado
-(cd "$WORK" && "./$APPIMAGE_NAME" --appimage-extract > /dev/null)
+(cd "$WORK" && sem_chave "./$APPIMAGE_NAME" --appimage-extract > /dev/null)
 
 shopt -s nullglob
 WL=("$WORK"/squashfs-root/usr/lib/libwayland-*)
@@ -61,20 +67,20 @@ fi
 echo "removendo: ${WL[*]##*/}"
 rm -f "${WL[@]}"
 
-(cd "$WORK" && ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
+(cd "$WORK" && sem_chave env ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
   --runtime-file runtime.bin squashfs-root "fixed.AppImage" > /dev/null)
 mv "$WORK/fixed.AppImage" "$WORK/$APPIMAGE_NAME"
 chmod +x "$WORK/$APPIMAGE_NAME"
 
 # Garante que o resultado realmente saiu sem as libs.
 rm -rf "$WORK/check" && mkdir "$WORK/check"
-(cd "$WORK/check" && "../$APPIMAGE_NAME" --appimage-extract > /dev/null)
+(cd "$WORK/check" && sem_chave "../$APPIMAGE_NAME" --appimage-extract > /dev/null)
 if compgen -G "$WORK/check/squashfs-root/usr/lib/libwayland-*" > /dev/null; then
   echo "libwayland-* ainda presente no AppImage reempacotado" >&2; exit 1
 fi
 
 # Reassina no diretório de trabalho; o original só é trocado no fim.
-# O CLI lê TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) do ambiente.
+# O CLI lê TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) do ambiente (intencional).
 $TAURI_BIN signer sign "$WORK/$APPIMAGE_NAME"
 [ -s "$WORK/$APPIMAGE_NAME.sig" ] || { echo "assinatura não foi gerada" >&2; exit 1; }
 
