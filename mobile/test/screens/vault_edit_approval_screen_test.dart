@@ -33,6 +33,46 @@ class MockBlockchainService extends Mock implements BlockchainService {}
 
 class MockVaultPublishService extends Mock implements VaultPublishService {}
 
+/// Repositório com a mesma recusa por `expectedUpdatedAt` do `VaultRepository`
+/// e que simula outra gravação entre o `listEntries()` e o `updateEntry()`.
+class _ConcurrentEditVaultRepository extends Fake implements VaultRepository {
+  _ConcurrentEditVaultRepository(List<VaultEntry> entries)
+      : _entries = {for (final entry in entries) entry.id: entry};
+
+  final Map<String, VaultEntry> _entries;
+  VaultEntry? concurrentEdit;
+  final List<({String id, DateTime? expectedUpdatedAt})> updates = [];
+
+  @override
+  Future<List<VaultEntry>> listEntries() async => _entries.values.toList();
+
+  @override
+  Future<VaultEntry> updateEntry(
+    VaultEntry entry, {
+    DateTime? expectedUpdatedAt,
+  }) async {
+    updates.add((id: entry.id, expectedUpdatedAt: expectedUpdatedAt));
+    final concurrent = concurrentEdit;
+    if (concurrent != null && concurrent.id == entry.id) {
+      concurrentEdit = null;
+      _entries[entry.id] = concurrent;
+    }
+    final current = _entries[entry.id]!;
+    int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+    if (expectedUpdatedAt != null &&
+        seconds(current.updatedAt) != seconds(expectedUpdatedAt)) {
+      throw VaultEntryChangedException();
+    }
+    final saved = entry.copyWith(
+      updatedAt: current.updatedAt.add(const Duration(seconds: 1)),
+    );
+    _entries[entry.id] = saved;
+    return saved;
+  }
+
+  VaultEntry entry(String id) => _entries[id]!;
+}
+
 void main() {
   late MockRemoteSignerLanServer mockLanServer;
   late MockVaultEditDeadDropPollingService mockDeadDropPollingService;
@@ -171,7 +211,8 @@ void main() {
     );
   });
 
-  Widget buildScreen(Map<String, dynamic> payload) {
+  Widget buildScreen(Map<String, dynamic> payload,
+      {VaultRepository? repository}) {
     return wrapForTest(
       Navigator(
         onGenerateRoute: (settings) => MaterialPageRoute(
@@ -185,7 +226,7 @@ void main() {
                       payload: payload,
                       lanServer: mockLanServer,
                       deadDropPollingService: mockDeadDropPollingService,
-                      repository: mockRepository,
+                      repository: repository ?? mockRepository,
                       localStorageService: mockStorage,
                       blockchainService: mockBlockchain,
                       publishService: mockPublishService,
@@ -200,8 +241,9 @@ void main() {
     );
   }
 
-  Future<void> pumpAndOpen(WidgetTester tester, Map<String, dynamic> payload) async {
-    await tester.pumpWidget(buildScreen(payload));
+  Future<void> pumpAndOpen(WidgetTester tester, Map<String, dynamic> payload,
+      {VaultRepository? repository}) async {
+    await tester.pumpWidget(buildScreen(payload, repository: repository));
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
   }
@@ -707,8 +749,7 @@ void main() {
       );
       when(() => mockRepository.listEntries())
           .thenAnswer((_) async => [unrelatedEntry, existingEntry]);
-      when(() => mockRepository.updateEntry(any()))
-          .thenAnswer((invocation) async => invocation.positionalArguments[0] as VaultEntry);
+      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async => invocation.positionalArguments[0] as VaultEntry);
 
       final encrypted = await encryptProposal({
         'id': 'proposal-1',
@@ -746,11 +787,188 @@ void main() {
       expect(captured.site, 'example.com');
       expect(captured.username, 'alice');
       expect(captured.password, 'hunter2');
+      verify(() => mockRepository.updateEntry(
+            any(),
+            expectedUpdatedAt: existingEntry.updatedAt,
+          )).called(1);
       verify(() => mockPublishService.publish(
             smartAccountAddress,
             identityId: BigInt.one,
           )).called(1);
       expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets(
+        'edição concorrente entre a leitura e a gravação é recusada, não '
+        'publica, e a nova tentativa grava sobre a versão atual',
+        (tester) async {
+      final opened = VaultEntry(
+        id: 'existing-id',
+        site: 'old-site.example',
+        url: '',
+        username: 'old-username',
+        password: 'old-password',
+        notes: 'old-notes',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final concurrent = opened.copyWith(
+        password: 'newer-password',
+        updatedAt: DateTime.utc(2026, 1, 2),
+      );
+      final repository = _ConcurrentEditVaultRepository([opened])
+        ..concurrentEdit = concurrent;
+
+      final encrypted = await encryptProposal({
+        'site': 'example.com',
+        'url': '',
+        'username': 'alice',
+        'password': 'hunter2',
+        'notes': '',
+        'targetEntryId': 'existing-id',
+        'createdAtMs': 0,
+      });
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload(), repository: repository);
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsNothing);
+      expect(
+        find.text(
+            'An entry changed while this request was being saved. Check the '
+            'current values and approve again.'),
+        findsOneWidget,
+      );
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+      expect(repository.entry('existing-id').password, 'newer-password');
+      expect(repository.updates, [
+        (id: 'existing-id', expectedUpdatedAt: opened.updatedAt),
+      ]);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(repository.updates, [
+        (id: 'existing-id', expectedUpdatedAt: opened.updatedAt),
+        (id: 'existing-id', expectedUpdatedAt: concurrent.updatedAt),
+      ]);
+      expect(repository.entry('existing-id').password, 'hunter2');
+      expect(
+        repository.entry('existing-id').updatedAt,
+        DateTime.utc(2026, 1, 2, 0, 0, 1),
+      );
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
+    });
+
+    testWidgets(
+        'lote parcial: o já gravado é pulado e o aviso não diz que nada foi '
+        'salvo; o retry grava só o pendente com a data atual', (tester) async {
+      final entryA = VaultEntry(
+        id: 'id-a',
+        site: 'old-a.example',
+        url: '',
+        username: 'old-a',
+        password: 'old-pass-a',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final entryB = VaultEntry(
+        id: 'id-b',
+        site: 'old-b.example',
+        url: '',
+        username: 'old-b',
+        password: 'old-pass-b',
+        notes: '',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      final concurrentB = entryB.copyWith(
+        password: 'other-device-pass',
+        updatedAt: DateTime.utc(2026, 1, 2),
+      );
+      final repository = _ConcurrentEditVaultRepository([entryA, entryB])
+        ..concurrentEdit = concurrentB;
+
+      final encrypted = await encryptProposal([
+        {
+          'site': 'new-a.example',
+          'url': '',
+          'username': 'alice',
+          'password': 'hunter2',
+          'notes': '',
+          'targetEntryId': 'id-a',
+          'createdAtMs': 0,
+        },
+        {
+          'site': 'new-b.example',
+          'url': '',
+          'username': 'alice',
+          'password': 'hunter2',
+          'notes': '',
+          'targetEntryId': 'id-b',
+          'createdAtMs': 0,
+        },
+      ]);
+      when(() => mockLanServer.receiveOnce(
+            sessionId: any(named: 'sessionId'),
+            expiresAt: any(named: 'expiresAt'),
+          )).thenAnswer((_) async => encrypted);
+
+      await pumpAndOpen(tester, validPayload(), repository: repository);
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsNothing);
+      expect(
+        find.text(
+            'An entry changed while this request was being saved. Check the '
+            'current values and approve again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Already saved on this phone.'), findsOneWidget);
+      verifyNever(() => mockPublishService.publish(
+            any(),
+            identityId: any(named: 'identityId'),
+          ));
+      expect(repository.entry('id-a').site, 'new-a.example');
+      expect(repository.entry('id-b').password, 'other-device-pass');
+      expect(repository.updates, [
+        (id: 'id-a', expectedUpdatedAt: entryA.updatedAt),
+        (id: 'id-b', expectedUpdatedAt: entryB.updatedAt),
+      ]);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(repository.updates, [
+        (id: 'id-a', expectedUpdatedAt: entryA.updatedAt),
+        (id: 'id-b', expectedUpdatedAt: entryB.updatedAt),
+        (id: 'id-b', expectedUpdatedAt: concurrentB.updatedAt),
+      ]);
+      expect(repository.entry('id-b').site, 'new-b.example');
+      expect(repository.entry('id-b').password, 'hunter2');
+      verify(() => mockPublishService.publish(
+            smartAccountAddress,
+            identityId: BigInt.one,
+          )).called(1);
     });
 
     testWidgets(
@@ -2043,8 +2261,7 @@ void main() {
     testWidgets('lote parcial sem mudança: tentar de novo grava só o que falta',
         (tester) async {
       var attempts = 0;
-      when(() => mockRepository.updateEntry(any()))
-          .thenAnswer((invocation) async {
+      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async {
         if (++attempts == 2) throw Exception('disk full');
         return invocation.positionalArguments[0] as VaultEntry;
       });
@@ -2239,8 +2456,7 @@ void main() {
         'lote parcial: entrada pendente que muda é recusada e a gravada diz já gravado',
         (tester) async {
       var attempts = 0;
-      when(() => mockRepository.updateEntry(any()))
-          .thenAnswer((invocation) async {
+      when(() => mockRepository.updateEntry(any())).thenAnswer((invocation) async {
         if (++attempts == 2) throw Exception('disk full');
         return invocation.positionalArguments[0] as VaultEntry;
       });
