@@ -1296,7 +1296,7 @@ class VaultRepository {
       if (!await backupDir.exists()) {
         // Primeiro descarte: a pasta inteira de uma vez (atômico no mesmo
         // filesystem), sem estado parcial se o processo cair no meio.
-        await documentsDir.rename(backupDir.path);
+        await documentsDir.rename('${backupDir.path}.tmp');
       } else {
         for (final entity in await documentsDir.list().toList()) {
           final name = entity.path.substring(documentsDir.path.length + 1);
