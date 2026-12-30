@@ -423,7 +423,6 @@ class _VaultScreenState extends State<VaultScreen> {
       setState(() {
         _entries = entries;
         _pendingChanges = pending;
-        _localConflict = _localConflict && pending > 0;
       });
     } catch (_) {
       if (mounted) await _load();
