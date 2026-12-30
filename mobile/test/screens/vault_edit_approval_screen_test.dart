@@ -791,7 +791,7 @@ void main() {
           ));
       final captured = verify(() => mockRepository.updateEntry(
             captureAny(),
-            expectedUpdatedAt: any(named: 'expectedUpdatedAt'),
+            expectedUpdatedAt: existingEntry.updatedAt,
           ))
           .captured
           .single as VaultEntry;
@@ -799,10 +799,6 @@ void main() {
       expect(captured.site, 'example.com');
       expect(captured.username, 'alice');
       expect(captured.password, 'hunter2');
-      verify(() => mockRepository.updateEntry(
-            any(),
-            expectedUpdatedAt: existingEntry.updatedAt,
-          )).called(1);
       verify(() => mockPublishService.publish(
             smartAccountAddress,
             identityId: BigInt.one,
