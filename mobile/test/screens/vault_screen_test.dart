@@ -335,6 +335,312 @@ void main() {
     expect(find.text('example.com'), findsOneWidget);
   });
 
+  group('P169/ADR 0004 — aviso de conflito local na sincronização', () {
+    const warning =
+        'A newer vault publication was not applied because this device has '
+        'local changes. Your local changes were kept.';
+    const publishHint =
+        'Publishing your local changes will replace the newer publication, '
+        'including any entries, profiles, or permissions changed in it.';
+
+    List<VaultEntry> manyEntries() =>
+        [for (var i = 0; i < 20; i++) buildEntry('site$i.com')];
+
+    late MockVaultPublishService publishService;
+    late EthereumAddress smartAccount;
+    setUp(() {
+      publishService = MockVaultPublishService();
+      smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
+          (_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('sem rede'));
+    });
+
+    testWidgets('localConflict mostra o aviso e a lista local preservada',
+        (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
+      expect(find.text('local.com'), findsOneWidget);
+    });
+
+    testWidgets('sem localConflict o aviso não aparece', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')]));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+      expect(find.text(publishHint), findsNothing);
+    });
+
+    testWidgets('com o histórico cheio o aviso não promete publicar',
+        (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              vaultVersion: 1000,
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsNothing);
+      expect(find.textContaining('Publication limit reached'), findsOneWidget);
+    });
+
+    testWidgets('publicar com conflito local faz o aviso sumir', (tester) async {
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenAnswer((_) async => const VaultPublishResult(
+              cid: 'ar://published', contentHash: '0xhash'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+      expect(find.text(publishHint), findsNothing);
+    });
+
+    testWidgets('publicação que falha mantém o aviso e mostra o erro',
+        (tester) async {
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenThrow(Exception('network down'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsOneWidget);
+      expect(find.textContaining('network down'), findsOneWidget);
+    });
+
+    testWidgets(
+        'recarregar com pendência mantém o aviso (mesmo sem localConflict no '
+        'outcome); sem pendência ele some', (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: manyEntries(),
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      // Próximo sync sem localConflict (ex.: novas edições locais empataram
+      // os contadores), mas ainda há pendência: o aviso fica.
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced, entries: manyEntries()));
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+
+      // Nova pendência local depois disso, sem novo localConflict no sync:
+      // o flag limpo não pode "zumbir" de volta.
+      pending = 1;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets(
+        'falha ao ler permissão/pendência não apaga o aviso: ele volta quando '
+        'a leitura se recupera', (tester) async {
+      var pending = 1;
+      var throwRead = false;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: manyEntries(),
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async {
+        if (throwRead) throw StateError('cache ilegível');
+        return pending;
+      });
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      // Leitura falha num reload: o banner some (pendência desconhecida),
+      // mas o estado de conflito não é esquecido.
+      throwRead = true;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced, entries: manyEntries()));
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+
+      // Leitura se recupera com pendência > 0 e sem localConflict no outcome
+      // (contadores empataram): o aviso volta.
+      throwRead = false;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+    });
+
+    testWidgets('reler o disco sem pendência tira o aviso', (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+      when(() => repo.listEntries())
+          .thenAnswer((_) async => [buildEntry('local.com')]);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.tap(find.text('local.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+
+      // Nova pendência sem novo localConflict: o flag limpo não volta.
+      pending = 1;
+      await tester.tap(find.text('local.com'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('favoritar até ficar sem pendência tira o aviso',
+        (tester) async {
+      var pending = 1;
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => pending);
+      when(() => repo.setFavorite(any(), any())).thenAnswer((_) async {});
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      pending = 0;
+      await tester.tap(find.byIcon(Icons.star_border));
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+
+      // Nova pendência ao desfavoritar: o flag limpo não volta.
+      pending = 1;
+      await tester.tap(find.byIcon(Icons.star));
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets(
+        'sem permissão de escrita o aviso base aparece, mas não a frase de '
+        'publicar', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => false);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text(publishHint), findsNothing);
+    });
+
+    testWidgets('localConflict com pendência zero não mostra o aviso',
+        (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 0);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+      expect(find.text(publishHint), findsNothing);
+    });
+  });
+
   testWidgets('busca filtra por site/username/perfil', (tester) async {
     when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
         VaultSyncOutcome(status: VaultSyncStatus.synced, entries: [

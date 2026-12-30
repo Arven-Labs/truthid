@@ -1971,6 +1971,14 @@
   "@vaultScreenLegacyStorageBannerBody": {
     "description": "Body text of the banner shown when the vault is still on legacy IPFS storage."
   },
+  "vaultLocalConflictNotice": "较新的密码库发布未被应用，因为此设备有本地更改。您的本地更改已保留。",
+  "@vaultLocalConflictNotice": {
+    "description": "Warning shown when a newer on-chain vault publication was not applied because this device has unpublished local changes."
+  },
+  "vaultLocalConflictPublishHint": "发布本地更改将替换较新的发布，包括其中更改的条目、配置文件或权限。",
+  "@vaultLocalConflictPublishHint": {
+    "description": "Second line of the conflict warning when publishing local changes is available to resolve it."
+  },
   "vaultScreenPublishingButton": "正在发布...",
   "@vaultScreenPublishingButton": {
     "description": "Button label shown while a vault publish is in progress."

@@ -1,7 +1,7 @@
 # 0004: Sincronização não sobrescreve em silêncio edição local com publicações à frente (P169)
 
 **Data:** 2026-12-29
-**Estado:** decisão do dono registrada; implementação pendente.
+**Estado:** implementada no #1705 (Sessão 367, 2026-12-30); ver "Implementação" no fim.
 
 ## Contexto
 No celular, dois contadores governam o `VaultSyncService.sync` (`mobile/lib/services/vault_sync_service.dart`):
@@ -31,4 +31,13 @@ Decisão do dono em 2026-12-29 (Sessão 364):
 - A edição local pendente deixa de ser perdida em silêncio pelo caminho em que a chain está à frente; o usuário fica sabendo do conflito e decide com o texto da tela.
 - Enquanto o conflito não for resolvido, o aparelho não recebe a publicação do outro aparelho; isso é visível no aviso e precisa de teste que fixe o estado (a chain não é aplicada enquanto houver edição local pendente no conflito).
 - O caso do device somente leitura com pendência (P105) e o empate de contadores continuam como estão no PENDING até o plano definir se a decisão os alcança; não mudam por este ADR.
-- Implementação pendente no P169 (`project/PENDING.md`); nenhuma linha de código mudou neste ADR. O teste de reprodução deve montar `pendingChanges() > 0` com `ref.version > localVersion` e falhar no comportamento atual (edição perdida).
+- Implementação no P169 (`project/PENDING.md`) e no #1705 (Sessão 367); ver abaixo.
+
+## Implementação (Sessão 367, #1705, 2026-12-30)
+
+- **Critério e efeito:** `VaultSyncService.sync` devolve `_syncedFromCache(ref, localConflict: true)` quando `pending > 0 && !readOnly && ref.version > localVersion` — sem `fetch`, sem trocar `vault.enc`, sem `keepCopyOfLocalVault`/`before-sync`, sem `markPublished`/`setLastSyncedChainVersion`. `VaultSyncOutcome.localConflict` (padrão `false`) carrega o sinal.
+- **Somente leitura (P105):** continua puxando a chain (guarda `readOnly`, com teste próprio para `ref.version > localVersion`); empate de contadores segue como estava, como este ADR previa.
+- **Aviso:** banner na `VaultScreen` (`warningBg`/`warning`) com `vaultLocalConflictNotice` nos 6 ARBs ("A newer vault publication was not applied because this device has local changes. Your local changes were kept.") e, só quando o botão Publicar está disponível (`_canWrite`, pendência e histórico não cheio), `vaultLocalConflictPublishHint` ("Publishing your local changes will replace the newer publication, including any entries, profiles, or permissions changed in it."). O aviso fica enquanto houver pendência local (sobrevive a novas edições que empatem/ultrapassem o contador, a fallback offline e a falha de leitura de permissão/pendência), some ao publicar com sucesso ou quando `pendingChanges()` zera. A `VaultSessionScreen` mostra `vaultLocalConflictNotice` quando `outcome.localConflict` é true. Texto/UX escolhidos pelo Dev conforme delegação do dono (Sessão 367).
+- **Caminho de resolução:** botão Publicar existente; publicar substitui a publicação mais nova (entradas, perfis e permissões) — sem botão de descartar as edições locais nesta fatia.
+- **Limites decididos/registrados:** sem descarte, com histórico cheio (1000) o conflito não tem saída pelo app; o estado de conflito não persiste entre reinícios do app (reabrir já no empate não avisa, como este ADR deixava); `ref.version <= localVersion` com pendência e publicação mais nova que `lastSyncedChainVersion` segue sem aviso (fora da condição literal deste ADR, registrado no P169); publicar não reconfere a chain antes (risco pré-existente "Publicar não confere", P169).
+- **Prova:** rodada vermelha `ddc24a4` (3 testes caíram por asserção), verde `34cc3f9`/`c428156`/`3b51063`; `security-auditor` e `adversarial-reviewer` no diff e em 3 deltas (último sem crítico/importante); 15 mutações (#1706 a #1720) derrubadas nos testes previstos.

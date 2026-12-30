@@ -108,6 +108,7 @@ class _VaultScreenState extends State<VaultScreen> {
   int? _vaultVersion;
   int _pendingChanges = 0;
   bool _legacyIpfsCid = false;
+  bool _localConflict = false;
   EthereumAddress? _smartAccountAddress;
   BigInt? _resolvedIdentityId;
   bool _publishing = false;
@@ -235,6 +236,16 @@ class _VaultScreenState extends State<VaultScreen> {
         _vaultVersion = outcome.vaultVersion;
         _pendingChanges = pending;
         _legacyIpfsCid = outcome.legacyIpfsCid;
+        // Uma vez em conflito, o aviso fica enquanto houver edição local
+        // pendente (P169/ADR 0004): novas edições locais podem fazer o
+        // contador de edições empatar/ultrapassar o de publicações, mas a
+        // publicação mais nova continua sem ser aplicada até publicar.
+        // Também sobrevive a um fallback offline e a uma falha de leitura de
+        // permissão/pendência (pendência desconhecida, não "acabou"); some
+        // ao publicar ou quando a pendência realmente acaba (o sync seguinte
+        // já puxa a chain).
+        _localConflict = outcome.localConflict ||
+            (_localConflict && (permissionReadError != null || pending > 0));
       });
       _iosAutofillIdentityService.syncIdentities(_entries);
       _syncIosAutofillVault();
@@ -346,6 +357,9 @@ class _VaultScreenState extends State<VaultScreen> {
           _pendingChanges = pending;
           _justPublished = true;
           _vaultVersion = refreshedVersion;
+          // Publicar resolve o conflito do P169/ADR 0004: a edição local
+          // virou a publicação mais nova, então o aviso some.
+          _localConflict = false;
           // publish() sempre sobe pro Arweave (sem fallback pro IPFS, ver
           // ArweaveVaultPublisher) — republicar sempre resolve um cid legado.
           _legacyIpfsCid = false;
@@ -409,6 +423,7 @@ class _VaultScreenState extends State<VaultScreen> {
       setState(() {
         _entries = entries;
         _pendingChanges = pending;
+        _localConflict = _localConflict && pending > 0;
       });
     } catch (_) {
       if (mounted) await _load();
@@ -467,6 +482,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 : e)
             .toList();
         _pendingChanges = pending;
+        _localConflict = _localConflict && pending > 0;
       });
     } catch (e) {
       if (!mounted) return;
@@ -565,6 +581,10 @@ class _VaultScreenState extends State<VaultScreen> {
               const SizedBox(height: 12),
             ],
             _buildPublishBanner(),
+          ],
+          if (_localConflict && _pendingChanges > 0) ...[
+            const SizedBox(height: 12),
+            _buildLocalConflictBanner(),
           ],
           if (_canWrite && _legacyIpfsCid) ...[
             const SizedBox(height: 12),
@@ -722,6 +742,37 @@ class _VaultScreenState extends State<VaultScreen> {
                     : context.l10n.vaultScreenMigrateToArweaveButton),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // P169/ADR 0004: o sync preservou a edição local e não aplicou uma
+  // publicação mais nova. O botão Publicar (no banner acima) é o caminho
+  // para resolver; a linha que promete publicar só aparece quando esse
+  // botão existe e está habilitado (com o histórico cheio ou sem permissão
+  // de escrita ele não está).
+  Widget _buildLocalConflictBanner() {
+    final canPublish = _canWrite && _historyStatus != VaultHistoryStatus.full;
+    return Card(
+      color: AppColors.warningBg,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              context.l10n.vaultLocalConflictNotice,
+              style: const TextStyle(color: AppColors.warning, fontSize: 12),
+            ),
+            if (canPublish) ...[
+              const SizedBox(height: 6),
+              Text(
+                context.l10n.vaultLocalConflictPublishHint,
+                style: const TextStyle(color: AppColors.warning, fontSize: 12),
+              ),
+            ],
           ],
         ),
       ),
