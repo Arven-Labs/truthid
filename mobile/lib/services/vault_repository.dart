@@ -1254,15 +1254,24 @@ class VaultRepository {
   /// (sobrescrevendo uma cópia anterior). Uma falha de decifra pode ser
   /// transitória (chave errada por um instante) e o arquivo pode ter edições
   /// ainda não publicadas — o que é derivável (snapshot, manifesto, cache de
-  /// entradas, cache de documentos) é descartado, o que não é fica guardado.
+  /// entradas) é descartado; o `vault.enc` e os documentos vão para backup
+  /// (abaixo), porque podem ser a única cópia.
   ///
-  /// `vault_documents/` entra no descarte (P93, achado pelo `/code-review`):
-  /// cada blob de documento é cifrado com a mesma vault key, e sem isso
-  /// [readDocumentContent] achava o blob antigo no cache, tentava decifrar
-  /// com a chave nova e falhava pra sempre — sem esse descarte, nada nunca
-  /// mandava ele buscar de novo pelo `cid`. Igual às entradas: derivável
-  /// (rebusca por `cid` a partir do manifesto/vault decifrado), não perde
-  /// dado.
+  /// `vault_documents/` sai do caminho ativo (P93, achado pelo
+  /// `/code-review`): cada blob de documento é cifrado com a mesma vault key,
+  /// e sem isso [readDocumentContent] achava o blob antigo no cache, tentava
+  /// decifrar com a chave nova e falhava pra sempre — sem tirá-lo do caminho
+  /// ativo, nada nunca mandava buscar de novo pelo `cid`. Igual às entradas
+  /// com cid: derivável. Mas um documento ainda **sem** `cid` (nunca
+  /// publicado) só existe ali: por isso os arquivos são juntados a
+  /// `vault_documents.unreadable` (como o `vault.enc`, mas sem substituir o
+  /// backup anterior), em vez de apagados (P169). O que já estava no backup
+  /// fica; arquivo de mesmo id ganha sufixo numérico. O backup fica cifrado
+  /// com a chave que gravou os blobs — a antiga, no caso de rotação (a
+  /// mesma cuja leitura falhou quando o keystore estava fora) —, cresce a
+  /// cada descarte que traga documentos novos (sem poda) e não é lido de
+  /// volta pelo app; a recuperação manual precisa também dos metadados da
+  /// entrada no `vault.enc.unreadable` da mesma época (esse é sobrescrito).
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
   /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
@@ -1276,6 +1285,33 @@ class VaultRepository {
       } catch (_) {
         // Não abriu de novo.
       }
+    }
+    // P169: a pasta de documentos pode ter a única cópia de um documento
+    // ainda sem cid. Ela sai do caminho ativo e vai para o backup antes de
+    // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar; um
+    // sync seguinte que ainda não abra o cofre repete o descarte.
+    final documentsDir = Directory(await _documentDir());
+    if (await documentsDir.exists()) {
+      final backupDir = Directory(await _documentBackupDir());
+      if (!await backupDir.exists()) {
+        // Primeiro descarte: a pasta inteira de uma vez (atômico no mesmo
+        // filesystem), sem estado parcial se o processo cair no meio.
+        await documentsDir.rename(backupDir.path);
+      } else {
+        for (final entity in await documentsDir.list().toList()) {
+          final name = entity.path.substring(documentsDir.path.length + 1);
+          var target = '${backupDir.path}/$name';
+          var version = 1;
+          while (await File(target).exists()) {
+            target = '${backupDir.path}/$name.$version';
+            version++;
+          }
+          await entity.rename(target);
+        }
+        await documentsDir.delete(recursive: true);
+      }
+    }
+    if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');
       await vaultFile.delete();
     }
@@ -1288,10 +1324,6 @@ class VaultRepository {
     }
     final entriesDir = Directory(await _entryDir());
     if (await entriesDir.exists()) await entriesDir.delete(recursive: true);
-    final documentsDir = Directory(await _documentDir());
-    if (await documentsDir.exists()) {
-      await documentsDir.delete(recursive: true);
-    }
     await _storage.delete(key: _publishedVersionKey);
     await _storage.delete(key: _publishedContentHashKey);
     await _storage.delete(key: _syncedChainVersionKey);
@@ -1671,6 +1703,12 @@ class VaultRepository {
     if (_testPath != null) return '$_testPath.documents';
     final dir = await getApplicationDocumentsDirectory();
     return '${dir.path}/vault_documents';
+  }
+
+  Future<String> _documentBackupDir() async {
+    if (_testPath != null) return '$_testPath.documents.unreadable';
+    final dir = await getApplicationDocumentsDirectory();
+    return '${dir.path}/vault_documents.unreadable';
   }
 
   Future<String> _documentPath(String entryId) async =>

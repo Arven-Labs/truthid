@@ -943,6 +943,61 @@ void main() {
   });
 
   test(
+      'rotação de DEK por outro device não apaga o bloco local de documento '
+      'sem cid (P169)', () async {
+    final cipher = _RotatingCipherService();
+    final dir = await Directory('${tempDir.path}/rot-doc').create();
+    final rotRepo = VaultRepository(
+        cipherService: cipher, testPath: '${dir.path}/vault.enc');
+    final rotSync = VaultSyncService(
+      blockchainService: mockBlockchain,
+      gatewayClient: mockGateway,
+      vaultKeyService: mockKeyService,
+      repository: rotRepo,
+    );
+
+    final doc = await rotRepo.addEntry(
+      site: '',
+      username: '',
+      password: '',
+      type: EntryType.document,
+      document: const DocumentData(
+        name: 'RG',
+        fileName: 'rg.pdf',
+        fileSizeBytes: 15,
+        mimeType: 'application/pdf',
+      ),
+    );
+    final localBlob = await rotRepo.writeDocumentBlob(
+        doc.id, Uint8List.fromList(utf8.encode('conteudo do RG')));
+    expect(doc.document?.cid, isNull);
+
+    // Outro device rotacionou: este passa a ter a K2 e o cofre publicado na
+    // chain já está na K2.
+    cipher.key = 'K2';
+    final chain = await cipher.encrypt(_plaintextBlob([_entry('new.com')]));
+    when(() => mockBlockchain.hasVault(identityId)).thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+        VaultRef(
+            cid: 'ar://v2',
+            contentHashHex: bytesToHex(keccak256(chain), include0x: true),
+            updatedAt: updatedAt,
+            version: 2));
+    when(() => mockGateway.fetch('ar://v2')).thenAnswer((_) async => chain);
+
+    final outcome = await rotSync.sync(identityId);
+
+    expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.entries.first.site, 'new.com');
+    final backup =
+        File('${dir.path}/vault.enc.documents.unreadable/${doc.id}.enc');
+    expect(await backup.exists(), isTrue,
+        reason: 'documento sem cid só existia no cache local');
+    expect(await backup.readAsBytes(), equals(localBlob));
+    expect(await rotRepo.readDocumentBlob(doc.id), isNull);
+  });
+
+  test(
       'uma falha passageira ao ler o cache não descarta o cofre bom (P169): '
       'entradas não publicadas e documentos continuam no lugar', () async {
     final cipher = _FlakyCipherService();

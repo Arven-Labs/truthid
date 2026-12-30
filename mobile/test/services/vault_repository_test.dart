@@ -1602,6 +1602,213 @@ void main() {
       expect(await repo.readDocumentBlob('doc1'), isNull);
     });
 
+    test(
+        'setAsideUnreadableLocalCache (P169) guarda em vault_documents.unreadable '
+        'o documento sem cid, que só existia ali', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final entry = await locked.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 15,
+          mimeType: 'application/pdf',
+        ),
+      );
+      final encrypted = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('conteudo do RG')));
+      expect(entry.document?.cid, isNull);
+      cipher.broken = true;
+
+      await locked.setAsideUnreadableLocalCache();
+
+      final backup = File('$vaultPath.documents.unreadable/${entry.id}.enc');
+      expect(await backup.exists(), isTrue,
+          reason: 'a única cópia do documento sem cid não pode ser apagada');
+      expect(await backup.readAsBytes(), equals(encrypted));
+      // O caminho ativo fica limpo: quem tem cid rebusca pelo cid (P93).
+      expect(await locked.readDocumentBlob(entry.id), isNull);
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test(
+        'setAsideUnreadableLocalCache (P169) junta os documentos novos ao '
+        'backup sem apagar os anteriores', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      Future<VaultEntry> addDoc() => locked.addEntry(
+            site: '',
+            username: '',
+            password: '',
+            type: EntryType.document,
+            document: const DocumentData(
+              name: 'RG',
+              fileName: 'rg.pdf',
+              fileSizeBytes: 4,
+              mimeType: 'application/pdf',
+            ),
+          );
+
+      final first = await addDoc();
+      final firstBlob = await locked.writeDocumentBlob(
+          first.id, Uint8List.fromList(utf8.encode('um')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      cipher.broken = false;
+      final second = await addDoc();
+      final secondBlob = await locked.writeDocumentBlob(
+          second.id, Uint8List.fromList(utf8.encode('dois')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      final backupDir = Directory('$vaultPath.documents.unreadable');
+      final firstBackup = File('${backupDir.path}/${first.id}.enc');
+      final secondBackup = File('${backupDir.path}/${second.id}.enc');
+      expect(await firstBackup.exists(), isTrue);
+      expect(await firstBackup.readAsBytes(), equals(firstBlob));
+      expect(await secondBackup.exists(), isTrue);
+      expect(await secondBackup.readAsBytes(), equals(secondBlob));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test(
+        'setAsideUnreadableLocalCache (P169) guarda as três versões de um '
+        'mesmo documento', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final entry = await locked.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 4,
+          mimeType: 'application/pdf',
+        ),
+      );
+      final oldBlob = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('velho')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+      final backupDir = Directory('$vaultPath.documents.unreadable');
+      final original = File('${backupDir.path}/${entry.id}.enc');
+      expect(await original.readAsBytes(), equals(oldBlob));
+
+      cipher.broken = false;
+      await locked.addEntry(site: 'x.com', username: 'u', password: 'p');
+      final newBlob = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('novo')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      cipher.broken = false;
+      await locked.addEntry(site: 'y.com', username: 'u', password: 'p');
+      final thirdBlob = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('mais novo')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
+      expect(await original.readAsBytes(), equals(oldBlob));
+      expect(await File('${backupDir.path}/${entry.id}.enc.1').readAsBytes(),
+          equals(newBlob));
+      expect(await File('${backupDir.path}/${entry.id}.enc.2').readAsBytes(),
+          equals(thirdBlob));
+      final files = await backupDir.list().where((e) => e is File).toList();
+      expect(files, hasLength(3));
+    });
+
+    test(
+        'setAsideUnreadableLocalCache (P169) sem vault_documents/ não apaga '
+        'o backup anterior', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final entry = await locked.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 4,
+          mimeType: 'application/pdf',
+        ),
+      );
+      final blob = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('um')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+      final backup = File('$vaultPath.documents.unreadable/${entry.id}.enc');
+      expect(await backup.readAsBytes(), equals(blob));
+
+      // O sync grava um cofre novo (na outra chave) e ninguém abre documento,
+      // então vault_documents/ não existe; o próximo descarte tem vault.enc
+      // ilegível como em produção.
+      cipher.broken = false;
+      await locked.addEntry(site: 'x.com', username: 'u', password: 'p');
+      cipher.broken = true;
+      expect(await File(vaultPath).exists(), isTrue);
+
+      await locked.setAsideUnreadableLocalCache();
+
+      expect(await backup.exists(), isTrue);
+      expect(await backup.readAsBytes(), equals(blob));
+    });
+
+    test(
+        'setAsideUnreadableLocalCache (P169) falha no backup de documentos '
+        'antes de apagar o vault.enc', () async {
+      final cipher = _GatedCipherService();
+      final locked = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final entry = await locked.addEntry(
+        site: '',
+        username: '',
+        password: '',
+        type: EntryType.document,
+        document: const DocumentData(
+          name: 'RG',
+          fileName: 'rg.pdf',
+          fileSizeBytes: 4,
+          mimeType: 'application/pdf',
+        ),
+      );
+      await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('um')));
+      // Um arquivo no lugar da pasta de backup faz o backup lançar.
+      await File('$vaultPath.documents.unreadable').writeAsBytes([1]);
+      final beforeVault = await File(vaultPath).readAsBytes();
+      cipher.broken = true;
+
+      await expectLater(locked.setAsideUnreadableLocalCache(),
+          throwsA(isA<FileSystemException>()));
+
+      expect(await File(vaultPath).readAsBytes(), equals(beforeVault));
+      expect(await File('$vaultPath.unreadable').exists(), isFalse);
+      expect(await locked.readDocumentBlob(entry.id), isNotNull);
+    });
+
     test('documentNeedsPin is true when never pinned', () {
       final blob = Uint8List.fromList(utf8.encode('conteudo'));
       expect(repo.documentNeedsPin(blob, null), isTrue);
