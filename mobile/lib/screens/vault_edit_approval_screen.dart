@@ -781,7 +781,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
     } catch (_) {
       // Sem releitura, a próxima tentativa refaz a comparação e a mostra
       // antes de gravar: não grava por cima da versão que a pessoa não viu.
-      _comparisonNeedsRefresh = true;
+      _comparisonNeedsRefresh = false;
       if (!mounted) return;
       setState(() {
         _status = _Status.error;
