@@ -35,6 +35,13 @@ class VaultSyncOutcome {
   /// device com cache (como este, que chegou até `synced`) consegue migrar.
   final bool legacyIpfsCid;
 
+  /// true quando o sync **não** aplicou a publicação on-chain porque este
+  /// device tem edições locais pendentes e o contador de publicações
+  /// (`VaultRef.version`) está à frente do contador de edições do vault
+  /// (P169, ADR 0004): o `vault.enc` local foi preservado e a tela precisa
+  /// avisar.
+  final bool localConflict;
+
   const VaultSyncOutcome({
     required this.status,
     required this.entries,
@@ -43,6 +50,7 @@ class VaultSyncOutcome {
     this.vaultVersion,
     this.error,
     this.legacyIpfsCid = false,
+    this.localConflict = false,
   });
 }
 

@@ -448,6 +448,7 @@ void main() {
 
     expect(outcome.status, VaultSyncStatus.synced);
     expect(outcome.vaultVersion, 5);
+    expect(outcome.localConflict, isFalse);
     expect(await repository.pendingChanges(), 0);
   });
 
@@ -520,6 +521,71 @@ void main() {
     expect(await repository.lastSyncedChainVersion(), 6);
     expect(await File('$vaultPath.before-sync').readAsBytes(),
         equals(localBlobBefore));
+  });
+
+  test(
+      'P169/ADR 0004: com pendência local e o contador de publicações à frente '
+      'do de edições, preserva a edição local, não aplica a chain e avisa',
+      () async {
+    await repository.setDevicePermission('0xMyDevice', true);
+    await repository.addEntry(
+        site: 'mine.com', username: 'u', password: 'p');
+    final localVersion = await repository.currentVersion();
+    final localBlobBefore = await File(vaultPath).readAsBytes();
+
+    final remoteBytes = _plaintextBlob([_entry('chain.com')]);
+    when(() => mockBlockchain.hasVault(identityId))
+        .thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+        VaultRef(
+            cid: 'ar://published',
+            contentHashHex:
+                bytesToHex(keccak256(remoteBytes), include0x: true),
+            updatedAt: updatedAt,
+            version: localVersion + 5));
+    when(() => mockGateway.fetch(any())).thenAnswer((_) async => remoteBytes);
+
+    final outcome = await syncService.sync(identityId);
+
+    expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.localConflict, isTrue);
+    expect(outcome.entries.map((e) => e.site), ['mine.com']);
+    expect(await File(vaultPath).readAsBytes(), equals(localBlobBefore));
+    expect(await repository.currentVersion(), localVersion);
+    expect(await repository.pendingChanges(), greaterThan(0));
+    expect(await repository.lastSyncedChainVersion(), 0);
+    expect(File('$vaultPath.before-sync').existsSync(), isFalse);
+    verifyNever(() => mockGateway.fetch(any()));
+  });
+
+  test(
+      'P169/ADR 0004: pendência local com contadores empatados continua como '
+      'estava (sem aviso e sem puxar a chain)', () async {
+    await repository.setDevicePermission('0xMyDevice', true);
+    await repository.addEntry(
+        site: 'mine.com', username: 'u', password: 'p');
+    final localVersion = await repository.currentVersion();
+    final localBlobBefore = await File(vaultPath).readAsBytes();
+
+    final remoteBytes = _plaintextBlob([_entry('chain.com')]);
+    when(() => mockBlockchain.hasVault(identityId))
+        .thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+        VaultRef(
+            cid: 'ar://published',
+            contentHashHex:
+                bytesToHex(keccak256(remoteBytes), include0x: true),
+            updatedAt: updatedAt,
+            version: localVersion));
+
+    final outcome = await syncService.sync(identityId);
+
+    expect(outcome.status, VaultSyncStatus.synced);
+    expect(outcome.localConflict, isFalse);
+    expect(outcome.entries.map((e) => e.site), ['mine.com']);
+    expect(await File(vaultPath).readAsBytes(), equals(localBlobBefore));
+    expect(await repository.pendingChanges(), greaterThan(0));
+    verifyNever(() => mockGateway.fetch(any()));
   });
 
   test(
@@ -1007,20 +1073,6 @@ void main() {
       expect((await repository.listEntries()).single.password, 'q');
     });
 
-    test('trocar um cofre com pendência deixa a cópia before-sync', () async {
-      // Pendente, mas com o contador de publicações à frente: a regra atual
-      // aplica o chain por cima.
-      await repository.setDevicePermission('0xMyDevice', true);
-      await save('mine.com');
-      publish(_plaintextBlob([_entry('chain.com')]));
-
-      await syncService.sync(identityId);
-
-      expect(await sites(), ['chain.com']);
-      final copy = File('$vaultPath.before-sync');
-      expect(await copy.exists(), isTrue);
-      expect(await copy.readAsString(), contains('mine.com'));
-    });
   });
 
   test(

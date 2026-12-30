@@ -335,6 +335,80 @@ void main() {
     expect(find.text('example.com'), findsOneWidget);
   });
 
+  group('P169/ADR 0004 — aviso de conflito local na sincronização', () {
+    const warning =
+        'A newer publication from another device was not applied because '
+        'this device has local changes. Your local changes were kept. '
+        'Publishing your local changes will replace the newer publication.';
+
+    testWidgets('localConflict mostra o aviso e a lista local preservada',
+        (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text('local.com'), findsOneWidget);
+    });
+
+    testWidgets('sem localConflict o aviso não aparece', (tester) async {
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')]));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('publicar com conflito local faz o aviso sumir', (tester) async {
+      final publishService = MockVaultPublishService();
+      final smartAccount = EthereumAddress.fromHex(
+          '0xabababababababababababababababababababab');
+      when(() => publishService.publish(any(),
+              identityId: any(named: 'identityId')))
+          .thenAnswer((_) async => const VaultPublishResult(
+              cid: 'ar://published', contentHash: '0xhash'));
+      when(() => mockStorage.getPairedUsername())
+          .thenAnswer((_) async => 'alice');
+      when(() => mockBlockchain.getIdentityByUsername('alice')).thenAnswer(
+          (_) async =>
+              IdentityInfo(id: BigInt.from(7), controller: smartAccount));
+      when(() => mockBlockchain.getVault(BigInt.from(7)))
+          .thenThrow(Exception('sem rede'));
+      when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+          VaultSyncOutcome(
+              status: VaultSyncStatus.synced,
+              entries: [buildEntry('local.com')],
+              localConflict: true));
+      when(() => repo.canWriteVault(any())).thenAnswer((_) async => true);
+      when(() => repo.pendingChanges()).thenAnswer((_) async => 1);
+
+      await tester.pumpWidget(buildScreen(publishService: publishService));
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+
+      final publishButton = find.widgetWithText(ElevatedButton, 'Publish');
+      await tester.ensureVisible(publishButton);
+      await tester.tap(publishButton);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text(warning), findsNothing);
+    });
+  });
+
   testWidgets('busca filtra por site/username/perfil', (tester) async {
     when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
         VaultSyncOutcome(status: VaultSyncStatus.synced, entries: [
