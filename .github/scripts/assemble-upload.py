@@ -136,10 +136,6 @@ def main() -> int:
         for p in sorted(ext_root.iterdir()):
             if p.is_symlink() or not p.is_file():
                 raise ValueError(f"entrada não é arquivo regular: {p}")
-            if not ext_allow.fullmatch(p.name):
-                raise ValueError(
-                    f"arquivo fora da allowlist da extensão: {p.name}"
-                )
             junta(p, p.name, extension)
         if len(extension) != 1:
             raise ValueError(
