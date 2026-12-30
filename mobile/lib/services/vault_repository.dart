@@ -1302,7 +1302,7 @@ class VaultRepository {
           final name = entity.path.substring(documentsDir.path.length + 1);
           var target = '${backupDir.path}/$name';
           var version = 1;
-          while (await File(target).exists()) {
+          while (version < 2 && await File(target).exists()) {
             target = '${backupDir.path}/$name.$version';
             version++;
           }
