@@ -190,6 +190,30 @@ void main() {
       );
     });
 
+    test('updateEntry — updatedAt sempre maior que o anterior (relógio atrás do gravado)', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      final futureSecs = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+      final raw = jsonDecode(await File(vaultPath).readAsString())
+          as Map<String, dynamic>;
+      (raw['entries'] as List).first['updated_at'] = futureSecs;
+      await File(vaultPath).writeAsString(jsonEncode(raw));
+
+      final opened = (await repo.listEntries()).single;
+      expect(opened.updatedAt.millisecondsSinceEpoch ~/ 1000, futureSecs);
+
+      final updated = await repo.updateEntry(
+        opened.copyWith(notes: 'nova'),
+        expectedUpdatedAt: opened.updatedAt,
+      );
+
+      final expected = futureSecs + 1;
+      expect(updated.updatedAt.millisecondsSinceEpoch ~/ 1000, expected);
+      expect(
+        (await repo.listEntries()).single.updatedAt.millisecondsSinceEpoch ~/ 1000,
+        expected,
+      );
+    });
+
     test('updateEntry — lança quando id não existe (débito #38)', () async {
       await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
 
@@ -2574,6 +2598,26 @@ void main() {
           .timeout(const Duration(seconds: 5));
 
       expect((await entry(a.id)).favorite, isTrue);
+    });
+
+    test('markPublished espera o anterior terminar (sem dois .tmp ao mesmo tempo)', () async {
+      final blob = await first.readRawBlob();
+      final version = await first.currentVersion();
+      cipher.arm();
+      final firstCall = first.markPublished(version, blob);
+      await cipher.reading;
+      var secondDone = false;
+      final secondCall = second
+          .markPublished(version, blob)
+          .whenComplete(() => secondDone = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(secondDone, isFalse,
+          reason: 'a 2ª markPublished não pode usar o .tmp da 1ª');
+
+      cipher.release();
+      await Future.wait([firstCall, secondCall]);
+      expect(secondDone, isTrue);
     });
   });
 }
