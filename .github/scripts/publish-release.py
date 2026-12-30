@@ -71,11 +71,6 @@ def acha_ou_cria_rascunho(repo: str, tag: str, nome: str):
         return [r for r in lista_releases(repo) if r.get("tag_name") == tag]
 
     candidatos = do_tag()
-    if len(candidatos) > 1:
-        ids = ", ".join(str(r.get("id")) for r in candidatos)
-        raise RuntimeError(
-            f"mais de uma release para a tag {tag}: ids {ids} (nada foi alterado)"
-        )
     if candidatos:
         return candidatos[0]
 
