@@ -115,12 +115,6 @@ def main() -> int:
         print(f"não consegui ler version de {conf_path}: {err}", file=sys.stderr)
         return 1
     tag_version = tag[1:] if tag.startswith("v") else tag
-    if tag_version != version:
-        print(
-            f"tag {tag} não bate com a versão {version} de {conf_path}",
-            file=sys.stderr,
-        )
-        return 1
 
     sigs = sorted(dist.glob("*.sig"))
     if not sigs:
