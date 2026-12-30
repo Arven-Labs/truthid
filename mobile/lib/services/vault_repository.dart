@@ -1208,7 +1208,7 @@ class VaultRepository {
       // escrita aqui não pode quebrar uma leitura que já tem a resposta
       // certa (0).
       try {
-        await _exclusive(() => _savePublishedSnapshot(data));
+        await _savePublishedSnapshot(data);
       } catch (_) {
         // ignora — não impede a leitura, que já tem a resposta certa
       }
