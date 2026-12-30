@@ -738,7 +738,6 @@ class VaultRepository {
         .map((e) => e.profiles.contains(name)
             ? e.copyWith(
                 profiles: e.profiles.where((p) => p != name).toList(),
-                updatedAt: _nextUpdatedAt(e.updatedAt),
               )
             : e)
         .toList();
