@@ -108,6 +108,7 @@ class _VaultScreenState extends State<VaultScreen> {
   int? _vaultVersion;
   int _pendingChanges = 0;
   bool _legacyIpfsCid = false;
+  bool _localConflict = false;
   EthereumAddress? _smartAccountAddress;
   BigInt? _resolvedIdentityId;
   bool _publishing = false;
@@ -235,6 +236,7 @@ class _VaultScreenState extends State<VaultScreen> {
         _vaultVersion = outcome.vaultVersion;
         _pendingChanges = pending;
         _legacyIpfsCid = outcome.legacyIpfsCid;
+        _localConflict = outcome.localConflict;
       });
       _iosAutofillIdentityService.syncIdentities(_entries);
       _syncIosAutofillVault();
@@ -346,6 +348,9 @@ class _VaultScreenState extends State<VaultScreen> {
           _pendingChanges = pending;
           _justPublished = true;
           _vaultVersion = refreshedVersion;
+          // Publicar resolve o conflito do P169/ADR 0004: a edição local
+          // virou a publicação mais nova, então o aviso some.
+          _localConflict = false;
           // publish() sempre sobe pro Arweave (sem fallback pro IPFS, ver
           // ArweaveVaultPublisher) — republicar sempre resolve um cid legado.
           _legacyIpfsCid = false;
@@ -566,6 +571,10 @@ class _VaultScreenState extends State<VaultScreen> {
             ],
             _buildPublishBanner(),
           ],
+          if (_localConflict) ...[
+            const SizedBox(height: 12),
+            _buildLocalConflictBanner(),
+          ],
           if (_canWrite && _legacyIpfsCid) ...[
             const SizedBox(height: 12),
             _buildLegacyStorageBanner(),
@@ -723,6 +732,22 @@ class _VaultScreenState extends State<VaultScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // P169/ADR 0004: o sync preservou a edição local e não aplicou uma
+  // publicação mais nova. O botão Publicar (no banner acima) é o caminho
+  // para resolver; o texto diz o que aconteceu e o que publicar faz.
+  Widget _buildLocalConflictBanner() {
+    return Card(
+      color: AppColors.warningBg,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          context.l10n.vaultScreenLocalConflictBannerBody,
+          style: const TextStyle(color: AppColors.warning, fontSize: 12),
         ),
       ),
     );

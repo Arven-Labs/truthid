@@ -183,6 +183,16 @@ class VaultSyncService {
       final readOnly = pending > 0 &&
           ref.version != localVersion &&
           await _isReadOnlyDevice();
+      // P169/ADR 0004: com edição local pendente num device que pode
+      // publicar e uma publicação mais nova na chain (contador de publicações
+      // à frente do de edições), não aplica a chain por cima em silêncio:
+      // preserva o `vault.enc` local e devolve o aviso para a tela. Publicar
+      // (linha separada) é o caminho para a edição local virar a mais nova.
+      // Device somente leitura segue puxando a chain (não pode publicar o que
+      // tem pendente; ver P105). Empate de contadores segue o ramo abaixo.
+      if (pending > 0 && !readOnly && ref.version > localVersion) {
+        return _syncedFromCache(ref, localConflict: true);
+      }
       final chainAhead = (pending == 0 || readOnly) &&
           ref.version > await _repository.lastSyncedChainVersion();
       if (ref.version <= localVersion && !chainAhead) {
@@ -283,7 +293,10 @@ class VaultSyncService {
       contentHashHex.toLowerCase();
 
   // O cofre local como está, para a publicação `ref` já lida da chain.
-  Future<VaultSyncOutcome> _syncedFromCache(VaultRef ref) async {
+  Future<VaultSyncOutcome> _syncedFromCache(
+    VaultRef ref, {
+    bool localConflict = false,
+  }) async {
     final entries = await _repository.listEntries();
     final profileNames = await _repository.listProfileNames();
     return VaultSyncOutcome(
@@ -294,6 +307,7 @@ class VaultSyncService {
       vaultVersion: ref.version,
       legacyIpfsCid:
           StoragePointerKind.of(ref.cid) == StoragePointerKind.legacyIpfs,
+      localConflict: localConflict,
     );
   }
 

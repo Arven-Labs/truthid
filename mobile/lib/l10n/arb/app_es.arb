@@ -1971,6 +1971,10 @@
   "@vaultScreenLegacyStorageBannerBody": {
     "description": "Body text of the banner shown when the vault is still on legacy IPFS storage."
   },
+  "vaultScreenLocalConflictBannerBody": "Una publicación más nueva de otro dispositivo no se aplicó porque este dispositivo tiene cambios locales. Tus cambios locales se conservaron. Publicar tus cambios locales reemplazará la publicación más nueva.",
+  "@vaultScreenLocalConflictBannerBody": {
+    "description": "Body text of the warning banner shown when a newer on-chain publication was not applied because this device has unpublished local changes."
+  },
   "vaultScreenPublishingButton": "Publicando...",
   "@vaultScreenPublishingButton": {
     "description": "Button label shown while a vault publish is in progress."
