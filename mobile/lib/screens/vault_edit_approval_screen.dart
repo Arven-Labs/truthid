@@ -642,7 +642,6 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
             _changeNotice = _ChangeNotice.whileSaving;
             _status = _Status.awaitingApproval;
           });
-          return;
         }
       }
       // O que uma tentativa anterior gravou ainda está lá? Entrada nova que
