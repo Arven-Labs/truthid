@@ -665,7 +665,7 @@ class VaultRepository {
   // avançar para o segundo seguinte; senão a checagem de expectedUpdatedAt
   // não distingue duas edições concorrentes.
   static int laterThanSecs(int nowSecs, int previousSecs) =>
-      nowSecs > previousSecs ? nowSecs : previousSecs + 1;
+      nowSecs > previousSecs ? nowSecs : previousSecs;
 
   static DateTime _nextUpdatedAt(DateTime previous) {
     final nowSecs = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
