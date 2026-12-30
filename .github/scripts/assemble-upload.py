@@ -35,11 +35,6 @@ EXTENSION_ALLOW = re.compile(
 )
 
 
-def falha(msg: str) -> int:
-    print(f"assemble-upload: {msg}", file=sys.stderr)
-    return 1
-
-
 def main() -> int:
     if len(sys.argv) != 3:
         print(
@@ -51,65 +46,75 @@ def main() -> int:
     upload = Path(sys.argv[2])
     desktop_root = download / "desktop"
     ext_root = download / "extension"
-    if not desktop_root.is_dir():
-        return falha(f"pasta ausente: {desktop_root}")
-    if not ext_root.is_dir():
-        return falha(f"pasta ausente: {ext_root}")
+    try:
+        if not desktop_root.is_dir():
+            raise ValueError(f"pasta ausente: {desktop_root}")
+        if not ext_root.is_dir():
+            raise ValueError(f"pasta ausente: {ext_root}")
 
-    desktop_dirs = []
-    for p in sorted(desktop_root.iterdir()):
-        if p.is_symlink() or not p.is_dir() or not p.name.startswith("desktop-"):
-            return falha(f"entrada inesperada em {desktop_root}: {p.name}")
-        desktop_dirs.append(p)
-    if not desktop_dirs:
-        return falha(f"nenhum artifact desktop-* em {desktop_root}")
+        desktop_dirs = []
+        for p in sorted(desktop_root.iterdir()):
+            if p.is_symlink() or not p.is_dir() or not p.name.startswith("desktop-"):
+                raise ValueError(f"entrada inesperada em {desktop_root}: {p.name}")
+            desktop_dirs.append(p)
+        if not desktop_dirs:
+            raise ValueError(f"nenhum artifact desktop-* em {desktop_root}")
 
-    vistos = {}
+        vistos = {}
 
-    def junta(origem: Path, nome: str, destino: list):
-        if nome in vistos:
-            return falha(
-                f"basename duplicado {nome}: {vistos[nome]} e {origem}"
-            )
-        vistos[nome] = origem
-        destino.append(origem)
+        def junta(origem: Path, nome: str, destino: list):
+            if nome in vistos:
+                raise ValueError(
+                    f"basename duplicado {nome}: {vistos[nome]} e {origem}"
+                )
+            vistos[nome] = origem
+            destino.append(origem)
 
-    desktop = []
-    for d in desktop_dirs:
-        for p in sorted(d.iterdir()):
+        desktop = []
+        for d in desktop_dirs:
+            for p in sorted(d.iterdir()):
+                if p.is_symlink() or not p.is_file():
+                    raise ValueError(f"entrada não é arquivo regular: {p}")
+                if not any(rx.fullmatch(p.name) for rx in DESKTOP_ALLOW):
+                    raise ValueError(
+                        f"arquivo fora da allowlist do desktop: {p.name}"
+                    )
+                junta(p, p.name, desktop)
+
+        # Base e .sig andam juntos; o .dmg é o único instalador sem .sig.
+        nomes = {p.name for p in desktop}
+        for p in desktop:
+            if p.name.endswith(".sig"):
+                base = p.name[: -len(".sig")]
+                if base not in nomes:
+                    raise ValueError(f"assinatura sem arquivo base: {p.name}")
+            elif not p.name.endswith(".dmg"):
+                if f"{p.name}.sig" not in nomes:
+                    raise ValueError(f"arquivo sem assinatura .sig: {p.name}")
+
+        extension = []
+        for p in sorted(ext_root.iterdir()):
             if p.is_symlink() or not p.is_file():
-                return falha(f"entrada não é arquivo regular: {p}")
-            if not any(rx.fullmatch(p.name) for rx in DESKTOP_ALLOW):
-                return falha(f"arquivo fora da allowlist do desktop: {p.name}")
-            junta(p, p.name, desktop)
+                raise ValueError(f"entrada não é arquivo regular: {p}")
+            if not EXTENSION_ALLOW.fullmatch(p.name):
+                raise ValueError(
+                    f"arquivo fora da allowlist da extensão: {p.name}"
+                )
+            junta(p, p.name, extension)
+        if not extension:
+            raise ValueError(f"nenhum zip da extensão em {ext_root}")
 
-    # Base e .sig andam juntos; o .dmg é o único instalador sem .sig.
-    nomes = {p.name for p in desktop}
-    for p in desktop:
-        if p.name.endswith(".sig"):
-            base = p.name[: -len(".sig")]
-            if base not in nomes:
-                return falha(f"assinatura sem arquivo base: {p.name}")
-        elif not p.name.endswith(".dmg"):
-            if f"{p.name}.sig" not in nomes:
-                return falha(f"arquivo sem assinatura .sig: {p.name}")
-
-    extension = []
-    for p in sorted(ext_root.iterdir()):
-        if p.is_symlink() or not p.is_file():
-            return falha(f"entrada não é arquivo regular: {p}")
-        if not EXTENSION_ALLOW.fullmatch(p.name):
-            return falha(f"arquivo fora da allowlist da extensão: {p.name}")
-        junta(p, p.name, extension)
-    if not extension:
-        return falha(f"nenhum zip da extensão em {ext_root}")
-
-    upload.mkdir(parents=True, exist_ok=True)
-    for p in desktop + extension:
-        shutil.copyfile(p, upload / p.name)
-        print(f"upload: {p.name} <- {p}")
-    print(f"assemble-upload: {len(desktop) + len(extension)} arquivos validados")
-    return 0
+        upload.mkdir(parents=True, exist_ok=True)
+        for p in desktop + extension:
+            shutil.copyfile(p, upload / p.name)
+            print(f"upload: {p.name} <- {p}")
+        print(
+            f"assemble-upload: {len(desktop) + len(extension)} arquivos validados"
+        )
+        return 0
+    except ValueError as err:
+        print(f"assemble-upload: {err}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

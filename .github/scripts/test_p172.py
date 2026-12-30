@@ -24,8 +24,10 @@ PNG_1X1 = base64.b64decode(
 )
 
 
-def write_bytes(path: Path, content: bytes):
+def write_bytes(path: Path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, str):
+        content = content.encode()
     path.write_bytes(content)
 
 
