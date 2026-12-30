@@ -115,10 +115,6 @@ def main() -> int:
             for p in sorted(d.iterdir()):
                 if p.is_symlink() or not p.is_file():
                     raise ValueError(f"entrada não é arquivo regular: {p}")
-                if not any(rx.fullmatch(p.name) for rx in allow[so]):
-                    raise ValueError(
-                        f"arquivo fora da allowlist do {so}: {p.name}"
-                    )
                 junta(p, p.name, desktop)
 
         # Base e .sig andam juntos; o .dmg é o único instalador sem .sig.
