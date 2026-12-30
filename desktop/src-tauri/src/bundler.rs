@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(config.network, "");
     }
 
-    // P114: sem `api_key` o arquivo não é corrompido; o campo fica vazio.
+    // P114: sem `api_key` o arquivo não é lido como corrompido; o campo fica vazio.
     #[test]
     fn load_config_from_network_only_keeps_the_network_and_empty_key() {
         let config = load_bytes("network_only", br#"{"network":"base"}"#).unwrap();
@@ -265,6 +265,10 @@ mod tests {
         let path = dir.join("bundler_config.json");
         std::fs::write(&path, r#"{"api_key":"SEGREDO-123","network":"base"}"#).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            std::fs::read(&path).is_err(),
+            "teste exige usuário não-root: chmod 000 ainda legível"
+        );
 
         let result = load_config_from(&path);
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
