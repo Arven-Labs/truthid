@@ -343,10 +343,14 @@ class AssembleUploadTest(unittest.TestCase):
         self.assertFalse(self.upload.exists())
 
     def test_rejeita_basename_duplicado_entre_artifacts(self):
-        write_bytes(self.win / "TruthID_2.2.12_amd64.deb", b"outro")
+        # Mesmo nome válido em duas pastas do mesmo SO (a allowlist é por SO).
+        outro = self.download / "desktop" / "desktop-ubuntu-24.04"
+        write_bytes(outro / "TruthID_2.2.12_amd64.deb", b"outro")
+        write_bytes(outro / "TruthID_2.2.12_amd64.deb.sig", b"sig")
         r = self.run_assemble()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("TruthID_2.2.12_amd64.deb", r.stderr)
+        self.assertIn("duplicado", r.stderr)
         self.assertFalse(self.upload.exists())
 
     def test_rejeita_subpasta_dentro_do_artifact(self):
