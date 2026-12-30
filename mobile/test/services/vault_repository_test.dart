@@ -14,8 +14,13 @@ import 'package:truthid_mobile/services/vault_repository.dart';
 
 // Cipher no-op para testar só a lógica de CRUD sem depender de chave real.
 class _FakeCipherService extends VaultCipherService {
+  int encryptCalls = 0;
+
   @override
-  Future<Uint8List> encrypt(Uint8List plaintext) async => plaintext;
+  Future<Uint8List> encrypt(Uint8List plaintext) async {
+    encryptCalls++;
+    return plaintext;
+  }
 
   @override
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
@@ -2651,6 +2656,33 @@ void main() {
         cipher.release();
       }
       await Future.wait([firstCall, secondCall]);
+    });
+
+    test('migração do snapshot em pendingChanges espera a trava', () async {
+      final blob = await first.readRawBlob();
+      await first.markPublished(await first.currentVersion(), blob);
+      final snapshot = File('$vaultPath.published');
+      expect(await snapshot.exists(), isTrue);
+      await snapshot.delete();
+      final before = cipher.encryptCalls;
+
+      cipher.arm();
+      final favorite = first.setFavorite(a.id, true);
+      await cipher.reading;
+      late Future<int> pending;
+      try {
+        pending = second.pendingChanges();
+        for (var i = 0; i < 50 && cipher.encryptCalls == before; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(cipher.encryptCalls, before,
+            reason: 'a migração do snapshot não pode escrever sem a trava');
+      } finally {
+        cipher.release();
+      }
+      expect(await pending, 0);
+      await favorite;
+      expect(await snapshot.exists(), isTrue);
     });
   });
 }
