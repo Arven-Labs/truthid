@@ -105,7 +105,7 @@ void main() {
         'appName': appName,
       };
 
-  Future<Uint8List> encryptProposal(Map<String, dynamic> proposal) async {
+  Future<Uint8List> encryptProposal(Object? proposal) async {
     final key = deriveVaultEditContentKey(testSessionId);
     final plaintext = Uint8List.fromList(utf8.encode(jsonEncode(proposal)));
     return encryptVaultEditContent(plaintext, key);
@@ -809,7 +809,7 @@ void main() {
         username: 'old-username',
         password: 'old-password',
         notes: 'old-notes',
-        createdAt: DateTime.utc(2026, 1, 1),
+        createdAt: DateTime.utc(2025, 12, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
       final concurrent = opened.copyWith(
@@ -884,7 +884,7 @@ void main() {
         username: 'old-a',
         password: 'old-pass-a',
         notes: '',
-        createdAt: DateTime.utc(2026, 1, 1),
+        createdAt: DateTime.utc(2025, 12, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
       final entryB = VaultEntry(
@@ -894,7 +894,7 @@ void main() {
         username: 'old-b',
         password: 'old-pass-b',
         notes: '',
-        createdAt: DateTime.utc(2026, 1, 1),
+        createdAt: DateTime.utc(2025, 12, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
       final concurrentB = entryB.copyWith(
@@ -2518,6 +2518,7 @@ void main() {
         'vaultEditApprovalScreenNoChange',
         'vaultEditApprovalScreenCompareFailed',
         'vaultEditApprovalScreenChangedWhileOpen',
+        'vaultEditApprovalScreenChangedWhileSaving',
         'vaultEditApprovalScreenAlreadySaved',
         'vaultEditApprovalScreenEditDoneMessage',
         'vaultEditApprovalScreenErrorEditSaveFailed',
