@@ -1300,13 +1300,7 @@ class VaultRepository {
       } else {
         for (final entity in await documentsDir.list().toList()) {
           final name = entity.path.substring(documentsDir.path.length + 1);
-          var target = '${backupDir.path}/$name';
-          var version = 1;
-          while (await File(target).exists()) {
-            target = '${backupDir.path}/$name.$version';
-            version++;
-          }
-          await entity.rename(target);
+          await entity.rename('${backupDir.path}/$name');
         }
         await documentsDir.delete(recursive: true);
       }
