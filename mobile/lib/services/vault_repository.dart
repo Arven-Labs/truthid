@@ -1308,7 +1308,6 @@ class VaultRepository {
           }
           await entity.rename(target);
         }
-        await documentsDir.delete(recursive: true);
       }
     }
     if (await vaultFile.exists()) {
