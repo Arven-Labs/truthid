@@ -1298,6 +1298,8 @@ class VaultRepository {
         // filesystem), sem estado parcial se o processo cair no meio.
         await documentsDir.rename(backupDir.path);
       } else {
+        await backupDir.delete(recursive: true);
+        await backupDir.create(recursive: true);
         for (final entity in await documentsDir.list().toList()) {
           final name = entity.path.substring(documentsDir.path.length + 1);
           var target = '${backupDir.path}/$name';
