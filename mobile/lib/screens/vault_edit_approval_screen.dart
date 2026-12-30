@@ -724,7 +724,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
               ),
               expectedUpdatedAt: existing.updatedAt,
             );
-          } on VaultEntryChangedException {
+          } on FormatException {
             // P169: a entrada mudou entre o `listEntries()` e o
             // `updateEntry()`. O que já foi gravado nesta tentativa fica em
             // `_persisted` e não é regravado; a comparação é refeita para a
