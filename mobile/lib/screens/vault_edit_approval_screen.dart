@@ -628,7 +628,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
       if (_comparisonNeedsRefresh) {
         final hasMissingTarget = proposals.indexed.any((entry) {
           final (index, proposal) = entry;
-          if (_persisted.containsKey(index)) return false;
+          if (_persisted.containsKey(index)) return true;
           final targetId = proposal.existingEntryId;
           return targetId != null && !existingEntriesById.containsKey(targetId);
         });
