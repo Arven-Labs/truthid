@@ -722,7 +722,7 @@ class _VaultEditApprovalScreenState extends State<VaultEditApprovalScreen> {
                 password: proposal.password,
                 notes: proposal.notes,
               ),
-              expectedUpdatedAt: existing.updatedAt,
+              expectedUpdatedAt: existing.updatedAt.add(const Duration(seconds: 1)),
             );
           } on VaultEntryChangedException {
             // P169: a entrada mudou entre o `listEntries()` e o
