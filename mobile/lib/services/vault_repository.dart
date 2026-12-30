@@ -1264,10 +1264,13 @@ class VaultRepository {
   /// ativo, nada nunca mandava buscar de novo pelo `cid`. Igual às entradas
   /// com cid: derivável. Mas um documento ainda **sem** `cid` (nunca
   /// publicado) só existe ali: por isso os arquivos são juntados a
-  /// `vault_documents.unreadable` (como o `vault.enc`), em vez de apagados
-  /// (P169). O que já estava no backup fica; arquivo de mesmo id ganha
-  /// sufixo numérico. O backup fica cifrado com a chave antiga e não é lido
-  /// de volta pelo app (recuperação manual, se houver a chave).
+  /// `vault_documents.unreadable` (como o `vault.enc`, mas sem substituir o
+  /// backup anterior), em vez de apagados (P169). O que já estava no backup
+  /// fica; arquivo de mesmo id ganha sufixo numérico. O backup fica cifrado
+  /// com a chave que falhou ao abrir o cofre (a antiga, no caso de rotação),
+  /// cresce a cada descarte (sem poda) e não é lido de volta pelo app; a
+  /// recuperação manual precisa também dos metadados da entrada no
+  /// `vault.enc.unreadable` da mesma época (esse é sobrescrito).
   ///
   /// Antes de descartar, tenta abrir o cofre mais uma vez, já dentro da trava:
   /// se abrir, nada é apagado e o retorno é a versão dele. Se descartar, o
@@ -1283,24 +1286,29 @@ class VaultRepository {
       }
     }
     // P169: a pasta de documentos pode ter a única cópia de um documento
-    // ainda sem cid. Ela sai do caminho ativo e é juntada ao backup antes de
-    // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar e
-    // o próximo sync repete o descarte.
+    // ainda sem cid. Ela sai do caminho ativo e vai para o backup antes de
+    // mexer no vault.enc: se algo falhar aqui, o cofre continua no lugar; um
+    // sync seguinte que ainda não abra o cofre repete o descarte.
     final documentsDir = Directory(await _documentDir());
     if (await documentsDir.exists()) {
       final backupDir = Directory(await _documentBackupDir());
-      if (!await backupDir.exists()) await backupDir.create(recursive: true);
-      for (final entity in await documentsDir.list().toList()) {
-        final name = entity.path.substring(documentsDir.path.length + 1);
-        var target = '${backupDir.path}/$name';
-        var version = 1;
-        while (await File(target).exists()) {
-          target = '${backupDir.path}/$name.$version';
-          version++;
+      if (!await backupDir.exists()) {
+        // Primeiro descarte: a pasta inteira de uma vez (atômico no mesmo
+        // filesystem), sem estado parcial se o processo cair no meio.
+        await documentsDir.rename(backupDir.path);
+      } else {
+        for (final entity in await documentsDir.list().toList()) {
+          final name = entity.path.substring(documentsDir.path.length + 1);
+          var target = '${backupDir.path}/$name';
+          var version = 1;
+          while (await File(target).exists()) {
+            target = '${backupDir.path}/$name.$version';
+            version++;
+          }
+          await entity.rename(target);
         }
-        await entity.rename(target);
+        await documentsDir.delete(recursive: true);
       }
-      await documentsDir.delete(recursive: true);
     }
     if (await vaultFile.exists()) {
       await vaultFile.copy('${vaultFile.path}.unreadable');

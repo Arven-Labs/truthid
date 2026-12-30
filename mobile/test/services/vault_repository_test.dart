@@ -1716,15 +1716,19 @@ void main() {
       cipher.broken = true;
       await locked.setAsideUnreadableLocalCache();
 
-      final files = await backupDir
-          .list()
-          .where((e) => e is File)
-          .cast<File>()
-          .toList();
-      expect(files, hasLength(2));
+      cipher.broken = false;
+      final thirdBlob = await locked.writeDocumentBlob(
+          entry.id, Uint8List.fromList(utf8.encode('mais novo')));
+      cipher.broken = true;
+      await locked.setAsideUnreadableLocalCache();
+
       expect(await original.readAsBytes(), equals(oldBlob));
-      final others = files.where((f) => f.path != original.path).toList();
-      expect(await others.single.readAsBytes(), equals(newBlob));
+      expect(await File('${backupDir.path}/${entry.id}.enc.1').readAsBytes(),
+          equals(newBlob));
+      expect(await File('${backupDir.path}/${entry.id}.enc.2').readAsBytes(),
+          equals(thirdBlob));
+      final files = await backupDir.list().where((e) => e is File).toList();
+      expect(files, hasLength(3));
     });
 
     test(
@@ -1754,7 +1758,14 @@ void main() {
       final backup = File('$vaultPath.documents.unreadable/${entry.id}.enc');
       expect(await backup.readAsBytes(), equals(blob));
 
-      // Sem vault_documents/ ativo (o sync não recacheou nenhum documento).
+      // O sync grava um cofre novo (na outra chave) e ninguém abre documento,
+      // então vault_documents/ não existe; o próximo descarte tem vault.enc
+      // ilegível como em produção.
+      cipher.broken = false;
+      await locked.addEntry(site: 'x.com', username: 'u', password: 'p');
+      cipher.broken = true;
+      expect(await File(vaultPath).exists(), isTrue);
+
       await locked.setAsideUnreadableLocalCache();
 
       expect(await backup.exists(), isTrue);
