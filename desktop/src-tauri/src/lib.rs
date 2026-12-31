@@ -1989,7 +1989,7 @@ fn save_restored_vault(
         }
         Err(e) => {
             if let Err(rb) = txn.rollback() {
-                return Err(format!("{e} (document rollback failed: {rb})"));
+                return Err(format!("{e} (rollback failed: {rb})"));
             }
             Err(e)
         }
