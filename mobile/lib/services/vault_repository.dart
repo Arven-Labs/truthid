@@ -1265,8 +1265,6 @@ class VaultRepository {
     return _parseVaultJson(json);
   }
 
-  static int _atomicTmpSeq = 0;
-
   // Escreve `data` num arquivo temporário no mesmo diretório e troca pro
   // destino com `rename` (atômico no mesmo filesystem). No desktop o
   // equivalente é `write_secret_file` (desktop/src-tauri/src/config.rs), que
@@ -1284,9 +1282,7 @@ class VaultRepository {
     // Sufixo aleatório além de pid/micros/seq: dificulta pré-criar um symlink
     // no nome do tmp (o `writeAsBytes` segue symlink; o `rename` no destino
     // o substitui) e torna improvável a colisão entre isolates/processos.
-    final nonce = Random.secure().nextInt(1 << 32).toRadixString(16);
-    final tmpPath =
-        '$path.$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicTmpSeq++}-$nonce.tmp';
+    final tmpPath = '$path.tmp';
     final tmp = File(tmpPath);
     try {
       // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
