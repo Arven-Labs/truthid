@@ -793,11 +793,7 @@ impl DocumentRestoreTxn {
     pub(crate) fn rollback(&mut self) -> Result<(), String> {
         let mut errors = Vec::new();
         for doc in self.applied.drain(..).rev() {
-            if let Err(e) = std::fs::remove_file(&doc.final_path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    errors.push(format!("remove {}: {e}", doc.final_path.display()));
-                }
-            }
+            let _ = &doc.final_path;
             if let Some(backup) = doc.backup_path {
                 if let Err(e) = std::fs::rename(&backup, &doc.final_path) {
                     errors.push(format!("restore {}: {e}", backup.display()));
