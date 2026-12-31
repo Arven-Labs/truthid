@@ -1512,9 +1512,12 @@ class VaultRepository {
     return Uint8List.fromList([..._manifestMagic, ...blob]);
   }
 
-  /// Último manifesto aplicado (sync) ou publicado (publish) com sucesso
-  /// por este device — baseline pra diffar contra o manifesto remoto novo
-  /// (sync) ou contra as entradas atuais (publish).
+  /// Último manifesto conhecido deste device: aplicado no sync ou montado
+  /// para publicação (publish). No publish é salvo antes do upload do
+  /// manifesto e do `updateVault` on-chain, então pode refletir um envio que
+  /// ainda não virou publicação on-chain; o marcador de "publicado" é o
+  /// snapshot (`markPublished`). Baseline pra diffar contra o manifesto
+  /// remoto novo (sync) ou contra as entradas atuais (publish).
   /// Tira do caminho o cache local que já não decifra com a vault key atual
   /// (P89): quando outro device rotaciona a DEK, `tryRecoverFromChain` troca
   /// a chave deste device e tudo que foi cifrado com a antiga — `vault.enc`,

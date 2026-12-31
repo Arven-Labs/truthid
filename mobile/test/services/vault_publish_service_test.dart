@@ -546,7 +546,7 @@ void main() {
     });
 
     test(
-        'updateVault on-chain falha → o provider NÃO grava estado local e o '
+        'updateVault on-chain falha → commitLocalState não é chamado e o '
         'vault continua com pendências', () async {
       await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
       final calls = <String>[];

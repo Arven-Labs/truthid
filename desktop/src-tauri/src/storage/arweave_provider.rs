@@ -44,8 +44,9 @@ fn record_pin(
     save(&current)
 }
 
-/// Grava o manifesto local e faz o upload dele; separado para o teste provar
-/// a ordem entre os dois (o upload é pago).
+/// Grava o manifesto local e só então faz o upload dele (pago): se a
+/// gravação falhar, o upload não acontece e o próximo publish não paga de
+/// novo um manifesto que já subiu sem o registro local.
 async fn publish_manifest_after_save<S, U, F>(
     save: S,
     upload: U,
@@ -55,9 +56,8 @@ where
     U: FnOnce() -> F,
     F: std::future::Future<Output = Result<crate::PublishResult, String>>,
 {
-    let result = upload().await?;
     save()?;
-    Ok(result)
+    upload().await
 }
 
 /// Envia os documentos que mudaram e guarda o ponteiro de cada um, na cópia

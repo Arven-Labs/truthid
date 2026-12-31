@@ -89,12 +89,18 @@ class ArweaveStorageProvider implements VaultStorageProvider {
       devicePermissions: snapshot.devicePermissions,
     );
     final manifestBlob = await _repository.encryptManifestBlob(manifest);
+    // Grava o manifesto local antes do upload pago e do updateVault: se a
+    // gravação falhar, nada foi pago ainda; se o upload/on-chain falhar
+    // depois, o manifesto com os refs enviados já sobrevive no disco.
+    await _repository.saveLastManifest(manifest);
     final published = await _publisher.publishManifest(manifestBlob);
 
     return StagedVaultPublish(
       pointer: published.cid,
       contentHash: published.contentHash,
-      commitLocalState: () => _repository.saveLastManifest(manifest),
+      // O manifesto local já foi salvo acima; nada mais depende do sucesso
+      // do updateVault para este provider.
+      commitLocalState: () async {},
     );
   }
 }

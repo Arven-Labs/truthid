@@ -1962,10 +1962,13 @@ fn manifest_cache_path() -> Result<PathBuf, String> {
     crate::config::truthid_file_path("vault.manifest.enc")
 }
 
-/// Último manifesto aplicado (sync) ou publicado (publish) com sucesso por
-/// este device — baseline pra diffar contra o manifesto remoto novo (sync)
-/// ou contra as entradas atuais (publish, via `changed_entries_from` +
-/// `entry_refs` partindo daqui).
+/// Último manifesto conhecido deste device: aplicado no sync ou montado
+/// para publicação (publish). No publish é salvo antes do upload do
+/// manifesto, então pode refletir um envio que ainda não virou publicação
+/// on-chain; o marcador de "publicado" é o snapshot (`mark_published`).
+/// Baseline pra diffar contra o manifesto remoto novo (sync) ou contra as
+/// entradas atuais (publish, via `changed_entries_from` + `entry_refs`
+/// partindo daqui).
 pub(crate) fn load_last_manifest() -> Result<Option<VaultManifest>, String> {
     let path = manifest_cache_path()?;
     if !path.exists() {

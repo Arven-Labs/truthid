@@ -28,7 +28,9 @@ class VaultPublishSnapshot {
 /// **localmente** depois que o `updateVault` on-chain der certo.
 ///
 /// `commitLocalState` fica separado de propósito: se o `updateVault` falhar,
-/// o provider não pode ter registrado a publicação como feita.
+/// o provider não pode ter registrado a publicação como feita. Caches que
+/// não significam "publicado" (os refs do manifesto enviado, por exemplo)
+/// podem ser gravados antes do upload/on-chain pelo próprio provider.
 class StagedVaultPublish {
   final String pointer;
   final String contentHash;
