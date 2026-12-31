@@ -130,6 +130,16 @@ class _CallbackArweaveWalletService extends ArweaveWalletService {
   }
 }
 
+// Arquivos temporários (`*.tmp*`) que sobraram numa pasta de cache.
+Future<List<String>> _tmpFiles(Directory dir) async {
+  if (!await dir.exists()) return const [];
+  return [
+    await for (final entity in dir.list(recursive: true))
+      if (entity is File && entity.uri.pathSegments.last.contains('.tmp'))
+        entity.path,
+  ];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -3038,7 +3048,7 @@ void main() {
       await repo.markPublished(await repo.currentVersion(), blob);
 
       expect(await File('$vaultPath.published').exists(), isTrue);
-      expect(await File('$vaultPath.published.tmp').exists(), isFalse);
+      expect(await _tmpFiles(tempDir), isEmpty);
 
       // markPublished de novo (ex: 2ª publicação) precisa continuar
       // funcionando com o snapshot já existente (rename sobrescrevendo).
@@ -3050,7 +3060,7 @@ void main() {
       await repo.markPublished(await repo.currentVersion(), secondBlob);
 
       expect(await File('$vaultPath.published').exists(), isTrue);
-      expect(await File('$vaultPath.published.tmp').exists(), isFalse);
+      expect(await _tmpFiles(tempDir), isEmpty);
       expect(await repo.pendingChanges(), 0);
     });
   });
@@ -3096,6 +3106,66 @@ void main() {
     test('ao trocar o cache pelo blob sincronizado', () async {
       await readerKeepsOldContent(() => repo.overwriteCache(
           Uint8List.fromList(utf8.encode('blob sincronizado'))));
+    });
+  });
+
+  // P160.10: o cache de entrada/documento também troca o arquivo inteiro,
+  // nunca trunca o destino no lugar.
+  group('cache de entrada/documento troca o arquivo inteiro (P160.10)', () {
+    Future<void> readerKeepsOldContent({
+      required String path,
+      required Future<void> Function() seed,
+      required Future<void> Function() write,
+    }) async {
+      await seed();
+      final old = await File(path).readAsBytes();
+      final reader = await File(path).open();
+      addTearDown(reader.close);
+
+      await write();
+
+      expect(await File(path).readAsBytes(), isNot(old));
+      expect(await reader.read(await reader.length()), old);
+      expect(await _tmpFiles(tempDir), isEmpty);
+    }
+
+    test('cacheEntryBlobRaw', () async {
+      final oldBlob = Uint8List.fromList(List.filled(64, 1));
+      final newBlob = Uint8List.fromList(List.filled(64, 2));
+
+      await readerKeepsOldContent(
+        path: '$vaultPath.entries/id1.enc',
+        seed: () => repo.cacheEntryBlobRaw('id1', oldBlob),
+        write: () => repo.cacheEntryBlobRaw('id1', newBlob),
+      );
+
+      expect(await repo.readEntryBlob('id1'), newBlob);
+    });
+
+    test('cacheDocumentBlobRaw', () async {
+      final oldBlob = Uint8List.fromList(List.filled(64, 3));
+      final newBlob = Uint8List.fromList(List.filled(64, 4));
+
+      await readerKeepsOldContent(
+        path: '$vaultPath.documents/id1.enc',
+        seed: () => repo.cacheDocumentBlobRaw('id1', oldBlob),
+        write: () => repo.cacheDocumentBlobRaw('id1', newBlob),
+      );
+
+      expect(await repo.readDocumentBlob('id1'), newBlob);
+    });
+
+    test('writeDocumentBlob (cifra e grava)', () async {
+      final oldBlob = Uint8List.fromList(List.filled(64, 5));
+      final newPlain = Uint8List.fromList(List.filled(64, 6));
+
+      await readerKeepsOldContent(
+        path: '$vaultPath.documents/id1.enc',
+        seed: () => repo.cacheDocumentBlobRaw('id1', oldBlob),
+        write: () => repo.writeDocumentBlob('id1', newPlain),
+      );
+
+      expect(await repo.readDocumentBlob('id1'), newPlain);
     });
   });
 
