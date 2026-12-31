@@ -2107,7 +2107,12 @@ class VaultRepository {
   /// **sobe** como erro em vez de virar "diferente": a migração não pode ser
   /// pulada em silêncio num caminho que depois salva o cofre.
   Future<bool> _vaultFileEquals(Uint8List expected) async {
-    final current = await File(await _vaultPath()).readAsBytes();
+    final Uint8List current;
+    try {
+      current = await File(await _vaultPath()).readAsBytes();
+    } on FileSystemException {
+      return false;
+    }
     if (current.length != expected.length) return false;
     for (var i = 0; i < current.length; i++) {
       if (current[i] != expected[i]) return false;
