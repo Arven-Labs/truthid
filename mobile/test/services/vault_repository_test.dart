@@ -2038,6 +2038,35 @@ void main() {
       expect(await File(vaultPath).readAsString(), equals(legacyJson));
       expect(await File('$vaultPath.unreadable').exists(), isFalse);
     });
+
+    test('file_data legado em base64 inválido não trava o load e não cria blob', () async {
+      final badJson = jsonEncode({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': [],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_data': '%%%nao-e-base64%%%',
+              'file_size_bytes': 5,
+              'mime_type': 'application/pdf',
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+      });
+      await File(vaultPath).writeAsBytes(utf8.encode(badJson));
+
+      final entries = await repo.listEntries();
+
+      expect(entries.single.document?.cid, isNull);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
   });
 
   group('Fase 15.8 (cifra individual de card_number/cvv)', () {
