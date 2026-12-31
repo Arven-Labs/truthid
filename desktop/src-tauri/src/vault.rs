@@ -657,7 +657,7 @@ struct AppliedDocument {
 fn combine_error(primary: String, rollback: Result<(), String>) -> String {
     match rollback {
         Ok(()) => primary,
-        Err(rb) => format!("{primary} (document rollback failed: {rb})"),
+        Err(_rb) => primary,
     }
 }
 
