@@ -871,11 +871,13 @@ class VaultRepository {
   // e faz commit/rollback sob [_exclusive] e esta (sempre, mesmo sem documento
   // legado: o commit troca o `vault.enc`, e a migração do `_load` revalida os
   // bytes do cofre dentro desta trava antes de gravar). Se um escritor de
-  // documento (`cacheDocumentBlobRaw`, e por ele `writeDocumentBlob`) gravasse
-  // nessa janela, o rollback apagaria o blob recém-gravado e devolveria o
-  // antigo (ou o `rename` do apply o sobrescreveria). Ordem de aquisição:
-  // [_exclusive] e depois esta; nenhum caminho pega esta e espera [_exclusive].
-  // Não é reentrante: quem já a segura não pode chamar `cacheDocumentBlobRaw`.
+  // documento (`cacheDocumentBlobRaw`/`writeDocumentBlob`, `_writeMigratedDocumentBlob`
+  // e `_cacheFetchedDocumentBlob`) gravasse nessa janela, o rollback apagaria
+  // o blob recém-gravado e devolveria o antigo (ou o `rename` do apply o
+  // sobrescreveria). Ordem de aquisição: [_exclusive] e depois esta; nenhum
+  // caminho pega esta e espera [_exclusive]. Não é reentrante: quem já a
+  // segura não pode chamar `cacheDocumentBlobRaw`/`writeDocumentBlob`/`_load`
+  // (migração) nem `_cacheFetchedDocumentBlob`.
   // `setAsideUnreadableLocalCache` (fora do restore) ainda não a pega.
   static Future<void>? _documentWriting;
 
@@ -2078,10 +2080,11 @@ class VaultRepository {
     return blob;
   }
 
-  /// Grava um blob **já cifrado** no cache local, sem recifrar — usado ao
-  /// buscar o conteúdo de um documento por cid (já vem cifrado do IPFS).
-  /// Atômico (`.tmp` + `rename`), como [cacheEntryBlobRaw]. Passa por
-  /// [_exclusiveDocuments]: espera um restore em andamento terminar o
+  /// Escrita pública de um blob **já cifrado** no cache local, sem recifrar
+  /// (usada por `writeDocumentBlob`). O caminho do `cid` em
+  /// [readDocumentContent] usa `_cacheFetchedDocumentBlob`, que revalida a
+  /// entrada. Atômico (`.tmp` + `rename`), como [cacheEntryBlobRaw]. Passa
+  /// por [_exclusiveDocuments]: espera um restore em andamento terminar o
   /// commit/rollback antes de gravar.
   Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) =>
       _exclusiveDocuments(() => _writeDocumentBlobFile(entryId, encrypted));
@@ -2097,14 +2100,10 @@ class VaultRepository {
 
   /// `true` se o `vault.enc` atual tem exatamente os [expected] bytes (o
   /// cofre lido no começo de um `_load`). Arquivo ausente ou erro de leitura
-  /// conta como diferente.
+  /// **sobe** como erro em vez de virar "diferente": a migração não pode ser
+  /// pulada em silêncio num caminho que depois salva o cofre.
   Future<bool> _vaultFileEquals(Uint8List expected) async {
-    final Uint8List current;
-    try {
-      current = await File(await _vaultPath()).readAsBytes();
-    } on FileSystemException {
-      return false;
-    }
+    final current = await File(await _vaultPath()).readAsBytes();
     if (current.length != expected.length) return false;
     for (var i = 0; i < current.length; i++) {
       if (current[i] != expected[i]) return false;
@@ -2114,7 +2113,8 @@ class VaultRepository {
 
   /// Dados do documento da [entryId] no `vault.enc` atual, lidos sem `_load`
   /// (que migraria e pegaria [_exclusiveDocuments] de novo); `null` se não
-  /// decifra/parseia ou a entrada não existe.
+  /// decifra/parseia, se a leitura falha ou se a entrada não existe (a
+  /// consequência em `_cacheFetchedDocumentBlob` é só não cachear).
   Future<DocumentData?> _storedDocumentData(String entryId) async {
     try {
       final file = File(await _vaultPath());
@@ -2131,25 +2131,26 @@ class VaultRepository {
     }
   }
 
-  /// Cache do blob buscado pelo `cid` (P169): só grava se a entrada ainda
-  /// aponta para o mesmo `cid`/`contentHash` depois de pegar a trava. Um
-  /// restore que trocou o `vault.enc` nesse meio-tempo não é sobrescrito pelo
-  /// blob do cid antigo.
+  /// Cache do blob buscado pelo `cid` (P169): sob [_exclusive] e
+  /// [_exclusiveDocuments], só grava se a entrada ainda aponta para o mesmo
+  /// `cid`/`contentHash` e o `vault.enc` não mudou entre a revalidação e a
+  /// escrita. Um restore (ou edição) que trocou o cofre nesse meio-tempo não
+  /// é sobrescrito pelo blob do cid antigo.
   Future<void> _cacheFetchedDocumentBlob(
     String entryId,
     Uint8List encrypted,
     String cid,
     String? contentHash,
   ) =>
-      _exclusiveDocuments(() async {
-        final current = await _storedDocumentData(entryId);
-        if (current == null ||
-            current.cid != cid ||
-            current.contentHash != contentHash) {
-          return;
-        }
-        await _writeDocumentBlobFile(entryId, encrypted);
-      });
+      _exclusive(() => _exclusiveDocuments(() async {
+            final current = await _storedDocumentData(entryId);
+            if (current == null ||
+                current.cid != cid ||
+                current.contentHash != contentHash) {
+              return;
+            }
+            await _writeDocumentBlobFile(entryId, encrypted);
+          }));
 
   /// Lê o conteúdo (em claro) do documento de uma entrada — cache local
   /// primeiro (rápido, offline); se ausente (documento adicionado em outro
@@ -2309,7 +2310,9 @@ class VaultRepository {
   // [vaultBytes] são os bytes do `vault.enc` de onde [entries] veio: sob a
   // trava do cache de documentos, grava só se o arquivo ainda for esse. Um
   // restore que terminou no meio-tempo deixa o cofre novo no lugar; não grava
-  // o documento legado do cofre antigo por cima do que ele restaurou.
+  // o documento legado do cofre antigo por cima do que ele restaurou. Erro de
+  // leitura do `vault.enc` sobe e vira [LegacyDocumentMigrationException], em
+  // vez de pular a migração num caminho que depois salvaria sem `file_data`.
   Future<void> _migrateLegacyDocuments(
       List<VaultEntry> entries, Uint8List vaultBytes) async {
     _validateEntryIds(entries);
