@@ -2201,11 +2201,11 @@ class VaultRepository {
       if (doc == null || doc.cid != null) continue;
       final legacy = doc._legacyFileData;
       if (legacy == null || legacy.isEmpty) continue;
-      final Uint8List raw;
+      Uint8List raw;
       try {
         raw = base64Decode(legacy);
       } on FormatException {
-        continue;
+        raw = Uint8List(0);
       }
       final Uint8List blob;
       try {
