@@ -929,6 +929,8 @@ void main() {
     final outcome = await legacySync.sync(identityId);
 
     expect(outcome.status, VaultSyncStatus.syncFailedNoCache);
+    expect(outcome.error, contains('FileSystemException'));
+    verify(() => mockBlockchain.getVault(identityId)).called(1);
     expect(await File('${dir.path}/vault.enc').readAsString(),
         equals(legacyJson));
     expect(await File('${dir.path}/vault.enc.unreadable').exists(), isFalse);

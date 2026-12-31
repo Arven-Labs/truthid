@@ -1228,8 +1228,9 @@ async fn publish_current_vault() -> Result<PublishResult, String> {
     // Grava antes dos uploads o que o `load()` migra: enquanto o `vault.enc`
     // tiver documento embutido, cada leitura recifra a cópia local, e o
     // arquivo enviado deixaria de bater com ela (envio pago duas vezes). Sem
-    // cópia local esta gravação é pulada, para não descartar o único conteúdo;
-    // as gravações seguintes ainda podem descartá-lo (P160.10).
+    // cópia local esta gravação é pulada, para não descartar o único conteúdo.
+    // P160/P169: falha na gravação do documento legado faz o `load()` falhar
+    // com o `file_data` intacto no `vault.enc`.
     let mut v = {
         let _guard = vault::lock_vault();
         let v = vault::load()?;

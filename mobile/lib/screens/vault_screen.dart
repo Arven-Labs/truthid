@@ -218,6 +218,10 @@ class _VaultScreenState extends State<VaultScreen> {
     try {
       canWrite = await _repository.canWriteVault(address);
       pending = await _repository.pendingChanges();
+    } on LegacyDocumentMigrationException {
+      // O sync já mostra o erro da migração; não é falha de leitura de permissão.
+      canWrite = false;
+      pending = 0;
     } catch (e) {
       canWrite = false;
       pending = 0;

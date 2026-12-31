@@ -3143,7 +3143,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_document_migration_clears_file_data_only_after_writing_the_blob() {
+    fn legacy_document_migration_writes_the_blob_and_clears_file_data() {
         let (path, content) = write_legacy_document_vault("ok", &NEW);
         let mut written: Vec<(String, Vec<u8>)> = Vec::new();
 
@@ -3157,6 +3157,24 @@ mod tests {
         let doc = vault.entries[0].document.as_ref().unwrap();
         assert!(doc.file_data.is_empty());
         assert_eq!(doc.cid, None);
+    }
+
+    #[test]
+    fn legacy_key_migration_with_document_write_failure_keeps_file_data_under_new_key() {
+        let (path, content) = write_legacy_document_vault("legacykey", &LEGACY);
+
+        let result =
+            load_from_with(&path, || Ok(NEW), || Ok(LEGACY), |_id, _raw| {
+                Err("disk full".to_string())
+            });
+
+        assert_eq!(result.err().unwrap(), "disk full");
+        let stored = stored_json(&path, &NEW);
+        let file_data = stored["entries"][0]["document"]["file_data"]
+            .as_str()
+            .unwrap();
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        assert_eq!(STANDARD.decode(file_data).unwrap(), content.to_vec());
     }
 
     #[test]

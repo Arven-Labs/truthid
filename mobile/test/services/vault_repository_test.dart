@@ -2007,7 +2007,8 @@ void main() {
 
       await expectLater(
         repo.listEntries(),
-        throwsA(isA<Exception>()),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())),
       );
 
       expect(await File(vaultPath).readAsString(), equals(legacyJson));
@@ -2030,7 +2031,7 @@ void main() {
 
       await expectLater(
         repo.setAsideUnreadableLocalCache(),
-        throwsA(isA<Exception>()),
+        throwsA(isA<LegacyDocumentMigrationException>()),
       );
 
       expect(await File(vaultPath).exists(), isTrue);
