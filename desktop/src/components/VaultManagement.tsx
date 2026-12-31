@@ -1325,7 +1325,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       {/* Lista de entradas */}
       {loadingEntries ? (
         <p className="muted">{t("vaultManagement.list.loading")}</p>
-      ) : loadError && entries.length === 0 ? null : filtered.length === 0 && !addOpen ? (
+      ) : filtered.length === 0 && !addOpen ? (
         <p className="muted">{entries.length === 0 ? t("vaultManagement.list.noPasswords") : t("vaultManagement.list.noEntriesFound")}</p>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginBottom: "0.75rem" }}>
