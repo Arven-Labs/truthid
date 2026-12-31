@@ -2146,7 +2146,7 @@ class VaultRepository {
     String cid,
     String? contentHash,
   ) =>
-      _exclusive(() => _exclusiveDocuments(() async {
+      _exclusiveDocuments(() async {
             final current = await _storedDocumentData(entryId);
             if (current == null ||
                 current.cid != cid ||
@@ -2154,7 +2154,7 @@ class VaultRepository {
               return;
             }
             await _writeDocumentBlobFile(entryId, encrypted);
-          }));
+          });
 
   /// Lê o conteúdo (em claro) do documento de uma entrada — cache local
   /// primeiro (rápido, offline); se ausente (documento adicionado em outro
