@@ -2067,6 +2067,148 @@ void main() {
       expect(entries.single.document?.cid, isNull);
       expect(await repo.readDocumentBlob('doc1'), isNull);
     });
+
+    Map<String, dynamic> legacyDocumentBackupMap({
+      required String fileData,
+      String? cid,
+      String? arweaveWalletJwk,
+    }) =>
+        {
+          'version': 1,
+          'entries': [
+            {
+              'id': 'doc1',
+              'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+              'profiles': <String>[],
+              'type': 'document',
+              'document': {
+                'name': 'RG',
+                'file_name': 'rg.pdf',
+                'file_data': fileData,
+                'file_size_bytes': 5,
+                'mime_type': 'application/pdf',
+                if (cid != null) 'cid': cid,
+                if (cid != null) 'content_hash': '0xdef',
+              },
+              'created_at': 0,
+              'updated_at': 0,
+            }
+          ],
+          'profile_names': <String>[],
+          'device_permissions': <Object>[],
+          if (arweaveWalletJwk != null) 'arweave_wallet_jwk': arweaveWalletJwk,
+        };
+
+    Future<Uint8List> backupBlob(Map<String, dynamic> map) =>
+        BackupCipherService().encrypt(
+            Uint8List.fromList(utf8.encode(jsonEncode(map))), 'senha-forte');
+
+    // P160.10/P169: importBackup precisa migrar `file_data` legado antes de
+    // gravar, como o `_load()` já faz.
+    test('importBackup migra file_data legado para o cache local', () async {
+      final content = utf8.encode('conteudo legado do RG');
+      final blob = await backupBlob(legacyDocumentBackupMap(
+          fileData: base64Encode(content)));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      final entries = await repo.listEntries();
+      expect(entries.single.document?.cid, isNull);
+      final cached = await repo.readDocumentBlob('doc1');
+      expect(cached, isNotNull);
+      expect(utf8.decode(cached!), 'conteudo legado do RG');
+    });
+
+    test(
+        'importBackup falha na migração legada sem sobrescrever o cofre nem '
+        'importar a wallet', () async {
+      await repo.addEntry(site: 'github.com', username: 'antigo', password: 'p');
+      final before = await File(vaultPath).readAsBytes();
+      // Um arquivo no lugar do diretório de documentos faz a escrita falhar.
+      await File('$vaultPath.documents').writeAsString('bloqueio');
+      final wallet = _FakeArweaveWalletService();
+      final dest = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+        arweaveWalletService: wallet,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado do RG')),
+        arweaveWalletJwk: '{"kty":"RSA"}',
+      ));
+
+      await expectLater(
+        dest.importBackup(blob, 'senha-forte'),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())),
+      );
+
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(wallet.stored, isNull);
+    });
+
+    test('importBackup recusa cartão ilegível antes de gravar documento legado',
+        () async {
+      fakeSecureStorage['truthid_vault_key'] =
+          base64Encode(List<int>.filled(32, 0xA1));
+      final cardNumber = base64Encode(await VaultCipherService()
+          .encrypt(Uint8List.fromList(utf8.encode('4111111111111111'))));
+      final cardCvv = base64Encode(await VaultCipherService()
+          .encrypt(Uint8List.fromList(utf8.encode('123'))));
+      fakeSecureStorage['truthid_vault_key'] =
+          base64Encode(List<int>.filled(32, 0xB2));
+      final destPath = '${tempDir.path}/ordem.enc';
+      final dest = VaultRepository(
+        cipherService: VaultCipherService(),
+        testPath: destPath,
+      );
+      final map = legacyDocumentBackupMap(
+          fileData: base64Encode(utf8.encode('conteudo legado do RG')));
+      (map['entries'] as List).add({
+        'id': 'card1',
+        'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+        'profiles': <String>[],
+        'type': 'creditCard',
+        'credit_card': {
+          'label': 'Nubank',
+          'card_holder_name': 'Fabio Junior',
+          'card_number': cardNumber,
+          'expiry_month': '12',
+          'expiry_year': '2030',
+          'cvv': cardCvv,
+          'card_network': 'visa',
+        },
+        'created_at': 0,
+        'updated_at': 0,
+      });
+      final blob = await backupBlob(map);
+
+      await expectLater(dest.importBackup(blob, 'senha-forte'),
+          throwsA(isA<UnreadableBackupCardsException>()));
+      expect(await dest.readDocumentBlob('doc1'), isNull);
+    });
+
+    test('importBackup não migra documento legado que já tem cid', () async {
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('nao deveria ser lido')),
+        cid: 'bafyalready',
+      ));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test('importBackup com file_data legado em base64 inválido não cria blob',
+        () async {
+      final blob = await backupBlob(
+          legacyDocumentBackupMap(fileData: '%%%nao-e-base64%%%'));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      expect((await repo.listEntries()).single.document?.cid, isNull);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
   });
 
   group('Fase 15.8 (cifra individual de card_number/cvv)', () {

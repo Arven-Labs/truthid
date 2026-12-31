@@ -1809,6 +1809,28 @@ fn import_backup_value(
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
+    import_backup_value_with(
+        value,
+        consent,
+        local,
+        arweave,
+        vault_ready,
+        mark_backup_confirmed,
+        after_plan,
+        |id, raw| vault::write_document_blob(id, raw).map(|_| ()),
+    )
+}
+
+fn import_backup_value_with(
+    value: &serde_json::Value,
+    consent: impl Into<RestoreConsent>,
+    local: &WalletSlot,
+    arweave: &WalletSlot,
+    vault_ready: impl Fn() -> Result<(), String>,
+    mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
+    after_plan: impl FnOnce(),
+    _write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<vault::Vault, String> {
     let RestoreConsent {
         wallets_to_file: to_file,
         blank_unreadable_cards,
@@ -2597,6 +2619,28 @@ mod tests {
             "{loader}"
         );
         assert_eq!(loader.matches("vault::save(").count(), 1, "{loader}");
+    }
+
+    // P160.10/P169: a fiação do restore com a migração de documento legado.
+    // O teste comportamental usa o writer injetado (`import_backup_value_with`);
+    // aqui fica a linha de produção que escolhe o writer real e a ordem do save.
+    #[test]
+    fn restore_wiring_uses_the_production_document_writer_and_saves_after_it() {
+        let wrapper = lib_function_body("fn import_backup_value(");
+        assert!(wrapper.contains("import_backup_value_with("), "{wrapper}");
+        assert!(
+            wrapper.contains("|id,raw|vault::write_document_blob(id,raw).map(|_|())"),
+            "{wrapper}"
+        );
+        let command = lib_function_body("fn vault_import_backup(");
+        assert!(
+            command.contains(
+                "letimported=import_backup_value(&value,consent,&slots.local,&slots.arweave,\
+                 ||get_vault_key().map(|_|()),local_wallet::mark_backup_confirmed,||{},)?;\
+                 vault::save(&imported)"
+            ),
+            "{command}"
+        );
     }
 
     // A publicação grava o ponteiro de um documento fora da thread principal:
@@ -3870,6 +3914,181 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             || {},
         );
         (out, l, a, marked.get())
+    }
+
+    fn backup_document_entry(
+        id: &str,
+        file_data: &str,
+        cid: Option<&str>,
+    ) -> serde_json::Value {
+        let mut doc = serde_json::json!({
+            "name": "RG",
+            "file_name": "rg.pdf",
+            "file_data": file_data,
+            "file_size_bytes": 5,
+            "mime_type": "application/pdf",
+        });
+        if let Some(cid) = cid {
+            doc["cid"] = serde_json::json!(cid);
+            doc["content_hash"] = serde_json::json!("0xdef");
+        }
+        serde_json::json!({
+            "id": id,
+            "site": "", "url": "", "username": "", "password": "", "notes": "",
+            "profiles": [],
+            "type": "document",
+            "document": doc,
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
+    fn restore_with_documents(
+        entries: Vec<serde_json::Value>,
+        blank_unreadable_cards: bool,
+        name: &str,
+        write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
+    ) -> (Result<vault::Vault, String>, Sandbox, Sandbox, bool) {
+        let mut backup = bb_vault(Some(&bb_key()), Some(BB_JWK));
+        backup["entries"] = serde_json::Value::Array(entries);
+        let l = Sandbox::new(&format!("{name}-l"), config::KeyringRead::Unavailable);
+        let a = Sandbox::new(&format!("{name}-a"), config::KeyringRead::Unavailable);
+        let marked = Cell::new(false);
+        let out = import_backup_value_with(
+            &backup,
+            RestoreConsent {
+                wallets_to_file: true,
+                blank_unreadable_cards,
+            },
+            &slot(&l, "local"),
+            &slot(&a, "arweave"),
+            ok,
+            || {
+                marked.set(true);
+                Ok(())
+            },
+            || {},
+            write_document,
+        );
+        (out, l, a, marked.get())
+    }
+
+    // P160.10/P169: backup pré-15.7 com documento embutido em `file_data`
+    // precisa migrar antes de gravar o cofre, como o `load()` faz.
+    #[test]
+    fn restore_migrates_a_legacy_document_blob() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let content = b"conteudo legado do RG";
+        let file_data = STANDARD.encode(content);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-migra",
+            |id, raw| {
+                written.push((id.to_string(), raw.to_vec()));
+                Ok(())
+            },
+        );
+
+        let restored = out.expect("restore com documento legado devia passar");
+        assert_eq!(written, vec![("doc1".to_string(), content.to_vec())]);
+        let doc = restored.entries[0].document.as_ref().unwrap();
+        assert_eq!(doc.cid, None);
+        assert!(l.path().exists() && a.path().exists() && marked);
+    }
+
+    #[test]
+    fn restore_document_migration_write_failure_aborts_before_wallets() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let content = b"conteudo legado do RG";
+        let file_data = STANDARD.encode(content);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-falha",
+            |id, raw| {
+                written.push((id.to_string(), raw.to_vec()));
+                Err("disk full".to_string())
+            },
+        );
+
+        assert_eq!(out.err(), Some("disk full".to_string()));
+        assert_eq!(written, vec![("doc1".to_string(), content.to_vec())]);
+        assert!(
+            !l.path().exists() && !a.path().exists(),
+            "gravou wallet mesmo com a migração falhando"
+        );
+        assert!(!marked, "marcou o backup como confirmado mesmo com a falha");
+    }
+
+    #[test]
+    fn restore_refused_card_does_not_migrate_legacy_document() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        device_vault_key();
+        let content = b"conteudo legado do RG";
+        let file_data = STANDARD.encode(content);
+        let mut calls = 0;
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![
+                card_encrypted_with("card1", &P168_OTHER_KEY),
+                backup_document_entry("doc1", &file_data, None),
+            ],
+            false,
+            "p169-ordem",
+            |_, _| {
+                calls += 1;
+                Ok(())
+            },
+        );
+
+        assert_eq!(out.err(), Some(IMPORT_CARDS_UNREADABLE.to_string()));
+        assert_eq!(calls, 0, "migrou documento antes de recusar o cartão");
+        assert!(!l.path().exists() && !a.path().exists() && !marked);
+    }
+
+    #[test]
+    fn restore_does_not_migrate_document_that_already_has_cid() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let file_data = STANDARD.encode(b"nao deveria ser escrito");
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, Some("bafyalready"))],
+            false,
+            "p169-cid",
+            |id, raw| {
+                written.push((id.to_string(), raw.to_vec()));
+                Ok(())
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert!(written.is_empty(), "migrou documento que já tinha cid");
+        assert!(l.path().exists() && a.path().exists() && marked);
+    }
+
+    #[test]
+    fn restore_skips_invalid_base64_legacy_document() {
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", "%%%nao-e-base64%%%", None)],
+            false,
+            "p169-b64",
+            |id, raw| {
+                written.push((id.to_string(), raw.to_vec()));
+                Ok(())
+            },
+        );
+
+        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
+        assert!(written.is_empty(), "escreveu blob para base64 inválido");
+        assert!(l.path().exists() && a.path().exists() && marked);
     }
 
     #[test]
