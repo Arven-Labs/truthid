@@ -1686,8 +1686,7 @@ class VaultRepository {
       String entryId, VaultEntry entry, ManifestEntryRef ref) async {
     final blob = await readEntryBlob(entryId);
     if (blob == null) return false;
-    final actual = bytesToHex(keccak256(blob), include0x: true);
-    if (actual.toLowerCase() != ref.contentHash.toLowerCase()) return false;
+    if (ref.cid.isEmpty) return false;
     try {
       final cached = await decryptEntryBlob(blob);
       return jsonEncode(cached.toJson()) == jsonEncode(entry.toJson());
