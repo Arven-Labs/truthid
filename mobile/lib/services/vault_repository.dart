@@ -49,16 +49,18 @@ const String _invalidEntryIdMessage = 'invalid vault entry id';
 
 /// Id de entrada antes de virar nome de arquivo (`vault_documents/<id>.enc`,
 /// `vault_entries/<id>.enc`): o app gera 16 bytes em hex; aceitar só
-/// `[A-Za-z0-9_-]` (ids de fixture continuam válidos) barra `..`, separadores
-/// e NUL — path traversal por id vindo de backup (P160.10/P169).
+/// `[A-Za-z0-9._-]` (sem `.`/`..`; ids de fixture continuam válidos) barra
+/// separadores e NUL — path traversal por id vindo de backup (P160.10/P169).
 bool _isSafeEntryId(String entryId) {
   if (entryId.isEmpty || entryId.length > 128) return false;
+  if (entryId == '.' || entryId == '..') return false;
   for (final c in entryId.codeUnits) {
     final ok = (c >= 0x30 && c <= 0x39) ||
         (c >= 0x41 && c <= 0x5A) ||
         (c >= 0x61 && c <= 0x7A) ||
         c == 0x5F ||
-        c == 0x2D;
+        c == 0x2D ||
+        c == 0x2E;
     if (!ok) return false;
   }
   return true;
@@ -135,7 +137,7 @@ class _DocumentRestoreTxn {
       var backedUp = false;
       try {
         if (await finalFile.exists()) {
-          backup = File('$dirPath/.$entryId.restore-old-$tag-$i');
+          backup = File('$dirPath/.$entryId.enc.restore-old-$tag-$i');
           await finalFile.rename(backup.path);
           backedUp = true;
         }

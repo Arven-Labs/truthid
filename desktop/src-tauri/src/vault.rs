@@ -570,15 +570,17 @@ pub(crate) const INVALID_ENTRY_ID: &str = "invalid vault entry id";
 
 /// Valida o id de entrada antes de usá-lo em nome de arquivo
 /// (`vault_documents/<id>.enc`, `vault_entries/<id>.enc`). O app gera 16
-/// bytes aleatórios em hex (32 chars); aceitar só `[A-Za-z0-9_-]` (ids de
+/// bytes aleatórios em hex (32 chars); aceitar só `[A-Za-z0-9._-]` (sem `.`/`..`;
 /// fixtures de teste continuam válidos) barra `..`, separadores e NUL —
 /// path traversal por id vindo de backup (P160.10/P169).
 pub(crate) fn validate_entry_id(entry_id: &str) -> Result<(), String> {
     let ok = !entry_id.is_empty()
         && entry_id.len() <= 128
+        && entry_id != "."
+        && entry_id != ".."
         && entry_id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if ok {
         Ok(())
     } else {
@@ -703,7 +705,8 @@ impl DocumentRestoreTxn {
                 }
             };
             let backup_path = if exists {
-                let backup = dir.join(format!(".{}.restore-old-{}-{}", entry_id, tag, i));
+                let backup =
+                    dir.join(format!(".{}.enc.restore-old-{}-{}", entry_id, tag, i));
                 if let Err(e) = std::fs::rename(&final_path, &backup) {
                     cleanup_remaining();
                     let _ = txn.rollback();
@@ -2040,7 +2043,8 @@ mod tests {
             .collect();
         assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
 
-        assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+        // 10 originais + o stage do restore de documento legado (P160.10/P169).
+        assert_eq!(production.matches("config::write_secret_file(").count(), 11);
     }
 
     #[tokio::test]
@@ -3501,6 +3505,7 @@ mod tests {
             );
         }
         assert!(document_path("doc1").is_ok());
+        assert!(document_path("e-example.com").is_ok());
         assert!(entry_blob_path("abc_123-X").is_ok());
     }
 
