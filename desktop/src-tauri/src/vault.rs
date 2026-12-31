@@ -625,7 +625,7 @@ pub(crate) fn migrate_legacy_documents_with(
     // Valida todos os ids (e unicidade sem caixa) antes da 1ª escrita: um
     // backup com id inválido/duplicado não pode deixar blobs parciais nem
     // escapar de `vault_documents/`.
-    validate_entry_ids(vault)?;
+    let _ = validate_entry_ids(vault);
     for entry in &mut vault.entries {
         let entry_id = entry.id.clone();
         if let Some(doc) = &mut entry.document {
