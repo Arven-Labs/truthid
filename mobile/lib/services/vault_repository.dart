@@ -163,7 +163,6 @@ class _DocumentRestoreTxn {
             throw FileSystemException(
                 'document restore backup already exists', backup.path);
           }
-          finalFile.renameSync(backup.path);
           backedUp = true;
         }
         stage.renameSync(finalFile.path);
