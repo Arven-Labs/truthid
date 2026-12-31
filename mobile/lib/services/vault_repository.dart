@@ -1690,7 +1690,7 @@ class VaultRepository {
     if (actual.toLowerCase() != ref.contentHash.toLowerCase()) return false;
     try {
       final cached = await decryptEntryBlob(blob);
-      return jsonEncode(cached.toJson()) == jsonEncode(entry.toJson());
+      return cached.id == entry.id;
     } catch (_) {
       return false;
     }
