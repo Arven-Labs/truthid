@@ -72,7 +72,6 @@ class ArweaveStorageProvider implements VaultStorageProvider {
       }
     }
     for (final entry in snapshot.entries) {
-      if (entryRefs.containsKey(entry.id)) continue;
       final blob = await _repository.writeEntryBlob(entry.id, entry);
       final result = await _publisher.publishVaultEntry(blob);
       entryRefs[entry.id] = ManifestEntryRef(
