@@ -45,8 +45,9 @@ fn record_pin(
 }
 
 /// Grava o manifesto local e só então faz o upload dele (pago): se a
-/// gravação falhar, o upload não acontece e o próximo publish não paga de
-/// novo um manifesto que já subiu sem o registro local.
+/// gravação falhar, o upload do manifesto não acontece (as entradas já
+/// enviadas antes continuam pagas nesta tentativa); se o upload falhar depois,
+/// o manifesto local já fica gravado para o próximo publish.
 async fn publish_manifest_after_save<S, U, F>(
     save: S,
     upload: U,
@@ -58,6 +59,66 @@ where
 {
     save()?;
     upload().await
+}
+
+/// Refs do último manifesto que se pode reaproveitar: a entrada ainda existe
+/// no cofre e o blob em cache ainda bate com [matches]. Refs de entrada
+/// apagada ou de tentativa que não virou publicação ficam de fora.
+fn verified_entry_refs(
+    entries: &[vault::VaultEntry],
+    last: Option<vault::VaultManifest>,
+    matches: impl Fn(&str, &vault::VaultEntry, &str) -> Result<bool, String>,
+) -> Result<std::collections::HashMap<String, vault::ManifestEntryRef>, String> {
+    let mut refs = std::collections::HashMap::new();
+    let Some(last) = last else {
+        return Ok(refs);
+    };
+    let by_id: std::collections::HashMap<&str, &vault::VaultEntry> =
+        entries.iter().map(|e| (e.id.as_str(), e)).collect();
+    for (id, entry_ref) in last.entries {
+        let Some(entry) = by_id.get(id.as_str()) else {
+            continue;
+        };
+        if matches(&id, entry, &entry_ref.content_hash)? {
+            refs.insert(id, entry_ref);
+        }
+    }
+    Ok(refs)
+}
+
+/// Monta os refs do manifesto: reaproveita os verificados por
+/// [verified_entry_refs] e envia (pago) o que falta. Devolve o mapa completo
+/// pro manifesto desta publicação.
+async fn publish_entries<M, W, U, F>(
+    entries: &[vault::VaultEntry],
+    last: Option<vault::VaultManifest>,
+    matches: M,
+    write: W,
+    upload: U,
+) -> Result<std::collections::HashMap<String, vault::ManifestEntryRef>, String>
+where
+    M: Fn(&str, &vault::VaultEntry, &str) -> Result<bool, String>,
+    W: Fn(&str, &vault::VaultEntry) -> Result<Vec<u8>, String>,
+    U: Fn(Vec<u8>) -> F,
+    F: std::future::Future<Output = Result<crate::PublishResult, String>>,
+{
+    let mut entry_refs = verified_entry_refs(entries, last, matches)?;
+    for entry in entries {
+        if entry_refs.contains_key(&entry.id) {
+            continue;
+        }
+        let blob = write(&entry.id, entry)?;
+        let result = upload(blob).await?;
+        entry_refs.insert(
+            entry.id.clone(),
+            vault::ManifestEntryRef {
+                cid: result.cid,
+                content_hash: result.content_hash,
+                updated_at: entry.updated_at,
+            },
+        );
+    }
+    Ok(entry_refs)
 }
 
 /// Envia os documentos que mudaram e guarda o ponteiro de cada um, na cópia
@@ -111,36 +172,14 @@ impl VaultStorageProvider for ArweaveProvider {
         )
         .await?;
 
-        let changed = vault::changed_entries_from(v)?;
-        let mut entry_refs: std::collections::HashMap<String, vault::ManifestEntryRef> =
-            vault::load_last_manifest()?
-                .map(|m| m.entries)
-                .unwrap_or_default();
-
-        for (id, kind) in &changed {
-            match kind {
-                vault::EntryDiffKind::Removed => {
-                    entry_refs.remove(id);
-                }
-                vault::EntryDiffKind::Added | vault::EntryDiffKind::Modified => {
-                    let entry = v
-                        .entries
-                        .iter()
-                        .find(|e| &e.id == id)
-                        .expect("changed id must exist in current vault");
-                    let blob = vault::write_entry_blob(id, entry)?;
-                    let result = arweave::publish_vault_entry(&blob).await?;
-                    entry_refs.insert(
-                        id.clone(),
-                        vault::ManifestEntryRef {
-                            cid: result.cid,
-                            content_hash: result.content_hash,
-                            updated_at: entry.updated_at,
-                        },
-                    );
-                }
-            }
-        }
+        let entry_refs = publish_entries(
+            &v.entries,
+            vault::load_last_manifest()?,
+            vault::entry_blob_matches_ref,
+            vault::write_entry_blob,
+            |blob| async move { arweave::publish_vault_entry(&blob).await },
+        )
+        .await?;
 
         let manifest = vault::build_manifest(v, &entry_refs);
         let manifest_blob = vault::encrypt_manifest(&manifest)?;
@@ -442,7 +481,6 @@ mod tests {
 
     #[tokio::test]
     async fn the_manifest_is_saved_before_the_paid_upload() {
-        use std::cell::RefCell;
         use std::rc::Rc;
 
         let events = Rc::new(RefCell::new(Vec::<&'static str>::new()));
@@ -470,8 +508,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_manifest_save_does_not_pay_for_the_upload() {
-        use std::cell::Cell;
-
         let uploads = Cell::new(0);
         let outcome = publish_manifest_after_save(
             || Err("disco cheio".to_string()),
@@ -488,6 +524,87 @@ mod tests {
         .await;
         assert_eq!(outcome.unwrap_err(), "disco cheio");
         assert_eq!(uploads.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn publish_entries_drops_removed_and_stale_refs_and_uploads_the_rest() {
+        use std::rc::Rc;
+
+        let entry = |id: &str, updated_at: u64| -> vault::VaultEntry {
+            serde_json::from_value(json!({
+                "id": id, "site": format!("{id}.com"), "url": "",
+                "username": "u", "password": "p", "notes": "",
+                "created_at": 1, "updated_at": updated_at
+            }))
+            .unwrap()
+        };
+        let entries = vec![entry("verified", 1), entry("stale", 2), entry("new", 3)];
+        let mut last_entries = HashMap::new();
+        last_entries.insert(
+            "verified".to_string(),
+            vault::ManifestEntryRef {
+                cid: "ar://verified-old".to_string(),
+                content_hash: "0xh-verified".to_string(),
+                updated_at: 1,
+            },
+        );
+        last_entries.insert(
+            "stale".to_string(),
+            vault::ManifestEntryRef {
+                cid: "ar://stale-old".to_string(),
+                content_hash: "0xh-stale-old".to_string(),
+                updated_at: 2,
+            },
+        );
+        last_entries.insert(
+            "deleted".to_string(),
+            vault::ManifestEntryRef {
+                cid: "ar://deleted".to_string(),
+                content_hash: "0xh-deleted".to_string(),
+                updated_at: 1,
+            },
+        );
+        let last = vault::VaultManifest {
+            version: 1,
+            vault_version: 1,
+            entries: last_entries,
+            profile_names: vec![],
+            device_permissions: vec![],
+        };
+        let uploads = Rc::new(RefCell::new(Vec::<String>::new()));
+        let uploader = uploads.clone();
+        let refs = publish_entries(
+            &entries,
+            Some(last),
+            |id, _entry, hash| Ok(id == "verified" && hash == "0xh-verified"),
+            |id, _entry| Ok(format!("blob-{id}").into_bytes()),
+            move |blob| {
+                let uploader = uploader.clone();
+                async move {
+                    let text = String::from_utf8(blob).unwrap();
+                    uploader.borrow_mut().push(text.clone());
+                    Ok(crate::PublishResult {
+                        cid: format!("ar://{text}"),
+                        content_hash: format!("0xh-{text}"),
+                        providers_ok: vec![],
+                        providers_failed: vec![],
+                    })
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(*uploads.borrow(), ["blob-stale", "blob-new"]);
+        let mut ids: Vec<_> = refs.keys().cloned().collect();
+        ids.sort();
+        assert_eq!(ids, ["new", "stale", "verified"]);
+        assert_eq!(refs["verified"].cid, "ar://verified-old");
+        assert_eq!(refs["verified"].content_hash, "0xh-verified");
+        assert_eq!(refs["stale"].cid, "ar://blob-stale");
+        assert_eq!(refs["stale"].content_hash, "0xh-blob-stale");
+        assert_eq!(refs["new"].cid, "ar://blob-new");
+        assert_eq!(refs["new"].updated_at, 3);
     }
 
     // `publish` liga as peças de verdade; só o texto prova, porque ela fala com
@@ -513,6 +630,14 @@ mod tests {
             "{body}"
         );
         assert!(!body.contains("vault::save("), "{body}");
+        assert!(
+            body.contains(
+                "publish_entries(&v.entries,vault::load_last_manifest()?,\
+                 vault::entry_blob_matches_ref,vault::write_entry_blob,\
+                 |blob|asyncmove{arweave::publish_vault_entry(&blob).await},).await?;"
+            ),
+            "{body}"
+        );
         assert!(
             body.contains(
                 "publish_manifest_after_save(\

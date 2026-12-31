@@ -1259,6 +1259,46 @@ pub(crate) fn write_entry_blob(entry_id: &str, entry: &VaultEntry) -> Result<Vec
     Ok(blob)
 }
 
+/// Confere se o blob cifrado em cache para [entry_id] é o que [content_hash]
+/// descreve (mesmo keccak256) e ainda decifra exatamente para [entry]. O
+/// publish usa isto para só reaproveitar a ref do último manifesto quando ela
+/// corresponde ao cofre atual (um manifesto salvo numa tentativa que falhou
+/// não ressuscita entrada apagada/revertida).
+pub(crate) fn entry_blob_matches_ref(
+    entry_id: &str,
+    entry: &VaultEntry,
+    content_hash: &str,
+) -> Result<bool, String> {
+    let path = entry_blob_path(entry_id)?;
+    let blob = match std::fs::read(&path) {
+        Ok(blob) => blob,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    entry_blob_bytes_match_ref(&blob, entry, content_hash)
+}
+
+fn entry_blob_bytes_match_ref(
+    blob: &[u8],
+    entry: &VaultEntry,
+    content_hash: &str,
+) -> Result<bool, String> {
+    if crate::ipfs::keccak256_hex(blob) != content_hash {
+        return Ok(false);
+    }
+    let json = decrypt(blob)?;
+    let cached: VaultEntry = match serde_json::from_slice(&json) {
+        Ok(entry) => entry,
+        Err(_) => return Ok(false),
+    };
+    let mut wrapped = Vault::default();
+    wrapped.entries.push(cached);
+    decrypt_card_fields_in_place(&mut wrapped);
+    let cached = &wrapped.entries[0];
+    Ok(serde_json::to_vec(entry).unwrap_or_default()
+        == serde_json::to_vec(cached).unwrap_or_default())
+}
+
 // Serializa o vault, cifra e escreve em disco. Fase 15.8: card_number/cvv
 // são cifrados individualmente numa cópia antes de serializar — o `&Vault`
 // do caller nunca é mutado, continua em claro depois desta chamada.
@@ -1486,8 +1526,8 @@ fn entries_dir() -> Result<PathBuf, String> {
 ///
 /// Chamado por `rotate_vault_key`. O snapshot, o manifesto e as entradas em
 /// cache são cifrados com a vault key; depois da rotação ficam ilegíveis, e
-/// `vault_publish` (via `changed_entries_from`/`load_last_manifest`)
-/// propagava o erro de decifra em vez de publicar. Os três são caches
+/// `vault_publish` (via `load_last_manifest`) propagava o erro de decifra
+/// em vez de publicar. Os três são caches
 /// re-deriváveis, então o certo é descartá-los — e o baseline vazio faz toda
 /// entrada virar "Added", que é a republicação completa que uma rotação
 /// exige (todo blob mudou de bytes).
@@ -1773,8 +1813,7 @@ fn save_published_snapshot(vault: &Vault) -> Result<(), String> {
 /// Extraído de `diff_count` (entradas adicionadas/modificadas/removidas por
 /// id) — devolve os ids + tipo de mudança em vez de só contar. Reaproveitado
 /// por `diff_count` (que soma `.len()`, comportamento/assinatura pública
-/// inalterados) e por `changed_entries_from`, que `vault_publish` (lib.rs)
-/// usa pra saber quais blobs de entrada precisam de uma publicação nova.
+/// inalterados).
 fn diff_entries_detailed(current: &Vault, published: &Vault) -> Vec<(String, EntryDiffKind)> {
     use std::collections::HashMap;
 
@@ -1805,16 +1844,6 @@ fn diff_entries_detailed(current: &Vault, published: &Vault) -> Vec<(String, Ent
         }
     }
     result
-}
-
-/// Quais entradas mudaram desde o último snapshot publicado — usado por
-/// `vault_publish` (lib.rs) pra saber quais blobs de entrada precisam de uma
-/// publicação nova no Arweave (entradas inalteradas mantêm o cid/hash já
-/// registrado no último manifesto). Mesmo baseline de `pending_changes_from`
-/// (snapshot publicado, ou vault vazio se nunca publicado).
-pub(crate) fn changed_entries_from(vault: &Vault) -> Result<Vec<(String, EntryDiffKind)>, String> {
-    let baseline = load_published_snapshot()?.unwrap_or_default();
-    Ok(diff_entries_detailed(vault, &baseline))
 }
 
 fn diff_count(current: &Vault, published: &Vault) -> u64 {
@@ -1966,9 +1995,8 @@ fn manifest_cache_path() -> Result<PathBuf, String> {
 /// para publicação (publish). No publish é salvo antes do upload do
 /// manifesto, então pode refletir um envio que ainda não virou publicação
 /// on-chain; o marcador de "publicado" é o snapshot (`mark_published`).
-/// Baseline pra diffar contra o manifesto remoto novo (sync) ou contra as
-/// entradas atuais (publish, via `changed_entries_from` + `entry_refs`
-/// partindo daqui).
+/// Baseline pra diffar contra o manifesto remoto novo (sync); o publish só
+/// reaproveita uma ref depois de `entry_blob_matches_ref` contra o cofre.
 pub(crate) fn load_last_manifest() -> Result<Option<VaultManifest>, String> {
     let path = manifest_cache_path()?;
     if !path.exists() {
@@ -2405,7 +2433,7 @@ mod tests {
     fn snapshot_cifrado_com_chave_antiga_nao_decifra_com_a_nova() {
         // É o motivo de `discard_publish_baseline` existir: depois da
         // rotação, snapshot/manifesto na chave antiga viram erro de decifra
-        // em `changed_entries_from`/`load_last_manifest`.
+        // em `load_last_manifest`/`load_published_snapshot`.
         let old_key = [1u8; 32];
         let new_key = [2u8; 32];
         let snapshot = serde_json::to_vec(&Vault::default()).unwrap();
@@ -4297,6 +4325,18 @@ mod tests {
         assert_eq!(decoded.site, "github.com");
     }
 
+    #[test]
+    fn entry_blob_matches_ref_requires_hash_and_same_content() {
+        let entry = make_credit_card_entry("id1");
+        let blob = encrypt_entry(&entry).unwrap();
+        let hash = crate::ipfs::keccak256_hex(&blob);
+        assert!(entry_blob_bytes_match_ref(&blob, &entry, &hash).unwrap());
+        assert!(!entry_blob_bytes_match_ref(&blob, &entry, "0xdead").unwrap());
+        let mut changed = entry.clone();
+        changed.password = "outra".to_string();
+        assert!(!entry_blob_bytes_match_ref(&blob, &changed, &hash).unwrap());
+    }
+
     // --- testes de diff_entries_detailed (Vault por-entrada) ---
     // Mesmos cenários de regressão já cobertos por diff_count, agora
     // confirmando os ids/tipo de mudança devolvidos (não só a contagem).
@@ -4348,10 +4388,9 @@ mod tests {
 
     #[test]
     fn diff_entries_detailed_against_empty_baseline_treats_everything_as_added() {
-        // Mesmo baseline que `changed_entries_from` usa quando nunca houve
-        // manifesto publicado (Vault::default()) — primeira publicação nesse
-        // esquema: toda entrada aparece como "nova" (migração lazy, sem
-        // script de migração em massa).
+        // Mesmo baseline vazio (Vault::default()) de quem nunca publicou —
+        // primeira publicação nesse esquema: toda entrada aparece como "nova"
+        // (migração lazy, sem script de migração em massa).
         let mut current = Vault::default();
         current.entries.push(make_entry("id1", "github.com"));
         current.entries.push(make_entry("id2", "gitlab.com"));

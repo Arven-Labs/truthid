@@ -54,31 +54,32 @@ class ArweaveStorageProvider implements VaultStorageProvider {
 
   @override
   Future<StagedVaultPublish> publishVault(VaultPublishSnapshot snapshot) async {
-    // Vault por-entrada: publica só as entradas que mudaram desde o último
-    // snapshot publicado (blob próprio por entrada no Arweave, mesmo padrão
-    // dos documentos), parte do último manifesto conhecido pra manter o
-    // cid/hash das entradas inalteradas.
-    final changed = await _repository.diffEntriesSinceLastPublish();
+    // Vault por-entrada: cada entrada alterada vira um blob próprio no
+    // Arweave (mesmo padrão dos documentos). A ref do último manifesto só é
+    // reaproveitada se o blob em cache passar por `entryBlobMatchesRef`
+    // contra a entrada atual — manifesto salvo numa tentativa que falhou não
+    // ressuscita entrada apagada/revertida nem reenvia o que já subiu.
     final lastManifest = await _repository.loadLastManifest();
-    final entryRefs =
-        Map<String, ManifestEntryRef>.from(lastManifest?.entries ?? {});
-    if (changed.isNotEmpty) {
-      final entriesById = {for (final e in snapshot.entries) e.id: e};
-      for (final change in changed.entries) {
-        if (change.value == EntryDiffKind.removed) {
-          entryRefs.remove(change.key);
-          continue;
-        }
-        final entry = entriesById[change.key];
-        if (entry == null) continue; // não deveria acontecer
-        final blob = await _repository.writeEntryBlob(change.key, entry);
-        final result = await _publisher.publishVaultEntry(blob);
-        entryRefs[change.key] = ManifestEntryRef(
-          cid: result.cid,
-          contentHash: result.contentHash,
-          updatedAt: entry.updatedAt.millisecondsSinceEpoch ~/ 1000,
-        );
+    final entriesById = {for (final e in snapshot.entries) e.id: e};
+    final entryRefs = <String, ManifestEntryRef>{};
+    for (final ref
+        in (lastManifest?.entries ?? const <String, ManifestEntryRef>{})
+            .entries) {
+      final entry = entriesById[ref.key];
+      if (entry == null) continue; // entrada apagada: ref não sobrevive
+      if (await _repository.entryBlobMatchesRef(ref.key, entry, ref.value)) {
+        entryRefs[ref.key] = ref.value;
       }
+    }
+    for (final entry in snapshot.entries) {
+      if (entryRefs.containsKey(entry.id)) continue;
+      final blob = await _repository.writeEntryBlob(entry.id, entry);
+      final result = await _publisher.publishVaultEntry(blob);
+      entryRefs[entry.id] = ManifestEntryRef(
+        cid: result.cid,
+        contentHash: result.contentHash,
+        updatedAt: entry.updatedAt.millisecondsSinceEpoch ~/ 1000,
+      );
     }
 
     final manifest = VaultManifest(
@@ -89,9 +90,10 @@ class ArweaveStorageProvider implements VaultStorageProvider {
       devicePermissions: snapshot.devicePermissions,
     );
     final manifestBlob = await _repository.encryptManifestBlob(manifest);
-    // Grava o manifesto local antes do upload pago e do updateVault: se a
-    // gravação falhar, nada foi pago ainda; se o upload/on-chain falhar
-    // depois, o manifesto com os refs enviados já sobrevive no disco.
+    // Grava o manifesto local antes do upload pago do manifesto (e do
+    // updateVault no serviço): se gravar falhar, o manifesto e o on-chain
+    // não são pagos (as entradas já enviadas acima continuam pagas nesta
+    // tentativa). O próximo publish confere as refs antes de reutilizá-las.
     await _repository.saveLastManifest(manifest);
     final published = await _publisher.publishManifest(manifestBlob);
 

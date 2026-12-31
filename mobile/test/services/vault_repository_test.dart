@@ -2993,6 +2993,29 @@ void main() {
       expect(loaded!.vaultVersion, 4);
       expect(loaded.entries['id1']!.cid, 'ar://a');
     });
+
+    test('entryBlobMatchesRef exige hash do blob e conteúdo iguais', () async {
+      final entry = await repo.addEntry(
+          site: 'github.com', username: 'u', password: 'p');
+      final blob = await repo.writeEntryBlob(entry.id, entry);
+      final hash = bytesToHex(keccak256(blob), include0x: true);
+      final ref = ManifestEntryRef(
+          cid: 'ar://x', contentHash: hash, updatedAt: 1);
+      expect(await repo.entryBlobMatchesRef(entry.id, entry, ref), isTrue);
+      expect(
+        await repo.entryBlobMatchesRef(
+            entry.id, entry.copyWith(password: 'outra'), ref),
+        isFalse,
+      );
+      final wrongHash = ManifestEntryRef(
+          cid: 'ar://x', contentHash: '0x00', updatedAt: 1);
+      expect(await repo.entryBlobMatchesRef(entry.id, entry, wrongHash),
+          isFalse);
+      expect(
+        await repo.entryBlobMatchesRef('missing', entry, ref),
+        isFalse,
+      );
+    });
   });
 
   group('VaultRepository pendingChanges() — achados #1/#4 do /code-review (Sessão 140)', () {

@@ -1512,12 +1512,6 @@ class VaultRepository {
     return Uint8List.fromList([..._manifestMagic, ...blob]);
   }
 
-  /// Último manifesto conhecido deste device: aplicado no sync ou montado
-  /// para publicação (publish). No publish é salvo antes do upload do
-  /// manifesto e do `updateVault` on-chain, então pode refletir um envio que
-  /// ainda não virou publicação on-chain; o marcador de "publicado" é o
-  /// snapshot (`markPublished`). Baseline pra diffar contra o manifesto
-  /// remoto novo (sync) ou contra as entradas atuais (publish).
   /// Tira do caminho o cache local que já não decifra com a vault key atual
   /// (P89): quando outro device rotaciona a DEK, `tryRecoverFromChain` troca
   /// a chave deste device e tudo que foi cifrado com a antiga — `vault.enc`,
@@ -1608,6 +1602,13 @@ class VaultRepository {
     return 0;
   });
 
+  /// Último manifesto conhecido deste device: aplicado no sync ou montado
+  /// para publicação (publish). No publish é salvo antes do upload do
+  /// manifesto e do `updateVault` on-chain, então pode refletir um envio que
+  /// ainda não virou publicação on-chain; o marcador de "publicado" é o
+  /// snapshot (`markPublished`, com as chaves de storage como fallback de
+  /// vaults antigos). O publish só reaproveita uma ref que passar por
+  /// [entryBlobMatchesRef] contra o cofre atual.
   Future<VaultManifest?> loadLastManifest() async {
     final path = await _manifestCachePath();
     final file = File(path);
@@ -1674,6 +1675,20 @@ class VaultRepository {
         jsonDecode(utf8.decode(json)) as Map<String, dynamic>);
     final decrypted = await _decryptCardFieldsInEntries([entry]);
     return decrypted.first;
+  }
+
+  /// Confere se o blob cifrado em cache para [entryId] é o que [ref] descreve
+  /// (mesmo keccak256) e decifra exatamente para [entry]. O publish usa isto
+  /// para decidir se reaproveita a ref de um manifesto salvo antes do upload
+  /// — sem ressuscitar conteúdo antigo nem reenviar o que já subiu.
+  Future<bool> entryBlobMatchesRef(
+      String entryId, VaultEntry entry, ManifestEntryRef ref) async {
+    final blob = await readEntryBlob(entryId);
+    if (blob == null) return false;
+    final actual = bytesToHex(keccak256(blob), include0x: true);
+    if (actual.toLowerCase() != ref.contentHash.toLowerCase()) return false;
+    final cached = await decryptEntryBlob(blob);
+    return jsonEncode(cached.toJson()) == jsonEncode(entry.toJson());
   }
 
   // Extraído de `_diffCount` pra ser reaproveitado por

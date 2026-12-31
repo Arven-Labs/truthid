@@ -135,10 +135,20 @@ void main() {
     // não se importa com os valores específicos, só com o comportamento em
     // torno deles. Testes que precisam de um cid/hash específico (ou de uma
     // falha) sobrescrevem com o próprio `when()` depois deste `setUp`.
-    when(() => mockArweavePublisher.publishVaultEntry(any())).thenAnswer((_) async =>
-        const ArweavePublishResult(cid: 'ar://DefaultEntryTxId', contentHash: '0xdefaultentry'));
-    when(() => mockArweavePublisher.publishManifest(any())).thenAnswer((_) async =>
-        const ArweavePublishResult(cid: 'ar://DefaultManifestTxId', contentHash: '0xdefaultmanifest'));
+    when(() => mockArweavePublisher.publishVaultEntry(any())).thenAnswer((inv) async {
+      final content = inv.positionalArguments.first as Uint8List;
+      return ArweavePublishResult(
+        cid: 'ar://DefaultEntryTxId',
+        contentHash: bytesToHex(keccak256(content), include0x: true),
+      );
+    });
+    when(() => mockArweavePublisher.publishManifest(any())).thenAnswer((inv) async {
+      final content = inv.positionalArguments.first as Uint8List;
+      return ArweavePublishResult(
+        cid: 'ar://DefaultManifestTxId',
+        contentHash: bytesToHex(keccak256(content), include0x: true),
+      );
+    });
 
     publishService = VaultPublishService(
       sessionCreator: mockSessionCreator,
@@ -620,8 +630,195 @@ void main() {
       final manifest = await repo.loadLastManifest();
       expect(manifest, isNotNull);
       expect(manifest!.entries[entry.id]?.cid, 'ar://DefaultEntryTxId');
-      expect(manifest.entries[entry.id]?.contentHash, '0xdefaultentry');
+      final cachedBlob = await repo.readEntryBlob(entry.id);
+      expect(
+        manifest.entries[entry.id]?.contentHash,
+        bytesToHex(keccak256(cachedBlob!), include0x: true),
+      );
       expect(await repo.pendingChanges(), greaterThan(0));
+    });
+
+    test(
+        'próximo publish depois de falha no updateVault não ressuscita entrada '
+        'apagada', () async {
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+
+      final a = await repo.addEntry(
+          site: 'a.com', username: 'fab', password: 'x');
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+
+      final b = await repo.addEntry(
+          site: 'b.com', username: 'fab', password: 'x');
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenThrow(Exception('bundler fora do ar'));
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<Exception>()),
+      );
+      expect(
+        (await repo.loadLastManifest())!.entries.containsKey(b.id),
+        isTrue,
+      );
+
+      await repo.deleteEntry(b.id);
+      final c = await repo.addEntry(
+          site: 'c.com', username: 'fab', password: 'x');
+      final uploadedManifests = <Map<String, dynamic>>[];
+      when(() => mockArweavePublisher.publishManifest(any())).thenAnswer((inv) async {
+        final bytes = inv.positionalArguments.first as Uint8List;
+        uploadedManifests.add(
+            jsonDecode(utf8.decode(bytes.sublist(5))) as Map<String, dynamic>);
+        return ArweavePublishResult(
+          cid: 'ar://manifest-${uploadedManifests.length}',
+          contentHash: bytesToHex(keccak256(bytes), include0x: true),
+        );
+      });
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+
+      expect(uploadedManifests, hasLength(1));
+      final entries =
+          uploadedManifests.single['entries'] as Map<String, dynamic>;
+      expect(entries.keys, containsAll([a.id, c.id]));
+      expect(entries.containsKey(b.id), isFalse);
+    });
+
+    test(
+        'próximo publish depois de falha no updateVault reenvia entrada '
+        'revertida em vez de reusar a ref velha', () async {
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+      final uploadedEntries = <String>[];
+      when(() => mockArweavePublisher.publishVaultEntry(any())).thenAnswer((inv) async {
+        final content = inv.positionalArguments.first as Uint8List;
+        uploadedEntries.add(utf8.decode(content));
+        return ArweavePublishResult(
+          cid: 'ar://entry-${uploadedEntries.length}',
+          contentHash: bytesToHex(keccak256(content), include0x: true),
+        );
+      });
+
+      final a = await repo.addEntry(
+          site: 'a.com', username: 'fab', password: 'x');
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+      final baselineRef = (await repo.loadLastManifest())!.entries[a.id]!;
+
+      await repo.setFavorite(a.id, true);
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenThrow(Exception('bundler fora do ar'));
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<Exception>()),
+      );
+      final failedRef = (await repo.loadLastManifest())!.entries[a.id]!;
+      expect(failedRef.contentHash, isNot(baselineRef.contentHash));
+
+      // Volta ao conteúdo exato do snapshot publicado (setFavorite não muda
+      // updatedAt): o diff contra o snapshot fica vazio e só C dispara o
+      // publish — a ref antiga de A não pode ser reaproveitada.
+      await repo.setFavorite(a.id, false);
+      await repo.addEntry(site: 'c.com', username: 'fab', password: 'x');
+      uploadedEntries.clear();
+      final uploadedManifests = <Map<String, dynamic>>[];
+      when(() => mockArweavePublisher.publishManifest(any())).thenAnswer((inv) async {
+        final bytes = inv.positionalArguments.first as Uint8List;
+        uploadedManifests.add(
+            jsonDecode(utf8.decode(bytes.sublist(5))) as Map<String, dynamic>);
+        return ArweavePublishResult(
+          cid: 'ar://manifest-${uploadedManifests.length}',
+          contentHash: bytesToHex(keccak256(bytes), include0x: true),
+        );
+      });
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+
+      expect(uploadedEntries, hasLength(2));
+      final entries =
+          uploadedManifests.single['entries'] as Map<String, dynamic>;
+      expect(
+        (entries[a.id] as Map<String, dynamic>)['contentHash'],
+        baselineRef.contentHash,
+      );
+      expect(
+        (entries[a.id] as Map<String, dynamic>)['contentHash'],
+        isNot(failedRef.contentHash),
+      );
+    });
+
+    test(
+        'próximo publish depois de falha no updateVault reusa a ref da entrada '
+        'inalterada e não paga o upload dela de novo', () async {
+      final uploadedEntries = <String>[];
+      when(() => mockArweavePublisher.publishVaultEntry(any())).thenAnswer((inv) async {
+        final content = inv.positionalArguments.first as Uint8List;
+        uploadedEntries.add(utf8.decode(content));
+        return ArweavePublishResult(
+          cid: 'ar://entry-${uploadedEntries.length}',
+          contentHash: bytesToHex(keccak256(content), include0x: true),
+        );
+      });
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+
+      await repo.addEntry(site: 'a.com', username: 'fab', password: 'x');
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+      expect(uploadedEntries, hasLength(1));
+
+      await repo.addEntry(site: 'b.com', username: 'fab', password: 'x');
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenThrow(Exception('bundler fora do ar'));
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<Exception>()),
+      );
+      expect(uploadedEntries, hasLength(2), reason: 'B foi enviada uma vez');
+
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async =>
+          const SessionCreationResult(userOpHash: '0xUserOpHash'));
+
+      await publishService.publish(smartAccountAddress, identityId: identityId);
+
+      expect(uploadedEntries, hasLength(2),
+          reason: 'B já tinha subido; o 2º publish só reenvia o manifesto');
+      expect(await repo.pendingChanges(), 0);
     });
 
     test(

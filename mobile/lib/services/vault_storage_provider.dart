@@ -55,5 +55,8 @@ abstract interface class VaultStorageProvider implements VaultBlobFetcher {
 
   /// Publica o vault a partir do [snapshot]. Não grava nada local que
   /// signifique "publicado": isso é [StagedVaultPublish.commitLocalState].
+  /// Caches que não são o marcador de publicado (ex.: refs do manifesto já
+  /// enviado, no Arweave, que o próximo publish confere contra o cofre) podem
+  /// ser gravados antes do upload/on-chain pelo próprio provider.
   Future<StagedVaultPublish> publishVault(VaultPublishSnapshot snapshot);
 }
