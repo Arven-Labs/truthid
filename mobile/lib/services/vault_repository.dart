@@ -1696,11 +1696,9 @@ class VaultRepository {
     }
   }
 
-  // Extraído de `_diffCount` pra ser reaproveitado por
-  // `diffEntriesSinceLastPublish` — mesma lógica exata (achada/modificada/
-  // removida por id), agora devolvendo os ids + tipo em vez de só contar.
-  // `_diffCount` chama isto e soma `.length`, comportamento/assinatura
-  // pública inalterados.
+  // Extraído de `_diffCount` — mesma lógica exata (achada/modificada/
+  // removida por id), devolvendo os ids + tipo em vez de só contar;
+  // `_diffCount` chama isto e soma `.length`.
   Map<String, EntryDiffKind> _diffEntries(
       _VaultData current, _VaultData published) {
     final result = <String, EntryDiffKind>{};
