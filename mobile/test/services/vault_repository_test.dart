@@ -2363,13 +2363,31 @@ void main() {
         'LPT9',
         List.filled(129, 'a').join(),
       ];
+      final accepted = [
+        'doc1',
+        'e-example.com',
+        'com10',
+        'CONSOLE',
+        List.filled(128, 'a').join(),
+      ];
+      final wrong = <String>[];
       for (final id in rejected) {
-        await expectLater(repo.readDocumentBlob(id),
-            throwsA(isA<FormatException>()), reason: id);
+        try {
+          final out = await repo.readDocumentBlob(id);
+          wrong.add('$id foi aceito (retornou $out)');
+        } on FormatException {
+          // esperado
+        }
       }
-      for (final id in ['doc1', 'e-example.com', 'com10', 'CONSOLE']) {
-        expect(await repo.readDocumentBlob(id), isNull, reason: id);
+      for (final id in accepted) {
+        try {
+          final out = await repo.readDocumentBlob(id);
+          if (out != null) wrong.add('$id devolveu blob inesperado');
+        } catch (e) {
+          wrong.add('$id foi recusado: $e');
+        }
       }
+      expect(wrong, isEmpty);
     });
 
     test('importBackup rejeita ids duplicados só por caixa antes de escrever',
@@ -2395,6 +2413,67 @@ void main() {
       );
       expect(await File(vaultPath).readAsBytes(), equals(before));
       expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test(
+        'importBackup rejeita ids duplicados só por caixa em entradas sem documento',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      Map<String, dynamic> credential(String id) => {
+            'id': id,
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          };
+      final blob = await backupBlob({
+        'version': 1,
+        'entries': [credential('Doc1'), credential('doc1')],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      });
+
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test('load() rejeita cofre com ids duplicados só por caixa', () async {
+      Map<String, dynamic> credential(String id) => {
+            'id': id,
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          };
+      await File(vaultPath).writeAsBytes(utf8.encode(jsonEncode({
+        'version': 1,
+        'entries': [credential('Doc1'), credential('doc1')],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      })));
+
+      await expectLater(
+        repo.listEntries(),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
     });
 
     test('load() recusa cofre com entry.id inválido em entrada sem documento',

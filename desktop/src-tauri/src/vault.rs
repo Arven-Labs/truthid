@@ -746,16 +746,21 @@ impl DocumentRestoreTxn {
             let backup_path = if exists {
                 let backup =
                     dir.join(format!(".{}.enc.restore-old-{}-{}", entry_id, tag, i));
-                if !matches!(
-                    std::fs::symlink_metadata(&backup),
-                    Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
-                ) {
-                    cleanup_remaining();
-                    let rb = txn.rollback();
-                    return Err(combine_error(
-                        "document restore backup already exists".to_string(),
-                        rb,
-                    ));
+                match std::fs::symlink_metadata(&backup) {
+                    Err(ref e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Ok(_) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(
+                            "document restore backup already exists".to_string(),
+                            rb,
+                        ));
+                    }
+                    Err(e) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(e.to_string(), rb));
+                    }
                 }
                 if let Err(e) = std::fs::rename(&final_path, &backup) {
                     cleanup_remaining();
@@ -3533,7 +3538,7 @@ mod tests {
 
     #[test]
     fn document_paths_reject_unsafe_entry_ids() {
-        for bad in [
+        let rejected = [
             "",
             ".",
             "..",
@@ -3550,23 +3555,34 @@ mod tests {
             "COM1",
             "LPT9",
             "NUL",
-        ] {
-            assert_eq!(
-                document_path(bad).err(),
-                Some(INVALID_ENTRY_ID.to_string()),
-                "document_path({bad:?})"
-            );
-            assert_eq!(
-                entry_blob_path(bad).err(),
-                Some(INVALID_ENTRY_ID.to_string()),
-                "entry_blob_path({bad:?})"
-            );
+        ];
+        let long_ok = "a".repeat(128);
+        let accepted = [
+            "doc1",
+            "e-example.com",
+            "abc_123-X",
+            "com10",
+            "CONSOLE",
+            long_ok.as_str(),
+        ];
+        let mut wrong = Vec::new();
+        for bad in rejected {
+            if document_path(bad).err() != Some(INVALID_ENTRY_ID.to_string()) {
+                wrong.push(format!("document_path aceitou {bad:?}"));
+            }
+            if entry_blob_path(bad).err() != Some(INVALID_ENTRY_ID.to_string()) {
+                wrong.push(format!("entry_blob_path aceitou {bad:?}"));
+            }
         }
-        assert!(document_path("doc1").is_ok());
-        assert!(document_path("e-example.com").is_ok());
-        assert!(entry_blob_path("abc_123-X").is_ok());
-        assert!(document_path("com10").is_ok());
-        assert!(document_path("CONSOLE").is_ok());
+        for good in accepted {
+            if let Err(e) = document_path(good) {
+                wrong.push(format!("document_path recusou {good:?}: {e}"));
+            }
+            if let Err(e) = entry_blob_path(good) {
+                wrong.push(format!("entry_blob_path recusou {good:?}: {e}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     fn credential_entry_json(id: &str) -> serde_json::Value {
@@ -3753,6 +3769,23 @@ mod tests {
         assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
         txn.rollback().unwrap();
         assert!(names_in(&dir).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn document_restore_txn_rejects_dangling_symlink_at_final_path() {
+        let dir = p169_tmp_dir("txn_symlink");
+        std::os::unix::fs::symlink("/alvo-que-nao-existe", dir.join("doc1.enc")).unwrap();
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("doc1", b"conteudo novo")]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let err = DocumentRestoreTxn::apply(&dir, writes)
+            .err()
+            .expect("symlink pendente deve ser recusado");
+        assert_eq!(err, "document cache path is not a file");
+        let meta = std::fs::symlink_metadata(dir.join("doc1.enc")).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
     }
 
     #[test]

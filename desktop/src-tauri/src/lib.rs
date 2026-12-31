@@ -4367,6 +4367,15 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             err.starts_with("disk full (document rollback failed: "),
             "{err}"
         );
+        let names = file_names(&docs_dir);
+        let backup = names
+            .iter()
+            .find(|n| n.starts_with(".doc1.enc.restore-old-"))
+            .unwrap_or_else(|| panic!("backup antigo devia sobrar no disco: {names:?}"));
+        assert_eq!(
+            std::fs::read(docs_dir.join(backup)).unwrap(),
+            b"blob do cofre atual"
+        );
     }
 
     #[test]
