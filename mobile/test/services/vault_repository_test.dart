@@ -9,6 +9,7 @@ import 'package:web3dart/crypto.dart' show keccak256, bytesToHex;
 
 import 'package:truthid_mobile/services/arweave_wallet_service.dart';
 import 'package:truthid_mobile/services/backup_cipher_service.dart';
+import 'package:truthid_mobile/services/ipfs_gateway_client.dart';
 import 'package:truthid_mobile/services/vault_cipher_service.dart';
 import 'package:truthid_mobile/services/vault_repository.dart';
 
@@ -113,27 +114,41 @@ class _FailOnSecondEncryptCipherService extends _FakeCipherService {
   }
 }
 
-// Segura a 2ª cifra do restore (o `_save` do vault) até `release()` e então
-// falha, para soltar um escritor de documento concorrente na janela
-// `apply → _save` e provar que o rollback não apaga o blob dele.
-class _GatedFailOnSecondEncryptCipherService extends _FakeCipherService {
-  final Completer<void> _saveStarted = Completer<void>();
+// Segura a N-ésima cifra (1-based) até `release()`; ao soltar, devolve o
+// texto ou lança (fail), para ordenar um escritor de documento concorrente
+// numa janela do restore e provar a trava do cache.
+class _GatedEncryptCipherService extends _FakeCipherService {
+  final int call;
+  final bool fail;
+  final Completer<void> _reached = Completer<void>();
   final Completer<void> _release = Completer<void>();
 
-  Future<void> get saveStarted => _saveStarted.future;
+  _GatedEncryptCipherService({this.call = 1, this.fail = false});
 
-  void release() => _release.complete();
+  Future<void> get reached => _reached.future;
+
+  void release() {
+    if (!_release.isCompleted) _release.complete();
+  }
 
   @override
   Future<Uint8List> encrypt(Uint8List plaintext) async {
     encryptCalls++;
-    if (encryptCalls == 2) {
-      _saveStarted.complete();
+    if (encryptCalls == call) {
+      if (!_reached.isCompleted) _reached.complete();
       await _release.future;
-      throw StateError('disk full');
+      if (fail) throw StateError('disk full');
     }
     return plaintext;
   }
+}
+
+class _FakeIpfsGatewayClient extends IpfsGatewayClient {
+  final Uint8List bytes;
+  _FakeIpfsGatewayClient(this.bytes);
+
+  @override
+  Future<Uint8List> fetch(String cid) async => bytes;
 }
 
 class _CallbackArweaveWalletService extends ArweaveWalletService {
@@ -151,6 +166,19 @@ class _CallbackArweaveWalletService extends ArweaveWalletService {
     await onImport();
     throw StateError('wallet import failed');
   }
+}
+
+// `true` se [future] terminou dentro de [limit] (para provar que uma trava
+// segura um escritor concorrente em vez de deixá-lo vencer a corrida).
+Future<bool> _completesWithin(Future<void> future, Duration limit) async {
+  var finished = false;
+  final tracked = future.then<void>((_) {
+    finished = true;
+  }, onError: (Object _) {
+    finished = true;
+  });
+  await Future.any([tracked, Future<void>.delayed(limit)]);
+  return finished;
 }
 
 // Arquivos temporários (`*.tmp`) que sobraram numa pasta de cache.
@@ -2686,28 +2714,28 @@ void main() {
       await docsDir.create(recursive: true);
       await File('${docsDir.path}/doc1.enc')
           .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
-      final cipher = _GatedFailOnSecondEncryptCipherService();
-      final dest = VaultRepository(
-        cipherService: cipher,
-        testPath: vaultPath,
-      );
-      final writer = VaultRepository(
-        cipherService: _FakeCipherService(),
-        testPath: vaultPath,
-      );
+      final cipher = _GatedEncryptCipherService(call: 2, fail: true);
+      addTearDown(cipher.release);
+      final writerCipher = _GatedEncryptCipherService(call: 1);
+      addTearDown(writerCipher.release);
+      final dest = VaultRepository(cipherService: cipher, testPath: vaultPath);
+      final writer =
+          VaultRepository(cipherService: writerCipher, testPath: vaultPath);
       final blob = await backupBlob(legacyDocumentBackupMap(
         fileData: base64Encode(utf8.encode('conteudo legado novo')),
       ));
 
       final restore = expectLater(
           dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
-      await cipher.saveStarted;
+      await cipher.reached;
       final novo = Uint8List.fromList(utf8.encode('conteudo gravado agora'));
       final writing = writer.writeDocumentBlob('doc1', novo);
-      await Future.any([
-        writing,
-        Future<void>.delayed(const Duration(milliseconds: 500)),
-      ]);
+      await writerCipher.reached;
+      writerCipher.release();
+      expect(
+          await _completesWithin(
+              writing, const Duration(milliseconds: 500)),
+          isFalse);
       cipher.release();
       await restore;
       await writing;
@@ -2723,11 +2751,9 @@ void main() {
       await docsDir.create(recursive: true);
       await File('${docsDir.path}/doc1.enc')
           .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
-      final cipher = _GatedFailOnSecondEncryptCipherService();
-      final dest = VaultRepository(
-        cipherService: cipher,
-        testPath: vaultPath,
-      );
+      final cipher = _GatedEncryptCipherService(call: 2, fail: true);
+      addTearDown(cipher.release);
+      final dest = VaultRepository(cipherService: cipher, testPath: vaultPath);
       final writer = VaultRepository(
         cipherService: _FakeCipherService(),
         testPath: vaultPath,
@@ -2738,13 +2764,13 @@ void main() {
 
       final restore = expectLater(
           dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
-      await cipher.saveStarted;
+      await cipher.reached;
       final novo = Uint8List.fromList([9, 8, 7, 6]);
       final writing = writer.cacheDocumentBlobRaw('doc1', novo);
-      await Future.any([
-        writing,
-        Future<void>.delayed(const Duration(milliseconds: 500)),
-      ]);
+      expect(
+          await _completesWithin(
+              writing, const Duration(milliseconds: 500)),
+          isFalse);
       cipher.release();
       await restore;
       await writing;
@@ -2758,33 +2784,154 @@ void main() {
         'durante o restore', () async {
       await File(vaultPath).writeAsBytes(utf8.encode(legacyDocumentVaultJson()));
       final docsDir = Directory('$vaultPath.documents');
-      final cipher = _GatedFailOnSecondEncryptCipherService();
-      final dest = VaultRepository(
-        cipherService: cipher,
-        testPath: vaultPath,
-      );
+      final cipher = _GatedEncryptCipherService(call: 2, fail: true);
+      addTearDown(cipher.release);
+      final dest = VaultRepository(cipherService: cipher, testPath: vaultPath);
       final blob = await backupBlob(legacyDocumentBackupMap(
         fileData: base64Encode(utf8.encode('conteudo legado novo')),
       ));
 
       final restore = expectLater(
           dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
-      await cipher.saveStarted;
+      await cipher.reached;
       // Leitura concorrente: `_load()` migra o documento legado do cofre
       // local (que o restore que falhou deixou no lugar).
       final reading = repo.listEntries();
-      await Future.any([
-        reading,
-        Future<void>.delayed(const Duration(milliseconds: 500)),
-      ]);
+      expect(
+          await _completesWithin(
+              reading, const Duration(milliseconds: 500)),
+          isFalse);
       cipher.release();
       await restore;
       final entries = await reading;
 
       expect(entries.single.document?.cid, isNull);
-      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
+      final blobFile = File('${docsDir.path}/doc1.enc');
+      expect(await blobFile.exists(), isTrue);
+      expect(await blobFile.readAsBytes(),
           equals(utf8.encode('conteudo legado do RG')));
       expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test(
+        'restore com sucesso não é sobrescrito pela migração legada do load() '
+        'lida antes', () async {
+      await File(vaultPath).writeAsBytes(utf8.encode(legacyDocumentVaultJson()));
+      final cipher = _GatedEncryptCipherService(call: 1);
+      addTearDown(cipher.release);
+      final dest = VaultRepository(cipherService: cipher, testPath: vaultPath);
+      final blob = await backupBlob({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': <String>[],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_size_bytes': 17,
+              'mime_type': 'application/pdf',
+              'cid': 'cid-novo',
+              'content_hash': '0xnovo',
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      });
+
+      final restore = dest.importBackup(blob, 'senha-forte');
+      await cipher.reached;
+      final reading = repo.listEntries();
+      expect(
+          await _completesWithin(
+              reading, const Duration(milliseconds: 500)),
+          isFalse);
+      cipher.release();
+      await restore;
+      final entries = await reading;
+
+      expect(entries.single.document?.cid, isNull);
+      expect((await repo.listEntries()).single.document?.cid, 'cid-novo');
+      expect(await docFileNames(), isEmpty);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test(
+        'readDocumentContent não cacheia blob de cid antigo depois do restore',
+        () async {
+      final fetched =
+          Uint8List.fromList(utf8.encode('conteudo do cid antigo'));
+      final oldHash = bytesToHex(keccak256(fetched), include0x: true);
+      await File(vaultPath).writeAsBytes(utf8.encode(jsonEncode({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': <String>[],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_size_bytes': 8,
+              'mime_type': 'application/pdf',
+              'cid': 'cid-antigo',
+              'content_hash': oldHash,
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      })));
+      final cipher = _GatedEncryptCipherService(call: 1);
+      addTearDown(cipher.release);
+      final dest = VaultRepository(cipherService: cipher, testPath: vaultPath);
+      final blob = await backupBlob({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': <String>[],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_size_bytes': 17,
+              'mime_type': 'application/pdf',
+              'cid': 'cid-novo',
+              'content_hash': '0xnovo',
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      });
+
+      final restore = dest.importBackup(blob, 'senha-forte');
+      await cipher.reached;
+      final reading = repo.readDocumentContent(
+        'doc1',
+        cid: 'cid-antigo',
+        contentHash: oldHash,
+        gatewayClient: _FakeIpfsGatewayClient(fetched),
+      );
+      cipher.release();
+      await restore;
+      expect(await reading, equals(fetched));
+
+      expect((await repo.listEntries()).single.document?.cid, 'cid-novo');
+      expect(await docFileNames(), isEmpty);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
     });
   });
 
