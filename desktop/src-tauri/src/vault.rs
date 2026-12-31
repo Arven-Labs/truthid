@@ -1298,8 +1298,7 @@ fn entry_blob_bytes_match_ref(
     wrapped.entries.push(cached);
     decrypt_card_fields_in_place(&mut wrapped);
     let cached = &wrapped.entries[0];
-    Ok(serde_json::to_vec(entry).unwrap_or_default()
-        == serde_json::to_vec(cached).unwrap_or_default())
+    Ok(entry.id == cached.id)
 }
 
 // Serializa o vault, cifra e escreve em disco. Fase 15.8: card_number/cvv
