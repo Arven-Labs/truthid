@@ -31,6 +31,20 @@ class _FakeCipherService extends VaultCipherService {
   Future<Uint8List> decrypt(Uint8List blob) async => blob;
 }
 
+// Simula falha ao gravar o manifesto local (ex.: disco cheio).
+class _FailingManifestRepository extends VaultRepository {
+  bool failManifestSave = false;
+
+  _FailingManifestRepository(String path)
+      : super(cipherService: _FakeCipherService(), testPath: path);
+
+  @override
+  Future<void> saveLastManifest(VaultManifest manifest) async {
+    if (failManifestSave) throw Exception('disco cheio');
+    return super.saveLastManifest(manifest);
+  }
+}
+
 // Provider de storage que só registra o que o VaultPublishService pediu e em
 // que ordem — prova que o serviço não depende de Arweave (é o que deixa um
 // provider Git entrar depois).
@@ -62,7 +76,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
-  late VaultRepository repo;
+  late _FailingManifestRepository repo;
   late MockArweaveVaultPublisher mockArweavePublisher;
   late MockSessionCreator mockSessionCreator;
   late MockBlockchainService mockBlockchain;
@@ -109,10 +123,7 @@ void main() {
       }
     });
     tempDir = await Directory.systemTemp.createTemp('vault_publish_test_');
-    repo = VaultRepository(
-      cipherService: _FakeCipherService(),
-      testPath: '${tempDir.path}/vault.enc',
-    );
+    repo = _FailingManifestRepository('${tempDir.path}/vault.enc');
     mockArweavePublisher = MockArweaveVaultPublisher();
     mockSessionCreator = MockSessionCreator();
     mockBlockchain = MockBlockchainService();
@@ -556,6 +567,60 @@ void main() {
           throwsA(isA<Exception>()));
 
       expect(calls, ['documents', 'publishVault']);
+      expect(await repo.pendingChanges(), greaterThan(0));
+    });
+
+    test(
+        'falha ao salvar o manifesto não faz o upload pago do manifesto nem o '
+        'updateVault on-chain', () async {
+      await repo.addEntry(site: 'github.com', username: 'fab', password: 'x');
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenAnswer((_) async => const SessionCreationResult(
+            userOpHash: '0xUserOpHash',
+            transactionHash: '0xTxHash',
+          ));
+      repo.failManifestSave = true;
+
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<Exception>()),
+      );
+
+      // A entrada já foi enviada (o ref é o que o manifesto guardaria), mas
+      // o manifesto não foi publicado e o on-chain ficou intacto.
+      verify(() => mockArweavePublisher.publishVaultEntry(any())).called(1);
+      verifyNever(() => mockArweavePublisher.publishManifest(any()));
+      verifyNever(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          ));
+      expect(await repo.loadLastManifest(), isNull);
+    });
+
+    test(
+        'falha no updateVault depois do upload deixa o manifesto local com os '
+        'refs enviados e o cofre ainda pendente', () async {
+      final entry = await repo.addEntry(
+          site: 'github.com', username: 'fab', password: 'x');
+      when(() => mockSessionCreator.updateVault(
+            smartAccountAddress: any(named: 'smartAccountAddress'),
+            cid: any(named: 'cid'),
+            contentHashHex: any(named: 'contentHashHex'),
+          )).thenThrow(Exception('bundler fora do ar'));
+
+      await expectLater(
+        publishService.publish(smartAccountAddress, identityId: identityId),
+        throwsA(isA<Exception>()),
+      );
+
+      final manifest = await repo.loadLastManifest();
+      expect(manifest, isNotNull);
+      expect(manifest!.entries[entry.id]?.cid, 'ar://DefaultEntryTxId');
+      expect(manifest.entries[entry.id]?.contentHash, '0xdefaultentry');
       expect(await repo.pendingChanges(), greaterThan(0));
     });
 

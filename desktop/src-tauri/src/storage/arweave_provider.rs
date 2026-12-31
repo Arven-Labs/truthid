@@ -44,6 +44,22 @@ fn record_pin(
     save(&current)
 }
 
+/// Grava o manifesto local e faz o upload dele; separado para o teste provar
+/// a ordem entre os dois (o upload é pago).
+async fn publish_manifest_after_save<S, U, F>(
+    save: S,
+    upload: U,
+) -> Result<crate::PublishResult, String>
+where
+    S: FnOnce() -> Result<(), String>,
+    U: FnOnce() -> F,
+    F: std::future::Future<Output = Result<crate::PublishResult, String>>,
+{
+    let result = upload().await?;
+    save()?;
+    Ok(result)
+}
+
 /// Envia os documentos que mudaram e guarda o ponteiro de cada um, na cópia
 /// `v` (o que esta publicação enviou) e no cofre em disco.
 async fn pin_documents<U, F>(
@@ -128,8 +144,11 @@ impl VaultStorageProvider for ArweaveProvider {
 
         let manifest = vault::build_manifest(v, &entry_refs);
         let manifest_blob = vault::encrypt_manifest(&manifest)?;
-        let result = arweave::publish_manifest(&manifest_blob).await?;
-        vault::save_last_manifest(&manifest)?;
+        let result = publish_manifest_after_save(
+            || vault::save_last_manifest(&manifest),
+            || arweave::publish_manifest(&manifest_blob),
+        )
+        .await?;
 
         // Fase 15.8: normaliza card_number/cvv pra texto plano antes de marcar
         // publicado — crítico pra corretude do diff de pending_changes(), que
@@ -421,6 +440,56 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_manifest_is_saved_before_the_paid_upload() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let events = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+        let save_events = events.clone();
+        let upload_events = events.clone();
+        let outcome = publish_manifest_after_save(
+            move || {
+                save_events.borrow_mut().push("save");
+                Ok(())
+            },
+            move || async move {
+                upload_events.borrow_mut().push("upload");
+                Ok(crate::PublishResult {
+                    cid: "ar://manifest".to_string(),
+                    content_hash: "0xmanifest".to_string(),
+                    providers_ok: vec![],
+                    providers_failed: vec![],
+                })
+            },
+        )
+        .await;
+        outcome.unwrap();
+        assert_eq!(*events.borrow(), ["save", "upload"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_manifest_save_does_not_pay_for_the_upload() {
+        use std::cell::Cell;
+
+        let uploads = Cell::new(0);
+        let outcome = publish_manifest_after_save(
+            || Err("disco cheio".to_string()),
+            || async {
+                uploads.set(uploads.get() + 1);
+                Ok(crate::PublishResult {
+                    cid: "ar://manifest".to_string(),
+                    content_hash: "0xmanifest".to_string(),
+                    providers_ok: vec![],
+                    providers_failed: vec![],
+                })
+            },
+        )
+        .await;
+        assert_eq!(outcome.unwrap_err(), "disco cheio");
+        assert_eq!(uploads.get(), 0);
+    }
+
     // `publish` liga as peças de verdade; só o texto prova, porque ela fala com
     // o disco e com a rede.
     #[test]
@@ -444,5 +513,13 @@ mod tests {
             "{body}"
         );
         assert!(!body.contains("vault::save("), "{body}");
+        assert!(
+            body.contains(
+                "publish_manifest_after_save(\
+                 ||vault::save_last_manifest(&manifest),\
+                 ||arweave::publish_manifest(&manifest_blob),).await?;"
+            ),
+            "{body}"
+        );
     }
 }
