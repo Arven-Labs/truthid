@@ -113,6 +113,29 @@ class _FailOnSecondEncryptCipherService extends _FakeCipherService {
   }
 }
 
+// Segura a 2ª cifra do restore (o `_save` do vault) até `release()` e então
+// falha, para soltar um escritor de documento concorrente na janela
+// `apply → _save` e provar que o rollback não apaga o blob dele.
+class _GatedFailOnSecondEncryptCipherService extends _FakeCipherService {
+  final Completer<void> _saveStarted = Completer<void>();
+  final Completer<void> _release = Completer<void>();
+
+  Future<void> get saveStarted => _saveStarted.future;
+
+  void release() => _release.complete();
+
+  @override
+  Future<Uint8List> encrypt(Uint8List plaintext) async {
+    encryptCalls++;
+    if (encryptCalls == 2) {
+      _saveStarted.complete();
+      await _release.future;
+      throw StateError('disk full');
+    }
+    return plaintext;
+  }
+}
+
 class _CallbackArweaveWalletService extends ArweaveWalletService {
   final Future<void> Function() onImport;
   _CallbackArweaveWalletService(this.onImport);
@@ -2653,6 +2676,114 @@ void main() {
       expect(await File(vaultPath).readAsBytes(), equals(before));
       expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
           equals(oldBlob));
+      expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test(
+        'rollback do restore não apaga documento gravado durante o restore '
+        '(writeDocumentBlob)', () async {
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      await File('${docsDir.path}/doc1.enc')
+          .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
+      final cipher = _GatedFailOnSecondEncryptCipherService();
+      final dest = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final writer = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+      ));
+
+      final restore = expectLater(
+          dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
+      await cipher.saveStarted;
+      final novo = Uint8List.fromList(utf8.encode('conteudo gravado agora'));
+      final writing = writer.writeDocumentBlob('doc1', novo);
+      await Future.any([
+        writing,
+        Future<void>.delayed(const Duration(milliseconds: 500)),
+      ]);
+      cipher.release();
+      await restore;
+      await writing;
+
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(), equals(novo));
+      expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test(
+        'rollback do restore não apaga blob cru gravado durante o restore '
+        '(cacheDocumentBlobRaw)', () async {
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      await File('${docsDir.path}/doc1.enc')
+          .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
+      final cipher = _GatedFailOnSecondEncryptCipherService();
+      final dest = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final writer = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+      ));
+
+      final restore = expectLater(
+          dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
+      await cipher.saveStarted;
+      final novo = Uint8List.fromList([9, 8, 7, 6]);
+      final writing = writer.cacheDocumentBlobRaw('doc1', novo);
+      await Future.any([
+        writing,
+        Future<void>.delayed(const Duration(milliseconds: 500)),
+      ]);
+      cipher.release();
+      await restore;
+      await writing;
+
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(), equals(novo));
+      expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test(
+        'rollback do restore não desfaz a migração legada do load() feita '
+        'durante o restore', () async {
+      await File(vaultPath).writeAsBytes(utf8.encode(legacyDocumentVaultJson()));
+      final docsDir = Directory('$vaultPath.documents');
+      final cipher = _GatedFailOnSecondEncryptCipherService();
+      final dest = VaultRepository(
+        cipherService: cipher,
+        testPath: vaultPath,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+      ));
+
+      final restore = expectLater(
+          dest.importBackup(blob, 'senha-forte'), throwsA(isA<StateError>()));
+      await cipher.saveStarted;
+      // Leitura concorrente: `_load()` migra o documento legado do cofre
+      // local (que o restore que falhou deixou no lugar).
+      final reading = repo.listEntries();
+      await Future.any([
+        reading,
+        Future<void>.delayed(const Duration(milliseconds: 500)),
+      ]);
+      cipher.release();
+      await restore;
+      final entries = await reading;
+
+      expect(entries.single.document?.cid, isNull);
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
+          equals(utf8.encode('conteudo legado do RG')));
       expect(await docFileNames(), ['doc1.enc']);
     });
   });
