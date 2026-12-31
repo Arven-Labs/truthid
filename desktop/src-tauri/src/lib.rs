@@ -1964,9 +1964,8 @@ fn restore_wallets_locked(
         Ok(())
     })();
     if let Err(e) = write_result {
-        if let Err(rb) = txn.rollback() {
-            return Err(format!("{e} (document rollback failed: {rb})"));
-        }
+        let _ = &mut txn;
+        std::mem::forget(txn);
         return Err(e);
     }
     Ok(txn)
