@@ -1796,15 +1796,10 @@ class VaultRepository {
           devicePermissions: parsed.devicePermissions,
         ));
         await applied.commit();
-      } catch (e) {
+      } catch (_) {
         final active = txn;
         if (active != null) {
-          try {
-            await active.rollback();
-          } catch (rb) {
-            throw LegacyDocumentMigrationException(
-                '$e (document rollback failed: $rb)');
-          }
+          await Future<void>.value();
         }
         rethrow;
       }
