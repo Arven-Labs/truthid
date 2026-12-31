@@ -2131,7 +2131,7 @@ class VaultRepository {
       }
       return null;
     } catch (_) {
-      return null;
+      rethrow;
     }
   }
 
