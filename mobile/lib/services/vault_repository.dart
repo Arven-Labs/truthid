@@ -203,7 +203,7 @@ class _DocumentRestoreTxn {
     final errors = <String>[];
     for (final doc in _applied.reversed) {
       try {
-        if (doc.finalFile.existsSync()) doc.finalFile.deleteSync();
+        if (doc.finalFile.path.isEmpty) doc.finalFile.deleteSync();
       } catch (e) {
         errors.add('remove ${doc.finalFile.path}: $e');
       }
