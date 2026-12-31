@@ -846,9 +846,10 @@ class VaultRepository {
   // isolate (cada tela cria a sua e o arquivo é um só). Toda operação que grava
   // o `vault.enc` passa por [_exclusive], assim como as escritas do snapshot
   // publicado (`markPublished` e a migração de `pendingChanges`); leituras,
-  // manifesto e caches ficam fora (o cache de entrada/documento grava por
-  // `_writeFileAtomic`, com `.tmp` único + `rename`). Nenhuma chama outra que
-  // também passe: ela esperaria por si.
+  // manifesto e o cache de entrada ficam fora (gravam por `_writeFileAtomic`,
+  // com `.tmp` único + `rename`). O cache de documento tem a trava própria
+  // [_exclusiveDocuments]. Nenhuma chama outra que também passe: ela esperaria
+  // por si.
   static Future<void>? _writing;
 
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
@@ -861,6 +862,30 @@ class VaultRepository {
       return await body();
     } finally {
       _writing = null;
+      done.complete();
+    }
+  }
+
+  // P169/P160.10: serializa o cache de documentos (`vault_documents/`) com o
+  // restore. `importBackup` aplica os documentos legados, grava o `vault.enc`
+  // e faz commit/rollback sob [_exclusive]; se um escritor de documento
+  // (`cacheDocumentBlobRaw`, e por ele `writeDocumentBlob` e a migração do
+  // `_load`) gravasse nessa janela, o rollback apagaria o blob recém-gravado
+  // e devolveria o antigo (ou o `rename` do apply o sobrescreveria). Ordem de
+  // aquisição: [_exclusive] e depois esta; nenhum caminho pega esta e espera
+  // [_exclusive].
+  static Future<void>? _documentWriting;
+
+  static Future<T> _exclusiveDocuments<T>(Future<T> Function() body) async {
+    while (_documentWriting != null) {
+      await _documentWriting;
+    }
+    final done = Completer<void>();
+    _documentWriting = done.future;
+    try {
+      return await body();
+    } finally {
+      _documentWriting = null;
       done.complete();
     }
   }
@@ -1825,37 +1850,37 @@ class VaultRepository {
     final writes = await _prepareLegacyDocumentWrites(entries);
     final documentDir = await _documentDir();
 
-    await _exclusive(() async {
-      _DocumentRestoreTxn? txn;
-      try {
-        final applied = await _applyDocumentRestore(documentDir, writes);
-        txn = applied;
-
-        final walletJson = map['arweave_wallet_jwk'] as String?;
-        if (walletJson != null && !(await _arweaveWalletService.exists())) {
-          await _arweaveWalletService.import(walletJson);
-        }
-
-        await _save(_VaultData(
-          version: parsed.version,
-          entries: entries,
-          profileNames: parsed.profileNames,
-          devicePermissions: parsed.devicePermissions,
-        ));
-        await applied.commit();
-      } catch (e) {
-        final active = txn;
-        if (active != null) {
+    await _exclusive(() => _exclusiveDocuments(() async {
+          _DocumentRestoreTxn? txn;
           try {
-            await active.rollback();
-          } catch (rb) {
-            throw LegacyDocumentMigrationException(
-                '$e (document rollback failed: $rb)');
+            final applied = await _applyDocumentRestore(documentDir, writes);
+            txn = applied;
+
+            final walletJson = map['arweave_wallet_jwk'] as String?;
+            if (walletJson != null && !(await _arweaveWalletService.exists())) {
+              await _arweaveWalletService.import(walletJson);
+            }
+
+            await _save(_VaultData(
+              version: parsed.version,
+              entries: entries,
+              profileNames: parsed.profileNames,
+              devicePermissions: parsed.devicePermissions,
+            ));
+            await applied.commit();
+          } catch (e) {
+            final active = txn;
+            if (active != null) {
+              try {
+                await active.rollback();
+              } catch (rb) {
+                throw LegacyDocumentMigrationException(
+                    '$e (document rollback failed: $rb)');
+              }
+            }
+            rethrow;
           }
-        }
-        rethrow;
-      }
-    });
+        }));
   }
 
   /// Entradas de um backup com número e CVV em texto plano. Backup antigo os
@@ -2051,12 +2076,15 @@ class VaultRepository {
 
   /// Grava um blob **já cifrado** no cache local, sem recifrar — usado ao
   /// buscar o conteúdo de um documento por cid (já vem cifrado do IPFS).
-  /// Atômico (`.tmp` + `rename`), como [cacheEntryBlobRaw].
-  Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) async {
-    final dir = Directory(await _documentDir());
-    if (!await dir.exists()) await dir.create(recursive: true);
-    await _writeFileAtomic(await _documentPath(entryId), encrypted);
-  }
+  /// Atômico (`.tmp` + `rename`), como [cacheEntryBlobRaw]. Passa por
+  /// [_exclusiveDocuments]: espera um restore em andamento terminar o
+  /// commit/rollback antes de gravar.
+  Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) =>
+      _exclusiveDocuments(() async {
+        final dir = Directory(await _documentDir());
+        if (!await dir.exists()) await dir.create(recursive: true);
+        await _writeFileAtomic(await _documentPath(entryId), encrypted);
+      });
 
   /// Lê o conteúdo (em claro) do documento de uma entrada — cache local
   /// primeiro (rápido, offline); se ausente (documento adicionado em outro
