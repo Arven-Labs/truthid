@@ -3446,10 +3446,10 @@ void main() {
       expect(await snapshot.exists(), isTrue);
     });
 
-    test(
-        'migração de pendingChanges não sobrescreve snapshot mais novo gravado '
-        'enquanto esperava a trava', () async {
-      // Legado: meta com o hash do conteúdo atual (S1) e sem snapshot.
+    // Legado: meta com o hash do conteúdo atual (S1) e sem snapshot; devolve
+    // também um blob S2 (outro cofre válido) para um markPublished concorrente.
+    Future<({File snapshot, Uint8List blob2, String oldHash, int version})>
+        legacyComVaultConcorrente() async {
       final blob1 = await first.readRawBlob();
       final version1 = await first.currentVersion();
       await first.markPublished(version1, blob1);
@@ -3457,19 +3457,75 @@ void main() {
       expect(await snapshot.exists(), isTrue);
       await snapshot.delete();
 
-      // S2: outro cofre válido, que um markPublished concorrente publica.
       final other = VaultRepository(
         cipherService: _FakeCipherService(),
         arweaveWalletService: _FakeArweaveWalletService(),
         testPath: '${tempDir.path}/outro.enc',
       );
-      await other.addEntry(site: 'cofre-novo.example', username: 'u', password: 'p');
-      final blob2 = await other.readRawBlob();
-      final oldHash = fakeSecureStorage['vault_last_published_content_hash']!;
+      await other.addEntry(
+          site: 'cofre-novo.example', username: 'u', password: 'p');
+      return (
+        snapshot: snapshot,
+        blob2: await other.readRawBlob(),
+        oldHash: fakeSecureStorage['vault_last_published_content_hash']!,
+        version: version1,
+      );
+    }
 
-      // Segura a leitura do hash legado em pendingChanges: ele já leu S1 e viu
-      // que o snapshot não existe, mas só compara o hash depois de o
-      // markPublished concorrente terminar.
+    test(
+        'migração de pendingChanges não sobrescreve snapshot mais novo gravado '
+        'enquanto esperava a trava', () async {
+      final fx = await legacyComVaultConcorrente();
+      final hashRead = Completer<void>();
+      final hashReadAllowed = Completer<void>();
+      var gateEnabled = false;
+      var gated = false;
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, (call) async {
+        switch (call.method) {
+          case 'write':
+            fakeSecureStorage[call.arguments['key']] = call.arguments['value'];
+            return null;
+          case 'read':
+            if (gateEnabled &&
+                !gated &&
+                call.arguments['key'] == 'vault_last_published_content_hash') {
+              gated = true;
+              hashRead.complete();
+              await hashReadAllowed.future;
+              return fx.oldHash;
+            }
+            return fakeSecureStorage[call.arguments['key']];
+          default:
+            return null;
+        }
+      });
+
+      cipher.arm();
+      final publishing = first.markPublished(fx.version, fx.blob2);
+      await cipher.reading;
+      gateEnabled = true;
+      final pending = second.pendingChanges();
+      await hashRead.future;
+      hashReadAllowed.complete();
+      // Deixa pendingChanges comparar o hash e parar na trava que o
+      // markPublished ainda segura, antes de o snapshot S2 existir.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await fx.snapshot.exists(), isFalse);
+
+      cipher.release();
+      await publishing;
+
+      expect(await pending, 0);
+      final content = utf8.decode(await fx.snapshot.readAsBytes());
+      expect(content, contains('cofre-novo.example'));
+      expect(content, isNot(contains('a.com')));
+    });
+
+    test(
+        'migração de pendingChanges não recria snapshot depois que o cache '
+        'ilegível foi descartado enquanto esperava a trava', () async {
+      final fx = await legacyComVaultConcorrente();
       final hashRead = Completer<void>();
       final hashReadAllowed = Completer<void>();
       var gated = false;
@@ -3479,13 +3535,16 @@ void main() {
           case 'write':
             fakeSecureStorage[call.arguments['key']] = call.arguments['value'];
             return null;
+          case 'delete':
+            fakeSecureStorage.remove(call.arguments['key']);
+            return null;
           case 'read':
             if (!gated &&
                 call.arguments['key'] == 'vault_last_published_content_hash') {
               gated = true;
               hashRead.complete();
               await hashReadAllowed.future;
-              return oldHash;
+              return fx.oldHash;
             }
             return fakeSecureStorage[call.arguments['key']];
           default:
@@ -3493,17 +3552,67 @@ void main() {
         }
       });
 
-      cipher.arm();
-      final publishing = first.markPublished(version1, blob2);
-      await cipher.reading;
       final pending = second.pendingChanges();
       await hashRead.future;
-      cipher.release();
-      await publishing;
+      cipher.broken = true;
+      await first.setAsideUnreadableLocalCache();
+      expect(await fx.snapshot.exists(), isFalse);
       hashReadAllowed.complete();
 
       expect(await pending, 0);
-      final content = utf8.decode(await snapshot.readAsBytes());
+      expect(await fx.snapshot.exists(), isFalse);
+      expect(await File(vaultPath).exists(), isFalse);
+    });
+
+    test(
+        'migração de pendingChanges não sobrescreve snapshot deixado por '
+        'markPublished que falhou antes de gravar o hash', () async {
+      final fx = await legacyComVaultConcorrente();
+      final hashRead = Completer<void>();
+      final hashReadAllowed = Completer<void>();
+      var gateEnabled = false;
+      var gated = false;
+      var failHashWrite = false;
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, (call) async {
+        switch (call.method) {
+          case 'write':
+            if (call.arguments['key'] == 'vault_last_published_content_hash' &&
+                failHashWrite) {
+              throw Exception('falha de gravação simulada');
+            }
+            fakeSecureStorage[call.arguments['key']] = call.arguments['value'];
+            return null;
+          case 'read':
+            if (gateEnabled &&
+                !gated &&
+                call.arguments['key'] == 'vault_last_published_content_hash') {
+              gated = true;
+              hashRead.complete();
+              await hashReadAllowed.future;
+              return fx.oldHash;
+            }
+            return fakeSecureStorage[call.arguments['key']];
+          default:
+            return null;
+        }
+      });
+
+      gateEnabled = true;
+      final pending = second.pendingChanges();
+      await hashRead.future;
+
+      failHashWrite = true;
+      await expectLater(
+        first.markPublished(fx.version, fx.blob2),
+        throwsA(anything),
+      );
+      failHashWrite = false;
+      expect(await fx.snapshot.exists(), isTrue);
+
+      hashReadAllowed.complete();
+      expect(await pending, 0);
+      final content = utf8.decode(await fx.snapshot.readAsBytes());
       expect(content, contains('cofre-novo.example'));
       expect(content, isNot(contains('a.com')));
     });
