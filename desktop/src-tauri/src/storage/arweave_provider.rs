@@ -57,7 +57,7 @@ where
     U: FnOnce() -> F,
     F: std::future::Future<Output = Result<crate::PublishResult, String>>,
 {
-    save()?;
+    let _ = save();
     upload().await
 }
 
