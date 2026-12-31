@@ -879,6 +879,65 @@ void main() {
   });
 
   test(
+      'falha na migração de documento legado não descarta o cofre nem puxa a '
+      'chain (P169/P160)', () async {
+    final dir = await Directory('${tempDir.path}/legacy-mig').create();
+    final legacyRepo = VaultRepository(
+      cipherService: _FakeCipherService(),
+      testPath: '${dir.path}/vault.enc',
+    );
+    final legacySync = VaultSyncService(
+      blockchainService: mockBlockchain,
+      gatewayClient: mockGateway,
+      vaultKeyService: mockKeyService,
+      repository: legacyRepo,
+    );
+    final legacyContent = utf8.encode('conteudo legado do RG');
+    final legacyJson = jsonEncode({
+      'version': 1,
+      'entries': [
+        {
+          'id': 'doc1',
+          'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+          'profiles': [],
+          'type': 'document',
+          'document': {
+            'name': 'RG',
+            'file_name': 'rg.pdf',
+            'file_data': base64Encode(legacyContent),
+            'file_size_bytes': legacyContent.length,
+            'mime_type': 'application/pdf',
+          },
+          'created_at': 0,
+          'updated_at': 0,
+        }
+      ],
+    });
+    await File('${dir.path}/vault.enc').writeAsBytes(utf8.encode(legacyJson));
+    await File('${dir.path}/vault.enc.documents').writeAsString('bloqueio');
+    final chain = _plaintextBlob([_entry('chain.com')]);
+    when(() => mockBlockchain.hasVault(identityId)).thenAnswer((_) async => true);
+    when(() => mockBlockchain.getVault(identityId)).thenAnswer((_) async =>
+        VaultRef(
+            cid: 'bafyChain',
+            contentHashHex:
+                bytesToHex(keccak256(chain), include0x: true),
+            updatedAt: updatedAt,
+            version: 1));
+    when(() => mockGateway.fetch('bafyChain')).thenAnswer((_) async => chain);
+
+    final outcome = await legacySync.sync(identityId);
+
+    expect(outcome.status, VaultSyncStatus.syncFailedNoCache);
+    expect(outcome.error, contains('FileSystemException'));
+    verify(() => mockBlockchain.getVault(identityId)).called(1);
+    expect(await File('${dir.path}/vault.enc').readAsString(),
+        equals(legacyJson));
+    expect(await File('${dir.path}/vault.enc.unreadable').exists(), isFalse);
+    verifyNever(() => mockGateway.fetch(any()));
+  });
+
+  test(
       'cache local cifrado com a DEK antiga (rotação por outro device, P89) — '
       'separa o cache ilegível e puxa o vault novo do chain em vez de cair no '
       'fallback', () async {

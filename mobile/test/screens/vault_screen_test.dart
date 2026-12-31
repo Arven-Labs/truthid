@@ -305,6 +305,28 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets(
+      'falha na migração de documento legado não vira card de permissão de escrita',
+      (tester) async {
+    when(() => mockSyncService.sync(any())).thenAnswer((_) async =>
+        const VaultSyncOutcome(
+            status: VaultSyncStatus.syncFailedNoCache,
+            entries: [],
+            error: 'disk full'));
+    when(() => repo.canWriteVault(any()))
+        .thenThrow(const LegacyDocumentMigrationException('disk full'));
+    when(() => repo.pendingChanges())
+        .thenThrow(const LegacyDocumentMigrationException('disk full'));
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load your vault'), findsOneWidget);
+    expect(
+        find.textContaining("Couldn't read this device's write permission"),
+        findsNothing);
+  });
+
   testWidgets('synced renderiza entradas com senha sempre mascarada',
       (tester) async {
     when(() => mockSyncService.sync(any())).thenAnswer((_) async =>

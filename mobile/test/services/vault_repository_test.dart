@@ -1972,6 +1972,101 @@ void main() {
       // Nunca migrado (já tinha cid) — cache local não deveria ter sido criado.
       expect(await repo.readDocumentBlob('doc1'), isNull);
     });
+
+    String legacyDocumentVaultJson() {
+      final legacyContent = utf8.encode('conteudo legado do RG');
+      return jsonEncode({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': [],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_data': base64Encode(legacyContent),
+              'file_size_bytes': legacyContent.length,
+              'mime_type': 'application/pdf',
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+      });
+    }
+
+    test(
+        'load() falha na migração de documento legado quando a escrita falha e '
+        'preserva file_data no vault.enc', () async {
+      final legacyJson = legacyDocumentVaultJson();
+      await File(vaultPath).writeAsBytes(utf8.encode(legacyJson));
+      // Um arquivo no lugar do diretório de documentos faz a escrita falhar.
+      await File('$vaultPath.documents').writeAsString('bloqueio');
+
+      await expectLater(
+        repo.listEntries(),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())),
+      );
+
+      expect(await File(vaultPath).readAsString(), equals(legacyJson));
+
+      // Sem o bloqueio, a próxima leitura migra o documento.
+      await File('$vaultPath.documents').delete();
+      final entries = await repo.listEntries();
+      expect(entries.single.document?.cid, isNull);
+      final cached = await repo.readDocumentBlob('doc1');
+      expect(cached, isNotNull);
+      expect(utf8.decode(cached!), 'conteudo legado do RG');
+    });
+
+    test(
+        'setAsideUnreadableLocalCache não descarta o cofre quando falha a '
+        'migração de documento legado', () async {
+      final legacyJson = legacyDocumentVaultJson();
+      await File(vaultPath).writeAsBytes(utf8.encode(legacyJson));
+      await File('$vaultPath.documents').writeAsString('bloqueio');
+
+      await expectLater(
+        repo.setAsideUnreadableLocalCache(),
+        throwsA(isA<LegacyDocumentMigrationException>()),
+      );
+
+      expect(await File(vaultPath).exists(), isTrue);
+      expect(await File(vaultPath).readAsString(), equals(legacyJson));
+      expect(await File('$vaultPath.unreadable').exists(), isFalse);
+    });
+
+    test('file_data legado em base64 inválido não trava o load e não cria blob', () async {
+      final badJson = jsonEncode({
+        'version': 1,
+        'entries': [
+          {
+            'id': 'doc1',
+            'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+            'profiles': [],
+            'type': 'document',
+            'document': {
+              'name': 'RG',
+              'file_name': 'rg.pdf',
+              'file_data': '%%%nao-e-base64%%%',
+              'file_size_bytes': 5,
+              'mime_type': 'application/pdf',
+            },
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+      });
+      await File(vaultPath).writeAsBytes(utf8.encode(badJson));
+
+      final entries = await repo.listEntries();
+
+      expect(entries.single.document?.cid, isNull);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
   });
 
   group('Fase 15.8 (cifra individual de card_number/cvv)', () {

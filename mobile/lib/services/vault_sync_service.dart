@@ -154,6 +154,10 @@ class VaultSyncService {
       int localVersion;
       try {
         localVersion = await _repository.currentVersion();
+      } on LegacyDocumentMigrationException {
+        // Falha de escrita na migração de documento legado não é cache
+        // ilegível: não descarta o cofre nem puxa a chain por cima (P160/P169).
+        rethrow;
       } catch (_) {
         // Cache local ilegível com a chave atual: outro device rotacionou a
         // DEK (P89/P56) e `tryRecoverFromChain` acima já trocou a chave.

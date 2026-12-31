@@ -558,8 +558,21 @@ pub(crate) fn load() -> Result<Vault, String> {
 /// o arquivo (calculá-la pode criar o `device.key`).
 fn load_from(
     path: &std::path::Path,
+    current_key: impl FnMut() -> Result<[u8; 32], String>,
+    legacy_key: impl FnOnce() -> Result<[u8; 32], String>,
+) -> Result<Vault, String> {
+    load_from_with(path, current_key, legacy_key, |id, raw| {
+        write_document_blob(id, raw).map(|_| ())
+    })
+}
+
+/// Como `load_from`, com a gravação do documento legado injetada (o teste injeta uma que
+/// falha sem tocar no `$HOME` real).
+fn load_from_with(
+    path: &std::path::Path,
     mut current_key: impl FnMut() -> Result<[u8; 32], String>,
     legacy_key: impl FnOnce() -> Result<[u8; 32], String>,
+    mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<Vault, String> {
     if !path.exists() {
         return Ok(Vault::default());
@@ -648,10 +661,14 @@ fn load_from(
     {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         for entry in &mut vault.entries {
+            let entry_id = entry.id.clone();
             if let Some(doc) = &mut entry.document {
                 if !doc.file_data.is_empty() && doc.cid.is_none() {
                     if let Ok(raw) = STANDARD.decode(&doc.file_data) {
-                        let _ = write_document_blob(&entry.id, &raw);
+                        // P160/P169: se a gravação falhar, o load falha e o
+                        // `vault.enc` fica intacto com o `file_data`; a próxima
+                        // leitura tenta de novo em vez de perder o documento.
+                        write_document(&entry_id, &raw)?;
                     }
                     doc.file_data = String::new();
                 }
@@ -3066,6 +3083,98 @@ mod tests {
         // exposto publicamente, mas o campo existe internamente até load()
         // rodar a migração (testada separadamente via write_document_blob
         // não tocar disco aqui).
+    }
+
+    fn write_legacy_document_vault(
+        label: &str,
+        file_key: &[u8; 32],
+    ) -> (std::path::PathBuf, &'static [u8]) {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let content: &'static [u8] = b"conteudo legado do RG";
+        let json = serde_json::json!({
+            "version": 1,
+            "entries": [{
+                "id": "doc1",
+                "site": "",
+                "url": "",
+                "username": "",
+                "password": "",
+                "notes": "",
+                "profiles": [],
+                "type": "document",
+                "document": {
+                    "name": "RG",
+                    "file_name": "rg.pdf",
+                    "file_data": STANDARD.encode(content),
+                    "file_size_bytes": content.len(),
+                    "mime_type": "application/pdf"
+                },
+                "created_at": 0,
+                "updated_at": 0
+            }],
+            "profile_names": [],
+            "device_permissions": []
+        });
+        let dir = std::env::temp_dir().join(format!(
+            "truthid_p160_docmig_{label}_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.enc");
+        let blob = encrypt_with_key(&serde_json::to_vec(&json).unwrap(), file_key).unwrap();
+        std::fs::write(&path, blob).unwrap();
+        (path, content)
+    }
+
+    #[test]
+    fn legacy_document_migration_fails_load_when_write_fails_and_keeps_the_vault() {
+        let (path, _) = write_legacy_document_vault("fail", &NEW);
+        let before = std::fs::read(&path).unwrap();
+        let mut calls = 0;
+
+        let result = load_from_with(&path, || Ok(NEW), || Ok(LEGACY), |_id, _raw| {
+            calls += 1;
+            Err("disk full".to_string())
+        });
+
+        assert_eq!(result.err().unwrap(), "disk full");
+        assert_eq!(calls, 1);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn legacy_document_migration_writes_the_blob_and_clears_file_data() {
+        let (path, content) = write_legacy_document_vault("ok", &NEW);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let vault = load_from_with(&path, || Ok(NEW), || Ok(LEGACY), |id, raw| {
+            written.push((id.to_string(), raw.to_vec()));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(written, vec![("doc1".to_string(), content.to_vec())]);
+        let doc = vault.entries[0].document.as_ref().unwrap();
+        assert!(doc.file_data.is_empty());
+        assert_eq!(doc.cid, None);
+    }
+
+    #[test]
+    fn legacy_key_migration_with_document_write_failure_keeps_file_data_under_new_key() {
+        let (path, content) = write_legacy_document_vault("legacykey", &LEGACY);
+
+        let result =
+            load_from_with(&path, || Ok(NEW), || Ok(LEGACY), |_id, _raw| {
+                Err("disk full".to_string())
+            });
+
+        assert_eq!(result.err().unwrap(), "disk full");
+        let stored = stored_json(&path, &NEW);
+        let file_data = stored["entries"][0]["document"]["file_data"]
+            .as_str()
+            .unwrap();
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        assert_eq!(STANDARD.decode(file_data).unwrap(), content.to_vec());
     }
 
     #[test]

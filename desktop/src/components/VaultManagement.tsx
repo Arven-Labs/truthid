@@ -906,6 +906,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
   // ── Entradas locais ───────────────────────────────────────────────────────
   const [entries, setEntries] = useState<VaultEntry[]>([]);
   const [loadingEntries, setLoadingEntries] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [filter, setFilter] = useState("");
 
@@ -964,8 +965,11 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
       setPendingCount(result.pending_changes);
       setPermissions(result.permissions);
       setProfiles(result.profiles);
-    } catch {
-      // sem vault ainda — tudo vazio é ok
+      setLoadError(null);
+    } catch (e) {
+      // O load só falha em erro real (cofre ilegível, migração com falha de
+      // disco...): mostrar o erro em vez de fingir cofre vazio (P160/P169).
+      setLoadError(String(e));
     } finally {
       setLoadingEntries(false);
     }
@@ -1316,10 +1320,12 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
 
       {mutateError && <p className="error-text">{mutateError}</p>}
 
+      {loadError && <p className="error-text">{loadError}</p>}
+
       {/* Lista de entradas */}
       {loadingEntries ? (
         <p className="muted">{t("vaultManagement.list.loading")}</p>
-      ) : filtered.length === 0 && !addOpen ? (
+      ) : loadError && entries.length === 0 ? null : filtered.length === 0 && !addOpen ? (
         <p className="muted">{entries.length === 0 ? t("vaultManagement.list.noPasswords") : t("vaultManagement.list.noEntriesFound")}</p>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginBottom: "0.75rem" }}>

@@ -37,10 +37,13 @@ vi.mock("../../config/contracts", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ readFile: vi.fn(), writeFile: vi.fn() }));
 
+let loadAllError: string | null = null;
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string) => {
     if (command === "vault_key_exists") return true;
     if (command === "vault_load_all") {
+      if (loadAllError) throw new Error(loadAllError);
       return { entries: [], permissions: [], profiles: [], pending_changes: 0 };
     }
     return undefined;
@@ -72,6 +75,7 @@ vi.mock("../../hooks/useVaultPublish", () => ({
 describe("VaultManagement: aviso do teto de publicações", () => {
   beforeEach(() => {
     history = { status: "ok", remaining: 1000 };
+    loadAllError = null;
   });
 
   it("no teto, mostra o alerta de limite atingido", async () => {
@@ -97,5 +101,13 @@ describe("VaultManagement: aviso do teto de publicações", () => {
     expect(await screen.findByRole("heading", { name: en.header.title })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("erro ao carregar o cofre mostra o erro em vez de dizer que não há senhas", async () => {
+    loadAllError = "disk full";
+    render(<VaultManagement />);
+
+    expect(await screen.findByText(/disk full/)).toBeInTheDocument();
+    expect(screen.queryByText(en.list.noPasswords)).not.toBeInTheDocument();
   });
 });
