@@ -2148,9 +2148,7 @@ class VaultRepository {
   ) =>
       _exclusive(() => _exclusiveDocuments(() async {
             final current = await _storedDocumentData(entryId);
-            if (current == null ||
-                current.cid != cid ||
-                current.contentHash != contentHash) {
+            if (current == null || current.contentHash != contentHash) {
               return;
             }
             await _writeDocumentBlobFile(entryId, encrypted);
