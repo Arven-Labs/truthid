@@ -2091,7 +2091,7 @@ class VaultRepository {
   /// por [_exclusiveDocuments]: espera um restore em andamento terminar o
   /// commit/rollback antes de gravar.
   Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) =>
-      _exclusiveDocuments(() => _writeDocumentBlobFile(entryId, encrypted));
+      _writeDocumentBlobFile(entryId, encrypted);
 
   /// Escrita do blob já cifrado no cache local; quem chama já segura
   /// [_exclusiveDocuments].
