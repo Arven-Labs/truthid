@@ -1435,7 +1435,14 @@ class VaultRepository {
       // escrita aqui não pode quebrar uma leitura que já tem a resposta
       // certa (0).
       try {
-        await _exclusive(() => _savePublishedSnapshot(data));
+        await _exclusive(() async {
+          // Recheca sob a trava (P169): um `markPublished` concorrente pode
+          // ter gravado um snapshot mais novo enquanto esta chamada esperava
+          // a trava; gravar aqui o snapshot antigo por cima deixaria
+          // pendência fantasma até o próximo publish.
+          if (await File(await _publishedSnapshotPath()).exists()) return;
+          await _savePublishedSnapshot(data);
+        });
       } catch (_) {
         // ignora — não impede a leitura, que já tem a resposta certa
       }
