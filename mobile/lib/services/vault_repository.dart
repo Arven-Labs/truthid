@@ -1435,18 +1435,10 @@ class VaultRepository {
       // escrita aqui não pode quebrar uma leitura que já tem a resposta
       // certa (0).
       try {
+        final currentHash = await _storage.read(key: _publishedContentHashKey);
+        if (currentHash != lastHash) return 0;
         await _exclusive(() async {
-          // Recheca sob a trava (P169): enquanto esta chamada esperava a
-          // trava, um `markPublished` concorrente pode ter gravado um
-          // snapshot mais novo (ou falhado depois de gravá-lo), e um
-          // `setAsideUnreadableLocalCache` pode ter apagado o snapshot e as
-          // chaves. Em ambos os casos a migração não vale mais: gravar o
-          // snapshot antigo por cima deixaria pendência fantasma (ou um
-          // snapshot órfão depois do descarte).
           if (await File(await _publishedSnapshotPath()).exists()) return;
-          final currentHash =
-              await _storage.read(key: _publishedContentHashKey);
-          if (currentHash != lastHash) return;
           await _savePublishedSnapshot(data);
         });
       } catch (_) {
