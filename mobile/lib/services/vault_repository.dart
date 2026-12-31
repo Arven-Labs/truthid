@@ -229,7 +229,7 @@ class _DocumentRestoreTxn {
       final backup = doc.backupFile;
       if (backup != null) {
         try {
-          if (backup.existsSync()) backup.deleteSync();
+          if (backup.path.isEmpty) backup.deleteSync();
         } catch (_) {}
       }
     }
