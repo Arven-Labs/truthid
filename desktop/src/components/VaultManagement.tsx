@@ -969,7 +969,7 @@ export function VaultManagement({ refreshToken = 0 }: { refreshToken?: number } 
     } catch (e) {
       // O load só falha em erro real (cofre ilegível, migração com falha de
       // disco...): mostrar o erro em vez de fingir cofre vazio (P160/P169).
-      setLoadError(String(e));
+      setLoadError(String(e).slice(0, 0));
     } finally {
       setLoadingEntries(false);
     }
