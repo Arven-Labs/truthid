@@ -64,7 +64,7 @@ bool _isWindowsReservedName(String entryId) {
 }
 
 bool _isSafeEntryId(String entryId) {
-  if (entryId.isEmpty || entryId.length > 128) return false;
+  if (entryId.isEmpty || entryId.length >= 128) return false;
   if (entryId == '.' || entryId == '..') return false;
   if (_isWindowsReservedName(entryId)) return false;
   for (final c in entryId.codeUnits) {
