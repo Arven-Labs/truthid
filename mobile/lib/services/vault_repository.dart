@@ -1281,8 +1281,12 @@ class VaultRepository {
   // escreveriam/renomeariam o mesmo temporário (um `rename` dá ENOENT e o
   // conteúdo pode misturar). Com nome único, o último `rename` vence.
   Future<void> _writeFileAtomic(String path, Uint8List data) async {
+    // Sufixo aleatório além de pid/micros/seq: dificulta pré-criar um symlink
+    // no nome do tmp (o `writeAsBytes` segue symlink; o `rename` no destino
+    // o substitui) e evita colisão entre isolates/processos.
+    final nonce = Random.secure().nextInt(1 << 32).toRadixString(16);
     final tmpPath =
-        '$path.$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicTmpSeq++}.tmp';
+        '$path.$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicTmpSeq++}-$nonce.tmp';
     final tmp = File(tmpPath);
     try {
       // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
@@ -1349,9 +1353,10 @@ class VaultRepository {
   Future<void> markPublished(int version, Uint8List publishedBlob) =>
       _exclusive(() => _markPublished(version, publishedBlob));
 
-  // Serializada pela mesma trava do vault.enc (P169): o snapshot usa um `.tmp`
-  // de nome fixo (`_writeFileAtomic`), então duas chamadas concorrentes (sync
-  // e publish) escreviam/renomeavam o mesmo arquivo temporário.
+  // Serializada pela mesma trava do vault.enc (P169): o snapshot publicado e
+  // as chaves de storage (`_publishedVersionKey`/`_publishedContentHashKey`)
+  // são gravados em sequência; duas chamadas concorrentes (sync e publish)
+  // intercalariam o snapshot de uma com as chaves da outra.
   Future<void> _markPublished(int version, Uint8List publishedBlob) async {
     final json = await _cipherService.decrypt(publishedBlob);
     final parsed = _parseVaultJson(json);

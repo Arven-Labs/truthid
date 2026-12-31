@@ -130,12 +130,12 @@ class _CallbackArweaveWalletService extends ArweaveWalletService {
   }
 }
 
-// Arquivos temporários (`*.tmp*`) que sobraram numa pasta de cache.
+// Arquivos temporários (`*.tmp`) que sobraram numa pasta de cache.
 Future<List<String>> _tmpFiles(Directory dir) async {
   if (!await dir.exists()) return const [];
   return [
     await for (final entity in dir.list(recursive: true))
-      if (entity is File && entity.uri.pathSegments.last.contains('.tmp'))
+      if (entity is File && entity.uri.pathSegments.last.endsWith('.tmp'))
         entity.path,
   ];
 }
@@ -3121,6 +3121,9 @@ void main() {
       final old = await File(path).readAsBytes();
       final reader = await File(path).open();
       addTearDown(reader.close);
+      // Um diretório no `.tmp` de nome fixo antigo (`$path.tmp`) bloquearia
+      // `writeAsBytes` se a gravação voltasse a usar o nome fixo (P160.10).
+      await Directory('$path.tmp').create();
 
       await write();
 
@@ -3155,7 +3158,7 @@ void main() {
       expect(await repo.readDocumentBlob('id1'), newBlob);
     });
 
-    test('writeDocumentBlob (cifra e grava)', () async {
+    test('writeDocumentBlob substitui o blob do documento', () async {
       final oldBlob = Uint8List.fromList(List.filled(64, 5));
       final newPlain = Uint8List.fromList(List.filled(64, 6));
 
@@ -3166,6 +3169,21 @@ void main() {
       );
 
       expect(await repo.readDocumentBlob('id1'), newPlain);
+    });
+
+    test('falha no rename propaga o erro e não deixa .tmp sobrando', () async {
+      // Destino é um diretório: o tmp é gravado, o rename falha e o catch
+      // precisa remover o tmp antes de relançar.
+      final destino = '$vaultPath.documents/id1.enc';
+      await Directory(destino).create(recursive: true);
+
+      await expectLater(
+        repo.cacheDocumentBlobRaw('id1', Uint8List.fromList([1, 2, 3])),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await _tmpFiles(tempDir), isEmpty);
+      expect(await Directory(destino).exists(), isTrue);
     });
   });
 
@@ -3383,7 +3401,7 @@ void main() {
       expect((await entry(a.id)).favorite, isTrue);
     });
 
-    test('markPublished espera o anterior terminar (sem dois .tmp ao mesmo tempo)', () async {
+    test('markPublished espera o anterior terminar (serializa snapshot e chaves)', () async {
       final blob = await first.readRawBlob();
       final version = await first.currentVersion();
       cipher.arm();
