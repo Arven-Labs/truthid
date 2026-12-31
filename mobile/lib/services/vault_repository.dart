@@ -1294,9 +1294,6 @@ class VaultRepository {
       await tmp.writeAsBytes(data, flush: true);
       await tmp.rename(path);
     } catch (_) {
-      try {
-        if (await tmp.exists()) await tmp.delete();
-      } catch (_) {}
       rethrow;
     }
   }
