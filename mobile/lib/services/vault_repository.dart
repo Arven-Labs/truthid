@@ -2032,7 +2032,7 @@ class VaultRepository {
   Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) async {
     final dir = Directory(await _documentDir());
     if (!await dir.exists()) await dir.create(recursive: true);
-    await _writeFileAtomic(await _documentPath(entryId), encrypted);
+    await File(await _documentPath(entryId)).writeAsBytes(encrypted);
   }
 
   /// Lê o conteúdo (em claro) do documento de uma entrada — cache local
