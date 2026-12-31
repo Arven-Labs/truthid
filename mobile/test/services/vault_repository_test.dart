@@ -2879,15 +2879,7 @@ void main() {
       expect(repo.manifestChangedEntryIds(current, null), {'id1'});
     });
 
-    test('diffEntriesSinceLastPublish: nunca publicado — tudo aparece como added', () async {
-      final entry = await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
-
-      final diff = await repo.diffEntriesSinceLastPublish();
-
-      expect(diff, {entry.id: EntryDiffKind.added});
-    });
-
-    test('diffEntriesSinceLastPublish: added/modified/removed contra o último snapshot publicado',
+    test('pendingChanges conta added/modified/removed contra o último snapshot publicado',
         () async {
       final kept = await repo.addEntry(site: 'kept.com', username: 'u', password: 'p');
       final toRemove = await repo.addEntry(site: 'remove.com', username: 'u', password: 'p');
@@ -2895,25 +2887,19 @@ void main() {
 
       await repo.updateEntry(kept.copyWith(username: 'changed'));
       await repo.deleteEntry(toRemove.id);
-      final added = await repo.addEntry(site: 'new.com', username: 'u', password: 'p');
+      await repo.addEntry(site: 'new.com', username: 'u', password: 'p');
 
-      final diff = await repo.diffEntriesSinceLastPublish();
-
-      expect(diff, {
-        kept.id: EntryDiffKind.modified,
-        toRemove.id: EntryDiffKind.removed,
-        added.id: EntryDiffKind.added,
-      });
+      expect(await repo.pendingChanges(), 3);
     });
 
-    test('diffEntriesSinceLastPublish: toggle de favorito cancela (sem diff fantasma)', () async {
+    test('pendingChanges: toggle de favorito cancela (sem diff fantasma)', () async {
       final entry = await repo.addEntry(site: 'a.com', username: 'u', password: 'p');
       await repo.markPublished(await repo.currentVersion(), await repo.readRawBlob());
 
       await repo.setFavorite(entry.id, true);
       await repo.setFavorite(entry.id, false);
 
-      expect(await repo.diffEntriesSinceLastPublish(), isEmpty);
+      expect(await repo.pendingChanges(), 0);
     });
 
     test('reassembleFromManifest cold-start (sem vault local) reconstrói a partir do cache por-entrada',
@@ -2992,6 +2978,39 @@ void main() {
       expect(loaded, isNotNull);
       expect(loaded!.vaultVersion, 4);
       expect(loaded.entries['id1']!.cid, 'ar://a');
+    });
+
+    test('entryBlobMatchesRef exige hash do blob e conteúdo iguais', () async {
+      final entry = await repo.addEntry(
+          site: 'github.com', username: 'u', password: 'p');
+      final blob = await repo.writeEntryBlob(entry.id, entry);
+      final hash = bytesToHex(keccak256(blob), include0x: true);
+      final ref = ManifestEntryRef(
+          cid: 'ar://x', contentHash: hash, updatedAt: 1);
+      expect(await repo.entryBlobMatchesRef(entry.id, entry, ref), isTrue);
+      expect(
+        await repo.entryBlobMatchesRef(
+            entry.id, entry.copyWith(password: 'outra'), ref),
+        isFalse,
+      );
+      final wrongHash = ManifestEntryRef(
+          cid: 'ar://x', contentHash: '0x00', updatedAt: 1);
+      expect(await repo.entryBlobMatchesRef(entry.id, entry, wrongHash),
+          isFalse);
+      expect(
+        await repo.entryBlobMatchesRef('missing', entry, ref),
+        isFalse,
+      );
+
+      final corrupt = Uint8List.fromList([1, 2, 3]);
+      await repo.cacheEntryBlobRaw(entry.id, corrupt);
+      final corruptRef = ManifestEntryRef(
+        cid: 'ar://x',
+        contentHash: bytesToHex(keccak256(corrupt), include0x: true),
+        updatedAt: 1,
+      );
+      expect(await repo.entryBlobMatchesRef(entry.id, entry, corruptRef),
+          isFalse);
     });
   });
 

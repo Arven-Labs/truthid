@@ -1193,13 +1193,13 @@ pub(crate) struct PublishResult {
 /// Vault por-entrada: generaliza o mesmo princípio dos documentos pra todas
 /// as entradas. O CID que vai pro `VaultRegistry` não aponta mais pro vault
 /// inteiro — aponta pra um manifesto pequeno (`entryId -> cid/contentHash`).
-/// Só entradas que mudaram desde o último snapshot publicado ganham um blob
-/// novo no Arweave; as demais mantêm o cid/hash já registrado no último
-/// manifesto conhecido. Entrada removida só sai do mapa de refs. Isso
-/// também É a migração pra quem nunca publicou nesse esquema — sem
-/// manifesto anterior, toda entrada aparece como "nova" e é publicada uma
-/// vez só (lazy upgrade, mesmo precedente da migração IPFS->Arweave, sem
-/// script de migração em massa).
+/// O publish só reaproveita a ref do último manifesto quando a entrada ainda
+/// existe no cofre e o blob em cache bate com a ref e com a entrada atual
+/// (`entry_blob_matches_ref`); o que não verifica ganha um blob novo no
+/// Arweave, e entrada removida só sai do mapa de refs. Isso também É a
+/// migração pra quem nunca publicou nesse esquema — sem manifesto anterior,
+/// toda entrada é publicada uma vez só (lazy upgrade, mesmo precedente da
+/// migração IPFS->Arweave, sem script de migração em massa).
 ///
 /// Etapa 2 da migração de storage (ver `project/ROADMAP.md`): documentos e
 /// entradas vão pro Arweave (upload em chunks cobre os até 50MB permitidos

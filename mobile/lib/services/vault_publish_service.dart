@@ -21,8 +21,8 @@ class VaultPublishResult {
 }
 
 // Orquestra a publicação do vault a partir do Mobile: pede ao provider de
-// storage (hoje o Arweave: só as entradas que mudaram desde o último snapshot
-// + um manifesto pequeno) → publica o ponteiro+hash que ele devolve on-chain
+// storage (hoje o Arweave: blobs das entradas sem ref verificada no último
+// manifesto + um manifesto pequeno) → publica o ponteiro+hash que ele devolve on-chain
 // via UserOperation (SessionCreator.updateVault) → só então grava o estado
 // local de "publicado". Mirror do par `useVaultPublish.ts` (Desktop) + comando
 // Tauri `vault_publish`, só que numa função só — o Mobile não tem a mesma
