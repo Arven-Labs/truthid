@@ -1283,7 +1283,7 @@ class VaultRepository {
   Future<void> _writeFileAtomic(String path, Uint8List data) async {
     // Sufixo aleatório além de pid/micros/seq: dificulta pré-criar um symlink
     // no nome do tmp (o `writeAsBytes` segue symlink; o `rename` no destino
-    // o substitui) e evita colisão entre isolates/processos.
+    // o substitui) e torna improvável a colisão entre isolates/processos.
     final nonce = Random.secure().nextInt(1 << 32).toRadixString(16);
     final tmpPath =
         '$path.$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicTmpSeq++}-$nonce.tmp';
