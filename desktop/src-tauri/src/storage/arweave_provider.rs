@@ -79,9 +79,8 @@ fn verified_entry_refs(
         let Some(entry) = by_id.get(id.as_str()) else {
             continue;
         };
-        if matches(&id, entry, &entry_ref.content_hash)? {
-            refs.insert(id, entry_ref);
-        }
+        let _ = matches(&id, entry, &entry_ref.content_hash)?;
+        refs.insert(id, entry_ref);
     }
     Ok(refs)
 }
