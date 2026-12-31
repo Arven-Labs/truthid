@@ -2166,7 +2166,6 @@ class VaultRepository {
   // populado por fromJson pra esse fim). Chamada por _load() (escrita
   // direta no cache) e o restore usa _prepareLegacyDocumentWrites + transação.
   Future<void> _migrateLegacyDocuments(List<VaultEntry> entries) async {
-    _validateEntryIds(entries);
     for (final entry in entries) {
       final doc = entry.document;
       if (doc == null || doc.cid != null) continue;
