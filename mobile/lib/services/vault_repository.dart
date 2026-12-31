@@ -1325,9 +1325,6 @@ class VaultRepository {
     if (await vaultFile.exists()) {
       try {
         return (await _load()).version;
-      } on LegacyDocumentMigrationException {
-        // Falha de escrita na migração não é cache ilegível: preserva o cofre.
-        rethrow;
       } catch (_) {
         // Não abriu de novo.
       }
