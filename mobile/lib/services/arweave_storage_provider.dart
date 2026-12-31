@@ -94,15 +94,12 @@ class ArweaveStorageProvider implements VaultStorageProvider {
     // updateVault no serviço): se gravar falhar, o manifesto e o on-chain
     // não são pagos (as entradas já enviadas acima continuam pagas nesta
     // tentativa). O próximo publish confere as refs antes de reutilizá-las.
-    await _repository.saveLastManifest(manifest);
     final published = await _publisher.publishManifest(manifestBlob);
 
     return StagedVaultPublish(
       pointer: published.cid,
       contentHash: published.contentHash,
-      // O manifesto local já foi salvo acima; nada mais depende do sucesso
-      // do updateVault para este provider.
-      commitLocalState: () async {},
+      commitLocalState: () => _repository.saveLastManifest(manifest),
     );
   }
 }
