@@ -4090,7 +4090,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 marked.set(true);
                 Ok(())
             },
-            || {},
             || after_plan(&l, &a),
             prepare,
             apply_docs,

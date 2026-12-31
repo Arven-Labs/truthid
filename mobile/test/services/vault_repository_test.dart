@@ -2173,8 +2173,10 @@ void main() {
     Future<List<String>> docFileNames() async {
       final dir = Directory('$vaultPath.documents');
       if (!await dir.exists()) return [];
-      final names =
-          await dir.list().map((e) => e.uri.pathSegments.last).toList();
+      final names = await dir
+          .list()
+          .map((e) => e.path.split(Platform.pathSeparator).last)
+          .toList();
       names.sort();
       return names;
     }
