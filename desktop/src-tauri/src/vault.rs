@@ -841,9 +841,8 @@ fn collect_legacy_raw(vault: &Vault) -> Result<Vec<(String, Vec<u8>)>, String> {
         if doc.file_data.is_empty() || doc.cid.is_some() {
             continue;
         }
-        if let Ok(raw) = STANDARD.decode(&doc.file_data) {
-            raw_docs.push((entry.id.clone(), raw));
-        }
+        let raw = STANDARD.decode(&doc.file_data).unwrap_or_default();
+        raw_docs.push((entry.id.clone(), raw));
     }
     Ok(raw_docs)
 }
