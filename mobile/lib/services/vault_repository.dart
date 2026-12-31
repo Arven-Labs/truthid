@@ -45,6 +45,163 @@ class LegacyDocumentMigrationException implements Exception {
   String toString() => '$cause';
 }
 
+const String _invalidEntryIdMessage = 'invalid vault entry id';
+
+/// Id de entrada antes de virar nome de arquivo (`vault_documents/<id>.enc`,
+/// `vault_entries/<id>.enc`): o app gera 16 bytes em hex; aceitar só
+/// `[A-Za-z0-9_-]` (ids de fixture continuam válidos) barra `..`, separadores
+/// e NUL — path traversal por id vindo de backup (P160.10/P169).
+bool _isSafeEntryId(String entryId) {
+  if (entryId.isEmpty || entryId.length > 128) return false;
+  for (final c in entryId.codeUnits) {
+    final ok = (c >= 0x30 && c <= 0x39) ||
+        (c >= 0x41 && c <= 0x5A) ||
+        (c >= 0x61 && c <= 0x7A) ||
+        c == 0x5F ||
+        c == 0x2D;
+    if (!ok) return false;
+  }
+  return true;
+}
+
+void _validateEntryId(String entryId) {
+  if (!_isSafeEntryId(entryId)) {
+    throw const FormatException(_invalidEntryIdMessage);
+  }
+}
+
+class _DocumentWrite {
+  final String entryId;
+  final Uint8List blob;
+  const _DocumentWrite(this.entryId, this.blob);
+}
+
+class _AppliedDocument {
+  final File finalFile;
+  final File? backupFile;
+  const _AppliedDocument(this.finalFile, this.backupFile);
+}
+
+int _documentRestoreSeq = 0;
+
+/// Transação dos blobs de documento do restore (P160.10/P169): escreve os
+/// novos em `.restore-new-*`, move os antigos para `.restore-old-*` e só
+/// apaga os backups em [commit]. [rollback] devolve os blobs antigos, para um
+/// restore que falha depois (wallet, `_save`) não trocar o documento que o
+/// cofre existente lê.
+class _DocumentRestoreTxn {
+  final List<_AppliedDocument> _applied;
+  bool _finished;
+
+  _DocumentRestoreTxn._(this._applied) : _finished = false;
+  _DocumentRestoreTxn.empty()
+      : _applied = <_AppliedDocument>[],
+        _finished = true;
+
+  static Future<_DocumentRestoreTxn> apply(
+      String dirPath, List<_DocumentWrite> writes) async {
+    if (writes.isEmpty) return _DocumentRestoreTxn.empty();
+    final seen = <String>{};
+    for (final write in writes) {
+      _validateEntryId(write.entryId);
+      if (!seen.add(write.entryId)) {
+        throw const FormatException('duplicate vault entry id');
+      }
+    }
+    final dir = Directory(dirPath);
+    await dir.create(recursive: true);
+    final tag = '$pid-${_documentRestoreSeq++}';
+    final staged = <(String, File)>[];
+    try {
+      for (var i = 0; i < writes.length; i++) {
+        final write = writes[i];
+        final stage = File('$dirPath/.${write.entryId}.restore-new-$tag-$i');
+        await stage.writeAsBytes(write.blob, flush: true);
+        staged.add((write.entryId, stage));
+      }
+    } catch (_) {
+      for (final (_, file) in staged) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+    final txn = _DocumentRestoreTxn._(<_AppliedDocument>[]);
+    for (var i = 0; i < staged.length; i++) {
+      final (entryId, stage) = staged[i];
+      final finalFile = File('$dirPath/$entryId.enc');
+      File? backup;
+      var backedUp = false;
+      try {
+        if (await finalFile.exists()) {
+          backup = File('$dirPath/.$entryId.restore-old-$tag-$i');
+          await finalFile.rename(backup.path);
+          backedUp = true;
+        }
+        await stage.rename(finalFile.path);
+        txn._applied.add(_AppliedDocument(finalFile, backup));
+      } catch (_) {
+        if (backedUp && backup != null) {
+          try {
+            if (await finalFile.exists()) await finalFile.delete();
+            if (await backup.exists()) await backup.rename(finalFile.path);
+          } catch (_) {}
+        }
+        for (var j = i; j < staged.length; j++) {
+          try {
+            if (await staged[j].$2.exists()) await staged[j].$2.delete();
+          } catch (_) {}
+        }
+        try {
+          await txn.rollback();
+        } catch (_) {}
+        rethrow;
+      }
+    }
+    return txn;
+  }
+
+  Future<void> rollback() async {
+    if (_finished) return;
+    final errors = <String>[];
+    for (final doc in _applied.reversed) {
+      try {
+        if (await doc.finalFile.exists()) await doc.finalFile.delete();
+      } catch (e) {
+        errors.add('remove ${doc.finalFile.path}: $e');
+      }
+      final backup = doc.backupFile;
+      if (backup != null) {
+        try {
+          if (await backup.exists()) await backup.rename(doc.finalFile.path);
+        } catch (e) {
+          errors.add('restore ${backup.path}: $e');
+        }
+      }
+    }
+    _applied.clear();
+    _finished = true;
+    if (errors.isNotEmpty) {
+      throw FileSystemException(errors.join('; '), '');
+    }
+  }
+
+  Future<void> commit() async {
+    if (_finished) return;
+    for (final doc in _applied) {
+      final backup = doc.backupFile;
+      if (backup != null) {
+        try {
+          if (await backup.exists()) await backup.delete();
+        } catch (_) {}
+      }
+    }
+    _applied.clear();
+    _finished = true;
+  }
+}
+
 /// Credencial WebAuthn (passkey) da entrada, se o usuário gerou uma. A chave
 /// privada nunca deve ser incluída no payload enviado à extensão — usar
 /// [VaultEntry.toJsonForExtension].
@@ -1400,8 +1557,10 @@ class VaultRepository {
     return '${dir.path}/vault_entries';
   }
 
-  Future<String> _entryPath(String entryId) async =>
-      '${await _entryDir()}/$entryId.enc';
+  Future<String> _entryPath(String entryId) async {
+    _validateEntryId(entryId);
+    return '${await _entryDir()}/$entryId.enc';
+  }
 
   /// Lê o blob cifrado de uma entrada do cache local, se existir. `null` se
   /// essa entrada nunca foi buscada/publicada neste device.
@@ -1577,22 +1736,40 @@ class VaultRepository {
         blankUnreadable: blankUnreadableCards);
 
     // P160.10/P169: backup anterior à Fase 15.7 traz documento embutido em
-    // `file_data`. Migrar antes de gravar a wallet e o vault: se a escrita do
-    // blob falhar, lança LegacyDocumentMigrationException e o vault.enc
-    // existente (e a wallet) ficam intactos.
-    await _migrateLegacyDocuments(entries);
+    // `file_data`. Valida ids e cifra os blobs aqui (fora do lock; a chave do
+    // cofre é lida no encrypt); a escrita em disco e o commit/rollback ficam
+    // junto da wallet e do `_save`, sob `_exclusive`.
+    final writes = await _prepareLegacyDocumentWrites(entries);
+    final documentDir = await _documentDir();
 
-    final walletJson = map['arweave_wallet_jwk'] as String?;
-    if (walletJson != null && !(await _arweaveWalletService.exists())) {
-      await _arweaveWalletService.import(walletJson);
-    }
+    await _exclusive(() async {
+      _DocumentRestoreTxn? txn;
+      try {
+        final applied = await _applyDocumentRestore(documentDir, writes);
+        txn = applied;
 
-    await _exclusive(() => _save(_VaultData(
+        final walletJson = map['arweave_wallet_jwk'] as String?;
+        if (walletJson != null && !(await _arweaveWalletService.exists())) {
+          await _arweaveWalletService.import(walletJson);
+        }
+
+        await _save(_VaultData(
           version: parsed.version,
           entries: entries,
           profileNames: parsed.profileNames,
           devicePermissions: parsed.devicePermissions,
-        )));
+        ));
+        await applied.commit();
+      } catch (_) {
+        final active = txn;
+        if (active != null) {
+          try {
+            await active.rollback();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    });
   }
 
   /// Entradas de um backup com número e CVV em texto plano. Backup antigo os
@@ -1763,8 +1940,10 @@ class VaultRepository {
     return '${dir.path}/vault_documents.unreadable';
   }
 
-  Future<String> _documentPath(String entryId) async =>
-      '${await _documentDir()}/$entryId.enc';
+  Future<String> _documentPath(String entryId) async {
+    _validateEntryId(entryId);
+    return '${await _documentDir()}/$entryId.enc';
+  }
 
   /// Lê o blob cifrado do documento de uma entrada, se existir localmente.
   /// `null` se essa entrada nunca teve conteúdo salvo neste device (ex:
@@ -1933,14 +2112,18 @@ class VaultRepository {
     return result;
   }
 
+  void _validateEntryIds(List<VaultEntry> entries) {
+    for (final entry in entries) {
+      _validateEntryId(entry.id);
+    }
+  }
+
   // Migração (Fase 15.7): documentos antigos guardavam o conteúdo em base64
   // embutido direto no JSON da entrada (DocumentData._legacyFileData, só
-  // populado por fromJson pra esse fim). Chamada por _load() e importBackup().
-  // Uma entrada com esse campo ainda preenchido e cid ausente não passou pela
-  // migração ainda — decifra o
-  // base64 legado e escreve no cache local; cid/contentHash continuam null
-  // até o próximo publish pinar como blob separado.
+  // populado por fromJson pra esse fim). Chamada por _load() (escrita
+  // direta no cache) e o restore usa _prepareLegacyDocumentWrites + transação.
   Future<void> _migrateLegacyDocuments(List<VaultEntry> entries) async {
+    _validateEntryIds(entries);
     for (final entry in entries) {
       final doc = entry.document;
       if (doc == null || doc.cid != null) continue;
@@ -1960,6 +2143,46 @@ class VaultRepository {
         // o `file_data` e a única cópia do documento se perderia (P160/P169).
         throw LegacyDocumentMigrationException(e);
       }
+    }
+  }
+
+  /// Valida ids e cifra os documentos legados do backup para a transação do
+  /// restore. Base64 inválido continua pulado (mesmo comportamento do load);
+  /// entrada com cid não migra de novo.
+  Future<List<_DocumentWrite>> _prepareLegacyDocumentWrites(
+      List<VaultEntry> entries) async {
+    _validateEntryIds(entries);
+    final writes = <_DocumentWrite>[];
+    for (final entry in entries) {
+      final doc = entry.document;
+      if (doc == null || doc.cid != null) continue;
+      final legacy = doc._legacyFileData;
+      if (legacy == null || legacy.isEmpty) continue;
+      final Uint8List raw;
+      try {
+        raw = base64Decode(legacy);
+      } on FormatException {
+        continue;
+      }
+      final Uint8List blob;
+      try {
+        blob = await _cipherService.encrypt(raw);
+      } catch (e) {
+        throw LegacyDocumentMigrationException(e);
+      }
+      writes.add(_DocumentWrite(entry.id, blob));
+    }
+    return writes;
+  }
+
+  Future<_DocumentRestoreTxn> _applyDocumentRestore(
+      String dirPath, List<_DocumentWrite> writes) async {
+    try {
+      return await _DocumentRestoreTxn.apply(dirPath, writes);
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw LegacyDocumentMigrationException(e);
     }
   }
 }

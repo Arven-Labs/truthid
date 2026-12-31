@@ -1800,6 +1800,7 @@ fn backup_vault_value(v: &vault::Vault) -> Result<serde_json::Value, String> {
 /// e o backup carrega uma diferente, aborta o import inteiro (P84 #8); valida o
 /// formato da chave importada (P84 #7). A decisão está em `plan_wallet_import`,
 /// que trata o keyring fora como erro e não como "wallet ausente" (P117).
+#[cfg(test)]
 fn import_backup_value(
     value: &serde_json::Value,
     consent: impl Into<RestoreConsent>,
@@ -1809,7 +1810,7 @@ fn import_backup_value(
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
 ) -> Result<vault::Vault, String> {
-    import_backup_value_with(
+    let (vault, txn) = import_backup_value_with(
         value,
         consent,
         local,
@@ -1817,8 +1818,14 @@ fn import_backup_value(
         vault_ready,
         mark_backup_confirmed,
         after_plan,
-        |id, raw| vault::write_document_blob(id, raw).map(|_| ()),
-    )
+        |v| vault::prepare_legacy_document_writes(v),
+        |writes| {
+            let dir = vault::documents_dir()?;
+            vault::DocumentRestoreTxn::apply(&dir, writes)
+        },
+    )?;
+    txn.commit();
+    Ok(vault)
 }
 
 fn import_backup_value_with(
@@ -1829,8 +1836,9 @@ fn import_backup_value_with(
     vault_ready: impl Fn() -> Result<(), String>,
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
-    mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
-) -> Result<vault::Vault, String> {
+    prepare_docs: impl FnOnce(&vault::Vault) -> Result<Vec<vault::DocumentWrite>, String>,
+    apply_docs: impl FnOnce(Vec<vault::DocumentWrite>) -> Result<vault::DocumentRestoreTxn, String>,
+) -> Result<(vault::Vault, vault::DocumentRestoreTxn), String> {
     let RestoreConsent {
         wallets_to_file: to_file,
         blank_unreadable_cards,
@@ -1860,13 +1868,27 @@ fn import_backup_value_with(
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
-    // P160.10/P169: backup anterior à Fase 15.7 traz documento embutido em
-    // `file_data`. Migrar antes de gravar qualquer coisa aborta sem mexer nas
-    // wallets nem no cofre existente (o `vault::save` do comando só roda depois
-    // de `import_backup_value` devolver Ok).
-    vault::migrate_legacy_documents_with(&mut imported, &mut write_document)?;
-    match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
-    {
+    // P160.10/P169: valida ids e prepara (cifra em memória) os documentos
+    // legados antes do lock das wallets (get_vault_key não pode ser chamado
+    // com o lock das wallets preso). A escrita em disco só acontece dentro de
+    // `restore_wallets_locked`, depois da validação do plano das wallets.
+    let pending_docs = prepare_docs(&imported)?;
+    let apply_documents = move || -> Result<vault::DocumentRestoreTxn, String> {
+        if pending_docs.is_empty() {
+            Ok(vault::DocumentRestoreTxn::empty())
+        } else {
+            apply_docs(pending_docs)
+        }
+    };
+    let txn = match restore_wallets_locked(
+        value,
+        to_file,
+        local,
+        arweave,
+        mark_backup_confirmed,
+        after_plan,
+        apply_documents,
+    ) {
         // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
         // vale se o restore puder terminar, e o `vault::save` do fim precisa da
         // chave do vault. Checada AQUI, com o lock das wallets já solto (a ordem
@@ -1877,12 +1899,14 @@ fn import_backup_value_with(
             return Err(e);
         }
         other => other?,
-    }
-    Ok(imported)
+    };
+    Ok((imported, txn))
 }
 
-/// A parte de `import_backup_value` que roda com o lock das wallets preso:
-/// leituras, plano e gravação. O lock é solto ao retornar.
+/// A parte de `import_backup_value_with` que roda com o lock das wallets preso:
+/// leituras, plano, migração dos documentos legados e gravação das wallets.
+/// O lock é solto ao retornar. A transação de documentos volta para o caller
+/// fazer `commit`/`rollback` em volta do `vault::save`.
 fn restore_wallets_locked(
     value: &serde_json::Value,
     to_file: bool,
@@ -1890,37 +1914,42 @@ fn restore_wallets_locked(
     arweave: &WalletSlot,
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
-) -> Result<(), String> {
-    {
-        let wallets = wallet_lock::lock_wallets();
-        let (existing_local, existing_arweave, in_file) = reads_for_import(
-            local_wallet::read_local_wallet_key_locked(
-                &wallets,
-                &local.service,
-                &local.account,
-                &local.path,
-            ),
-            read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
-            to_file,
-        );
-        // Com uma chave local já guardada, o plano só a troca quando ela é inválida e bate
-        // com a do backup (P123, itens 7 e 8): a gravação é outra (ver
-        // `replace_invalid_local_wallet`).
-        let had_local = matches!(existing_local, Ok(Some(_)));
-        let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
-        // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
-        // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
-        // aqui, não é lida).
-        if let Some(wallet_json) = &plan.arweave_to_set {
-            arweave::check_wallet_jwk(wallet_json)?;
-        }
-        let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
-        after_plan();
+    apply_documents: impl FnOnce() -> Result<vault::DocumentRestoreTxn, String>,
+) -> Result<vault::DocumentRestoreTxn, String> {
+    let wallets = wallet_lock::lock_wallets();
+    let (existing_local, existing_arweave, in_file) = reads_for_import(
+        local_wallet::read_local_wallet_key_locked(
+            &wallets,
+            &local.service,
+            &local.account,
+            &local.path,
+        ),
+        read_arweave_wallet_locked(&wallets, &arweave.service, &arweave.account, &arweave.path),
+        to_file,
+    );
+    // Com uma chave local já guardada, o plano só a troca quando ela é inválida e bate
+    // com a do backup (P123, itens 7 e 8): a gravação é outra (ver
+    // `replace_invalid_local_wallet`).
+    let had_local = matches!(existing_local, Ok(Some(_)));
+    let plan = plan_wallet_import(value, existing_local, existing_arweave)?;
+    // P117 (bf): a JWK que vai para o disco é validada ANTES de gravar
+    // qualquer wallet (uma JWK que o restore não grava, porque já existe uma
+    // aqui, não é lida).
+    if let Some(wallet_json) = &plan.arweave_to_set {
+        arweave::check_wallet_jwk(wallet_json)?;
+    }
+    let (local_to_file, arweave_to_file) = restore_targets(&plan, in_file);
+    after_plan();
 
+    // P160.10/P169: depois da validação do plano e antes de qualquer wallet,
+    // aplica a transação de blobs de documento. Recusa de wallet não toca no
+    // cache; falha aqui aborta sem gravar wallet; falha de wallet desfaz a
+    // transação.
+    let mut txn = apply_documents()?;
+    let write_result: Result<(), String> = (|| {
         if let Some(wallet_json) = &plan.arweave_to_set {
             write_restored_wallet(&wallets, arweave, wallet_json, arweave_to_file)?;
         }
-
         if let Some(priv_hex) = &plan.local_to_set {
             if had_local {
                 replace_invalid_local_wallet(&wallets, local, priv_hex)?;
@@ -1932,8 +1961,39 @@ fn restore_wallets_locked(
             // restauração.
             mark_backup_confirmed()?;
         }
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        if let Err(rb) = txn.rollback() {
+            return Err(format!("{e} (document rollback failed: {rb})"));
+        }
+        return Err(e);
     }
-    Ok(())
+    Ok(txn)
+}
+
+/// Grava o cofre restaurado e fecha a transação dos documentos legados: em
+/// sucesso (`Ok`) descarta os blobs antigos e limpa `file_data` na memória; em
+/// falha do save desfaz os blobs migrados (o `vault.enc` existente e o cache
+/// de documentos que ele referencia ficam como estavam).
+fn save_restored_vault(
+    imported: &mut vault::Vault,
+    mut txn: vault::DocumentRestoreTxn,
+    save: impl FnOnce(&vault::Vault) -> Result<(), String>,
+) -> Result<(), String> {
+    match save(imported) {
+        Ok(()) => {
+            txn.commit();
+            vault::clear_legacy_file_data(imported);
+            Ok(())
+        }
+        Err(e) => {
+            if let Err(rb) = txn.rollback() {
+                return Err(format!("{e} (document rollback failed: {rb})"));
+            }
+            Err(e)
+        }
+    }
 }
 
 /// O que `vault_import_backup` grava depois de decidido, antes de gravar.
@@ -2107,7 +2167,7 @@ fn vault_import_backup(
     // preso o mínimo (a ordem global, quando os dois são tomados, é
     // `lock_vault` e depois o das wallets).
     let slots = real_wallet_slots()?;
-    let imported = import_backup_value(
+    let (mut imported, txn) = import_backup_value_with(
         &value,
         consent,
         &slots.local,
@@ -2115,9 +2175,14 @@ fn vault_import_backup(
         || get_vault_key().map(|_| ()),
         local_wallet::mark_backup_confirmed,
         || {},
+        |v| vault::prepare_legacy_document_writes(v),
+        |writes| {
+            let dir = vault::documents_dir()?;
+            vault::DocumentRestoreTxn::apply(&dir, writes)
+        },
     )?;
 
-    vault::save(&imported)
+    save_restored_vault(&mut imported, txn, |v| vault::save(v))
 }
 
 /// Núcleo puro de `personal_sign`/EIP-191 pra uma mensagem string arbitrária —
@@ -2626,26 +2691,34 @@ mod tests {
         assert_eq!(loader.matches("vault::save(").count(), 1, "{loader}");
     }
 
-    // P160.10/P169: a fiação do restore com a migração de documento legado.
-    // O teste comportamental usa o writer injetado (`import_backup_value_with`);
-    // aqui fica a linha de produção que escolhe o writer real e a ordem do save.
+    // P160.10/P169: a fiação do restore com a transação de documento legado.
+    // O comportamento da transação/save é exercitado pelos testes injetados;
+    // aqui fica o texto que escolhe o prepare real, o diretório real e a ordem
+    // save → commit/rollback.
     #[test]
-    fn restore_wiring_uses_the_production_document_writer_and_saves_after_it() {
-        let wrapper = lib_function_body("fn import_backup_value(");
-        assert!(wrapper.contains("import_backup_value_with("), "{wrapper}");
-        assert!(
-            wrapper.contains("|id,raw|vault::write_document_blob(id,raw).map(|_|())"),
-            "{wrapper}"
-        );
+    fn restore_wiring_uses_the_document_transaction_and_commits_after_save() {
         let command = lib_function_body("fn vault_import_backup(");
+        assert!(command.contains("import_backup_value_with("), "{command}");
         assert!(
-            command.contains(
-                "letimported=import_backup_value(&value,consent,&slots.local,&slots.arweave,\
-                 ||get_vault_key().map(|_|()),local_wallet::mark_backup_confirmed,||{})?;\
-                 vault::save(&imported)"
-            ),
+            command.contains("vault::prepare_legacy_document_writes(v)"),
             "{command}"
         );
+        assert!(
+            command.contains("vault::DocumentRestoreTxn::apply(&dir,writes)"),
+            "{command}"
+        );
+        assert!(
+            command.contains("save_restored_vault(&mutimported,txn,|v|vault::save(v))"),
+            "{command}"
+        );
+        let save = lib_function_body("fn save_restored_vault(");
+        assert!(save.contains("matchsave(imported)"), "{save}");
+        assert!(save.contains("txn.commit()"), "{save}");
+        assert!(save.contains("txn.rollback()"), "{save}");
+        let save_at = save.find("matchsave(imported)").unwrap();
+        let commit_at = save.find("txn.commit()").unwrap();
+        let rollback_at = save.find("txn.rollback()").unwrap();
+        assert!(save_at < commit_at && save_at < rollback_at, "{save}");
     }
 
     // A publicação grava o ponteiro de um documento fora da thread principal:
@@ -3948,13 +4021,42 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         })
     }
 
+    const P169_TEST_KEY: [u8; 32] = [0x42; 32];
+
+    fn p169_root(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "truthid_p169_{name}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn file_names(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[allow(clippy::type_complexity)]
     fn restore_with_documents(
         entries: Vec<serde_json::Value>,
         blank_unreadable_cards: bool,
         name: &str,
-        write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
-    ) -> (Result<vault::Vault, String>, Sandbox, Sandbox, bool) {
-        let mut backup = bb_vault(Some(&bb_key()), Some(BB_JWK));
+        jwk: Option<&str>,
+        prepare: impl FnOnce(&vault::Vault) -> Result<Vec<vault::DocumentWrite>, String>,
+        apply_docs: impl FnOnce(Vec<vault::DocumentWrite>) -> Result<vault::DocumentRestoreTxn, String>,
+    ) -> (
+        Result<(vault::Vault, vault::DocumentRestoreTxn), String>,
+        Sandbox,
+        Sandbox,
+        bool,
+    ) {
+        let mut backup = bb_vault(Some(&bb_key()), jwk);
         backup["entries"] = serde_json::Value::Array(entries);
         let l = Sandbox::new(&format!("{name}-l"), config::KeyringRead::Unavailable);
         let a = Sandbox::new(&format!("{name}-a"), config::KeyringRead::Unavailable);
@@ -3973,70 +4075,95 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 Ok(())
             },
             || {},
-            write_document,
+            prepare,
+            apply_docs,
         );
         (out, l, a, marked.get())
     }
 
     // P160.10/P169: backup pré-15.7 com documento embutido em `file_data`
-    // precisa migrar antes de gravar o cofre, como o `load()` faz.
+    // migra para a transação antes do save, substituindo o blob antigo só
+    // quando o restore conclui.
     #[test]
-    fn restore_migrates_a_legacy_document_blob() {
+    fn restore_migrates_a_legacy_document_blob_and_transaction_commits() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("migra");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let old_blob = b"blob antigo do cofre atual".to_vec();
+        std::fs::write(docs_dir.join("doc1.enc"), &old_blob).unwrap();
         let content = b"conteudo legado do RG";
         let file_data = STANDARD.encode(content);
-        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
 
         let (out, l, a, marked) = restore_with_documents(
             vec![backup_document_entry("doc1", &file_data, None)],
             false,
             "p169-migra",
-            |id, raw| {
-                written.push((id.to_string(), raw.to_vec()));
-                Ok(())
-            },
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
         );
 
-        let restored = out.expect("restore com documento legado devia passar");
-        assert_eq!(written, vec![("doc1".to_string(), content.to_vec())]);
+        let (mut restored, txn) = out.expect("restore com documento legado devia passar");
+        let new_blob = std::fs::read(docs_dir.join("doc1.enc")).unwrap();
+        assert_ne!(new_blob, old_blob, "blob novo não foi aplicado");
+        let names = file_names(&docs_dir);
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.contains(&"doc1.enc".to_string()), "{names:?}");
+        assert!(
+            names.iter().any(|n| n.starts_with(".doc1.enc.restore-old-")),
+            "backup do blob antigo devia existir até o commit: {names:?}"
+        );
+        assert!(save_restored_vault(&mut restored, txn, |_| Ok(())).is_ok());
+        assert_eq!(file_names(&docs_dir), vec!["doc1.enc".to_string()]);
+        assert_eq!(std::fs::read(docs_dir.join("doc1.enc")).unwrap(), new_blob);
         let doc = restored.entries[0].document.as_ref().unwrap();
         assert_eq!(doc.cid, None);
         assert!(l.path().exists() && a.path().exists() && marked);
     }
 
     #[test]
-    fn restore_document_migration_write_failure_aborts_before_wallets() {
+    fn restore_invalid_entry_id_is_rejected_before_wallets_and_writes() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
-        let content = b"conteudo legado do RG";
-        let file_data = STANDARD.encode(content);
-        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+        let root = p169_root("id-invalido");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let sentinel = root.join("vault.enc");
+        std::fs::write(&sentinel, b"cofre existente intacto").unwrap();
+        let file_data = STANDARD.encode(b"conteudo");
+        let mut apply_calls = 0;
 
         let (out, l, a, marked) = restore_with_documents(
-            vec![backup_document_entry("doc1", &file_data, None)],
+            vec![
+                backup_document_entry("doc1", &file_data, None),
+                backup_document_entry("../vault", &file_data, None),
+            ],
             false,
-            "p169-falha",
-            |id, raw| {
-                written.push((id.to_string(), raw.to_vec()));
-                Err("disk full".to_string())
+            "p169-id-invalido",
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| {
+                apply_calls += 1;
+                vault::DocumentRestoreTxn::apply(&docs_dir, writes)
             },
         );
 
-        assert_eq!(out.err(), Some("disk full".to_string()));
-        assert_eq!(written, vec![("doc1".to_string(), content.to_vec())]);
-        assert!(
-            !l.path().exists() && !a.path().exists(),
-            "gravou wallet mesmo com a migração falhando"
-        );
-        assert!(!marked, "marcou o backup como confirmado mesmo com a falha");
+        assert_eq!(out.err(), Some(vault::INVALID_ENTRY_ID.to_string()));
+        assert_eq!(apply_calls, 0, "aplicou transação antes de validar todos os ids");
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"cofre existente intacto");
+        assert!(file_names(&docs_dir).is_empty());
+        assert!(!l.path().exists() && !a.path().exists() && !marked);
     }
 
     #[test]
-    fn restore_refused_card_does_not_migrate_legacy_document() {
+    fn restore_refused_card_does_not_reach_document_apply() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         device_vault_key();
-        let content = b"conteudo legado do RG";
-        let file_data = STANDARD.encode(content);
-        let mut calls = 0;
+        let root = p169_root("cartao");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+        let mut apply_calls = 0;
 
         let (out, l, a, marked) = restore_with_documents(
             vec![
@@ -4044,55 +4171,186 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 backup_document_entry("doc1", &file_data, None),
             ],
             false,
-            "p169-ordem",
-            |_, _| {
-                calls += 1;
-                Ok(())
+            "p169-cartao",
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| {
+                apply_calls += 1;
+                vault::DocumentRestoreTxn::apply(&docs_dir, writes)
             },
         );
 
         assert_eq!(out.err(), Some(IMPORT_CARDS_UNREADABLE.to_string()));
-        assert_eq!(calls, 0, "migrou documento antes de recusar o cartão");
+        assert_eq!(apply_calls, 0);
+        assert!(file_names(&docs_dir).is_empty());
+        assert!(!l.path().exists() && !a.path().exists() && !marked);
+    }
+
+    #[test]
+    fn restore_refused_wallet_plan_does_not_touch_existing_document_blob() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("plano-recusa");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let old_blob = b"blob do cofre atual".to_vec();
+        std::fs::write(docs_dir.join("doc1.enc"), &old_blob).unwrap();
+        let sentinel = root.join("vault.enc");
+        std::fs::write(&sentinel, b"cofre existente intacto").unwrap();
+        let bad_jwk = bb_jwk_with("d", serde_json::json!("==segredo=="));
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+        let mut apply_calls = 0;
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-recusa",
+            Some(bad_jwk.as_str()),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| {
+                apply_calls += 1;
+                vault::DocumentRestoreTxn::apply(&docs_dir, writes)
+            },
+        );
+
+        assert_eq!(out.err(), Some(arweave::INVALID_BACKUP_JWK.to_string()));
+        assert_eq!(apply_calls, 0, "aplicou documentos antes de validar a wallet");
+        assert_eq!(std::fs::read(docs_dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(file_names(&docs_dir), vec!["doc1.enc".to_string()]);
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"cofre existente intacto");
+        assert!(!l.path().exists() && !a.path().exists() && !marked);
+    }
+
+    #[test]
+    fn restore_save_failure_rolls_back_existing_document_blob() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("save-falha");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let old_blob = b"blob do cofre atual".to_vec();
+        std::fs::write(docs_dir.join("doc1.enc"), &old_blob).unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-save-falha",
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
+        );
+
+        let (mut imported, txn) = out.expect("restore devia preparar a transação");
+        assert_ne!(
+            std::fs::read(docs_dir.join("doc1.enc")).unwrap(),
+            old_blob,
+            "blob novo devia estar aplicado antes do save"
+        );
+        assert_eq!(
+            save_restored_vault(&mut imported, txn, |_| Err("disk full".to_string())),
+            Err("disk full".to_string())
+        );
+        assert_eq!(std::fs::read(docs_dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(file_names(&docs_dir), vec!["doc1.enc".to_string()]);
+        assert!(l.path().exists() && a.path().exists() && marked);
+    }
+
+    #[test]
+    fn restore_save_failure_removes_new_blob_when_none_existed() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("save-falha-novo");
+        let docs_dir = root.join("vault_documents");
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, _l, _a, _marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-save-falha-novo",
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
+        );
+
+        let (mut imported, txn) = out.expect("restore devia preparar a transação");
+        assert_eq!(
+            save_restored_vault(&mut imported, txn, |_| Err("disk full".to_string())),
+            Err("disk full".to_string())
+        );
+        assert!(file_names(&docs_dir).is_empty());
+    }
+
+    #[test]
+    fn restore_apply_failure_aborts_before_wallets() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("apply-falha");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-apply-falha",
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |_writes| Err("disk full".to_string()),
+        );
+
+        assert_eq!(out.err(), Some("disk full".to_string()));
+        assert!(file_names(&docs_dir).is_empty());
         assert!(!l.path().exists() && !a.path().exists() && !marked);
     }
 
     #[test]
     fn restore_does_not_migrate_document_that_already_has_cid() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("cid");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
         let file_data = STANDARD.encode(b"nao deveria ser escrito");
-        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+        let apply_calls = Cell::new(0);
 
         let (out, l, a, marked) = restore_with_documents(
             vec![backup_document_entry("doc1", &file_data, Some("bafyalready"))],
             false,
             "p169-cid",
-            |id, raw| {
-                written.push((id.to_string(), raw.to_vec()));
-                Ok(())
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |_writes| {
+                apply_calls.set(apply_calls.get() + 1);
+                Ok(vault::DocumentRestoreTxn::empty())
             },
         );
 
-        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
-        assert!(written.is_empty(), "migrou documento que já tinha cid");
+        let (_restored, txn) = out.expect("restore sem documento a migrar devia passar");
+        txn.commit();
+        assert_eq!(apply_calls.get(), 0);
+        assert!(file_names(&docs_dir).is_empty());
         assert!(l.path().exists() && a.path().exists() && marked);
     }
 
     #[test]
     fn restore_skips_invalid_base64_legacy_document() {
-        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+        let root = p169_root("b64");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let apply_calls = Cell::new(0);
 
         let (out, l, a, marked) = restore_with_documents(
             vec![backup_document_entry("doc1", "%%%nao-e-base64%%%", None)],
             false,
             "p169-b64",
-            |id, raw| {
-                written.push((id.to_string(), raw.to_vec()));
-                Ok(())
+            Some(BB_JWK),
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |_writes| {
+                apply_calls.set(apply_calls.get() + 1);
+                Ok(vault::DocumentRestoreTxn::empty())
             },
         );
 
-        assert!(out.is_ok(), "esperava Ok, veio {:?}", out.err());
-        assert!(written.is_empty(), "escreveu blob para base64 inválido");
+        let (_restored, txn) = out.expect("restore com base64 inválido devia passar");
+        txn.commit();
+        assert_eq!(apply_calls.get(), 0);
+        assert!(file_names(&docs_dir).is_empty());
         assert!(l.path().exists() && a.path().exists() && marked);
     }
 
