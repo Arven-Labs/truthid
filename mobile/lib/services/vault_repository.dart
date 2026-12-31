@@ -846,8 +846,9 @@ class VaultRepository {
   // isolate (cada tela cria a sua e o arquivo é um só). Toda operação que grava
   // o `vault.enc` passa por [_exclusive], assim como as escritas do snapshot
   // publicado (`markPublished` e a migração de `pendingChanges`); leituras,
-  // manifesto e caches ficam fora. Nenhuma chama outra que também passe: ela
-  // esperaria por si.
+  // manifesto e caches ficam fora (o cache de entrada/documento grava por
+  // `_writeFileAtomic`, com `.tmp` único + `rename`). Nenhuma chama outra que
+  // também passe: ela esperaria por si.
   static Future<void>? _writing;
 
   static Future<T> _exclusive<T>(Future<T> Function() body) async {
@@ -1264,6 +1265,8 @@ class VaultRepository {
     return _parseVaultJson(json);
   }
 
+  static int _atomicTmpSeq = 0;
+
   // Escreve `data` num arquivo temporário no mesmo diretório e troca pro
   // destino com `rename` (atômico no mesmo filesystem). No desktop o
   // equivalente é `write_secret_file` (desktop/src-tauri/src/config.rs), que
@@ -1271,12 +1274,27 @@ class VaultRepository {
   // /code-review (Sessão 140): uma escrita direta interrompida por crash/
   // disco cheio no meio do snapshot deixava `vault.published.enc` truncado/
   // corrompido, o que faz `_loadPublishedSnapshot` lançar na próxima leitura.
+  //
+  // O `.tmp` é de nome único por chamada (P160.10): o cache de entrada/
+  // documento e o `saveLastManifest` escrevem fora de [_exclusive], e com o
+  // nome fixo `$path.tmp` dois escritores concorrentes do mesmo arquivo
+  // escreveriam/renomeariam o mesmo temporário (um `rename` dá ENOENT e o
+  // conteúdo pode misturar). Com nome único, o último `rename` vence.
   Future<void> _writeFileAtomic(String path, Uint8List data) async {
-    final tmpPath = '$path.tmp';
-    // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
-    // ele, senão uma queda de energia pode deixar o destino sem conteúdo.
-    await File(tmpPath).writeAsBytes(data, flush: true);
-    await File(tmpPath).rename(path);
+    final tmpPath =
+        '$path.$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicTmpSeq++}.tmp';
+    final tmp = File(tmpPath);
+    try {
+      // `flush`: o conteúdo vai ao disco antes de o nome passar a apontar pra
+      // ele, senão uma queda de energia pode deixar o destino sem conteúdo.
+      await tmp.writeAsBytes(data, flush: true);
+      await tmp.rename(path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   Future<void> _savePublishedSnapshot(_VaultData data) async {
@@ -1619,11 +1637,12 @@ class VaultRepository {
   }
 
   /// Grava um blob **já cifrado** no cache local (buscado por cid via
-  /// sync), sem recifrar.
+  /// sync), sem recifrar. Atômico (`.tmp` + `rename`): quem lê nunca vê o
+  /// blob truncado/pela metade e um crash no meio não corrompe o cache.
   Future<void> cacheEntryBlobRaw(String entryId, Uint8List encrypted) async {
     final dir = Directory(await _entryDir());
     if (!await dir.exists()) await dir.create(recursive: true);
-    await File(await _entryPath(entryId)).writeAsBytes(encrypted);
+    await _writeFileAtomic(await _entryPath(entryId), encrypted);
   }
 
   /// Decifra um blob de entrada de volta pra [VaultEntry] em claro
@@ -2004,10 +2023,11 @@ class VaultRepository {
 
   /// Grava um blob **já cifrado** no cache local, sem recifrar — usado ao
   /// buscar o conteúdo de um documento por cid (já vem cifrado do IPFS).
+  /// Atômico (`.tmp` + `rename`), como [cacheEntryBlobRaw].
   Future<void> cacheDocumentBlobRaw(String entryId, Uint8List encrypted) async {
     final dir = Directory(await _documentDir());
     if (!await dir.exists()) await dir.create(recursive: true);
-    await File(await _documentPath(entryId)).writeAsBytes(encrypted);
+    await _writeFileAtomic(await _documentPath(entryId), encrypted);
   }
 
   /// Lê o conteúdo (em claro) do documento de uma entrada — cache local
