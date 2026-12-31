@@ -1943,8 +1943,7 @@ class VaultRepository {
       try {
         raw = base64Decode(legacy);
       } on FormatException {
-        // base64 inválido — não trava o load, só não migra essa entrada
-        continue;
+        rethrow;
       }
       try {
         await writeDocumentBlob(entry.id, raw);
