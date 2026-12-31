@@ -3538,6 +3538,8 @@ mod tests {
 
     #[test]
     fn document_paths_reject_unsafe_entry_ids() {
+        let long_ok = "a".repeat(128);
+        let long_bad = "a".repeat(129);
         let rejected = [
             "",
             ".",
@@ -3555,8 +3557,8 @@ mod tests {
             "COM1",
             "LPT9",
             "NUL",
+            long_bad.as_str(),
         ];
-        let long_ok = "a".repeat(128);
         let accepted = [
             "doc1",
             "e-example.com",

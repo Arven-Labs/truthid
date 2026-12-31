@@ -2368,6 +2368,7 @@ void main() {
         'e-example.com',
         'com10',
         'CONSOLE',
+        'abc_123_X',
         List.filled(128, 'a').join(),
       ];
       final wrong = <String>[];
