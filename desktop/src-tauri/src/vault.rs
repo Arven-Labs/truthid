@@ -573,11 +573,20 @@ pub(crate) const INVALID_ENTRY_ID: &str = "invalid vault entry id";
 /// bytes aleatórios em hex (32 chars); aceitar só `[A-Za-z0-9._-]` (sem `.`/`..`;
 /// fixtures de teste continuam válidos) barra `..`, separadores e NUL —
 /// path traversal por id vindo de backup (P160.10/P169).
+fn is_windows_reserved_name(entry_id: &str) -> bool {
+    let base = entry_id.split('.').next().unwrap_or(entry_id).to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.len() == 4
+            && base.as_bytes()[3].is_ascii_digit())
+}
+
 pub(crate) fn validate_entry_id(entry_id: &str) -> Result<(), String> {
     let ok = !entry_id.is_empty()
         && entry_id.len() <= 128
         && entry_id != "."
         && entry_id != ".."
+        && !is_windows_reserved_name(entry_id)
         && entry_id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
@@ -635,6 +644,13 @@ struct AppliedDocument {
     backup_path: Option<PathBuf>,
 }
 
+fn combine_error(primary: String, rollback: Result<(), String>) -> String {
+    match rollback {
+        Ok(()) => primary,
+        Err(rb) => format!("{primary} (document rollback failed: {rb})"),
+    }
+}
+
 /// Transação de blobs de documento do restore (P160.10/P169): escreve os
 /// novos em `.restore-new-*`, move os antigos para `.restore-old-*` e só
 /// apaga os backups em `commit()`. `rollback()` (ou o `Drop` sem commit)
@@ -663,7 +679,7 @@ impl DocumentRestoreTxn {
         let mut seen = std::collections::HashSet::new();
         for write in &writes {
             validate_entry_id(&write.entry_id)?;
-            if !seen.insert(write.entry_id.as_str()) {
+            if !seen.insert(write.entry_id.to_ascii_lowercase()) {
                 return Err("duplicate vault entry id".to_string());
             }
         }
@@ -671,7 +687,11 @@ impl DocumentRestoreTxn {
         static RESTORE_SEQ: std::sync::atomic::AtomicU64 =
             std::sync::atomic::AtomicU64::new(0);
         let seq = RESTORE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tag = format!("{}-{}", std::process::id(), seq);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tag = format!("{}-{}-{}", std::process::id(), nanos, seq);
 
         let mut staged: Vec<(String, PathBuf)> = Vec::new();
         for (i, write) in writes.into_iter().enumerate() {
@@ -700,29 +720,56 @@ impl DocumentRestoreTxn {
                 Ok(v) => v,
                 Err(e) => {
                     cleanup_remaining();
-                    let _ = txn.rollback();
-                    return Err(e.to_string());
+                    let rb = txn.rollback();
+                    return Err(combine_error(e.to_string(), rb));
                 }
             };
             let backup_path = if exists {
+                match std::fs::symlink_metadata(&final_path) {
+                    Ok(meta) if meta.is_file() => {}
+                    Ok(_) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(
+                            "document cache path is not a file".to_string(),
+                            rb,
+                        ));
+                    }
+                    Err(e) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(e.to_string(), rb));
+                    }
+                }
                 let backup =
                     dir.join(format!(".{}.enc.restore-old-{}-{}", entry_id, tag, i));
+                if backup.try_exists().unwrap_or(true) {
+                    cleanup_remaining();
+                    let rb = txn.rollback();
+                    return Err(combine_error(
+                        "document restore backup already exists".to_string(),
+                        rb,
+                    ));
+                }
                 if let Err(e) = std::fs::rename(&final_path, &backup) {
                     cleanup_remaining();
-                    let _ = txn.rollback();
-                    return Err(e.to_string());
+                    let rb = txn.rollback();
+                    return Err(combine_error(e.to_string(), rb));
                 }
                 Some(backup)
             } else {
                 None
             };
             if let Err(e) = std::fs::rename(stage, &final_path) {
+                let mut message = e.to_string();
                 if let Some(backup) = &backup_path {
-                    let _ = std::fs::rename(backup, &final_path);
+                    if let Err(re) = std::fs::rename(backup, &final_path) {
+                        message = format!("{message} (restore backup failed: {re})");
+                    }
                 }
                 cleanup_remaining();
-                let _ = txn.rollback();
-                return Err(e.to_string());
+                let rb = txn.rollback();
+                return Err(combine_error(message, rb));
             }
             txn.applied.push(AppliedDocument {
                 final_path,
@@ -3492,6 +3539,11 @@ mod tests {
             "a\\b",
             "a\0b",
             "doc 1",
+            "CON",
+            "con.txt",
+            "COM1",
+            "LPT9",
+            "NUL",
         ] {
             assert_eq!(
                 document_path(bad).err(),
@@ -3507,6 +3559,81 @@ mod tests {
         assert!(document_path("doc1").is_ok());
         assert!(document_path("e-example.com").is_ok());
         assert!(entry_blob_path("abc_123-X").is_ok());
+        assert!(document_path("com10").is_ok());
+        assert!(document_path("CONSOLE").is_ok());
+    }
+
+    fn credential_entry_json(id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "site": "x.com",
+            "url": "",
+            "username": "u",
+            "password": "p",
+            "notes": "",
+            "profiles": [],
+            "type": "credential",
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
+    #[test]
+    fn legacy_document_migration_validates_ids_of_entries_without_document() {
+        let mut vault = legacy_doc_vault(vec![credential_entry_json("../x")]);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+        let out = migrate_legacy_documents_with(&mut vault, |id, raw| {
+            written.push((id.to_string(), raw.to_vec()));
+            Ok(())
+        });
+        assert_eq!(out, Err(INVALID_ENTRY_ID.to_string()));
+        assert!(written.is_empty());
+
+        let vault = legacy_doc_vault(vec![credential_entry_json("../x")]);
+        assert_eq!(
+            legacy_document_writes_with_key(&vault, &NEW).err(),
+            Some(INVALID_ENTRY_ID.to_string())
+        );
+    }
+
+    #[test]
+    fn document_restore_txn_rejects_case_insensitive_duplicate_id() {
+        let dir = p169_tmp_dir("txn_dup");
+        let writes = vec![
+            DocumentWrite {
+                entry_id: "Doc1".to_string(),
+                blob: vec![1],
+            },
+            DocumentWrite {
+                entry_id: "doc1".to_string(),
+                blob: vec![2],
+            },
+        ];
+        assert_eq!(
+            DocumentRestoreTxn::apply(&dir, writes).err(),
+            Some("duplicate vault entry id".to_string())
+        );
+        assert!(names_in(&dir).is_empty());
+    }
+
+    #[test]
+    fn document_restore_txn_rolls_back_first_doc_when_second_apply_fails() {
+        let dir = p169_tmp_dir("txn_parcial");
+        let old_blob = b"blob antigo do doc1".to_vec();
+        std::fs::write(dir.join("doc1.enc"), &old_blob).unwrap();
+        std::fs::create_dir(dir.join("doc2.enc")).unwrap();
+        let vault = legacy_doc_vault(vec![
+            legacy_doc_entry("doc1", b"conteudo novo 1"),
+            legacy_doc_entry("doc2", b"conteudo novo 2"),
+        ]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let err = DocumentRestoreTxn::apply(&dir, writes)
+            .err()
+            .expect("doc2.enc é diretório e deve falhar");
+        assert_eq!(err, "document cache path is not a file");
+        assert_eq!(std::fs::read(dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string(), "doc2.enc".to_string()]);
     }
 
     #[test]

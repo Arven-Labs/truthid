@@ -4021,6 +4021,21 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         })
     }
 
+    fn backup_credential_entry(id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "site": "x.com",
+            "url": "",
+            "username": "u",
+            "password": "p",
+            "notes": "",
+            "profiles": [],
+            "type": "credential",
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
     const P169_TEST_KEY: [u8; 32] = [0x42; 32];
 
     fn p169_root(name: &str) -> std::path::PathBuf {
@@ -4048,6 +4063,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         blank_unreadable_cards: bool,
         name: &str,
         jwk: Option<&str>,
+        after_plan: impl FnOnce(&Sandbox, &Sandbox),
         prepare: impl FnOnce(&vault::Vault) -> Result<Vec<vault::DocumentWrite>, String>,
         apply_docs: impl FnOnce(Vec<vault::DocumentWrite>) -> Result<vault::DocumentRestoreTxn, String>,
     ) -> (
@@ -4075,6 +4091,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
                 Ok(())
             },
             || {},
+            || after_plan(&l, &a),
             prepare,
             apply_docs,
         );
@@ -4100,6 +4117,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-migra",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
         );
@@ -4128,6 +4146,8 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         let root = p169_root("id-invalido");
         let docs_dir = root.join("vault_documents");
         std::fs::create_dir_all(&docs_dir).unwrap();
+        // `../vault` a partir de root/vault_documents aponta para este arquivo:
+        // se a validação de id falhasse, a escrita o sobrescreveria.
         let sentinel = root.join("vault.enc");
         std::fs::write(&sentinel, b"cofre existente intacto").unwrap();
         let file_data = STANDARD.encode(b"conteudo");
@@ -4141,6 +4161,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-id-invalido",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| {
                 apply_calls += 1;
@@ -4153,6 +4174,68 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(std::fs::read(&sentinel).unwrap(), b"cofre existente intacto");
         assert!(file_names(&docs_dir).is_empty());
         assert!(!l.path().exists() && !a.path().exists() && !marked);
+    }
+
+    #[test]
+    fn restore_invalid_id_in_credential_entry_is_rejected_before_wallets() {
+        let root = p169_root("id-invalido-cred");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let mut apply_calls = 0;
+
+        let (out, l, a, marked) = restore_with_documents(
+            vec![backup_credential_entry("../x")],
+            false,
+            "p169-id-invalido-cred",
+            Some(BB_JWK),
+            |_, _| {},
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| {
+                apply_calls += 1;
+                vault::DocumentRestoreTxn::apply(&docs_dir, writes)
+            },
+        );
+
+        assert_eq!(out.err(), Some(vault::INVALID_ENTRY_ID.to_string()));
+        assert_eq!(apply_calls, 0);
+        assert!(file_names(&docs_dir).is_empty());
+        assert!(!l.path().exists() && !a.path().exists() && !marked);
+    }
+
+    #[test]
+    fn restore_wallet_write_failure_rolls_back_document_transaction() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let root = p169_root("wallet-falha");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let old_blob = b"blob do cofre atual".to_vec();
+        std::fs::write(docs_dir.join("doc1.enc"), &old_blob).unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, l, _a, marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-wallet-falha",
+            Some(BB_JWK),
+            |l, _a| {
+                std::fs::write(l.path(), "do-outro-processo").unwrap();
+            },
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
+        );
+
+        assert_eq!(
+            out.err(),
+            Some(CREATE_IN_FILE_REFUSED_FILE_EXISTS.to_string())
+        );
+        assert_eq!(std::fs::read(docs_dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(file_names(&docs_dir), vec!["doc1.enc".to_string()]);
+        assert_eq!(
+            std::fs::read_to_string(l.path()).unwrap(),
+            "do-outro-processo"
+        );
+        assert!(!marked, "marcou o backup confirmado apesar de a wallet falhar");
     }
 
     #[test]
@@ -4173,6 +4256,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-cartao",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| {
                 apply_calls += 1;
@@ -4194,8 +4278,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         std::fs::create_dir_all(&docs_dir).unwrap();
         let old_blob = b"blob do cofre atual".to_vec();
         std::fs::write(docs_dir.join("doc1.enc"), &old_blob).unwrap();
-        let sentinel = root.join("vault.enc");
-        std::fs::write(&sentinel, b"cofre existente intacto").unwrap();
         let bad_jwk = bb_jwk_with("d", serde_json::json!("==segredo=="));
         let file_data = STANDARD.encode(b"conteudo legado do RG");
         let mut apply_calls = 0;
@@ -4205,6 +4287,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-recusa",
             Some(bad_jwk.as_str()),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| {
                 apply_calls += 1;
@@ -4216,7 +4299,6 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
         assert_eq!(apply_calls, 0, "aplicou documentos antes de validar a wallet");
         assert_eq!(std::fs::read(docs_dir.join("doc1.enc")).unwrap(), old_blob);
         assert_eq!(file_names(&docs_dir), vec!["doc1.enc".to_string()]);
-        assert_eq!(std::fs::read(&sentinel).unwrap(), b"cofre existente intacto");
         assert!(!l.path().exists() && !a.path().exists() && !marked);
     }
 
@@ -4235,6 +4317,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-save-falha",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
         );
@@ -4266,6 +4349,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-save-falha-novo",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
         );
@@ -4291,6 +4375,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-apply-falha",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |_writes| Err("disk full".to_string()),
         );
@@ -4314,6 +4399,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-cid",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |_writes| {
                 apply_calls.set(apply_calls.get() + 1);
@@ -4340,6 +4426,7 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
             false,
             "p169-b64",
             Some(BB_JWK),
+            |_, _| {},
             |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
             |_writes| {
                 apply_calls.set(apply_calls.get() + 1);

@@ -51,9 +51,22 @@ const String _invalidEntryIdMessage = 'invalid vault entry id';
 /// `vault_entries/<id>.enc`): o app gera 16 bytes em hex; aceitar só
 /// `[A-Za-z0-9._-]` (sem `.`/`..`; ids de fixture continuam válidos) barra
 /// separadores e NUL — path traversal por id vindo de backup (P160.10/P169).
+bool _isWindowsReservedName(String entryId) {
+  final base = entryId.split('.').first.toUpperCase();
+  if (base == 'CON' || base == 'PRN' || base == 'AUX' || base == 'NUL') {
+    return true;
+  }
+  if ((base.startsWith('COM') || base.startsWith('LPT')) && base.length == 4) {
+    final c = base.codeUnitAt(3);
+    if (c >= 0x30 && c <= 0x39) return true;
+  }
+  return false;
+}
+
 bool _isSafeEntryId(String entryId) {
   if (entryId.isEmpty || entryId.length > 128) return false;
   if (entryId == '.' || entryId == '..') return false;
+  if (_isWindowsReservedName(entryId)) return false;
   for (final c in entryId.codeUnits) {
     final ok = (c >= 0x30 && c <= 0x39) ||
         (c >= 0x41 && c <= 0x5A) ||
@@ -106,13 +119,14 @@ class _DocumentRestoreTxn {
     final seen = <String>{};
     for (final write in writes) {
       _validateEntryId(write.entryId);
-      if (!seen.add(write.entryId)) {
+      if (!seen.add(write.entryId.toLowerCase())) {
         throw const FormatException('duplicate vault entry id');
       }
     }
     final dir = Directory(dirPath);
     await dir.create(recursive: true);
-    final tag = '$pid-${_documentRestoreSeq++}';
+    final tag =
+        '$pid-${DateTime.now().microsecondsSinceEpoch}-${_documentRestoreSeq++}';
     final staged = <(String, File)>[];
     try {
       for (var i = 0; i < writes.length; i++) {
@@ -124,7 +138,7 @@ class _DocumentRestoreTxn {
     } catch (_) {
       for (final (_, file) in staged) {
         try {
-          await file.delete();
+          if (file.existsSync()) file.deleteSync();
         } catch (_) {}
       }
       rethrow;
@@ -136,29 +150,49 @@ class _DocumentRestoreTxn {
       File? backup;
       var backedUp = false;
       try {
-        if (await finalFile.exists()) {
+        final type = FileSystemEntity.typeSync(finalFile.path,
+            followLinks: false);
+        if (type != FileSystemEntityType.notFound) {
+          if (type != FileSystemEntityType.file) {
+            throw FileSystemException(
+                'document cache path is not a file', finalFile.path);
+          }
           backup = File('$dirPath/.$entryId.enc.restore-old-$tag-$i');
-          await finalFile.rename(backup.path);
+          if (FileSystemEntity.typeSync(backup.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+            throw FileSystemException(
+                'document restore backup already exists', backup.path);
+          }
+          finalFile.renameSync(backup.path);
           backedUp = true;
         }
-        await stage.rename(finalFile.path);
+        stage.renameSync(finalFile.path);
         txn._applied.add(_AppliedDocument(finalFile, backup));
-      } catch (_) {
+      } catch (e) {
+        final secondaryErrors = <String>[];
         if (backedUp && backup != null) {
           try {
-            if (await finalFile.exists()) await finalFile.delete();
-            if (await backup.exists()) await backup.rename(finalFile.path);
-          } catch (_) {}
+            if (finalFile.existsSync()) finalFile.deleteSync();
+            if (backup.existsSync()) backup.renameSync(finalFile.path);
+          } catch (re) {
+            secondaryErrors.add('restore backup failed: $re');
+          }
         }
         for (var j = i; j < staged.length; j++) {
           try {
-            if (await staged[j].$2.exists()) await staged[j].$2.delete();
+            if (staged[j].$2.existsSync()) staged[j].$2.deleteSync();
           } catch (_) {}
         }
         try {
           await txn.rollback();
-        } catch (_) {}
-        rethrow;
+        } catch (rb) {
+          secondaryErrors.add('document rollback failed: $rb');
+        }
+        if (secondaryErrors.isEmpty) {
+          rethrow;
+        }
+        throw LegacyDocumentMigrationException(
+            '$e (${secondaryErrors.join('; ')})');
       }
     }
     return txn;
@@ -169,14 +203,14 @@ class _DocumentRestoreTxn {
     final errors = <String>[];
     for (final doc in _applied.reversed) {
       try {
-        if (await doc.finalFile.exists()) await doc.finalFile.delete();
+        if (doc.finalFile.existsSync()) doc.finalFile.deleteSync();
       } catch (e) {
         errors.add('remove ${doc.finalFile.path}: $e');
       }
       final backup = doc.backupFile;
       if (backup != null) {
         try {
-          if (await backup.exists()) await backup.rename(doc.finalFile.path);
+          if (backup.existsSync()) backup.renameSync(doc.finalFile.path);
         } catch (e) {
           errors.add('restore ${backup.path}: $e');
         }
@@ -195,7 +229,7 @@ class _DocumentRestoreTxn {
       final backup = doc.backupFile;
       if (backup != null) {
         try {
-          if (await backup.exists()) await backup.delete();
+          if (backup.existsSync()) backup.deleteSync();
         } catch (_) {}
       }
     }
@@ -1762,12 +1796,15 @@ class VaultRepository {
           devicePermissions: parsed.devicePermissions,
         ));
         await applied.commit();
-      } catch (_) {
+      } catch (e) {
         final active = txn;
         if (active != null) {
           try {
             await active.rollback();
-          } catch (_) {}
+          } catch (rb) {
+            throw LegacyDocumentMigrationException(
+                '$e (document rollback failed: $rb)');
+          }
         }
         rethrow;
       }
@@ -2182,6 +2219,8 @@ class VaultRepository {
     try {
       return await _DocumentRestoreTxn.apply(dirPath, writes);
     } on FormatException {
+      rethrow;
+    } on LegacyDocumentMigrationException {
       rethrow;
     } catch (e) {
       throw LegacyDocumentMigrationException(e);
