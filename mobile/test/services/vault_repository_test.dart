@@ -3445,5 +3445,67 @@ void main() {
       await favorite;
       expect(await snapshot.exists(), isTrue);
     });
+
+    test(
+        'migração de pendingChanges não sobrescreve snapshot mais novo gravado '
+        'enquanto esperava a trava', () async {
+      // Legado: meta com o hash do conteúdo atual (S1) e sem snapshot.
+      final blob1 = await first.readRawBlob();
+      final version1 = await first.currentVersion();
+      await first.markPublished(version1, blob1);
+      final snapshot = File('$vaultPath.published');
+      expect(await snapshot.exists(), isTrue);
+      await snapshot.delete();
+
+      // S2: outro cofre válido, que um markPublished concorrente publica.
+      final other = VaultRepository(
+        cipherService: _FakeCipherService(),
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: '${tempDir.path}/outro.enc',
+      );
+      await other.addEntry(site: 'mais-nova.com', username: 'u', password: 'p');
+      final blob2 = await other.readRawBlob();
+      final oldHash = fakeSecureStorage['vault_last_published_content_hash']!;
+
+      // Segura a leitura do hash legado em pendingChanges: ele já leu S1 e viu
+      // que o snapshot não existe, mas só compara o hash depois de o
+      // markPublished concorrente terminar.
+      final hashRead = Completer<void>();
+      final hashReadAllowed = Completer<void>();
+      var gated = false;
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, (call) async {
+        switch (call.method) {
+          case 'write':
+            fakeSecureStorage[call.arguments['key']] = call.arguments['value'];
+            return null;
+          case 'read':
+            if (!gated &&
+                call.arguments['key'] == 'vault_last_published_content_hash') {
+              gated = true;
+              hashRead.complete();
+              await hashReadAllowed.future;
+              return oldHash;
+            }
+            return fakeSecureStorage[call.arguments['key']];
+          default:
+            return null;
+        }
+      });
+
+      cipher.arm();
+      final publishing = first.markPublished(version1, blob2);
+      await cipher.reading;
+      final pending = second.pendingChanges();
+      await hashRead.future;
+      cipher.release();
+      await publishing;
+      hashReadAllowed.complete();
+
+      expect(await pending, 0);
+      final content = utf8.decode(await snapshot.readAsBytes());
+      expect(content, contains('mais-nova.com'));
+      expect(content, isNot(contains('a.com')));
+    });
   });
 }
