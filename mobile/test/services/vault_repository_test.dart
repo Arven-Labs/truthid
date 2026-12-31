@@ -3510,6 +3510,9 @@ void main() {
       hashReadAllowed.complete();
       // Deixa pendingChanges comparar o hash e parar na trava que o
       // markPublished ainda segura, antes de o snapshot S2 existir.
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(await fx.snapshot.exists(), isFalse);
 
@@ -3598,23 +3601,88 @@ void main() {
         }
       });
 
+      cipher.arm();
+      final publishing = first.markPublished(fx.version, fx.blob2);
+      await cipher.reading;
       gateEnabled = true;
       final pending = second.pendingChanges();
       await hashRead.future;
+      hashReadAllowed.complete();
+      // pendingChanges compara o hash e para na trava que o markPublished
+      // ainda segura, antes de o snapshot S2 existir.
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await fx.snapshot.exists(), isFalse);
 
       failHashWrite = true;
-      await expectLater(
-        first.markPublished(fx.version, fx.blob2),
-        throwsA(anything),
-      );
+      cipher.release();
+      await expectLater(publishing, throwsA(anything));
       failHashWrite = false;
       expect(await fx.snapshot.exists(), isTrue);
 
-      hashReadAllowed.complete();
       expect(await pending, 0);
       final content = utf8.decode(await fx.snapshot.readAsBytes());
       expect(content, contains('cofre-novo.example'));
       expect(content, isNot(contains('a.com')));
+    });
+
+    test(
+        'migração não recria snapshot depois do descarte concorrente se a '
+        'releitura do hash for feita só fora da trava', () async {
+      final fx = await legacyComVaultConcorrente();
+      TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, (call) async {
+        switch (call.method) {
+          case 'write':
+            fakeSecureStorage[call.arguments['key']] = call.arguments['value'];
+            return null;
+          case 'delete':
+            fakeSecureStorage.remove(call.arguments['key']);
+            return null;
+          case 'read':
+            return fakeSecureStorage[call.arguments['key']];
+          default:
+            return null;
+        }
+      });
+
+      final holderCipher = _GatedCipherService();
+      final holder = VaultRepository(
+        cipherService: holderCipher,
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: vaultPath,
+      );
+      final discarder = VaultRepository(
+        cipherService: _BrokenKeyCipherService(),
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: vaultPath,
+      );
+      final pendingRepo = VaultRepository(
+        cipherService: _FakeCipherService(),
+        arweaveWalletService: _FakeArweaveWalletService(),
+        testPath: vaultPath,
+      );
+
+      // A trava fica com `holder`; o descarte entra na fila antes do
+      // pendingChanges, que lê S1 e o hash antigo enquanto a trava está presa.
+      holderCipher.arm();
+      final holding = holder.setFavorite(a.id, true);
+      await holderCipher.reading;
+      final discarding = discarder.setAsideUnreadableLocalCache();
+      final pending = pendingRepo.pendingChanges();
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      holderCipher.release();
+      await holding;
+      await discarding;
+      expect(await pending, 0);
+      expect(await fx.snapshot.exists(), isFalse);
+      expect(await File(vaultPath).exists(), isFalse);
     });
   });
 }
