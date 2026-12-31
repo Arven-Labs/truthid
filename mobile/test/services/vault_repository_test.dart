@@ -2188,6 +2188,10 @@ void main() {
     // P160.10/P169: importBackup precisa migrar `file_data` legado antes de
     // gravar, como o `_load()` já faz.
     test('importBackup migra file_data legado para o cache local', () async {
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      await File('${docsDir.path}/doc1.enc')
+          .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
       final content = utf8.encode('conteudo legado do RG');
       final blob = await backupBlob(legacyDocumentBackupMap(
           fileData: base64Encode(content)));
