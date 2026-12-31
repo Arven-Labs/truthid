@@ -2345,6 +2345,58 @@ void main() {
       expect(await Directory('$vaultPath.documents').exists(), isFalse);
     });
 
+    test('entry.id: tabela de inválidos e aceitos', () async {
+      final rejected = [
+        '',
+        '.',
+        '..',
+        'a/b',
+        r'a\b',
+        'a\u0000b',
+        'doc 1',
+        'con',
+        'con.txt',
+        'PRN',
+        'AUX',
+        'NUL',
+        'COM1',
+        'LPT9',
+        List.filled(129, 'a').join(),
+      ];
+      for (final id in rejected) {
+        await expectLater(repo.readDocumentBlob(id),
+            throwsA(isA<FormatException>()), reason: id);
+      }
+      for (final id in ['doc1', 'e-example.com', 'com10', 'CONSOLE']) {
+        expect(await repo.readDocumentBlob(id), isNull, reason: id);
+      }
+    });
+
+    test('importBackup rejeita ids duplicados só por caixa antes de escrever',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        id: 'Doc1',
+        fileData: base64Encode(utf8.encode('conteudo 1')),
+        extraEntries: [
+          legacyDocEntryJson(
+            id: 'doc1',
+            fileData: base64Encode(utf8.encode('conteudo 2')),
+          ),
+        ],
+      ));
+
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
     test('load() recusa cofre com entry.id inválido em entrada sem documento',
         () async {
       final badVault = jsonEncode({
@@ -2404,8 +2456,13 @@ void main() {
         ],
       ));
 
-      await expectLater(repo.importBackup(blob, 'senha-forte'),
-          throwsA(isA<LegacyDocumentMigrationException>()));
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())
+            .having((e) => e.toString(), 'mensagem',
+                contains('document cache path is not a file'))),
+      );
       expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
           equals(oldBlob));
       expect(await docFileNames(), ['doc1.enc', 'doc2.enc']);

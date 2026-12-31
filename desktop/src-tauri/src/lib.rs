@@ -4337,6 +4337,74 @@ e0a4be53c6a97b8f41e53559d6327017adcf62341fc176583751ab61f1020f85\
     }
 
     #[test]
+    fn restore_save_failure_reports_rollback_failure_when_old_blob_restore_fails() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let root = p169_root("save-rollback-falha");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        std::fs::write(docs_dir.join("doc1.enc"), b"blob do cofre atual").unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, _l, _a, _marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-save-rollback-falha",
+            Some(BB_JWK),
+            |_, _| {},
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| vault::DocumentRestoreTxn::apply(&docs_dir, writes),
+        );
+        let (mut imported, txn) = out.expect("restore devia preparar a transação");
+        // Troca o blob novo por diretório: rollback não consegue remover nem
+        // devolver o backup antigo ao caminho final.
+        std::fs::remove_file(docs_dir.join("doc1.enc")).unwrap();
+        std::fs::create_dir(docs_dir.join("doc1.enc")).unwrap();
+
+        let err = save_restored_vault(&mut imported, txn, |_| Err("disk full".to_string()))
+            .err()
+            .expect("save devia falhar");
+        assert!(
+            err.starts_with("disk full (document rollback failed: "),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn restore_wallet_failure_reports_document_rollback_failure() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use crate::config::CREATE_IN_FILE_REFUSED_FILE_EXISTS;
+        let root = p169_root("wallet-rollback-falha");
+        let docs_dir = root.join("vault_documents");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        std::fs::write(docs_dir.join("doc1.enc"), b"blob do cofre atual").unwrap();
+        let file_data = STANDARD.encode(b"conteudo legado do RG");
+
+        let (out, _l, _a, _marked) = restore_with_documents(
+            vec![backup_document_entry("doc1", &file_data, None)],
+            false,
+            "p169-wallet-rollback-falha",
+            Some(BB_JWK),
+            |l, _a| {
+                std::fs::write(l.path(), "do-outro-processo").unwrap();
+            },
+            |v| vault::legacy_document_writes_with_key(v, &P169_TEST_KEY),
+            |writes| {
+                let txn = vault::DocumentRestoreTxn::apply(&docs_dir, writes)?;
+                std::fs::remove_file(docs_dir.join("doc1.enc")).unwrap();
+                std::fs::create_dir(docs_dir.join("doc1.enc")).unwrap();
+                Ok(txn)
+            },
+        );
+
+        let err = out.err().expect("restore devia falhar na wallet");
+        assert!(
+            err.starts_with(CREATE_IN_FILE_REFUSED_FILE_EXISTS),
+            "{err}"
+        );
+        assert!(err.contains("document rollback failed"), "{err}");
+    }
+
+    #[test]
     fn restore_save_failure_removes_new_blob_when_none_existed() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         let root = p169_root("save-falha-novo");

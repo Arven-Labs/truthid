@@ -606,16 +606,26 @@ pub(crate) fn validate_entry_id(entry_id: &str) -> Result<(), String> {
 /// desfazer. `write_document` é injetável para o teste. Se a gravação falhar,
 /// devolve o erro sem limpar o `file_data` daquela entrada (o cofre/backup
 /// mantém a única cópia do documento).
+fn validate_entry_ids(vault: &Vault) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for entry in &vault.entries {
+        validate_entry_id(&entry.id)?;
+        if !seen.insert(entry.id.to_ascii_lowercase()) {
+            return Err("duplicate vault entry id".to_string());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn migrate_legacy_documents_with(
     vault: &mut Vault,
     mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    // Valida todos os ids antes da 1ª escrita: um backup com um id inválido
-    // não pode deixar blobs parciais nem escapar de `vault_documents/`.
-    for entry in &vault.entries {
-        validate_entry_id(&entry.id)?;
-    }
+    // Valida todos os ids (e unicidade sem caixa) antes da 1ª escrita: um
+    // backup com id inválido/duplicado não pode deixar blobs parciais nem
+    // escapar de `vault_documents/`.
+    validate_entry_ids(vault)?;
     for entry in &mut vault.entries {
         let entry_id = entry.id.clone();
         if let Some(doc) = &mut entry.document {
@@ -716,8 +726,17 @@ impl DocumentRestoreTxn {
                 }
             };
             let final_path = dir.join(format!("{entry_id}.enc"));
-            let exists = match final_path.try_exists() {
-                Ok(v) => v,
+            let exists = match std::fs::symlink_metadata(&final_path) {
+                Ok(meta) if meta.is_file() => true,
+                Ok(_) => {
+                    cleanup_remaining();
+                    let rb = txn.rollback();
+                    return Err(combine_error(
+                        "document cache path is not a file".to_string(),
+                        rb,
+                    ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
                 Err(e) => {
                     cleanup_remaining();
                     let rb = txn.rollback();
@@ -725,25 +744,12 @@ impl DocumentRestoreTxn {
                 }
             };
             let backup_path = if exists {
-                match std::fs::symlink_metadata(&final_path) {
-                    Ok(meta) if meta.is_file() => {}
-                    Ok(_) => {
-                        cleanup_remaining();
-                        let rb = txn.rollback();
-                        return Err(combine_error(
-                            "document cache path is not a file".to_string(),
-                            rb,
-                        ));
-                    }
-                    Err(e) => {
-                        cleanup_remaining();
-                        let rb = txn.rollback();
-                        return Err(combine_error(e.to_string(), rb));
-                    }
-                }
                 let backup =
                     dir.join(format!(".{}.enc.restore-old-{}-{}", entry_id, tag, i));
-                if backup.try_exists().unwrap_or(true) {
+                if !matches!(
+                    std::fs::symlink_metadata(&backup),
+                    Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
+                ) {
                     cleanup_remaining();
                     let rb = txn.rollback();
                     return Err(combine_error(
@@ -821,9 +827,7 @@ impl Drop for DocumentRestoreTxn {
 
 fn collect_legacy_raw(vault: &Vault) -> Result<Vec<(String, Vec<u8>)>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    for entry in &vault.entries {
-        validate_entry_id(&entry.id)?;
-    }
+    validate_entry_ids(vault)?;
     let mut raw_docs = Vec::new();
     for entry in &vault.entries {
         let Some(doc) = &entry.document else {
@@ -3541,6 +3545,8 @@ mod tests {
             "doc 1",
             "CON",
             "con.txt",
+            "PRN",
+            "AUX",
             "COM1",
             "LPT9",
             "NUL",
@@ -3593,6 +3599,36 @@ mod tests {
         assert_eq!(
             legacy_document_writes_with_key(&vault, &NEW).err(),
             Some(INVALID_ENTRY_ID.to_string())
+        );
+    }
+
+    #[test]
+    fn combine_error_appends_rollback_failure_and_keeps_primary() {
+        assert_eq!(
+            combine_error("disk full".to_string(), Ok(())),
+            "disk full"
+        );
+        assert_eq!(
+            combine_error("disk full".to_string(), Err("sem permissão".to_string())),
+            "disk full (document rollback failed: sem permissão)"
+        );
+    }
+
+    #[test]
+    fn migration_rejects_case_insensitive_duplicate_id_in_entries_without_document() {
+        let mut vault = legacy_doc_vault(vec![
+            credential_entry_json("doc1"),
+            credential_entry_json("DOC1"),
+        ]);
+        let out = migrate_legacy_documents_with(&mut vault, |_id, _raw| Ok(()));
+        assert_eq!(out, Err("duplicate vault entry id".to_string()));
+        let vault = legacy_doc_vault(vec![
+            credential_entry_json("doc1"),
+            credential_entry_json("DOC1"),
+        ]);
+        assert_eq!(
+            legacy_document_writes_with_key(&vault, &NEW).err(),
+            Some("duplicate vault entry id".to_string())
         );
     }
 
