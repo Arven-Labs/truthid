@@ -610,7 +610,7 @@ fn validate_entry_ids(vault: &Vault) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for entry in &vault.entries {
         validate_entry_id(&entry.id)?;
-        if !seen.insert(entry.id.to_ascii_lowercase()) {
+        if !seen.insert(entry.id.clone()) {
             return Err("duplicate vault entry id".to_string());
         }
     }
