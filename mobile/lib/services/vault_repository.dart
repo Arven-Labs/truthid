@@ -1860,7 +1860,7 @@ class VaultRepository {
     final writes = await _prepareLegacyDocumentWrites(entries);
     final documentDir = await _documentDir();
 
-    await _exclusive(() => _exclusiveDocuments(() async {
+    await _exclusive(() async {
           _DocumentRestoreTxn? txn;
           try {
             final applied = await _applyDocumentRestore(documentDir, writes);
@@ -1890,7 +1890,7 @@ class VaultRepository {
             }
             rethrow;
           }
-        }));
+        });
   }
 
   /// Entradas de um backup com número e CVV em texto plano. Backup antigo os
