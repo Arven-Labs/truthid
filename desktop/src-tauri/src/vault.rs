@@ -566,6 +566,335 @@ fn load_from(
     })
 }
 
+pub(crate) const INVALID_ENTRY_ID: &str = "invalid vault entry id";
+
+/// Valida o id de entrada antes de usá-lo em nome de arquivo
+/// (`vault_documents/<id>.enc`, `vault_entries/<id>.enc`). O app gera 16
+/// bytes aleatórios em hex (32 chars); aceitar só `[A-Za-z0-9._-]` (sem `.`/`..`;
+/// fixtures de teste continuam válidos) barra `..`, separadores e NUL —
+/// path traversal por id vindo de backup (P160.10/P169).
+fn is_windows_reserved_name(entry_id: &str) -> bool {
+    let base = entry_id.split('.').next().unwrap_or(entry_id).to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.len() == 4
+            && base.as_bytes()[3].is_ascii_digit())
+}
+
+pub(crate) fn validate_entry_id(entry_id: &str) -> Result<(), String> {
+    let ok = !entry_id.is_empty()
+        && entry_id.len() <= 128
+        && entry_id != "."
+        && entry_id != ".."
+        && !is_windows_reserved_name(entry_id)
+        && entry_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(INVALID_ENTRY_ID.to_string())
+    }
+}
+
+/// Migração (Fase 15.7): documento antigo guardava o conteúdo em base64
+/// embutido direto no blob do vault (`file_data`). Uma entrada com `file_data`
+/// preenchido e `cid` ausente escreve o conteúdo no cache local de documentos
+/// e limpa `file_data` (o `cid` fica `None` para o próximo `vault_publish`
+/// pinar como blob separado). P160.10/P169: usada pelo `load()`; o restore
+/// usa `prepare_legacy_document_writes` + `DocumentRestoreTxn` para poder
+/// desfazer. `write_document` é injetável para o teste. Se a gravação falhar,
+/// devolve o erro sem limpar o `file_data` daquela entrada (o cofre/backup
+/// mantém a única cópia do documento).
+fn validate_entry_ids(vault: &Vault) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for entry in &vault.entries {
+        validate_entry_id(&entry.id)?;
+        if !seen.insert(entry.id.to_ascii_lowercase()) {
+            return Err("duplicate vault entry id".to_string());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn migrate_legacy_documents_with(
+    vault: &mut Vault,
+    mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    // Valida todos os ids (e unicidade sem caixa) antes da 1ª escrita: um
+    // backup com id inválido/duplicado não pode deixar blobs parciais nem
+    // escapar de `vault_documents/`.
+    validate_entry_ids(vault)?;
+    for entry in &mut vault.entries {
+        let entry_id = entry.id.clone();
+        if let Some(doc) = &mut entry.document {
+            if !doc.file_data.is_empty() && doc.cid.is_none() {
+                if let Ok(raw) = STANDARD.decode(&doc.file_data) {
+                    // P160/P169: se a gravação falhar, o load/restore falha e o
+                    // `vault.enc`/backup fica intacto com o `file_data`.
+                    write_document(&entry_id, &raw)?;
+                }
+                doc.file_data = String::new();
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Um blob já cifrado que o restore vai publicar em
+/// `vault_documents/<entry_id>.enc`.
+pub(crate) struct DocumentWrite {
+    entry_id: String,
+    blob: Vec<u8>,
+}
+
+struct AppliedDocument {
+    final_path: PathBuf,
+    backup_path: Option<PathBuf>,
+}
+
+fn combine_error(primary: String, rollback: Result<(), String>) -> String {
+    match rollback {
+        Ok(()) => primary,
+        Err(rb) => format!("{primary} (document rollback failed: {rb})"),
+    }
+}
+
+/// Transação de blobs de documento do restore (P160.10/P169): escreve os
+/// novos em `.restore-new-*`, move os antigos para `.restore-old-*` e só
+/// apaga os backups em `commit()`. `rollback()` (ou o `Drop` sem commit)
+/// devolve os blobs antigos. Assim um restore que falha depois (wallet,
+/// `vault::save`) não sobrescreve o documento que o cofre existente lê.
+pub(crate) struct DocumentRestoreTxn {
+    applied: Vec<AppliedDocument>,
+    finished: bool,
+}
+
+impl DocumentRestoreTxn {
+    pub(crate) fn empty() -> Self {
+        Self {
+            applied: Vec::new(),
+            finished: true,
+        }
+    }
+
+    pub(crate) fn apply(
+        dir: &std::path::Path,
+        writes: Vec<DocumentWrite>,
+    ) -> Result<Self, String> {
+        if writes.is_empty() {
+            return Ok(Self::empty());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for write in &writes {
+            validate_entry_id(&write.entry_id)?;
+            if !seen.insert(write.entry_id.to_ascii_lowercase()) {
+                return Err("duplicate vault entry id".to_string());
+            }
+        }
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        static RESTORE_SEQ: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let seq = RESTORE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tag = format!("{}-{}-{}", std::process::id(), nanos, seq);
+
+        let mut staged: Vec<(String, PathBuf)> = Vec::new();
+        for (i, write) in writes.into_iter().enumerate() {
+            let stage = dir.join(format!(".{}.restore-new-{}-{}", write.entry_id, tag, i));
+            if let Err(e) = crate::config::write_secret_file(&stage, &write.blob) {
+                for (_, path) in &staged {
+                    let _ = std::fs::remove_file(path);
+                }
+                return Err(e);
+            }
+            staged.push((write.entry_id, stage));
+        }
+
+        let mut txn = Self {
+            applied: Vec::new(),
+            finished: false,
+        };
+        for (i, (entry_id, stage)) in staged.iter().enumerate() {
+            let cleanup_remaining = || {
+                for (_, rest) in staged.iter().skip(i) {
+                    let _ = std::fs::remove_file(rest);
+                }
+            };
+            let final_path = dir.join(format!("{entry_id}.enc"));
+            let exists = match std::fs::symlink_metadata(&final_path) {
+                Ok(meta) if meta.is_file() => true,
+                Ok(_) => {
+                    cleanup_remaining();
+                    let rb = txn.rollback();
+                    return Err(combine_error(
+                        "document cache path is not a file".to_string(),
+                        rb,
+                    ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    cleanup_remaining();
+                    let rb = txn.rollback();
+                    return Err(combine_error(e.to_string(), rb));
+                }
+            };
+            let backup_path = if exists {
+                let backup =
+                    dir.join(format!(".{}.enc.restore-old-{}-{}", entry_id, tag, i));
+                match std::fs::symlink_metadata(&backup) {
+                    Err(ref e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Ok(_) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(
+                            "document restore backup already exists".to_string(),
+                            rb,
+                        ));
+                    }
+                    Err(e) => {
+                        cleanup_remaining();
+                        let rb = txn.rollback();
+                        return Err(combine_error(e.to_string(), rb));
+                    }
+                }
+                if let Err(e) = std::fs::rename(&final_path, &backup) {
+                    cleanup_remaining();
+                    let rb = txn.rollback();
+                    return Err(combine_error(e.to_string(), rb));
+                }
+                Some(backup)
+            } else {
+                None
+            };
+            if let Err(e) = std::fs::rename(stage, &final_path) {
+                let mut message = e.to_string();
+                if let Some(backup) = &backup_path {
+                    if let Err(re) = std::fs::rename(backup, &final_path) {
+                        message = format!("{message} (restore backup failed: {re})");
+                    }
+                }
+                cleanup_remaining();
+                let rb = txn.rollback();
+                return Err(combine_error(message, rb));
+            }
+            txn.applied.push(AppliedDocument {
+                final_path,
+                backup_path,
+            });
+        }
+        Ok(txn)
+    }
+
+    pub(crate) fn rollback(&mut self) -> Result<(), String> {
+        let mut errors = Vec::new();
+        for doc in self.applied.drain(..).rev() {
+            if let Err(e) = std::fs::remove_file(&doc.final_path) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    errors.push(format!("remove {}: {e}", doc.final_path.display()));
+                }
+            }
+            if let Some(backup) = doc.backup_path {
+                if let Err(e) = std::fs::rename(&backup, &doc.final_path) {
+                    errors.push(format!("restore {}: {e}", backup.display()));
+                }
+            }
+        }
+        self.finished = true;
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+
+    pub(crate) fn commit(mut self) {
+        for doc in self.applied.drain(..) {
+            if let Some(backup) = doc.backup_path {
+                let _ = std::fs::remove_file(backup);
+            }
+        }
+        self.finished = true;
+    }
+}
+
+impl Drop for DocumentRestoreTxn {
+    fn drop(&mut self) {
+        if !self.finished && !self.applied.is_empty() {
+            let _ = self.rollback();
+        }
+    }
+}
+
+fn collect_legacy_raw(vault: &Vault) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    validate_entry_ids(vault)?;
+    let mut raw_docs = Vec::new();
+    for entry in &vault.entries {
+        let Some(doc) = &entry.document else {
+            continue;
+        };
+        if doc.file_data.is_empty() || doc.cid.is_some() {
+            continue;
+        }
+        if let Ok(raw) = STANDARD.decode(&doc.file_data) {
+            raw_docs.push((entry.id.clone(), raw));
+        }
+    }
+    Ok(raw_docs)
+}
+
+fn encrypt_legacy_raw(
+    raw_docs: Vec<(String, Vec<u8>)>,
+    key: &[u8; 32],
+) -> Result<Vec<DocumentWrite>, String> {
+    raw_docs
+        .into_iter()
+        .map(|(entry_id, raw)| {
+            let blob = encrypt_with_key(&raw, key)?;
+            Ok(DocumentWrite { entry_id, blob })
+        })
+        .collect()
+}
+
+/// Cifra os documentos legados com a chave do vault (uso do restore real).
+pub(crate) fn prepare_legacy_document_writes(
+    vault: &Vault,
+) -> Result<Vec<DocumentWrite>, String> {
+    let raw_docs = collect_legacy_raw(vault)?;
+    if raw_docs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = get_vault_key()?;
+    encrypt_legacy_raw(raw_docs, &key)
+}
+
+/// Como `prepare_legacy_document_writes`, com a chave injetada no teste.
+pub(crate) fn legacy_document_writes_with_key(
+    vault: &Vault,
+    key: &[u8; 32],
+) -> Result<Vec<DocumentWrite>, String> {
+    encrypt_legacy_raw(collect_legacy_raw(vault)?, key)
+}
+
+pub(crate) fn clear_legacy_file_data(vault: &mut Vault) {
+    for entry in &mut vault.entries {
+        if let Some(doc) = &mut entry.document {
+            if !doc.file_data.is_empty() && doc.cid.is_none() {
+                doc.file_data = String::new();
+            }
+        }
+    }
+}
+
+pub(crate) fn documents_dir() -> Result<PathBuf, String> {
+    crate::config::truthid_file_path("vault_documents")
+}
+
 /// Como `load_from`, com a gravação do documento legado injetada (o teste injeta uma que
 /// falha sem tocar no `$HOME` real).
 fn load_from_with(
@@ -651,30 +980,9 @@ fn load_from_with(
             }
         }
     }
-    // Migração (Fase 15.7): documentos antigos guardavam o conteúdo em
-    // base64 embutido direto no blob do vault (`file_data`). Uma entrada com
-    // `file_data` ainda preenchido e `cid` ausente não passou pela migração
-    // ainda — decifra o base64 legado, escreve no cache local de documentos,
-    // e deixa `cid`/`content_hash` em None pro próximo `vault_publish` pinar
-    // como blob separado (o pin em si não acontece aqui, `load()` é síncrono
-    // e só lê disco).
-    {
-        use base64::{engine::general_purpose::STANDARD, Engine as _};
-        for entry in &mut vault.entries {
-            let entry_id = entry.id.clone();
-            if let Some(doc) = &mut entry.document {
-                if !doc.file_data.is_empty() && doc.cid.is_none() {
-                    if let Ok(raw) = STANDARD.decode(&doc.file_data) {
-                        // P160/P169: se a gravação falhar, o load falha e o
-                        // `vault.enc` fica intacto com o `file_data`; a próxima
-                        // leitura tenta de novo em vez de perder o documento.
-                        write_document(&entry_id, &raw)?;
-                    }
-                    doc.file_data = String::new();
-                }
-            }
-        }
-    }
+    // Migração (Fase 15.7): documentos antigos guardavam o conteúdo embutido
+    // em `file_data`; o helper escreve no cache local e limpa o campo.
+    migrate_legacy_documents_with(&mut vault, &mut write_document)?;
     // Fase 15.8: decifra card_number/cvv — em memória, o resto do app
     // sempre vê texto plano (fallback automático pra entradas anteriores à
     // 15.8, ainda em claro no disco).
@@ -729,6 +1037,7 @@ fn rewrap_card_fields(
 // documento grande não deve inflar o blob que é sincronizado a cada edição
 // não relacionada (ver project/PHASE.md, 15.7).
 fn document_path(entry_id: &str) -> Result<PathBuf, String> {
+    validate_entry_id(entry_id)?;
     crate::config::truthid_file_path(&format!("vault_documents/{entry_id}.enc"))
 }
 
@@ -929,6 +1238,7 @@ pub(crate) fn document_needs_pin(local_blob: &[u8], stored_hash: Option<&str>) -
 // ---------------------------------------------------------------------------
 
 fn entry_blob_path(entry_id: &str) -> Result<PathBuf, String> {
+    validate_entry_id(entry_id)?;
     crate::config::truthid_file_path(&format!("vault_entries/{entry_id}.enc"))
 }
 
@@ -1789,7 +2099,8 @@ mod tests {
             .collect();
         assert!(direct.is_empty(), "gravação direta em vault.rs: {direct:#?}");
 
-        assert_eq!(production.matches("config::write_secret_file(").count(), 10);
+        // 10 originais + o stage do restore de documento legado (P160.10/P169).
+        assert_eq!(production.matches("config::write_secret_file(").count(), 11);
     }
 
     #[tokio::test]
@@ -3175,6 +3486,308 @@ mod tests {
             .unwrap();
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         assert_eq!(STANDARD.decode(file_data).unwrap(), content.to_vec());
+    }
+
+    fn p169_tmp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "truthid_p160_p169_{name}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn names_in(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn legacy_doc_entry(id: &str, content: &[u8]) -> serde_json::Value {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        serde_json::json!({
+            "id": id,
+            "site": "", "url": "", "username": "", "password": "", "notes": "",
+            "profiles": [],
+            "type": "document",
+            "document": {
+                "name": "RG",
+                "file_name": "rg.pdf",
+                "file_data": STANDARD.encode(content),
+                "file_size_bytes": content.len(),
+                "mime_type": "application/pdf",
+            },
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
+    fn legacy_doc_vault(entries: Vec<serde_json::Value>) -> Vault {
+        serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "entries": entries,
+            "profile_names": [],
+            "device_permissions": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn document_paths_reject_unsafe_entry_ids() {
+        let long_ok = "a".repeat(128);
+        let long_bad = "a".repeat(129);
+        let rejected = [
+            "",
+            ".",
+            "..",
+            "../vault",
+            "../vault.entries/x",
+            "a/b",
+            "a\\b",
+            "a\0b",
+            "doc 1",
+            "CON",
+            "con.txt",
+            "PRN",
+            "AUX",
+            "COM1",
+            "LPT9",
+            "NUL",
+            long_bad.as_str(),
+        ];
+        let accepted = [
+            "doc1",
+            "e-example.com",
+            "abc_123-X",
+            "com10",
+            "CONSOLE",
+            long_ok.as_str(),
+        ];
+        let mut wrong = Vec::new();
+        for bad in rejected {
+            if document_path(bad).err() != Some(INVALID_ENTRY_ID.to_string()) {
+                wrong.push(format!("document_path aceitou {bad:?}"));
+            }
+            if entry_blob_path(bad).err() != Some(INVALID_ENTRY_ID.to_string()) {
+                wrong.push(format!("entry_blob_path aceitou {bad:?}"));
+            }
+        }
+        for good in accepted {
+            if let Err(e) = document_path(good) {
+                wrong.push(format!("document_path recusou {good:?}: {e}"));
+            }
+            if let Err(e) = entry_blob_path(good) {
+                wrong.push(format!("entry_blob_path recusou {good:?}: {e}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    fn credential_entry_json(id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "site": "x.com",
+            "url": "",
+            "username": "u",
+            "password": "p",
+            "notes": "",
+            "profiles": [],
+            "type": "credential",
+            "created_at": 0,
+            "updated_at": 0,
+        })
+    }
+
+    #[test]
+    fn legacy_document_migration_validates_ids_of_entries_without_document() {
+        let mut vault = legacy_doc_vault(vec![credential_entry_json("../x")]);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+        let out = migrate_legacy_documents_with(&mut vault, |id, raw| {
+            written.push((id.to_string(), raw.to_vec()));
+            Ok(())
+        });
+        assert_eq!(out, Err(INVALID_ENTRY_ID.to_string()));
+        assert!(written.is_empty());
+
+        let vault = legacy_doc_vault(vec![credential_entry_json("../x")]);
+        assert_eq!(
+            legacy_document_writes_with_key(&vault, &NEW).err(),
+            Some(INVALID_ENTRY_ID.to_string())
+        );
+    }
+
+    #[test]
+    fn combine_error_appends_rollback_failure_and_keeps_primary() {
+        assert_eq!(
+            combine_error("disk full".to_string(), Ok(())),
+            "disk full"
+        );
+        assert_eq!(
+            combine_error("disk full".to_string(), Err("sem permissão".to_string())),
+            "disk full (document rollback failed: sem permissão)"
+        );
+    }
+
+    #[test]
+    fn migration_rejects_case_insensitive_duplicate_id_in_entries_without_document() {
+        let mut vault = legacy_doc_vault(vec![
+            credential_entry_json("doc1"),
+            credential_entry_json("DOC1"),
+        ]);
+        let out = migrate_legacy_documents_with(&mut vault, |_id, _raw| Ok(()));
+        assert_eq!(out, Err("duplicate vault entry id".to_string()));
+        let vault = legacy_doc_vault(vec![
+            credential_entry_json("doc1"),
+            credential_entry_json("DOC1"),
+        ]);
+        assert_eq!(
+            legacy_document_writes_with_key(&vault, &NEW).err(),
+            Some("duplicate vault entry id".to_string())
+        );
+    }
+
+    #[test]
+    fn document_restore_txn_rejects_case_insensitive_duplicate_id() {
+        let dir = p169_tmp_dir("txn_dup");
+        let writes = vec![
+            DocumentWrite {
+                entry_id: "Doc1".to_string(),
+                blob: vec![1],
+            },
+            DocumentWrite {
+                entry_id: "doc1".to_string(),
+                blob: vec![2],
+            },
+        ];
+        assert_eq!(
+            DocumentRestoreTxn::apply(&dir, writes).err(),
+            Some("duplicate vault entry id".to_string())
+        );
+        assert!(names_in(&dir).is_empty());
+    }
+
+    #[test]
+    fn document_restore_txn_rolls_back_first_doc_when_second_apply_fails() {
+        let dir = p169_tmp_dir("txn_parcial");
+        let old_blob = b"blob antigo do doc1".to_vec();
+        std::fs::write(dir.join("doc1.enc"), &old_blob).unwrap();
+        std::fs::create_dir(dir.join("doc2.enc")).unwrap();
+        let vault = legacy_doc_vault(vec![
+            legacy_doc_entry("doc1", b"conteudo novo 1"),
+            legacy_doc_entry("doc2", b"conteudo novo 2"),
+        ]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let err = DocumentRestoreTxn::apply(&dir, writes)
+            .err()
+            .expect("doc2.enc é diretório e deve falhar");
+        assert_eq!(err, "document cache path is not a file");
+        assert_eq!(std::fs::read(dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string(), "doc2.enc".to_string()]);
+    }
+
+    #[test]
+    fn legacy_document_migration_rejects_unsafe_id_before_any_write() {
+        let mut vault = legacy_doc_vault(vec![
+            legacy_doc_entry("doc1", b"um"),
+            legacy_doc_entry("../vault", b"dois"),
+        ]);
+        let mut written: Vec<(String, Vec<u8>)> = Vec::new();
+
+        let out = migrate_legacy_documents_with(&mut vault, |id, raw| {
+            written.push((id.to_string(), raw.to_vec()));
+            Ok(())
+        });
+
+        assert_eq!(out, Err(INVALID_ENTRY_ID.to_string()));
+        assert!(written.is_empty(), "escreveu antes de validar todos os ids");
+    }
+
+    #[test]
+    fn legacy_document_writes_with_key_rejects_unsafe_id() {
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("../vault", b"x")]);
+        assert_eq!(
+            legacy_document_writes_with_key(&vault, &NEW).err(),
+            Some(INVALID_ENTRY_ID.to_string())
+        );
+    }
+
+    #[test]
+    fn document_restore_txn_rolls_back_previous_blob_and_cleans_hidden_files() {
+        let dir = p169_tmp_dir("txn_rollback");
+        let old_blob = b"blob antigo do cofre".to_vec();
+        std::fs::write(dir.join("doc1.enc"), &old_blob).unwrap();
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("doc1", b"conteudo novo")]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let mut txn = DocumentRestoreTxn::apply(&dir, writes).unwrap();
+        let new_blob = std::fs::read(dir.join("doc1.enc")).unwrap();
+        assert_ne!(new_blob, old_blob);
+        assert_eq!(
+            decrypt_with_key(&new_blob, &NEW).unwrap(),
+            b"conteudo novo"
+        );
+        let applied_names = names_in(&dir);
+        assert_eq!(applied_names.len(), 2, "{applied_names:?}");
+        assert!(applied_names.contains(&"doc1.enc".to_string()));
+        assert!(
+            applied_names
+                .iter()
+                .any(|n| n.starts_with(".doc1.enc.restore-old-")),
+            "{applied_names:?}"
+        );
+
+        txn.rollback().unwrap();
+        assert_eq!(std::fs::read(dir.join("doc1.enc")).unwrap(), old_blob);
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
+    }
+
+    #[test]
+    fn document_restore_txn_commit_replaces_blob_and_removes_backup() {
+        let dir = p169_tmp_dir("txn_commit");
+        std::fs::write(dir.join("doc1.enc"), b"blob antigo do cofre").unwrap();
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("doc1", b"conteudo novo")]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let txn = DocumentRestoreTxn::apply(&dir, writes).unwrap();
+        txn.commit();
+
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
+        let blob = std::fs::read(dir.join("doc1.enc")).unwrap();
+        assert_eq!(decrypt_with_key(&blob, &NEW).unwrap(), b"conteudo novo");
+    }
+
+    #[test]
+    fn document_restore_txn_rollback_removes_new_blob() {
+        let dir = p169_tmp_dir("txn_novo_rollback");
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("doc1", b"conteudo novo")]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let mut txn = DocumentRestoreTxn::apply(&dir, writes).unwrap();
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
+        txn.rollback().unwrap();
+        assert!(names_in(&dir).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn document_restore_txn_rejects_dangling_symlink_at_final_path() {
+        let dir = p169_tmp_dir("txn_symlink");
+        std::os::unix::fs::symlink("/alvo-que-nao-existe", dir.join("doc1.enc")).unwrap();
+        let vault = legacy_doc_vault(vec![legacy_doc_entry("doc1", b"conteudo novo")]);
+        let writes = legacy_document_writes_with_key(&vault, &NEW).unwrap();
+
+        let err = DocumentRestoreTxn::apply(&dir, writes)
+            .err()
+            .expect("symlink pendente deve ser recusado");
+        assert_eq!(err, "document cache path is not a file");
+        let meta = std::fs::symlink_metadata(dir.join("doc1.enc")).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(names_in(&dir), vec!["doc1.enc".to_string()]);
     }
 
     #[test]

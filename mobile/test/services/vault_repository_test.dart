@@ -95,6 +95,41 @@ class _FakeArweaveWalletService extends ArweaveWalletService {
   }
 }
 
+class _FailingImportArweaveWalletService extends _FakeArweaveWalletService {
+  @override
+  Future<String> import(String jwkJson) async {
+    throw StateError('wallet import failed');
+  }
+}
+
+// Deixa a 1ª cifra do restore (o blob do documento) passar e falha na 2ª
+// (o `_save` do vault), para provar o rollback do documento.
+class _FailOnSecondEncryptCipherService extends _FakeCipherService {
+  @override
+  Future<Uint8List> encrypt(Uint8List plaintext) async {
+    encryptCalls++;
+    if (encryptCalls > 1) throw StateError('disk full');
+    return plaintext;
+  }
+}
+
+class _CallbackArweaveWalletService extends ArweaveWalletService {
+  final Future<void> Function() onImport;
+  _CallbackArweaveWalletService(this.onImport);
+
+  @override
+  Future<bool> exists() async => false;
+
+  @override
+  Future<String?> exportJwkJson() async => null;
+
+  @override
+  Future<String> import(String jwkJson) async {
+    await onImport();
+    throw StateError('wallet import failed');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -2066,6 +2101,549 @@ void main() {
 
       expect(entries.single.document?.cid, isNull);
       expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    Map<String, dynamic> legacyDocEntryJson({
+      required String id,
+      required String fileData,
+      String? cid,
+    }) =>
+        {
+          'id': id,
+          'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+          'profiles': <String>[],
+          'type': 'document',
+          'document': {
+            'name': 'RG',
+            'file_name': 'rg.pdf',
+            'file_data': fileData,
+            'file_size_bytes': 5,
+            'mime_type': 'application/pdf',
+            if (cid != null) 'cid': cid,
+            if (cid != null) 'content_hash': '0xdef',
+          },
+          'created_at': 0,
+          'updated_at': 0,
+        };
+
+    Map<String, dynamic> legacyDocumentBackupMap({
+      required String fileData,
+      String id = 'doc1',
+      String? cid,
+      String? arweaveWalletJwk,
+      List<Map<String, dynamic>> extraEntries = const [],
+    }) =>
+        {
+          'version': 1,
+          'entries': [
+            legacyDocEntryJson(id: id, fileData: fileData, cid: cid),
+            ...extraEntries,
+          ],
+          'profile_names': <String>[],
+          'device_permissions': <Object>[],
+          if (arweaveWalletJwk != null) 'arweave_wallet_jwk': arweaveWalletJwk,
+        };
+
+    Map<String, dynamic> existingDocumentVaultMap() => {
+          'version': 1,
+          'entries': [
+            {
+              'id': 'doc1',
+              'site': '',
+              'url': '',
+              'username': '',
+              'password': '',
+              'notes': '',
+              'profiles': <String>[],
+              'type': 'document',
+              'document': {
+                'name': 'RG',
+                'file_name': 'rg.pdf',
+                'file_size_bytes': 5,
+                'mime_type': 'application/pdf',
+              },
+              'created_at': 0,
+              'updated_at': 0,
+            }
+          ],
+          'profile_names': <String>[],
+          'device_permissions': <Object>[],
+        };
+
+    Future<List<String>> docFileNames() async {
+      final dir = Directory('$vaultPath.documents');
+      if (!await dir.exists()) return [];
+      final names = await dir
+          .list()
+          .map((e) => e.path.split(Platform.pathSeparator).last)
+          .toList();
+      names.sort();
+      return names;
+    }
+
+    Future<Uint8List> backupBlob(Map<String, dynamic> map) =>
+        BackupCipherService().encrypt(
+            Uint8List.fromList(utf8.encode(jsonEncode(map))), 'senha-forte');
+
+    // P160.10/P169: importBackup precisa migrar `file_data` legado antes de
+    // gravar, como o `_load()` já faz.
+    test('importBackup migra file_data legado para o cache local', () async {
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      await File('${docsDir.path}/doc1.enc')
+          .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
+      final content = utf8.encode('conteudo legado do RG');
+      final blob = await backupBlob(legacyDocumentBackupMap(
+          fileData: base64Encode(content)));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      final entries = await repo.listEntries();
+      expect(entries.single.document?.cid, isNull);
+      final cached = await repo.readDocumentBlob('doc1');
+      expect(cached, isNotNull);
+      expect(utf8.decode(cached!), 'conteudo legado do RG');
+      expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test(
+        'importBackup falha na migração legada sem sobrescrever o cofre nem '
+        'importar a wallet', () async {
+      await repo.addEntry(site: 'github.com', username: 'antigo', password: 'p');
+      final before = await File(vaultPath).readAsBytes();
+      // Um arquivo no lugar do diretório de documentos faz a escrita falhar.
+      await File('$vaultPath.documents').writeAsString('bloqueio');
+      final wallet = _FakeArweaveWalletService();
+      final dest = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+        arweaveWalletService: wallet,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado do RG')),
+        arweaveWalletJwk: '{"kty":"RSA"}',
+      ));
+
+      await expectLater(
+        dest.importBackup(blob, 'senha-forte'),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())),
+      );
+
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(wallet.stored, isNull);
+    });
+
+    test('importBackup recusa cartão ilegível antes de gravar documento legado',
+        () async {
+      fakeSecureStorage['truthid_vault_key'] =
+          base64Encode(List<int>.filled(32, 0xA1));
+      final cardNumber = base64Encode(await VaultCipherService()
+          .encrypt(Uint8List.fromList(utf8.encode('4111111111111111'))));
+      final cardCvv = base64Encode(await VaultCipherService()
+          .encrypt(Uint8List.fromList(utf8.encode('123'))));
+      fakeSecureStorage['truthid_vault_key'] =
+          base64Encode(List<int>.filled(32, 0xB2));
+      final destPath = '${tempDir.path}/ordem.enc';
+      final dest = VaultRepository(
+        cipherService: VaultCipherService(),
+        testPath: destPath,
+      );
+      final map = legacyDocumentBackupMap(
+          fileData: base64Encode(utf8.encode('conteudo legado do RG')));
+      (map['entries'] as List).add({
+        'id': 'card1',
+        'site': '', 'url': '', 'username': '', 'password': '', 'notes': '',
+        'profiles': <String>[],
+        'type': 'creditCard',
+        'credit_card': {
+          'label': 'Nubank',
+          'card_holder_name': 'Fabio Junior',
+          'card_number': cardNumber,
+          'expiry_month': '12',
+          'expiry_year': '2030',
+          'cvv': cardCvv,
+          'card_network': 'visa',
+        },
+        'created_at': 0,
+        'updated_at': 0,
+      });
+      final blob = await backupBlob(map);
+
+      await expectLater(dest.importBackup(blob, 'senha-forte'),
+          throwsA(isA<UnreadableBackupCardsException>()));
+      expect(await dest.readDocumentBlob('doc1'), isNull);
+    });
+
+    test('importBackup não migra documento legado que já tem cid', () async {
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('nao deveria ser lido')),
+        cid: 'bafyalready',
+      ));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test('importBackup com file_data legado em base64 inválido não cria blob',
+        () async {
+      final blob = await backupBlob(
+          legacyDocumentBackupMap(fileData: '%%%nao-e-base64%%%'));
+
+      await repo.importBackup(blob, 'senha-forte');
+
+      expect((await repo.listEntries()).single.document?.cid, isNull);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test('importBackup recusa entry.id com path traversal antes de escrever',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      for (final badId in ['../vault', 'CON', 'a/b', 'doc 1']) {
+        final blob = await backupBlob(legacyDocumentBackupMap(
+          id: badId,
+          fileData: base64Encode(utf8.encode('conteudo legado do RG')),
+        ));
+
+        await expectLater(
+          repo.importBackup(blob, 'senha-forte'),
+          throwsA(isA<FormatException>()),
+        );
+        expect(await File(vaultPath).readAsBytes(), equals(before));
+        expect(await Directory('$vaultPath.documents').exists(), isFalse);
+      }
+    });
+
+    test('importBackup recusa entry.id inválido em entrada sem documento',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      final map = {
+        'version': 1,
+        'entries': [
+          {
+            'id': '../x',
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      };
+      final blob = await backupBlob(map);
+
+      await expectLater(repo.importBackup(blob, 'senha-forte'),
+          throwsA(isA<FormatException>()));
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test('entry.id: tabela de inválidos e aceitos', () async {
+      final rejected = [
+        '',
+        '.',
+        '..',
+        'a/b',
+        r'a\b',
+        'a\u0000b',
+        'doc 1',
+        'con',
+        'con.txt',
+        'PRN',
+        'AUX',
+        'NUL',
+        'COM1',
+        'LPT9',
+        List.filled(129, 'a').join(),
+      ];
+      final accepted = [
+        'doc1',
+        'e-example.com',
+        'com10',
+        'CONSOLE',
+        'abc_123_X',
+        List.filled(128, 'a').join(),
+      ];
+      final wrong = <String>[];
+      for (final id in rejected) {
+        try {
+          final out = await repo.readDocumentBlob(id);
+          wrong.add('$id foi aceito (retornou $out)');
+        } on FormatException {
+          // esperado
+        }
+      }
+      for (final id in accepted) {
+        try {
+          final out = await repo.readDocumentBlob(id);
+          if (out != null) wrong.add('$id devolveu blob inesperado');
+        } catch (e) {
+          wrong.add('$id foi recusado: $e');
+        }
+      }
+      expect(wrong, isEmpty);
+    });
+
+    test('importBackup rejeita ids duplicados só por caixa antes de escrever',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        id: 'Doc1',
+        fileData: base64Encode(utf8.encode('conteudo 1')),
+        extraEntries: [
+          legacyDocEntryJson(
+            id: 'doc1',
+            fileData: base64Encode(utf8.encode('conteudo 2')),
+          ),
+        ],
+      ));
+
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test(
+        'importBackup rejeita ids duplicados só por caixa em entradas sem documento',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final before = await File(vaultPath).readAsBytes();
+      Map<String, dynamic> credential(String id) => {
+            'id': id,
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          };
+      final blob = await backupBlob({
+        'version': 1,
+        'entries': [credential('Doc1'), credential('doc1')],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      });
+
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await Directory('$vaultPath.documents').exists(), isFalse);
+    });
+
+    test('load() rejeita cofre com ids duplicados só por caixa', () async {
+      Map<String, dynamic> credential(String id) => {
+            'id': id,
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          };
+      await File(vaultPath).writeAsBytes(utf8.encode(jsonEncode({
+        'version': 1,
+        'entries': [credential('Doc1'), credential('doc1')],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      })));
+
+      await expectLater(
+        repo.listEntries(),
+        throwsA(isA<FormatException>().having(
+            (e) => e.message, 'message', 'duplicate vault entry id')),
+      );
+    });
+
+    test('load() recusa cofre com entry.id inválido em entrada sem documento',
+        () async {
+      final badVault = jsonEncode({
+        'version': 1,
+        'entries': [
+          {
+            'id': '../x',
+            'site': 'x.com',
+            'url': '',
+            'username': 'u',
+            'password': 'p',
+            'notes': '',
+            'profiles': <String>[],
+            'type': 'credential',
+            'created_at': 0,
+            'updated_at': 0,
+          }
+        ],
+        'profile_names': <String>[],
+        'device_permissions': <Object>[],
+      });
+      await File(vaultPath).writeAsBytes(utf8.encode(badVault));
+
+      await expectLater(repo.listEntries(), throwsA(isA<FormatException>()));
+    });
+
+    test('importBackup com falha no save sem blob antigo remove o blob novo',
+        () async {
+      final dest = VaultRepository(
+        cipherService: _FailOnSecondEncryptCipherService(),
+        testPath: vaultPath,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+      ));
+
+      await expectLater(dest.importBackup(blob, 'senha-forte'),
+          throwsA(isA<StateError>()));
+      expect(await docFileNames(), isEmpty);
+      expect(await File(vaultPath).exists(), isFalse);
+    });
+
+    test('importBackup com falha no 2º documento devolve o 1º ao blob antigo',
+        () async {
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      final oldBlob = Uint8List.fromList(utf8.encode('blob antigo'));
+      await File('${docsDir.path}/doc1.enc').writeAsBytes(oldBlob);
+      await Directory('${docsDir.path}/doc2.enc').create();
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo novo 1')),
+        extraEntries: [
+          legacyDocEntryJson(
+            id: 'doc2',
+            fileData: base64Encode(utf8.encode('conteudo novo 2')),
+          ),
+        ],
+      ));
+
+      await expectLater(
+        repo.importBackup(blob, 'senha-forte'),
+        throwsA(isA<LegacyDocumentMigrationException>()
+            .having((e) => e.cause, 'cause', isA<FileSystemException>())
+            .having((e) => e.toString(), 'mensagem',
+                contains('document cache path is not a file'))),
+      );
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
+          equals(oldBlob));
+      expect(await docFileNames(), ['doc1.enc', 'doc2.enc']);
+      expect(await File(vaultPath).exists(), isFalse);
+    });
+
+    test('importBackup relata falha de rollback junto com o erro original',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      await File('${docsDir.path}/doc1.enc')
+          .writeAsBytes(Uint8List.fromList(utf8.encode('blob antigo')));
+      final wallet = _CallbackArweaveWalletService(() async {
+        final finalFile = File('${docsDir.path}/doc1.enc');
+        if (await finalFile.exists()) await finalFile.delete();
+        await Directory('${docsDir.path}/doc1.enc').create();
+      });
+      final dest = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+        arweaveWalletService: wallet,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+        arweaveWalletJwk: '{"kty":"RSA"}',
+      ));
+
+      await expectLater(
+        dest.importBackup(blob, 'senha-forte'),
+        throwsA(isA<LegacyDocumentMigrationException>().having(
+          (e) => e.toString(),
+          'mensagem',
+          allOf(contains('document rollback failed'),
+              contains('wallet import failed')),
+        )),
+      );
+    });
+
+    test(
+        'importBackup com falha na wallet restaura o blob existente e o cofre',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      final oldBlob = Uint8List.fromList(utf8.encode('blob antigo do cofre'));
+      await File('${docsDir.path}/doc1.enc').writeAsBytes(oldBlob);
+      final before = await File(vaultPath).readAsBytes();
+      final dest = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+        arweaveWalletService: _FailingImportArweaveWalletService(),
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+        arweaveWalletJwk: '{"kty":"RSA"}',
+      ));
+
+      await expectLater(
+        dest.importBackup(blob, 'senha-forte'),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
+          equals(oldBlob));
+      expect(await docFileNames(), ['doc1.enc']);
+    });
+
+    test('importBackup com falha no save restaura o blob existente e o cofre',
+        () async {
+      await File(vaultPath)
+          .writeAsBytes(utf8.encode(jsonEncode(existingDocumentVaultMap())));
+      final docsDir = Directory('$vaultPath.documents');
+      await docsDir.create(recursive: true);
+      final oldBlob = Uint8List.fromList(utf8.encode('blob antigo do cofre'));
+      await File('${docsDir.path}/doc1.enc').writeAsBytes(oldBlob);
+      final before = await File(vaultPath).readAsBytes();
+      final dest = VaultRepository(
+        cipherService: _FailOnSecondEncryptCipherService(),
+        testPath: vaultPath,
+      );
+      final blob = await backupBlob(legacyDocumentBackupMap(
+        fileData: base64Encode(utf8.encode('conteudo legado novo')),
+      ));
+
+      await expectLater(
+        dest.importBackup(blob, 'senha-forte'),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await File(vaultPath).readAsBytes(), equals(before));
+      expect(await File('${docsDir.path}/doc1.enc').readAsBytes(),
+          equals(oldBlob));
+      expect(await docFileNames(), ['doc1.enc']);
     });
   });
 
