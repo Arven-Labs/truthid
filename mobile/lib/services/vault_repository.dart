@@ -876,8 +876,8 @@ class VaultRepository {
   // o blob recém-gravado e devolveria o antigo (ou o `rename` do apply o
   // sobrescreveria). Ordem de aquisição: [_exclusive] e depois esta; nenhum
   // caminho pega esta e espera [_exclusive]. Não é reentrante: quem já a
-  // segura não pode chamar `cacheDocumentBlobRaw`/`writeDocumentBlob`/`_load`
-  // (migração) nem `_cacheFetchedDocumentBlob`.
+  // segura não pode chamar `cacheDocumentBlobRaw`/`writeDocumentBlob`,
+  // `readDocumentContent`/`_cacheFetchedDocumentBlob` nem `_load` (migração).
   // `setAsideUnreadableLocalCache` (fora do restore) ainda não a pega.
   static Future<void>? _documentWriting;
 
@@ -1229,13 +1229,13 @@ class VaultRepository {
   // `false` quando não gravou.
   Future<bool> overwriteCache(Uint8List encryptedBlob,
           {VaultFileSnapshot? ifUnchanged}) =>
-      _exclusive(() async {
-        if (ifUnchanged != null && await _changedSince(ifUnchanged)) {
-          return false;
-        }
-        await _writeFileAtomic(await _vaultPath(), encryptedBlob);
-        return true;
-      });
+      _exclusive(() => _exclusiveDocuments(() async {
+            if (ifUnchanged != null && await _changedSince(ifUnchanged)) {
+              return false;
+            }
+            await _writeFileAtomic(await _vaultPath(), encryptedBlob);
+            return true;
+          }));
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
   // hasheia pro VaultRegistry, mesmo formato que o Desktop publica
@@ -2112,9 +2112,9 @@ class VaultRepository {
   }
 
   /// Dados do documento da [entryId] no `vault.enc` atual, lidos sem `_load`
-  /// (que migraria e pegaria [_exclusiveDocuments] de novo); `null` se não
-  /// decifra/parseia, se a leitura falha ou se a entrada não existe (a
-  /// consequência em `_cacheFetchedDocumentBlob` é só não cachear).
+  /// (que migraria e pegaria [_exclusive] e [_exclusiveDocuments] de novo);
+  /// `null` se não decifra/parseia, se a leitura falha ou se a entrada não
+  /// existe (a consequência em `_cacheFetchedDocumentBlob` é só não cachear).
   Future<DocumentData?> _storedDocumentData(String entryId) async {
     try {
       final file = File(await _vaultPath());

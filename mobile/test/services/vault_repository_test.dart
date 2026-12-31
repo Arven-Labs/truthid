@@ -71,6 +71,19 @@ class _GatedCipherService extends _FakeCipherService {
   }
 }
 
+// Falha só a 1ª decifragem (a do cofre em `_storedDocumentData`), não a do
+// blob devolvido por `readDocumentContent`.
+class _FailFirstDecryptCipherService extends _FakeCipherService {
+  int decryptCalls = 0;
+
+  @override
+  Future<Uint8List> decrypt(Uint8List blob) async {
+    decryptCalls++;
+    if (decryptCalls == 1) throw StateError('bad vault key');
+    return blob;
+  }
+}
+
 // A chave do cofre não pôde ser obtida: não é o mesmo que "não decifrou" (P168).
 class _BrokenKeyCipherService extends VaultCipherService {
   @override
@@ -3052,6 +3065,72 @@ void main() {
       expect(bytes, equals(fetched));
       expect(await docFileNames(), isEmpty);
       expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test(
+        'readDocumentContent com falha ao decifrar o cofre não cacheia mas '
+        'devolve o blob', () async {
+      final fetched = Uint8List.fromList(utf8.encode('conteudo do cid'));
+      final hash = bytesToHex(keccak256(fetched), include0x: true);
+      await File(vaultPath).writeAsBytes(utf8.encode(documentVaultJson(
+        cid: 'cid-1',
+        contentHash: hash,
+      )));
+      final failing = VaultRepository(
+        cipherService: _FailFirstDecryptCipherService(),
+        testPath: vaultPath,
+      );
+
+      final bytes = await failing.readDocumentContent(
+        'doc1',
+        cid: 'cid-1',
+        contentHash: hash,
+        gatewayClient: _FakeIpfsGatewayClient(fetched),
+      );
+
+      expect(bytes, equals(fetched));
+      expect(await docFileNames(), isEmpty);
+      expect(await repo.readDocumentBlob('doc1'), isNull);
+    });
+
+    test(
+        'readDocumentContent segura o cofre contra edição concorrente durante '
+        'a revalidação', () async {
+      final fetched = Uint8List.fromList(utf8.encode('conteudo do cid'));
+      final hash = bytesToHex(keccak256(fetched), include0x: true);
+      await File(vaultPath).writeAsBytes(utf8.encode(documentVaultJson(
+        cid: 'cid-1',
+        contentHash: hash,
+      )));
+      final cipher = _GatedCipherService();
+      addTearDown(cipher.release);
+      final reader =
+          VaultRepository(cipherService: cipher, testPath: vaultPath);
+      final other = VaultRepository(
+        cipherService: _FakeCipherService(),
+        testPath: vaultPath,
+      );
+
+      cipher.arm();
+      final reading = reader.readDocumentContent(
+        'doc1',
+        cid: 'cid-1',
+        contentHash: hash,
+        gatewayClient: _FakeIpfsGatewayClient(fetched),
+      );
+      await cipher.reading;
+      final editing =
+          other.addEntry(site: 'b.com', username: 'u', password: 'p');
+      expect(
+          await _completesWithin(
+              editing, const Duration(milliseconds: 500)),
+          isFalse);
+      cipher.release();
+      expect(await reading, equals(fetched));
+      await editing;
+
+      expect(await docFileNames(), ['doc1.enc']);
+      expect(await repo.readDocumentBlob('doc1'), equals(fetched));
     });
 
     test(
