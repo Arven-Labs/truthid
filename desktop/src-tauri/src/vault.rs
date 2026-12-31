@@ -838,7 +838,7 @@ fn collect_legacy_raw(vault: &Vault) -> Result<Vec<(String, Vec<u8>)>, String> {
         let Some(doc) = &entry.document else {
             continue;
         };
-        if doc.file_data.is_empty() || doc.cid.is_some() {
+        if doc.file_data.is_empty() {
             continue;
         }
         if let Ok(raw) = STANDARD.decode(&doc.file_data) {
