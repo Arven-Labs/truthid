@@ -66,7 +66,10 @@ class ArweaveStorageProvider implements VaultStorageProvider {
         in (lastManifest?.entries ?? const <String, ManifestEntryRef>{})
             .entries) {
       final entry = entriesById[ref.key];
-      if (entry == null) continue; // entrada apagada: ref não sobrevive
+      if (entry == null) {
+        entryRefs[ref.key] = ref.value;
+        continue;
+      }
       if (await _repository.entryBlobMatchesRef(ref.key, entry, ref.value)) {
         entryRefs[ref.key] = ref.value;
       }
