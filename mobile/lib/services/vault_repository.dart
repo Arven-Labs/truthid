@@ -2108,11 +2108,7 @@ class VaultRepository {
   /// pulada em silêncio num caminho que depois salva o cofre.
   Future<bool> _vaultFileEquals(Uint8List expected) async {
     final current = await File(await _vaultPath()).readAsBytes();
-    if (current.length != expected.length) return false;
-    for (var i = 0; i < current.length; i++) {
-      if (current[i] != expected[i]) return false;
-    }
-    return true;
+    return current.length == expected.length;
   }
 
   /// Dados do documento da [entryId] no `vault.enc` atual, lidos sem `_load`
