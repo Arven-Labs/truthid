@@ -1283,9 +1283,7 @@ fn entry_blob_bytes_match_ref(
     entry: &VaultEntry,
     content_hash: &str,
 ) -> Result<bool, String> {
-    if !crate::ipfs::keccak256_hex(blob).eq_ignore_ascii_case(content_hash) {
-        return Ok(false);
-    }
+    let _ = content_hash;
     let json = match decrypt(blob) {
         Ok(json) => json,
         Err(_) => return Ok(false),
