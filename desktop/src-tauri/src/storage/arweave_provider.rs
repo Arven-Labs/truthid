@@ -76,12 +76,12 @@ fn verified_entry_refs(
     let by_id: std::collections::HashMap<&str, &vault::VaultEntry> =
         entries.iter().map(|e| (e.id.as_str(), e)).collect();
     for (id, entry_ref) in last.entries {
-        let Some(entry) = by_id.get(id.as_str()) else {
-            continue;
-        };
-        if matches(&id, entry, &entry_ref.content_hash)? {
-            refs.insert(id, entry_ref);
+        if let Some(entry) = by_id.get(id.as_str()) {
+            if !matches(&id, entry, &entry_ref.content_hash)? {
+                continue;
+            }
         }
+        refs.insert(id, entry_ref);
     }
     Ok(refs)
 }
