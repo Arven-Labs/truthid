@@ -2198,7 +2198,7 @@ class VaultRepository {
     final writes = <_DocumentWrite>[];
     for (final entry in entries) {
       final doc = entry.document;
-      if (doc == null || doc.cid != null) continue;
+      if (doc == null) continue;
       final legacy = doc._legacyFileData;
       if (legacy == null || legacy.isEmpty) continue;
       final Uint8List raw;
