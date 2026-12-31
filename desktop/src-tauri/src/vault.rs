@@ -589,7 +589,7 @@ pub(crate) fn validate_entry_id(entry_id: &str) -> Result<(), String> {
         && !is_windows_reserved_name(entry_id)
         && entry_id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/'));
     if ok {
         Ok(())
     } else {
