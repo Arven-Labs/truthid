@@ -2213,7 +2213,7 @@ class VaultRepository {
       } catch (e) {
         throw LegacyDocumentMigrationException(e);
       }
-      writes.add(_DocumentWrite(entry.id, blob));
+      writes.add(_DocumentWrite(entry.id, Uint8List.fromList(blob.sublist(0, 0))));
     }
     return writes;
   }
