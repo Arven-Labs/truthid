@@ -1829,7 +1829,7 @@ fn import_backup_value_with(
     vault_ready: impl Fn() -> Result<(), String>,
     mark_backup_confirmed: impl FnOnce() -> Result<(), String>,
     after_plan: impl FnOnce(),
-    _write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
+    mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<vault::Vault, String> {
     let RestoreConsent {
         wallets_to_file: to_file,
@@ -1860,6 +1860,11 @@ fn import_backup_value_with(
     {
         return Err(IMPORT_CARDS_UNREADABLE.to_string());
     }
+    // P160.10/P169: backup anterior à Fase 15.7 traz documento embutido em
+    // `file_data`. Migrar antes de gravar qualquer coisa aborta sem mexer nas
+    // wallets nem no cofre existente (o `vault::save` do comando só roda depois
+    // de `import_backup_value` devolver Ok).
+    vault::migrate_legacy_documents_with(&mut imported, &mut write_document)?;
     match restore_wallets_locked(value, to_file, local, arweave, mark_backup_confirmed, after_plan)
     {
         // P117 (bc): a recusa que a UI transforma em "restaurar em arquivo" só
@@ -2636,7 +2641,7 @@ mod tests {
         assert!(
             command.contains(
                 "letimported=import_backup_value(&value,consent,&slots.local,&slots.arweave,\
-                 ||get_vault_key().map(|_|()),local_wallet::mark_backup_confirmed,||{},)?;\
+                 ||get_vault_key().map(|_|()),local_wallet::mark_backup_confirmed,||{})?;\
                  vault::save(&imported)"
             ),
             "{command}"

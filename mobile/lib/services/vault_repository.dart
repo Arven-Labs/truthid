@@ -1576,6 +1576,12 @@ class VaultRepository {
     final entries = await _openBackupCards(parsed.entries,
         blankUnreadable: blankUnreadableCards);
 
+    // P160.10/P169: backup anterior à Fase 15.7 traz documento embutido em
+    // `file_data`. Migrar antes de gravar a wallet e o vault: se a escrita do
+    // blob falhar, lança LegacyDocumentMigrationException e o vault.enc
+    // existente (e a wallet) ficam intactos.
+    await _migrateLegacyDocuments(entries);
+
     final walletJson = map['arweave_wallet_jwk'] as String?;
     if (walletJson != null && !(await _arweaveWalletService.exists())) {
       await _arweaveWalletService.import(walletJson);
@@ -1929,8 +1935,9 @@ class VaultRepository {
 
   // Migração (Fase 15.7): documentos antigos guardavam o conteúdo em base64
   // embutido direto no JSON da entrada (DocumentData._legacyFileData, só
-  // populado por fromJson pra esse fim). Uma entrada com esse campo ainda
-  // preenchido e cid ausente não passou pela migração ainda — decifra o
+  // populado por fromJson pra esse fim). Chamada por _load() e importBackup().
+  // Uma entrada com esse campo ainda preenchido e cid ausente não passou pela
+  // migração ainda — decifra o
   // base64 legado e escreve no cache local; cid/contentHash continuam null
   // até o próximo publish pinar como blob separado.
   Future<void> _migrateLegacyDocuments(List<VaultEntry> entries) async {

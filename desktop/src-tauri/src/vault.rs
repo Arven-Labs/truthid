@@ -566,6 +566,35 @@ fn load_from(
     })
 }
 
+/// Migração (Fase 15.7): documento antigo guardava o conteúdo em base64
+/// embutido direto no blob do vault (`file_data`). Uma entrada com `file_data`
+/// preenchido e `cid` ausente escreve o conteúdo no cache local de documentos
+/// e limpa `file_data` (o `cid` fica `None` para o próximo `vault_publish`
+/// pinar como blob separado). P160.10/P169: usada pelo `load()` e pelo restore
+/// de backup; `write_document` é injetável para o teste. Se a gravação falhar,
+/// devolve o erro sem limpar o `file_data` daquela entrada (o cofre/backup
+/// mantém a única cópia do documento).
+pub(crate) fn migrate_legacy_documents_with(
+    vault: &mut Vault,
+    mut write_document: impl FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    for entry in &mut vault.entries {
+        let entry_id = entry.id.clone();
+        if let Some(doc) = &mut entry.document {
+            if !doc.file_data.is_empty() && doc.cid.is_none() {
+                if let Ok(raw) = STANDARD.decode(&doc.file_data) {
+                    // P160/P169: se a gravação falhar, o load/restore falha e o
+                    // `vault.enc`/backup fica intacto com o `file_data`.
+                    write_document(&entry_id, &raw)?;
+                }
+                doc.file_data = String::new();
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Como `load_from`, com a gravação do documento legado injetada (o teste injeta uma que
 /// falha sem tocar no `$HOME` real).
 fn load_from_with(
@@ -651,30 +680,9 @@ fn load_from_with(
             }
         }
     }
-    // Migração (Fase 15.7): documentos antigos guardavam o conteúdo em
-    // base64 embutido direto no blob do vault (`file_data`). Uma entrada com
-    // `file_data` ainda preenchido e `cid` ausente não passou pela migração
-    // ainda — decifra o base64 legado, escreve no cache local de documentos,
-    // e deixa `cid`/`content_hash` em None pro próximo `vault_publish` pinar
-    // como blob separado (o pin em si não acontece aqui, `load()` é síncrono
-    // e só lê disco).
-    {
-        use base64::{engine::general_purpose::STANDARD, Engine as _};
-        for entry in &mut vault.entries {
-            let entry_id = entry.id.clone();
-            if let Some(doc) = &mut entry.document {
-                if !doc.file_data.is_empty() && doc.cid.is_none() {
-                    if let Ok(raw) = STANDARD.decode(&doc.file_data) {
-                        // P160/P169: se a gravação falhar, o load falha e o
-                        // `vault.enc` fica intacto com o `file_data`; a próxima
-                        // leitura tenta de novo em vez de perder o documento.
-                        write_document(&entry_id, &raw)?;
-                    }
-                    doc.file_data = String::new();
-                }
-            }
-        }
-    }
+    // Migração (Fase 15.7): documentos antigos guardavam o conteúdo embutido
+    // em `file_data`; o helper escreve no cache local e limpa o campo.
+    migrate_legacy_documents_with(&mut vault, &mut write_document)?;
     // Fase 15.8: decifra card_number/cvv — em memória, o resto do app
     // sempre vê texto plano (fallback automático pra entradas anteriores à
     // 15.8, ainda em claro no disco).
