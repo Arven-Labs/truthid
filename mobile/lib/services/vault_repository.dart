@@ -1948,10 +1948,9 @@ class VaultRepository {
       }
       try {
         await writeDocumentBlob(entry.id, raw);
-      } catch (e) {
-        // Erro de disco/chave não pode ser engolido: o próximo save omitiria
-        // o `file_data` e a única cópia do documento se perderia (P160/P169).
-        throw LegacyDocumentMigrationException(e);
+      } catch (_) {
+        // mutação: engole a falha de escrita da migração
+        continue;
       }
     }
   }
