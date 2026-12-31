@@ -877,7 +877,8 @@ class VaultRepository {
   // sobrescreveria). Ordem de aquisição: [_exclusive] e depois esta; nenhum
   // caminho pega esta e espera [_exclusive]. Não é reentrante: quem já a
   // segura não pode chamar `cacheDocumentBlobRaw`/`writeDocumentBlob`,
-  // `readDocumentContent`/`_cacheFetchedDocumentBlob` nem `_load` (migração).
+  // `readDocumentContent`/`_cacheFetchedDocumentBlob`, `overwriteCache` nem
+  // `_load` (migração).
   // `setAsideUnreadableLocalCache` (fora do restore) ainda não a pega.
   static Future<void>? _documentWriting;
 
@@ -1227,6 +1228,9 @@ class VaultRepository {
   //
   // Com [ifUnchanged], só grava se o arquivo ainda for o da foto; devolve
   // `false` quando não gravou.
+  // Grava sob [_exclusive] e [_exclusiveDocuments] (P169): a troca do
+  // `vault.enc` serializa com a revalidação de bytes da migração do `_load`
+  // (`_vaultFileEquals`) e com o restore, que seguram a trava de documentos.
   Future<bool> overwriteCache(Uint8List encryptedBlob,
           {VaultFileSnapshot? ifUnchanged}) =>
       _exclusive(() => _exclusiveDocuments(() async {
