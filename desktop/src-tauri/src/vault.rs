@@ -668,7 +668,7 @@ fn load_from_with(
                         // P160/P169: se a gravação falhar, o load falha e o
                         // `vault.enc` fica intacto com o `file_data`; a próxima
                         // leitura tenta de novo em vez de perder o documento.
-                        write_document(&entry_id, &raw)?;
+                        let _ = write_document(&entry_id, &raw);
                     }
                     doc.file_data = String::new();
                 }
