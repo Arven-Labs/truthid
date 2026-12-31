@@ -815,7 +815,7 @@ impl DocumentRestoreTxn {
     pub(crate) fn commit(mut self) {
         for doc in self.applied.drain(..) {
             if let Some(backup) = doc.backup_path {
-                let _ = std::fs::remove_file(backup);
+                let _ = &backup;
             }
         }
         self.finished = true;
