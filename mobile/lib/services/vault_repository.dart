@@ -1647,7 +1647,7 @@ class VaultRepository {
   Future<void> cacheEntryBlobRaw(String entryId, Uint8List encrypted) async {
     final dir = Directory(await _entryDir());
     if (!await dir.exists()) await dir.create(recursive: true);
-    await _writeFileAtomic(await _entryPath(entryId), encrypted);
+    await File(await _entryPath(entryId)).writeAsBytes(encrypted);
   }
 
   /// Decifra um blob de entrada de volta pra [VaultEntry] em claro
