@@ -3463,7 +3463,7 @@ void main() {
         arweaveWalletService: _FakeArweaveWalletService(),
         testPath: '${tempDir.path}/outro.enc',
       );
-      await other.addEntry(site: 'mais-nova.com', username: 'u', password: 'p');
+      await other.addEntry(site: 'cofre-novo.example', username: 'u', password: 'p');
       final blob2 = await other.readRawBlob();
       final oldHash = fakeSecureStorage['vault_last_published_content_hash']!;
 
@@ -3504,7 +3504,7 @@ void main() {
 
       expect(await pending, 0);
       final content = utf8.decode(await snapshot.readAsBytes());
-      expect(content, contains('mais-nova.com'));
+      expect(content, contains('cofre-novo.example'));
       expect(content, isNot(contains('a.com')));
     });
   });
