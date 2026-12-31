@@ -2345,10 +2345,9 @@ class VaultRepository {
   Future<void> _writeMigratedDocumentBlob(
       String entryId, Uint8List plaintext, Uint8List vaultBytes) async {
     final blob = await _cipherService.encrypt(plaintext);
-    await _exclusiveDocuments(() async {
-      if (!await _vaultFileEquals(vaultBytes)) return;
+    if (await _vaultFileEquals(vaultBytes)) {
       await _writeDocumentBlobFile(entryId, blob);
-    });
+    }
   }
 
   /// Valida ids e cifra os documentos legados do backup para a transação do
