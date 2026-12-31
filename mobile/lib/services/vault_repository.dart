@@ -2155,7 +2155,7 @@ class VaultRepository {
     final seen = <String>{};
     for (final entry in entries) {
       _validateEntryId(entry.id);
-      if (!seen.add(entry.id.toLowerCase())) {
+      if (!seen.add(entry.id)) {
         throw const FormatException('duplicate vault entry id');
       }
     }
