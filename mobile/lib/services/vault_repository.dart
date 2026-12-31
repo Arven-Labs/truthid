@@ -1233,13 +1233,13 @@ class VaultRepository {
   // (`_vaultFileEquals`) e com o restore, que seguram a trava de documentos.
   Future<bool> overwriteCache(Uint8List encryptedBlob,
           {VaultFileSnapshot? ifUnchanged}) =>
-      _exclusive(() => _exclusiveDocuments(() async {
+      _exclusive(() async {
             if (ifUnchanged != null && await _changedSince(ifUnchanged)) {
               return false;
             }
             await _writeFileAtomic(await _vaultPath(), encryptedBlob);
             return true;
-          }));
+          });
 
   // Lê o vault.enc cru (ainda cifrado) — é isso que se pina no IPFS e se
   // hasheia pro VaultRegistry, mesmo formato que o Desktop publica
