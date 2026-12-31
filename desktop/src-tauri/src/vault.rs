@@ -1283,10 +1283,13 @@ fn entry_blob_bytes_match_ref(
     entry: &VaultEntry,
     content_hash: &str,
 ) -> Result<bool, String> {
-    if crate::ipfs::keccak256_hex(blob) != content_hash {
+    if !crate::ipfs::keccak256_hex(blob).eq_ignore_ascii_case(content_hash) {
         return Ok(false);
     }
-    let json = decrypt(blob)?;
+    let json = match decrypt(blob) {
+        Ok(json) => json,
+        Err(_) => return Ok(false),
+    };
     let cached: VaultEntry = match serde_json::from_slice(&json) {
         Ok(entry) => entry,
         Err(_) => return Ok(false),
@@ -4335,6 +4338,10 @@ mod tests {
         let mut changed = entry.clone();
         changed.password = "outra".to_string();
         assert!(!entry_blob_bytes_match_ref(&blob, &changed, &hash).unwrap());
+        assert!(entry_blob_bytes_match_ref(&blob, &entry, &hash.to_uppercase()).unwrap());
+        let corrupt = [1u8, 2, 3];
+        let corrupt_hash = crate::ipfs::keccak256_hex(&corrupt);
+        assert!(!entry_blob_bytes_match_ref(&corrupt, &entry, &corrupt_hash).unwrap());
     }
 
     // --- testes de diff_entries_detailed (Vault por-entrada) ---

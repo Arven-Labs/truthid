@@ -762,14 +762,12 @@ void main() {
       expect(uploadedEntries, hasLength(2));
       final entries =
           uploadedManifests.single['entries'] as Map<String, dynamic>;
+      final aRef = entries[a.id] as Map<String, dynamic>;
       expect(
-        (entries[a.id] as Map<String, dynamic>)['contentHash'],
-        baselineRef.contentHash,
+        aRef['contentHash'],
+        bytesToHex(keccak256(utf8.encode(uploadedEntries.first)), include0x: true),
       );
-      expect(
-        (entries[a.id] as Map<String, dynamic>)['contentHash'],
-        isNot(failedRef.contentHash),
-      );
+      expect(aRef['contentHash'], isNot(failedRef.contentHash));
     });
 
     test(

@@ -1680,15 +1680,20 @@ class VaultRepository {
   /// Confere se o blob cifrado em cache para [entryId] é o que [ref] descreve
   /// (mesmo keccak256) e decifra exatamente para [entry]. O publish usa isto
   /// para decidir se reaproveita a ref de um manifesto salvo antes do upload
-  /// — sem ressuscitar conteúdo antigo nem reenviar o que já subiu.
+  /// — sem ressuscitar conteúdo antigo nem reenviar o que já subiu. Blob
+  /// corrompido/indecifrável conta como "não reaproveita" (reenvia).
   Future<bool> entryBlobMatchesRef(
       String entryId, VaultEntry entry, ManifestEntryRef ref) async {
     final blob = await readEntryBlob(entryId);
     if (blob == null) return false;
     final actual = bytesToHex(keccak256(blob), include0x: true);
     if (actual.toLowerCase() != ref.contentHash.toLowerCase()) return false;
-    final cached = await decryptEntryBlob(blob);
-    return jsonEncode(cached.toJson()) == jsonEncode(entry.toJson());
+    try {
+      final cached = await decryptEntryBlob(blob);
+      return jsonEncode(cached.toJson()) == jsonEncode(entry.toJson());
+    } catch (_) {
+      return false;
+    }
   }
 
   // Extraído de `_diffCount` pra ser reaproveitado por
@@ -1713,17 +1718,6 @@ class VaultRepository {
       if (!currentById.containsKey(id)) result[id] = EntryDiffKind.removed;
     }
     return result;
-  }
-
-  /// Quais entradas mudaram desde o último snapshot publicado — usado por
-  /// [VaultPublishService] pra saber quais blobs de entrada precisam de uma
-  /// publicação nova no Arweave (entradas inalteradas mantêm o cid/hash já
-  /// registrado no último manifesto).
-  Future<Map<String, EntryDiffKind>> diffEntriesSinceLastPublish() async {
-    final current = await _load();
-    final snapshot =
-        await _loadPublishedSnapshot() ?? const _VaultData(version: 0, entries: []);
-    return _diffEntries(current, snapshot);
   }
 
   /// Diferença entre `manifest.entries` e `lastManifest?.entries` por
