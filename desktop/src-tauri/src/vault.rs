@@ -727,7 +727,7 @@ impl DocumentRestoreTxn {
             };
             let final_path = dir.join(format!("{entry_id}.enc"));
             let exists = match std::fs::symlink_metadata(&final_path) {
-                Ok(meta) if meta.is_file() => true,
+                Ok(meta) if meta.is_file() || meta.is_dir() => true,
                 Ok(_) => {
                     cleanup_remaining();
                     let rb = txn.rollback();
