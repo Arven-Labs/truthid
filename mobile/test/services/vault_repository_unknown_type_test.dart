@@ -202,6 +202,72 @@ void main() {
     expect(raw['ssh_key'], {'private_key': 'PRIVADA', 'passphrase': 'frase'});
   });
 
+  // Um grupo cru que sobrevivesse à troca de tipo seria lido como um grupo
+  // conhecido na abertura seguinte, e o cofre inteiro deixaria de abrir.
+  for (final target in [
+    EntryType.document,
+    EntryType.address,
+    EntryType.creditCard,
+  ]) {
+    test('converter para ${target.name} descarta os grupos crus e o cofre abre',
+        () async {
+      final (_, other) = await seed();
+      await patchOnDisk(other, {
+        for (final key in ['document', 'address', 'credit_card'])
+          key: {'algo': 'ed25519'},
+      });
+      final entry = await listed(other);
+
+      await repo.updateEntry(entry.copyWith(
+        type: target,
+        document: target == EntryType.document
+            ? const DocumentData(
+                name: 'RG',
+                fileName: 'rg.pdf',
+                fileSizeBytes: 10,
+                mimeType: 'application/pdf',
+              )
+            : null,
+        address: target == EntryType.address
+            ? const AddressData(
+                label: 'Casa',
+                fullName: 'Fab',
+                street: 'Rua A',
+                number: '1',
+                neighborhood: 'Centro',
+                city: 'Cidade',
+                state: 'SP',
+                zipCode: '00000-000',
+                country: 'BR',
+              )
+            : null,
+        creditCard: target == EntryType.creditCard
+            ? const CreditCardData(
+                label: 'Cartão',
+                cardHolderName: 'Fab',
+                cardNumber: '4111111111111111',
+                expiryMonth: '01',
+                expiryYear: '2030',
+                cvv: '123',
+                cardNetwork: CardNetwork.visa,
+              )
+            : null,
+      ));
+
+      expect(await repo.listEntries(), hasLength(2));
+      final raw = entryById(await readVault(), other);
+      expect(raw['type'], target.toJson());
+      expect(
+        [
+          for (final key in ['document', 'address', 'credit_card'])
+            if (raw[key] != null) key
+        ],
+        [target == EntryType.creditCard ? 'credit_card' : target.name],
+      );
+      expect(raw['ssh_key'], {'private_key': 'PRIVADA', 'passphrase': 'frase'});
+    });
+  }
+
   test('a extensão não recebe os campos desconhecidos', () async {
     final (_, other) = await seed();
     expect(await File(vaultPath).readAsString(), contains('PRIVADA'));
