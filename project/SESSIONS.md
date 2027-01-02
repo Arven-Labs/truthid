@@ -10360,3 +10360,13 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Limites e o que ficou:** os listados no PENDING (P160.10/P169, item 10/restore) e no corpo do PR: `setAsideUnreadableLocalCache` fora de `_exclusiveDocuments`, leitores na janela `apply→rollback`, `writeDocumentBlob` da tela sem revalidação, `readDocumentContent` devolve o fetch antigo sem cachear, `_load` concorrente com descarte pode lançar `LegacyDocumentMigrationException`, cold-start de `reassembleFromManifest` sob só `_exclusive`, `overwriteCache` espera escritor/restore; `_completesWithin` usa 500 ms.
 - **Próximo:** restante de P160.10/P169; P173 (decisão do dono), P176/P177, P166.
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 379 — 2027-01-01: `debug` e `puma` no `site/backend` (P116) — PR #1836 (individual, dependência §4)
+
+- **Decisão do dono:** "sim, atualiza o debug e o puma no site/backend".
+- **Mudança:** só `site/backend/Gemfile.lock`, 2 linhas, editadas à mão (não há `bundle` na VM; o lock não tem `CHECKSUMS`): `debug` 1.11.1 → 1.11.2, `puma` 8.0.2 → 8.0.6. A 1ª versão usava `puma` 8.0.4 (mínima dos alertas); `security-auditor` e `adversarial-reviewer` acharam a GHSA-g9rf-rjhq-wqqj (`< 8.0.6`), aplicada.
+- **CI:** `Backend tests` verde em `38a11ec8` (run 53225524018) e em `bf739b93` (run 53225919235); o Bundler em modo `deployment` instalou `puma` 8.0.6 e `debug` 1.11.2.
+- **Fora do CI (VM):** o `puma` 8.0.6 subiu com o `config/puma.rb` do projeto, respondeu 200 a um `GET` e a um corpo `chunked` de 10 bytes e encerrou limpo, com um app Rack mínimo e Ruby 3.4.13. **Não verificado:** o app Rails servido pelo `puma`, o `docker compose up` de `site/`, o ataque da GHSA-g9rf, arm/darwin.
+- **Revisões:** sem crítico/importante aberto em `bf739b93`; relatórios literais só no scratchpad da sessão. Nota: com cookie configurado, o `debug` 1.11.2 passa a recusar conexões DAP/CDP (VS Code, Chrome); o repo não configura cookie.
+- **Próximo:** conferir o fechamento dos alertas 306 a 309; triagem dos 26 de `node-forge` (`/dependencias truthid`).
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
