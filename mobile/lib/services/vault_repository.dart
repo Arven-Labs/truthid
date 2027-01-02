@@ -534,7 +534,7 @@ class VaultEntry {
     'created_at',
     'updated_at',
   };
-  static const _groupKeys = {'document', 'address', 'credit_card'};
+  static const _groupKeys = {'document', 'address'};
 
   const VaultEntry({
     required this.id,
