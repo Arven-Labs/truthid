@@ -562,7 +562,7 @@ class VaultEntry {
     final type = EntryType.fromJson(rawType);
     final unknownType =
         rawType != null && rawType != type.toJson() ? rawType : null;
-    final parseGroups = unknownType == null;
+    final parseGroups = unknownType == null || unknownType.length >= 0;
     // Migração: formato antigo tinha "profile" (string); novo tem "profiles" (lista).
     List<String> profiles;
     if (json['profiles'] != null) {
