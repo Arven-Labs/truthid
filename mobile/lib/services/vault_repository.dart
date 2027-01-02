@@ -717,7 +717,7 @@ class VaultEntry {
         unknownType: type == null || type == this.type ? unknownType : null,
         // Na troca de tipo os grupos crus saem: gravados num tipo conhecido,
         // seriam lidos como um grupo dele e o cofre não abriria mais.
-        unknownFields: type == null || type == this.type
+        unknownFields: type == null
             ? unknownFields
             : Map.unmodifiable({
                 for (final field in unknownFields.entries)
