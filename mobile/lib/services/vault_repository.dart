@@ -721,7 +721,8 @@ class VaultEntry {
             ? unknownFields
             : Map.unmodifiable({
                 for (final field in unknownFields.entries)
-                  if (!_groupKeys.contains(field.key)) field.key: field.value,
+                  if (!_groupKeys.contains(field.key) && field.key != 'ssh_key')
+                    field.key: field.value,
               }),
       );
 
