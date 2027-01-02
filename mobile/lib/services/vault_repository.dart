@@ -526,7 +526,6 @@ class VaultEntry {
     'password',
     'notes',
     'profiles',
-    'profile', // formato antigo, migrado para `profiles`
     'totp_secret',
     'passkey',
     'favorite',
