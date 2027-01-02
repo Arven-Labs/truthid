@@ -589,7 +589,7 @@ class VaultEntry {
       unknownFields: Map.unmodifiable({
         for (final field in json.entries)
           if (!_baseKeys.contains(field.key) &&
-              !(parseGroups && _groupKeys.contains(field.key)))
+              !_groupKeys.contains(field.key))
             field.key: field.value,
       }),
       document: parseGroups && json['document'] != null
