@@ -129,8 +129,14 @@ void main() {
 
     await repo.setFavorite(known, true);
     final entry = await listed(other);
+    // Com `type`, como a tela manda: repetir o tipo não é trocá-lo.
     await repo.updateEntry(
-      entry.copyWith(document: null, address: null, creditCard: null),
+      entry.copyWith(
+        type: entry.type,
+        document: null,
+        address: null,
+        creditCard: null,
+      ),
     );
 
     final raw = entryById(await readVault(), other);
@@ -242,6 +248,10 @@ void main() {
               creditCard: card))
           .id,
     };
+
+    final before = entryById(await readVault(), login.id);
+    expect(before['totp_secret'], isNotNull);
+    expect(before['passkey'], isNotNull);
 
     await repo.updateEntry((await listed(login.id))
         .copyWith(totpSecret: null, passkey: null));
