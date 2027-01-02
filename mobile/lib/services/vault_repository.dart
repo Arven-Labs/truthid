@@ -509,6 +509,32 @@ class VaultEntry {
   final CreditCardData? creditCard;
   final DateTime createdAt;
   final DateTime updatedAt;
+  /// `type` que este app não conhece (cofre gravado por uma versão mais nova).
+  /// A entrada é mostrada como credencial, mas regravada com o tipo original.
+  final String? unknownType;
+  /// Chaves da entrada que este app não conhece, regravadas como vieram. Num
+  /// [unknownType] os grupos `document`/`address`/`credit_card` também ficam
+  /// aqui, crus: o formato deles pode não ser o que o app sabe ler. Só vale
+  /// para o nível da entrada, não para dentro dos grupos.
+  final Map<String, dynamic> unknownFields;
+
+  static const _baseKeys = {
+    'id',
+    'site',
+    'url',
+    'username',
+    'password',
+    'notes',
+    'profiles',
+    'profile', // formato antigo, migrado para `profiles`
+    'totp_secret',
+    'passkey',
+    'favorite',
+    'type',
+    'created_at',
+    'updated_at',
+  };
+  static const _groupKeys = {'document', 'address', 'credit_card'};
 
   const VaultEntry({
     required this.id,
@@ -527,9 +553,16 @@ class VaultEntry {
     this.creditCard,
     required this.createdAt,
     required this.updatedAt,
+    this.unknownType,
+    this.unknownFields = const {},
   });
 
   factory VaultEntry.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type'] as String?;
+    final type = EntryType.fromJson(rawType);
+    final unknownType =
+        rawType != null && rawType != type.toJson() ? rawType : null;
+    final parseGroups = unknownType == null;
     // Migração: formato antigo tinha "profile" (string); novo tem "profiles" (lista).
     List<String> profiles;
     if (json['profiles'] != null) {
@@ -551,14 +584,21 @@ class VaultEntry {
           ? Passkey.fromJson(json['passkey'] as Map<String, dynamic>)
           : null,
       favorite: json['favorite'] as bool? ?? false,
-      type: EntryType.fromJson(json['type'] as String?),
-      document: json['document'] != null
+      type: type,
+      unknownType: unknownType,
+      unknownFields: Map.unmodifiable({
+        for (final field in json.entries)
+          if (!_baseKeys.contains(field.key) &&
+              !(parseGroups && _groupKeys.contains(field.key)))
+            field.key: field.value,
+      }),
+      document: parseGroups && json['document'] != null
           ? DocumentData.fromJson(json['document'] as Map<String, dynamic>)
           : null,
-      address: json['address'] != null
+      address: parseGroups && json['address'] != null
           ? AddressData.fromJson(json['address'] as Map<String, dynamic>)
           : null,
-      creditCard: json['credit_card'] != null
+      creditCard: parseGroups && json['credit_card'] != null
           ? CreditCardData.fromJson(json['credit_card'] as Map<String, dynamic>)
           : null,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
@@ -572,7 +612,18 @@ class VaultEntry {
     );
   }
 
-  Map<String, dynamic> toJson() => {
+  /// A entrada como vai para o cofre, com o que o app não conhece de volta. O
+  /// que o app preencheu vale mais que o valor preservado.
+  Map<String, dynamic> toJson() {
+    final json = _knownJson();
+    if (unknownType != null) json['type'] = unknownType;
+    for (final field in unknownFields.entries) {
+      json[field.key] ??= field.value;
+    }
+    return json;
+  }
+
+  Map<String, dynamic> _knownJson() => {
         'id': id,
         'site': site,
         'url': url,
@@ -592,9 +643,11 @@ class VaultEntry {
       };
 
   /// Igual a [toJson], mas sem `totp_secret`/`document`/`address`/
-  /// `credit_card` — usar sempre que a entrada for sair pro canal da
-  /// extensão de navegador (LAN/dead-drop em vault_session_screen.dart).
-  /// 2FA continua isolado no Device por design (fatores separados);
+  /// `credit_card` e sem o que o app não conhece ([unknownType] e
+  /// [unknownFields], que podem ser segredos) — usar sempre que a entrada for
+  /// sair pro canal da extensão de navegador
+  /// (LAN/dead-drop em vault_session_screen.dart). 2FA continua isolado no
+  /// Device por design (fatores separados);
   /// `passkey` já é enviado desde a Sessão 132 — a extensão precisa da
   /// chave privada pra assinar `navigator.credentials.get` em sites reais
   /// (ver `extension/src/webauthn.ts`). Achado da 15.8: esse canal só
@@ -605,7 +658,7 @@ class VaultEntry {
   /// `card_number`/`cvv` em texto pleno no `chrome.storage.session` da
   /// extensão pelo tempo de vida da sessão.
   Map<String, dynamic> toJsonForExtension() {
-    final json = toJson();
+    final json = _knownJson();
     json.remove('totp_secret');
     json.remove('document');
     json.remove('address');
@@ -659,6 +712,17 @@ class VaultEntry {
             : creditCard as CreditCardData?,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now().toUtc(),
+        // Escolher outro tipo é uma decisão da pessoa; repetir o que a tela
+        // mostrava, não.
+        unknownType: type == null || type == this.type ? unknownType : null,
+        // Na troca de tipo os grupos crus saem: gravados num tipo conhecido,
+        // seriam lidos como um grupo dele e o cofre não abriria mais.
+        unknownFields: type == null || type == this.type
+            ? unknownFields
+            : Map.unmodifiable({
+                for (final field in unknownFields.entries)
+                  if (!_groupKeys.contains(field.key)) field.key: field.value,
+              }),
       );
 
   /// Mirror de `VaultEntry::validate` (desktop/src-tauri/src/vault.rs) — o
@@ -1050,18 +1114,7 @@ class VaultRepository {
     if (index < 0 || data.entries[index].document == null) return;
     final target = data.entries[index];
     final doc = target.document!;
-    final updatedEntry = VaultEntry(
-      id: target.id,
-      site: target.site,
-      url: target.url,
-      username: target.username,
-      password: target.password,
-      notes: target.notes,
-      profiles: target.profiles,
-      totpSecret: target.totpSecret,
-      passkey: target.passkey,
-      favorite: target.favorite,
-      type: target.type,
+    final updatedEntry = target.copyWith(
       document: DocumentData(
         name: doc.name,
         fileName: doc.fileName,
@@ -1070,9 +1123,6 @@ class VaultRepository {
         cid: cid,
         contentHash: contentHash,
       ),
-      address: target.address,
-      creditCard: target.creditCard,
-      createdAt: target.createdAt,
       updatedAt: target.updatedAt,
     );
     final entries = [...data.entries];
