@@ -10379,5 +10379,6 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **CI:** 7 workflows verdes no `3fa5ffd0` (entre eles `Desktop tests` run 53229782922, `Extension tests` run 53229782923 e `Site build` run 53229782989).
 - **Não verificado:** o uso em execução de `node-forge` (só `wxt` com Firefox Android) e `js-yaml` (nenhum workflow roda `eslint`); conexão WalletConnect real.
 - **Revisões:** `security-auditor` e `adversarial-reviewer` em `b6ef654c` e no delta `3fa5ffd0`, sem defeito no diff; relatórios literais só no scratchpad da sessão.
-- **Próximo:** PR do `ws` 8.23.4 por `overrides` (12 alertas), depois do merge do #1837.
+- **Parte 2, PR #1838** (depois do merge do #1837, `15534d82`, autorizado pelo dono: "pode mesclar você, sabendo que publica o site"; `Deploy Docs` run 53232301161 verde; 43 → 12 alertas): `ws` 8.23.4 por `overrides` em `desktop`, `integration` e `sdk/typescript`. CI verde no `48ecd59a` (`Desktop tests` run 53232399251, `SDK tests` run 53232399192). O `integration` não tem CI: numa cópia no scratchpad, `npm ci --ignore-scripts` instalou e `import('viem')` carregou; os e2e contra o anvil não rodaram. O `ws` muda no handshake do cliente e no `permessage-deflate`, sem caminho do nosso código que o use (só `http()`). Revisores sem achado que bloqueie; limites no P116.
+- **Próximo:** conferir o fechamento dos 12 alertas; tirar os `overrides` quando o `viem` for >= 2.58.19; decidir a publicação do `truthid-sdk` no npm (o publicado é o 0.2.1).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
