@@ -87,4 +87,142 @@ void main() {
     expect(raw['favorite'], isTrue);
     expectUnknownPreserved(raw);
   });
+
+  Future<void> patchOnDisk(String id, Map<String, dynamic> fields) async {
+    final vault = await readVault();
+    entryById(vault, id).addAll(fields);
+    await File(vaultPath).writeAsBytes(utf8.encode(jsonEncode(vault)));
+  }
+
+  Future<VaultEntry> listed(String id) async =>
+      (await repo.listEntries()).singleWhere((e) => e.id == id);
+
+  test('editar pelo formulário a entrada de tipo desconhecido a preserva',
+      () async {
+    final (_, other) = await seed();
+    final entry = await listed(other);
+
+    // Os mesmos argumentos que a tela manda para uma entrada que ela mostra
+    // como senha: tipo que ela leu e nenhum grupo de dados.
+    await repo.updateEntry(
+      entry.copyWith(
+        username: 'novo',
+        type: entry.type,
+        document: null,
+        address: null,
+        creditCard: null,
+      ),
+      expectedUpdatedAt: entry.updatedAt,
+    );
+
+    final raw = entryById(await readVault(), other);
+    expect(raw['username'], 'novo');
+    expectUnknownPreserved(raw);
+  });
+
+  test('tipo desconhecido com "document" de outro formato não quebra o cofre',
+      () async {
+    final (known, other) = await seed();
+    await patchOnDisk(other, {
+      'document': {'algo': 'ed25519'},
+    });
+
+    await repo.setFavorite(known, true);
+    final entry = await listed(other);
+    await repo.updateEntry(
+      entry.copyWith(document: null, address: null, creditCard: null),
+    );
+
+    final raw = entryById(await readVault(), other);
+    expect(raw['document'], {'algo': 'ed25519'});
+    expectUnknownPreserved(raw);
+  });
+
+  test('campo desconhecido numa entrada de tipo conhecido sobrevive', () async {
+    final (known, _) = await seed();
+    await patchOnDisk(known, {
+      'attachments': ['a', 'b'],
+    });
+
+    await repo.setFavorite(known, true);
+
+    final raw = entryById(await readVault(), known);
+    expect(raw['favorite'], isTrue);
+    expect(raw['attachments'], ['a', 'b']);
+  });
+
+  test('gravar o CID de um documento mantém o campo desconhecido', () async {
+    final doc = await repo.addEntry(
+      site: '',
+      username: '',
+      password: '',
+      type: EntryType.document,
+      document: const DocumentData(
+        name: 'RG',
+        fileName: 'rg.pdf',
+        fileSizeBytes: 10,
+        mimeType: 'application/pdf',
+      ),
+    );
+    await patchOnDisk(doc.id, {'issuer': 'SSP'});
+
+    await repo.setDocumentPinInfo(doc.id, cid: 'cid-1', contentHash: '0xab');
+
+    final raw = entryById(await readVault(), doc.id);
+    expect((raw['document'] as Map)['cid'], 'cid-1');
+    expect(raw['issuer'], 'SSP');
+  });
+
+  test('converter a entrada para um tipo conhecido vale o que a pessoa gravou',
+      () async {
+    final (_, other) = await seed();
+    await patchOnDisk(other, {
+      'address': {'algo': 1},
+    });
+    final entry = await listed(other);
+
+    await repo.updateEntry(entry.copyWith(
+      type: EntryType.address,
+      address: const AddressData(
+        label: 'Casa',
+        fullName: 'Fab',
+        street: 'Rua A',
+        number: '1',
+        neighborhood: 'Centro',
+        city: 'Cidade',
+        state: 'SP',
+        zipCode: '00000-000',
+        country: 'BR',
+      ),
+    ));
+
+    final raw = entryById(await readVault(), other);
+    expect(raw['type'], 'address');
+    expect((raw['address'] as Map)['label'], 'Casa');
+    expect(raw['ssh_key'], {'private_key': 'PRIVADA', 'passphrase': 'frase'});
+  });
+
+  test('a extensão não recebe os campos desconhecidos', () async {
+    final (_, other) = await seed();
+    expect(await File(vaultPath).readAsString(), contains('PRIVADA'));
+
+    final sent = (await listed(other)).toJsonForExtension();
+
+    expect(sent.keys.toSet(), {
+      'id',
+      'site',
+      'url',
+      'username',
+      'password',
+      'notes',
+      'profiles',
+      'passkey',
+      'favorite',
+      'type',
+      'created_at',
+      'updated_at',
+    });
+    expect(sent['type'], 'credential');
+    expect(jsonEncode(sent), isNot(contains('PRIVADA')));
+  });
 }
