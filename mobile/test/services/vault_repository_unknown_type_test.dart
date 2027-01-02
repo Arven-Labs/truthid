@@ -210,13 +210,13 @@ void main() {
       username: 'fab',
       password: 'x',
       totpSecret: 'JBSWY3DPEHPK3PXP',
-      passkey: const Passkey(
+      passkey: Passkey(
         rpId: 'a.com',
         credentialIdB64: 'aWQ=',
         userHandleB64: 'dXNlcg==',
         privateKeyHex: '0x01',
         signCount: 0,
-        createdAt: 1,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
       ),
     );
     final ids = <String, String>{
