@@ -616,7 +616,7 @@ class VaultEntry {
   /// que o app preencheu vale mais que o valor preservado.
   Map<String, dynamic> toJson() {
     final json = _knownJson();
-    if (unknownType != null) json['type'] = unknownType;
+    if (unknownType != null) json['type'] = type.toJson();
     for (final field in unknownFields.entries) {
       json[field.key] ??= field.value;
     }
