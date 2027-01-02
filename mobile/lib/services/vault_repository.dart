@@ -714,7 +714,7 @@ class VaultEntry {
         updatedAt: updatedAt ?? DateTime.now().toUtc(),
         // Escolher outro tipo é uma decisão da pessoa; repetir o que a tela
         // mostrava, não.
-        unknownType: type == null || type == this.type ? unknownType : null,
+        unknownType: unknownType,
         // Na troca de tipo os grupos crus saem: gravados num tipo conhecido,
         // seriam lidos como um grupo dele e o cofre não abriria mais.
         unknownFields: type == null || type == this.type
