@@ -10370,3 +10370,14 @@ Equivalente, não rodada: trocar a ordem em `lockErrorOf` entre conflito e keyri
 - **Revisões:** sem crítico/importante aberto em `bf739b93`; relatórios literais só no scratchpad da sessão. Nota: com cookie configurado, o `debug` 1.11.2 passa a recusar conexões DAP/CDP (VS Code, Chrome); o repo não configura cookie.
 - **Próximo:** conferir o fechamento dos alertas 306 a 309; triagem dos 26 de `node-forge` (`/dependencias truthid`).
 - **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
+
+### Sessão 380 — 2027-01-01: alertas npm, parte 1, só lockfile (P116) — PR #1837 (individual, dependência §4)
+
+- **Decisões do dono:** "sim, faz os dois PRs"; depois, "sim, sobe para js-yaml 4.4.1 e node-forge 1.7.0". O merge publica o site (`deploy-docs.yml`, `site/frontend/**`), então é do dono.
+- **Triagem:** 43 alertas abertos, todos com versão corrigida; nenhum alcançável por leitura. Alertas #306 a #309 (Sessão 379) fechados.
+- **Mudança:** só lockfiles, editados à mão: `node-forge` 1.4.4 → 1.7.0, `js-yaml` 4.3.2 → 4.4.1, `ws` 7.5.14 → 7.5.16. `js-yaml` 4.4.1 e `node-forge` 1.7.0 eram muito recentes (horas e 3 dias).
+- **CI:** 7 workflows verdes no `3fa5ffd0` (entre eles `Desktop tests` run 53229782922, `Extension tests` run 53229782923 e `Site build` run 53229782989).
+- **Não verificado:** o uso em execução de `node-forge` (só `wxt` com Firefox Android) e `js-yaml` (nenhum workflow roda `eslint`); conexão WalletConnect real.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` em `b6ef654c` e no delta `3fa5ffd0`, sem defeito no diff; relatórios literais só no scratchpad da sessão.
+- **Próximo:** PR do `ws` 8.23.4 por `overrides` (12 alertas), depois do merge do #1837.
+- **Produto da vez:** `anchor`; não aproxima o primeiro pagante.
