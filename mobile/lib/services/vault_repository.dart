@@ -658,7 +658,7 @@ class VaultEntry {
   /// `card_number`/`cvv` em texto pleno no `chrome.storage.session` da
   /// extensão pelo tempo de vida da sessão.
   Map<String, dynamic> toJsonForExtension() {
-    final json = _knownJson();
+    final json = toJson();
     json.remove('totp_secret');
     json.remove('document');
     json.remove('address');
