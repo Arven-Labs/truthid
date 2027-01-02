@@ -88,7 +88,7 @@ GEM
     connection_pool (3.0.2)
     crass (1.0.9)
     date (3.5.1)
-    debug (1.11.1)
+    debug (1.11.2)
       irb (~> 1.10)
       reline (>= 0.3.8)
     drb (2.2.3)
@@ -208,7 +208,7 @@ GEM
       prettyprint
     prettyprint (0.2.0)
     prism (1.9.0)
-    puma (8.0.2)
+    puma (8.0.4)
       nio4r (~> 2.0)
     racc (1.8.1)
     rack (3.2.9)
