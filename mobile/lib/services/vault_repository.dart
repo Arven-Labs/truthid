@@ -1123,7 +1123,6 @@ class VaultRepository {
         cid: cid,
         contentHash: contentHash,
       ),
-      updatedAt: target.updatedAt,
     );
     final entries = [...data.entries];
     entries[index] = updatedEntry;
