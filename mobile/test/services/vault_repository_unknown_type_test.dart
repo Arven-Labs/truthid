@@ -97,7 +97,7 @@ void main() {
   Future<VaultEntry> listed(String id) async =>
       (await repo.listEntries()).singleWhere((e) => e.id == id);
 
-  test('editar pelo formulário a entrada de tipo desconhecido a preserva',
+  test('editar com os argumentos do formulário preserva tipo e campos',
       () async {
     final (_, other) = await seed();
     final entry = await listed(other);
@@ -164,13 +164,129 @@ void main() {
         mimeType: 'application/pdf',
       ),
     );
-    await patchOnDisk(doc.id, {'issuer': 'SSP'});
+    await patchOnDisk(doc.id, {'issuer': 'SSP', 'updated_at': 1000});
 
     await repo.setDocumentPinInfo(doc.id, cid: 'cid-1', contentHash: '0xab');
 
     final raw = entryById(await readVault(), doc.id);
     expect((raw['document'] as Map)['cid'], 'cid-1');
     expect(raw['issuer'], 'SSP');
+    // Gravar o CID não é edição.
+    expect(raw['updated_at'], 1000);
+  });
+
+  // O que o app conhece não pode ir parar no "desconhecido": voltaria ao
+  // disco depois de a pessoa apagar.
+  test('apagar 2FA, passkey e dados de uma entrada relida apaga do disco',
+      () async {
+    const document = DocumentData(
+      name: 'RG',
+      fileName: 'rg.pdf',
+      fileSizeBytes: 10,
+      mimeType: 'application/pdf',
+    );
+    const address = AddressData(
+      label: 'Casa',
+      fullName: 'Fab',
+      street: 'Rua A',
+      number: '1',
+      neighborhood: 'Centro',
+      city: 'Cidade',
+      state: 'SP',
+      zipCode: '00000-000',
+      country: 'BR',
+    );
+    const card = CreditCardData(
+      label: 'Cartão',
+      cardHolderName: 'Fab',
+      cardNumber: '4111111111111111',
+      expiryMonth: '01',
+      expiryYear: '2030',
+      cvv: '123',
+      cardNetwork: CardNetwork.visa,
+    );
+    final login = await repo.addEntry(
+      site: 'a.com',
+      username: 'fab',
+      password: 'x',
+      totpSecret: 'JBSWY3DPEHPK3PXP',
+      passkey: const Passkey(
+        rpId: 'a.com',
+        credentialIdB64: 'aWQ=',
+        userHandleB64: 'dXNlcg==',
+        privateKeyHex: '0x01',
+        signCount: 0,
+        createdAt: 1,
+      ),
+    );
+    final ids = <String, String>{
+      'document': (await repo.addEntry(
+              site: '',
+              username: '',
+              password: '',
+              type: EntryType.document,
+              document: document))
+          .id,
+      'address': (await repo.addEntry(
+              site: '',
+              username: '',
+              password: '',
+              type: EntryType.address,
+              address: address))
+          .id,
+      'credit_card': (await repo.addEntry(
+              site: '',
+              username: '',
+              password: '',
+              type: EntryType.creditCard,
+              creditCard: card))
+          .id,
+    };
+
+    await repo.updateEntry((await listed(login.id))
+        .copyWith(totpSecret: null, passkey: null));
+    for (final id in ids.values) {
+      await repo.updateEntry((await listed(id)).copyWith(
+        type: EntryType.credential,
+        document: null,
+        address: null,
+        creditCard: null,
+      ));
+    }
+
+    final vault = await readVault();
+    final leftovers = <String>[
+      for (final key in ['totp_secret', 'passkey'])
+        if (entryById(vault, login.id)[key] != null) key,
+      for (final group in ids.entries)
+        if (entryById(vault, group.value)[group.key] != null) group.key,
+    ];
+    expect(leftovers, isEmpty);
+  });
+
+  test('o campo antigo "profile" é migrado e não volta ao disco', () async {
+    final (known, _) = await seed();
+    final vault = await readVault();
+    entryById(vault, known)
+      ..remove('profiles')
+      ..['profile'] = 'Casa';
+    await File(vaultPath).writeAsBytes(utf8.encode(jsonEncode(vault)));
+
+    await repo.setFavorite(known, true);
+
+    final raw = entryById(await readVault(), known);
+    expect(raw['profiles'], ['Casa']);
+    expect(raw.containsKey('profile'), isFalse);
+  });
+
+  test('o blob publicado de uma entrada desconhecida leva tipo e campos',
+      () async {
+    final (_, other) = await seed();
+
+    final blob = await repo.writeEntryBlob(other, await listed(other));
+    final sent = jsonDecode(utf8.decode(blob)) as Map<String, dynamic>;
+    expectUnknownPreserved(sent);
+    expectUnknownPreserved((await repo.decryptEntryBlob(blob)).toJson());
   });
 
   test('converter a entrada para um tipo conhecido vale o que a pessoa gravou',

@@ -645,9 +645,9 @@ class VaultEntry {
   /// Igual a [toJson], mas sem `totp_secret`/`document`/`address`/
   /// `credit_card` e sem o que o app não conhece ([unknownType] e
   /// [unknownFields], que podem ser segredos) — usar sempre que a entrada for
-  /// sair pro canal da
-  /// extensão de navegador (LAN/dead-drop em vault_session_screen.dart).
-  /// 2FA continua isolado no Device por design (fatores separados);
+  /// sair pro canal da extensão de navegador
+  /// (LAN/dead-drop em vault_session_screen.dart). 2FA continua isolado no
+  /// Device por design (fatores separados);
   /// `passkey` já é enviado desde a Sessão 132 — a extensão precisa da
   /// chave privada pra assinar `navigator.credentials.get` em sites reais
   /// (ver `extension/src/webauthn.ts`). Achado da 15.8: esse canal só
@@ -715,7 +715,14 @@ class VaultEntry {
         // Escolher outro tipo é uma decisão da pessoa; repetir o que a tela
         // mostrava, não.
         unknownType: type == null || type == this.type ? unknownType : null,
-        unknownFields: unknownFields,
+        // Na troca de tipo os grupos crus saem: gravados num tipo conhecido,
+        // seriam lidos como um grupo dele e o cofre não abriria mais.
+        unknownFields: type == null || type == this.type
+            ? unknownFields
+            : Map.unmodifiable({
+                for (final field in unknownFields.entries)
+                  if (!_groupKeys.contains(field.key)) field.key: field.value,
+              }),
       );
 
   /// Mirror de `VaultEntry::validate` (desktop/src-tauri/src/vault.rs) — o
